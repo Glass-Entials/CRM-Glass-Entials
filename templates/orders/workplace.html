@@ -1,0 +1,1926 @@
+{% extends "base.html" %}
+
+{% block title %}Order Workplace | GlassEntials CRM{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/customer.css') }}?v=3">
+<style>
+    :root {
+        --ow-navy: #0f172a;
+        --ow-gold: #6366f1;
+        --ow-gold-dark: #4f46e5;
+        --ow-surface: #ffffff;
+        --ow-canvas: #f8fafc;
+        --ow-border: rgba(15, 23, 42, 0.08);
+        --ow-muted: #64748b;
+    }
+
+    body.dashboard-page {
+        background-color: var(--ow-canvas);
+    }
+
+    .workplace-shell {
+        max-width: 1480px;
+        margin: 0 auto;
+        padding: 1.5rem 1.75rem 3.5rem;
+        display: grid;
+        grid-template-columns: 256px minmax(0, 1fr);
+        gap: 1.35rem;
+        align-items: start;
+    }
+
+    /* ── Left Workplace Navigation Rail (GlassEntials Theme) ── */
+    .workplace-rail {
+        background: var(--ow-surface);
+        border: 1px solid var(--ow-border);
+        border-top: 4px solid #a5b4fc;
+        border-radius: 16px;
+        padding: 1.25rem 0.9rem;
+        box-shadow: 0 6px 24px rgba(15, 23, 42, 0.04);
+        position: sticky;
+        top: 1rem;
+    }
+
+    .rail-brand-block {
+        padding: 0 0.55rem 0.95rem;
+        margin-bottom: 0.75rem;
+        border-bottom: 1px solid rgba(13, 27, 42, 0.07);
+    }
+
+    .rail-eyebrow {
+        font-size: 0.68rem;
+        font-weight: 800;
+        text-transform: uppercase;
+        letter-spacing: 0.12em;
+        color: #6366f1;
+        display: block;
+        margin-bottom: 3px;
+    }
+
+    .rail-title {
+        margin: 0;
+        font-family: var(--font-heading, 'Playfair Display', serif);
+        font-size: 1.28rem;
+        font-weight: 700;
+        color: var(--ow-navy);
+    }
+
+    .rail-subtitle {
+        margin: 3px 0 0;
+        font-size: 0.75rem;
+        color: var(--ow-muted);
+    }
+
+    .rail-nav-list {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+    }
+
+    .rail-nav-btn {
+        width: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 0.62rem 0.85rem;
+        border-radius: 10px;
+        border: 1px solid transparent;
+        background: transparent;
+        color: #334155;
+        font-family: var(--font-body);
+        font-size: 0.83rem;
+        font-weight: 600;
+        cursor: pointer;
+        text-align: left;
+        transition: all 0.16s ease;
+    }
+
+    .rail-nav-btn:hover {
+        background: #f8fafc;
+        color: var(--ow-navy);
+        border-color: rgba(13, 27, 42, 0.06);
+    }
+
+    .rail-nav-btn.active {
+        background: linear-gradient(135deg, #eef2ff 0%, #e0e7ff 100%);
+        color: #312e81;
+        border-color: #c7d2fe;
+        box-shadow: 0 2px 10px rgba(99, 102, 241, 0.1);
+    }
+
+    .rail-nav-left {
+        display: inline-flex;
+        align-items: center;
+        gap: 9px;
+        min-width: 0;
+    }
+
+    .rail-nav-btn.active svg {
+        color: #4f46e5;
+    }
+
+    .rail-count-pill {
+        font-size: 0.69rem;
+        font-weight: 700;
+        padding: 1px 7px;
+        border-radius: 999px;
+        background: #f1f5f9;
+        color: var(--ow-navy);
+        font-variant-numeric: tabular-nums;
+    }
+
+    .rail-nav-btn.active .rail-count-pill {
+        background: #ffffff;
+        color: #4338ca;
+    }
+
+    .rail-active-order-box {
+        margin-top: 1rem;
+        padding: 0.9rem;
+        border-radius: 12px;
+        background: linear-gradient(135deg, #ecfdf5 0%, #e6f9f1 100%);
+        border: 1px solid #a7f3d0;
+    }
+
+    .rail-active-order-box .ao-label {
+        font-size: 0.66rem;
+        font-weight: 800;
+        text-transform: uppercase;
+        letter-spacing: 0.09em;
+        color: #059669;
+    }
+
+    .rail-active-order-box .ao-num {
+        font-size: 0.9rem;
+        font-weight: 800;
+        color: var(--ow-navy);
+        margin-top: 3px;
+    }
+
+    .rail-active-order-box .ao-title {
+        font-size: 0.75rem;
+        color: var(--ow-muted);
+        margin-top: 2px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .rail-active-order-box a {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        margin-top: 8px;
+        font-size: 0.76rem;
+        font-weight: 700;
+        color: #047857;
+        text-decoration: none;
+    }
+
+    .rail-active-order-box a:hover {
+        color: #065f46;
+    }
+
+    /* ── Main Workplace Content Area ── */
+    .workplace-main {
+        display: flex;
+        flex-direction: column;
+        gap: 1.2rem;
+        min-width: 0;
+    }
+
+    .workplace-topbar {
+        background: linear-gradient(135deg, #eff6ff 0%, #f5f3ff 55%, #ecfdf5 100%);
+        border: 1px solid #dbeafe;
+        border-top: 4px solid #818cf8;
+        border-radius: 16px;
+        padding: 1.25rem 1.65rem;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 1rem;
+        flex-wrap: wrap;
+        box-shadow: 0 4px 18px rgba(15, 23, 42, 0.04);
+    }
+
+    .workplace-topbar h1 {
+        margin: 0;
+        font-family: var(--font-heading, 'Playfair Display', serif);
+        font-size: 1.7rem;
+        font-weight: 800;
+        color: var(--ow-navy);
+        line-height: 1.15;
+        letter-spacing: -0.01em;
+    }
+
+    .workplace-topbar p {
+        margin: 4px 0 0;
+        font-size: 0.84rem;
+        color: #475569;
+    }
+
+    .workplace-topbar .ow-btn-outline {
+        background: #ffffff;
+        color: var(--ow-navy);
+        border-color: rgba(13, 27, 42, 0.16);
+    }
+
+    .workplace-topbar .ow-btn-outline:hover {
+        background: #f8fafc;
+        border-color: var(--ow-navy);
+    }
+
+    .ow-actions {
+        display: flex;
+        align-items: center;
+        gap: 0.6rem;
+        flex-wrap: wrap;
+    }
+
+    .ow-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 0.54rem 1rem;
+        border-radius: 9px;
+        font-family: var(--font-body);
+        font-size: 0.81rem;
+        font-weight: 700;
+        border: 1px solid transparent;
+        cursor: pointer;
+        text-decoration: none;
+        white-space: nowrap;
+        transition: all 0.16s ease;
+    }
+
+    .ow-btn-gold {
+        background: linear-gradient(135deg, #ccfbf1 0%, #99f6e4 100%);
+        color: #0f766e;
+        border-color: #5eead4;
+        box-shadow: 0 2px 8px rgba(13, 148, 136, 0.12);
+    }
+
+    .ow-btn-gold:hover {
+        transform: translateY(-1px);
+        background: linear-gradient(135deg, #99f6e4 0%, #5eead4 100%);
+        color: #134e4a;
+        box-shadow: 0 4px 12px rgba(13, 148, 136, 0.2);
+    }
+
+    .ow-btn-outline {
+        background: #ffffff;
+        color: var(--ow-navy);
+        border-color: rgba(15, 23, 42, 0.14);
+    }
+
+    .ow-btn-outline:hover {
+        background: #f5f3ff;
+        border-color: #a5b4fc;
+    }
+
+    .ow-btn-select {
+        padding: 0.36rem 0.85rem;
+        font-size: 0.76rem;
+        border-radius: 8px;
+        background: #eef2ff;
+        color: #4338ca;
+        border: 1px solid #c7d2fe;
+    }
+
+    .ow-btn-select:hover,
+    tr.selected-row .ow-btn-select {
+        background: #e0e7ff;
+        color: #312e81;
+        border-color: #818cf8;
+    }
+
+    /* ── Elevated Workplace Cards ── */
+    .ow-card {
+        background: var(--ow-surface);
+        border: 1px solid var(--ow-border);
+        border-radius: 14px;
+        box-shadow: 0 4px 18px rgba(13, 27, 42, 0.03);
+        overflow: hidden;
+    }
+
+    .ow-card-header {
+        padding: 0.9rem 1.35rem;
+        border-bottom: 1.5px solid #e2e8f0;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 1rem;
+        flex-wrap: wrap;
+        background: linear-gradient(135deg, #f1f5f9 0%, #e8eef6 100%);
+    }
+
+    .ow-card-header.hdr-sky {
+        background: linear-gradient(135deg, #eef6ff 0%, #e0f2fe 100%);
+        border-bottom-color: #bae6fd;
+    }
+
+    .ow-card-header.hdr-mint {
+        background: linear-gradient(135deg, #ecfdf5 0%, #d1fae5 100%);
+        border-bottom-color: #a7f3d0;
+    }
+
+    .ow-card-header.hdr-lavender {
+        background: linear-gradient(135deg, #eef2ff 0%, #e0e7ff 100%);
+        border-bottom-color: #c7d2fe;
+    }
+
+    .ow-card-header.hdr-aqua {
+        background: linear-gradient(135deg, #ecfeff 0%, #cffafe 100%);
+        border-bottom-color: #a5f3fc;
+    }
+
+    .ow-card-header.hdr-rose {
+        background: linear-gradient(135deg, #fdf2f8 0%, #fce7f3 100%);
+        border-bottom-color: #fbcfe8;
+    }
+
+    .ow-card-header h2,
+    .ow-card-header h3 {
+        margin: 0;
+        font-family: var(--font-body);
+        font-size: 0.98rem;
+        font-weight: 800;
+        color: var(--ow-navy);
+        letter-spacing: 0.01em;
+    }
+
+    .ow-card-header #registerCountLabel,
+    .ow-card-header .js-sel-num {
+        color: #4f46e5;
+    }
+
+    .ow-card-hint {
+        font-size: 0.77rem;
+        color: #475569;
+        font-weight: 500;
+    }
+
+    .ow-card-header .ow-btn-outline {
+        background: #ffffff;
+        color: var(--ow-navy);
+        border-color: rgba(15, 23, 42, 0.15);
+    }
+
+    .ow-card-header .ow-btn-outline:hover {
+        background: #eef2ff;
+        color: #312e81;
+        border-color: #818cf8;
+    }
+
+    .ow-filter-bar {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        flex-wrap: wrap;
+    }
+
+    .ow-input,
+    .ow-select {
+        padding: 0.46rem 0.8rem;
+        border: 1px solid rgba(15, 41, 66, 0.14);
+        border-radius: 8px;
+        font-family: var(--font-body);
+        font-size: 0.81rem;
+        color: var(--ow-navy);
+        background: #ffffff;
+    }
+
+    .ow-input:focus,
+    .ow-select:focus {
+        outline: none;
+        border-color: #60a5fa;
+        box-shadow: 0 0 0 3px rgba(96, 165, 250, 0.18);
+    }
+
+    /* ── Top Order Register Table ── */
+    .register-scroll {
+        max-height: 320px;
+        overflow: auto;
+    }
+
+    .register-table {
+        width: 100%;
+        border-collapse: collapse;
+        min-width: 760px;
+    }
+
+    .register-table thead th {
+        position: sticky;
+        top: 0;
+        z-index: 2;
+        background: #f8fafc;
+        text-align: left;
+        padding: 0.75rem 1.15rem;
+        font-size: 0.69rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: var(--ow-muted);
+        border-bottom: 1px solid rgba(15, 41, 66, 0.07);
+        white-space: nowrap;
+    }
+
+    .register-table tbody tr {
+        border-bottom: 1px solid #f1f5f9;
+        cursor: pointer;
+        transition: background-color 0.14s ease;
+    }
+
+    .register-table tbody tr:hover {
+        background: #f8fafc;
+    }
+
+    .register-table tbody tr.selected-row {
+        background: #eef2ff;
+        box-shadow: inset 3.5px 0 0 #6366f1;
+    }
+
+    .register-table tbody td {
+        padding: 0.8rem 1.15rem;
+        font-size: 0.83rem;
+        color: var(--ow-navy);
+        vertical-align: middle;
+    }
+
+    .ord-num-cell {
+        font-weight: 800;
+        color: var(--ow-navy);
+        white-space: nowrap;
+        font-variant-numeric: tabular-nums;
+    }
+
+    .ord-val-cell {
+        font-weight: 700;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+    }
+
+    /* ── Status Badges ── */
+    .stage-pill {
+        display: inline-flex;
+        align-items: center;
+        padding: 3px 10px;
+        border-radius: 999px;
+        font-size: 0.71rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.03em;
+        white-space: nowrap;
+    }
+
+    .st-confirmed {
+        background: #e0f2fe;
+        color: #0369a1;
+    }
+
+    .st-proc {
+        background: #eef2ff;
+        color: #4338ca;
+    }
+
+    .st-delivery {
+        background: #e0e7ff;
+        color: #4338ca;
+    }
+
+    .st-fitting {
+        background: #f3e8ff;
+        color: #7e22ce;
+    }
+
+    .st-completed {
+        background: #dcfce7;
+        color: #15803d;
+    }
+
+    .st-hold {
+        background: #f1f5f9;
+        color: #475569;
+    }
+
+    .st-cancelled {
+        background: #ffe4e6;
+        color: #be123c;
+    }
+
+    .st-draft {
+        background: #f1f5f9;
+        color: #475569;
+    }
+
+    /* ── Selected Order Workspace (Reference Concept Layout in GlassEntials Theme) ── */
+    .selected-workspace-stack {
+        display: flex;
+        flex-direction: column;
+        gap: 1rem;
+    }
+
+    .brief-header-card {
+        background: var(--ow-surface);
+        border: 1px solid var(--ow-border);
+        border-top: 3px solid #5eead4;
+        border-radius: 14px;
+        padding: 1.35rem 1.55rem;
+        box-shadow: 0 6px 24px rgba(15, 23, 42, 0.04);
+    }
+
+    .brief-top {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 1rem;
+        flex-wrap: wrap;
+        margin-bottom: 1.15rem;
+    }
+
+    .brief-eyebrow {
+        font-size: 0.68rem;
+        font-weight: 800;
+        text-transform: uppercase;
+        letter-spacing: 0.1em;
+        color: #0d9488;
+    }
+
+    .brief-headline {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+        margin-top: 4px;
+    }
+
+    .brief-headline h3 {
+        margin: 0;
+        font-family: var(--font-heading, 'Playfair Display', serif);
+        font-size: 1.45rem;
+        font-weight: 700;
+        color: var(--ow-navy);
+    }
+
+    .brief-meta-line {
+        margin: 4px 0 0;
+        font-size: 0.83rem;
+        color: var(--ow-muted);
+        font-weight: 500;
+    }
+
+    /* ── 8-Stage Lifecycle Progress Stepper ── */
+    .stepper-wrap {
+        display: grid;
+        grid-template-columns: repeat(8, minmax(72px, 1fr));
+        gap: 0.35rem;
+        padding: 0.9rem 0.25rem 0.2rem;
+        border-top: 1px solid rgba(13, 27, 42, 0.06);
+        overflow-x: auto;
+    }
+
+    .step-node {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        text-align: center;
+        gap: 6px;
+    }
+
+    .step-node:not(:last-child)::after {
+        content: '';
+        position: absolute;
+        top: 14px;
+        left: calc(50% + 17px);
+        width: calc(100% - 34px);
+        height: 2px;
+        background: #e2e8f0;
+        z-index: 0;
+    }
+
+    .step-node.done:not(:last-child)::after {
+        background: #10b981;
+    }
+
+    .step-circle {
+        position: relative;
+        z-index: 1;
+        width: 28px;
+        height: 28px;
+        border-radius: 50%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 0.74rem;
+        font-weight: 800;
+        background: #f1f5f9;
+        color: #64748b;
+        border: 2px solid #e2e8f0;
+    }
+
+    .step-node.done .step-circle {
+        background: #dcfce7;
+        color: #15803d;
+        border-color: #10b981;
+    }
+
+    .step-node.active .step-circle {
+        background: #ede9fe;
+        color: #6d28d9;
+        border-color: #8b5cf6;
+        box-shadow: 0 0 0 4px rgba(167, 139, 250, 0.25);
+    }
+
+    .step-node.warning .step-circle {
+        background: #fee2e2;
+        color: #b91c1c;
+        border-color: #ef4444;
+    }
+
+    .step-label {
+        font-size: 0.71rem;
+        font-weight: 700;
+        color: var(--ow-muted);
+        line-height: 1.2;
+    }
+
+    .step-node.done .step-label,
+    .step-node.active .step-label {
+        color: var(--ow-navy);
+    }
+
+    /* ── Tier 2: 4 KPI Cards Row ── */
+    .kpi-four-grid {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 0.9rem;
+    }
+
+    .kpi-stat-card {
+        background: var(--ow-surface);
+        border: 1px solid var(--ow-border);
+        border-top: 3px solid #cbd5e1;
+        border-radius: 12px;
+        padding: 1rem 1.15rem;
+        box-shadow: 0 2px 10px rgba(15, 23, 42, 0.025);
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        gap: 6px;
+    }
+
+    .kpi-stat-card.kpi-indigo { border-top-color: #818cf8; background: linear-gradient(180deg, #f8f9ff 0%, #ffffff 42%); }
+    .kpi-stat-card.kpi-mint { border-top-color: #34d399; background: linear-gradient(180deg, #f2fdf7 0%, #ffffff 42%); }
+    .kpi-stat-card.kpi-rose { border-top-color: #fb7185; background: linear-gradient(180deg, #fff5f6 0%, #ffffff 42%); }
+    .kpi-stat-card.kpi-sky { border-top-color: #38bdf8; background: linear-gradient(180deg, #f2faff 0%, #ffffff 42%); }
+
+    .kpi-stat-label {
+        font-size: 0.72rem;
+        font-weight: 700;
+        color: var(--ow-muted);
+    }
+
+    .kpi-stat-val {
+        font-size: 1.42rem;
+        font-weight: 800;
+        color: var(--ow-navy);
+        font-variant-numeric: tabular-nums;
+        line-height: 1.15;
+    }
+
+    .kpi-stat-foot {
+        font-size: 0.74rem;
+        color: var(--ow-muted);
+        font-weight: 600;
+    }
+
+    .kpi-pill {
+        display: inline-block;
+        padding: 2px 9px;
+        border-radius: 999px;
+        font-size: 0.71rem;
+        font-weight: 700;
+    }
+
+    .kpi-pill.green {
+        background: #dcfce7;
+        color: #15803d;
+    }
+
+    .kpi-pill.amber {
+        background: #fce7f3;
+        color: #be185d;
+    }
+
+    .kpi-pill.red {
+        background: #ffe4e6;
+        color: #be123c;
+    }
+
+    /* ── Tier 3: Inline Section Sub-Tabs (Synced with Left Rail) ── */
+    .inline-subtabs-bar {
+        background: var(--ow-surface);
+        border: 1px solid var(--ow-border);
+        border-radius: 12px;
+        padding: 0.45rem 0.65rem;
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        overflow-x: auto;
+        box-shadow: 0 2px 8px rgba(15, 23, 42, 0.02);
+    }
+
+    .inline-tab-btn {
+        padding: 0.45rem 0.85rem;
+        border-radius: 8px;
+        border: 1.5px solid transparent;
+        background: transparent;
+        color: var(--ow-muted);
+        font-family: var(--font-body);
+        font-size: 0.79rem;
+        font-weight: 700;
+        cursor: pointer;
+        white-space: nowrap;
+        transition: all 0.15s ease;
+    }
+
+    .inline-tab-btn:hover {
+        color: var(--ow-navy);
+        background: #f5f3ff;
+    }
+
+    .inline-tab-btn.active {
+        border-color: #a5b4fc;
+        color: #4338ca;
+        background: #eef2ff;
+    }
+
+    /* ── Tier 4: 2-Column Info Cards & Recessed Mini-Tiles ── */
+    .two-col-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 1rem;
+    }
+
+    .mini-tiles-3 {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 0.65rem;
+    }
+
+    .mini-tile {
+        background: #f8fafc;
+        border: 1px solid rgba(13, 27, 42, 0.06);
+        border-radius: 10px;
+        padding: 0.75rem 0.85rem;
+        min-width: 0;
+    }
+
+    .mini-tile-label {
+        display: block;
+        font-size: 0.69rem;
+        font-weight: 700;
+        color: var(--ow-muted);
+        margin-bottom: 4px;
+    }
+
+    .mini-tile-val {
+        font-size: 0.84rem;
+        font-weight: 700;
+        color: var(--ow-navy);
+        word-break: break-word;
+    }
+
+    .site-headline-block {
+        margin-bottom: 0.85rem;
+    }
+
+    .site-headline-block h4 {
+        margin: 0;
+        font-family: var(--font-body);
+        font-size: 0.95rem;
+        font-weight: 800;
+        color: var(--ow-navy);
+    }
+
+    .site-headline-block p {
+        margin: 3px 0 0;
+        font-size: 0.81rem;
+        color: var(--ow-muted);
+    }
+
+    /* ── Tier 5 & 6: Items, Progress & Open Tasks ── */
+    .detail-table {
+        width: 100%;
+        border-collapse: collapse;
+    }
+
+    .detail-table th {
+        text-align: left;
+        padding: 0.72rem 1.15rem;
+        background: #f8fafc;
+        font-size: 0.69rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: var(--ow-muted);
+        border-bottom: 1px solid rgba(13, 27, 42, 0.07);
+    }
+
+    .detail-table td {
+        padding: 0.78rem 1.15rem;
+        font-size: 0.83rem;
+        color: var(--ow-navy);
+        border-bottom: 1px solid #f1f5f9;
+        vertical-align: middle;
+    }
+
+    .progress-track {
+        width: 100%;
+        height: 9px;
+        border-radius: 999px;
+        background: #e2e8f0;
+        overflow: hidden;
+        margin: 0.65rem 0 0.75rem;
+    }
+
+    .progress-fill {
+        height: 100%;
+        border-radius: 999px;
+        background: linear-gradient(90deg, #14b8a6, #6366f1);
+        transition: width 0.3s ease;
+    }
+
+    .task-list-stack {
+        display: flex;
+        flex-direction: column;
+        gap: 0.6rem;
+        padding: 1rem 1.25rem;
+    }
+
+    .task-row-item {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem;
+        padding: 0.72rem 0.95rem;
+        border-radius: 10px;
+        border: 1px solid #f3e8ff;
+        background: #faf7ff;
+    }
+
+    .task-row-title {
+        font-size: 0.84rem;
+        font-weight: 700;
+        color: var(--ow-navy);
+    }
+
+    .task-row-meta {
+        font-size: 0.74rem;
+        color: var(--ow-muted);
+        margin-top: 2px;
+    }
+
+    /* ── Tabbed Section Panels ── */
+    .ow-tab-pane {
+        display: none;
+    }
+
+    .ow-tab-pane.active {
+        display: flex;
+        flex-direction: column;
+        gap: 1rem;
+    }
+
+    .detail-empty {
+        padding: 2rem 1.5rem;
+        text-align: center;
+        color: var(--ow-muted);
+        font-size: 0.84rem;
+    }
+
+    .kv-list {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 0.85rem;
+        padding: 1.15rem 1.35rem;
+    }
+
+    .kv-item .kv-k {
+        font-size: 0.69rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: var(--ow-muted);
+        display: block;
+    }
+
+    .kv-item .kv-v {
+        font-size: 0.86rem;
+        font-weight: 600;
+        color: var(--ow-navy);
+        margin-top: 2px;
+        display: block;
+    }
+
+    /* ── Quick Edit Modal ── */
+    .ow-modal-overlay {
+        display: none;
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        background: rgba(13, 27, 42, 0.52);
+        backdrop-filter: blur(4px);
+        align-items: center;
+        justify-content: center;
+        padding: 1rem;
+    }
+
+    .ow-modal-box {
+        background: #ffffff;
+        border-radius: 14px;
+        max-width: 520px;
+        width: 100%;
+        padding: 1.6rem;
+        border: 1px solid var(--ow-border);
+        box-shadow: 0 24px 60px rgba(13, 27, 42, 0.22);
+    }
+
+    .ow-fg {
+        margin-bottom: 0.85rem;
+    }
+
+    .ow-fg label {
+        display: block;
+        font-size: 0.72rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        color: var(--ow-muted);
+        margin-bottom: 4px;
+    }
+
+    .ow-fg input,
+    .ow-fg select,
+    .ow-fg textarea {
+        width: 100%;
+        box-sizing: border-box;
+        padding: 0.58rem 0.8rem;
+        border: 1px solid rgba(13, 27, 42, 0.16);
+        border-radius: 8px;
+        font-family: var(--font-body);
+        font-size: 0.84rem;
+        color: var(--ow-navy);
+        background: #f8fafc;
+    }
+
+    @media (max-width: 1120px) {
+        .workplace-shell {
+            grid-template-columns: 1fr;
+        }
+
+        .workplace-rail {
+            position: static;
+        }
+
+        .rail-nav-list {
+            flex-direction: row;
+            flex-wrap: wrap;
+        }
+
+        .rail-nav-btn {
+            width: auto;
+        }
+
+        .kpi-four-grid {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+
+        .two-col-grid {
+            grid-template-columns: 1fr;
+        }
+    }
+
+    @media (max-width: 720px) {
+        .workplace-shell {
+            padding: 1rem;
+        }
+
+        .kpi-four-grid,
+        .mini-tiles-3,
+        .kv-list {
+            grid-template-columns: 1fr;
+        }
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="workplace-shell">
+
+    <!-- ══ LEFT SIDE WORKSPACE NAVIGATION RAIL ══ -->
+    <aside class="workplace-rail" aria-label="Order Workplace Sections">
+        <div class="rail-brand-block">
+            <span class="rail-eyebrow">GlassEntials OMS</span>
+            <h2 class="rail-title">Order Workplace</h2>
+            <p class="rail-subtitle">Unified control across every order stage</p>
+        </div>
+
+        <nav class="rail-nav-list" id="workplaceNavList">
+            <button type="button" class="rail-nav-btn active" data-section="overview"
+                onclick="switchWorkplaceSection('overview', this)">
+                <span class="rail-nav-left">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <rect x="3" y="3" width="7" height="7"></rect>
+                        <rect x="14" y="3" width="7" height="7"></rect>
+                        <rect x="14" y="14" width="7" height="7"></rect>
+                        <rect x="3" y="14" width="7" height="7"></rect>
+                    </svg>
+                    Order Overview
+                </span>
+                <span class="rail-count-pill">{{ total_orders }}</span>
+            </button>
+            <button type="button" class="rail-nav-btn" data-section="details"
+                onclick="switchWorkplaceSection('details', this)">
+                <span class="rail-nav-left">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                        <polyline points="14 2 14 8 20 8"></polyline>
+                    </svg>
+                    Order Details
+                </span>
+                <span class="rail-count-pill" id="rc-items">{{ selected_payload['items']|length if selected_payload else
+                    0 }}</span>
+            </button>
+            <button type="button" class="rail-nav-btn" data-section="vendors"
+                onclick="switchWorkplaceSection('vendors', this)">
+                <span class="rail-nav-left">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"></path>
+                        <line x1="3" y1="6" x2="21" y2="6"></line>
+                    </svg>
+                    Vendor Orders
+                </span>
+                <span class="rail-count-pill" id="rc-pos">{{ selected_payload['procurements']|length if selected_payload
+                    else 0 }}</span>
+            </button>
+            <button type="button" class="rail-nav-btn" data-section="delivery"
+                onclick="switchWorkplaceSection('delivery', this)">
+                <span class="rail-nav-left">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <rect x="1" y="3" width="15" height="13"></rect>
+                        <polygon points="16 8 20 8 23 11 23 16 16 16 16 8"></polygon>
+                        <circle cx="5.5" cy="18.5" r="2.5"></circle>
+                        <circle cx="18.5" cy="18.5" r="2.5"></circle>
+                    </svg>
+                    Transport &amp; Delivery
+                </span>
+                <span class="rail-count-pill" id="rc-delv">{{ selected_payload['deliveries']|length if selected_payload
+                    else 0 }}</span>
+            </button>
+            <button type="button" class="rail-nav-btn" data-section="fitting"
+                onclick="switchWorkplaceSection('fitting', this)">
+                <span class="rail-nav-left">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path
+                            d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z">
+                        </path>
+                    </svg>
+                    Unloading &amp; Fitting
+                </span>
+                <span class="rail-count-pill" id="rc-fit">{{ selected_payload['fitting_visits']|length if
+                    selected_payload else 0 }}</span>
+            </button>
+            <button type="button" class="rail-nav-btn" data-section="payments"
+                onclick="switchWorkplaceSection('payments', this)">
+                <span class="rail-nav-left">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <line x1="12" y1="1" x2="12" y2="23"></line>
+                        <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"></path>
+                    </svg>
+                    Payments
+                </span>
+                <span class="rail-count-pill" id="rc-pay">{{ (selected_payload['payments']|length +
+                    selected_payload['vendor_bills']|length) if selected_payload else 0 }}</span>
+            </button>
+            <button type="button" class="rail-nav-btn" data-section="feedback"
+                onclick="switchWorkplaceSection('feedback', this)">
+                <span class="rail-nav-left">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+                    </svg>
+                    Feedback &amp; Complaints
+                </span>
+            </button>
+            <button type="button" class="rail-nav-btn" data-section="timeline"
+                onclick="switchWorkplaceSection('timeline', this)">
+                <span class="rail-nav-left">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <circle cx="12" cy="12" r="10"></circle>
+                        <polyline points="12 6 12 12 16 14"></polyline>
+                    </svg>
+                    Timeline
+                </span>
+                <span class="rail-count-pill" id="rc-hist">{{ selected_payload['status_history']|length if
+                    selected_payload else 0 }}</span>
+            </button>
+            <button type="button" class="rail-nav-btn" data-section="closure"
+                onclick="switchWorkplaceSection('closure', this)">
+                <span class="rail-nav-left">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                        <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path>
+                        <polyline points="22 4 12 14.01 9 11.01"></polyline>
+                    </svg>
+                    Order Closure
+                </span>
+            </button>
+        </nav>
+
+        <div class="rail-active-order-box" id="railActiveOrderBox" {% if not selected_payload %}style="display:none;" {%
+            endif %}>
+            <span class="ao-label">Selected Order</span>
+            <div class="ao-num" id="railOrderNum">{{ selected_payload['order']['master_order_number'] if
+                selected_payload else '' }}</div>
+            <div class="ao-title" id="railOrderTitle">{{ selected_payload['order']['order_title'] if selected_payload
+                else '' }}</div>
+            <a id="railDetailLink" href="{{ selected_payload['detail_url'] if selected_payload else '#' }}">Open 360°
+                Cockpit →</a>
+        </div>
+    </aside>
+
+    <!-- ══ RIGHT MAIN CONTENT WORKSPACE ══ -->
+    <main class="workplace-main">
+
+        <!-- Top Control Header -->
+        <header class="workplace-topbar">
+            <div>
+                <h1>Order Control Center</h1>
+                <p>Select any order from the register to inspect its complete operational overview, items, financials,
+                    and timeline.</p>
+            </div>
+            <div class="ow-actions">
+                <a href="{{ url_for('orders.export_orders_csv', q=search_query, status=status_filter) }}"
+                    class="ow-btn ow-btn-outline">Export CSV</a>
+                <a href="{{ url_for('orders.list_orders') }}" class="ow-btn ow-btn-outline">Card Dashboard</a>
+                <a href="{{ url_for('orders.new_order') }}" class="ow-btn ow-btn-gold">+ New Master Order</a>
+            </div>
+        </header>
+
+        <!-- ── TOP CARD: MASTER ORDER REGISTER (Visible on Order Overview) ── -->
+        <section class="ow-card" id="orderRegisterCard">
+            <div class="ow-card-header hdr-sky">
+                <div>
+                    <h2>Master Order Register &middot; <span id="registerCountLabel">{{ total_orders }} Order{{ '' if
+                            total_orders == 1 else 's' }}</span></h2>
+                    <span class="ow-card-hint">Click any row or View button to preview order details below</span>
+                </div>
+
+                <form method="GET" action="{{ url_for('orders.order_workplace') }}" class="ow-filter-bar">
+                    <input type="text" name="q" value="{{ search_query }}" class="ow-input"
+                        placeholder="Search Order #, Customer, City...">
+                    <select name="status" class="ow-select" onchange="this.form.submit()">
+                        <option value="">All Stages</option>
+                        {% for st in master_statuses %}
+                        <option value="{{ st }}" {% if status_filter==st %}selected{% endif %}>{{ st.replace('_', '
+                            ').title() }}</option>
+                        {% endfor %}
+                    </select>
+                    <button type="submit" class="ow-btn ow-btn-outline" style="padding:0.46rem 0.9rem;">Filter</button>
+                    {% if search_query or status_filter %}
+                    <a href="{{ url_for('orders.order_workplace') }}" class="ow-btn ow-btn-outline"
+                        style="padding:0.46rem 0.8rem;">Reset</a>
+                    {% endif %}
+                </form>
+            </div>
+
+            {% if register_rows %}
+            <div class="register-scroll">
+                <table class="register-table">
+                    <thead>
+                        <tr>
+                            <th>Order ID</th>
+                            <th>Customer / Project</th>
+                            <th>City</th>
+                            <th>Order Value</th>
+                            <th>Stage</th>
+                            <th>Delivery</th>
+                            <th style="text-align:right;">Action</th>
+                        </tr>
+                    </thead>
+                    <tbody id="registerTableBody">
+                        {% for row in register_rows %}
+                        {% set st = row.status %}
+                        <tr class="{% if row.id == selected_order_id %}selected-row{% endif %}"
+                            data-order-id="{{ row.id }}" onclick="selectWorkplaceOrder({{ row.id }})">
+                            <td class="ord-num-cell">{{ row.master_order_number }}</td>
+                            <td>
+                                <strong>{{ row.customer_name }}</strong>
+                                <span style="color:var(--ow-muted);"> &middot; {{ row.project_title }}</span>
+                            </td>
+                            <td style="color:var(--ow-muted);">{{ row.city }}</td>
+                            <td class="ord-val-cell">{{ row.order_value_formatted }}</td>
+                            <td>
+                                <span class="stage-pill
+                                    {% if st == 'CONFIRMED' %}st-confirmed
+                                    {% elif 'PROCUREMENT' in st or 'RECEIVED' in st %}st-proc
+                                    {% elif 'DELIVER' in st and st != 'DELIVERED' %}st-delivery
+                                    {% elif 'FITTING' in st %}st-fitting
+                                    {% elif st in ['DELIVERED', 'COMPLETED', 'CLOSED'] %}st-completed
+                                    {% elif st == 'ON_HOLD' %}st-hold
+                                    {% elif st == 'CANCELLED' %}st-cancelled
+                                    {% else %}st-draft{% endif %}">
+                                    {{ row.status_label }}
+                                </span>
+                            </td>
+                            <td style="white-space:nowrap; font-size:0.81rem;">
+                                {{ row.expected_delivery_formatted }}
+                                {% if row.is_overdue %}
+                                <span
+                                    style="color:#dc2626; font-weight:700; font-size:0.72rem; display:block;">Overdue</span>
+                                {% endif %}
+                            </td>
+                            <td style="text-align:right;">
+                                <button type="button" class="ow-btn ow-btn-select"
+                                    onclick="event.stopPropagation(); selectWorkplaceOrder({{ row.id }})">
+                                    {% if row.id == selected_order_id %}Selected{% else %}View{% endif %}
+                                </button>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <div class="detail-empty">
+                No orders found matching your criteria. <a href="{{ url_for('orders.new_order') }}"
+                    style="color:var(--ow-gold-dark); font-weight:700;">Create a Master Order →</a>
+            </div>
+            {% endif %}
+        </section>
+
+        <!-- ── SELECTED ORDER WORKSPACE (Bottom Preview matching Reference Concept) ── -->
+        {% if selected_payload %}
+        <div class="selected-workspace-stack" id="selectedOrderWorkspace">
+
+            <!-- Tier 1: Master Sales Order Header + 8-Stage Stepper -->
+            <section class="brief-header-card" id="briefPreviewCard">
+                {% set ord = selected_payload['order'] %}
+                {% set card = selected_payload['card'] %}
+                <div class="brief-top">
+                    <div>
+                        <span class="brief-eyebrow">Master Sales Order</span>
+                        <div class="brief-headline">
+                            <h3 id="bpOrderNumber">{{ ord.master_order_number }}</h3>
+                            <span id="bpStatusBadge" class="stage-pill st-confirmed">{{ ord.status.replace('_', ' ')
+                                }}</span>
+                        </div>
+                        <p class="brief-meta-line" id="bpMetaLine">
+                            Project: {{ ord.order_title }} &middot; {{ selected_payload['city'] }}
+                        </p>
+                    </div>
+                    <div class="ow-actions">
+                        <button type="button" class="ow-btn ow-btn-outline" onclick="openWorkplaceEditModal()">Edit
+                            Order</button>
+                        <a id="bpPdfLink" href="{{ selected_payload['pdf_url'] }}" class="ow-btn ow-btn-outline">Summary
+                            PDF</a>
+                        <a id="bpCockpitLink" href="{{ selected_payload['detail_url'] }}"
+                            class="ow-btn ow-btn-gold">Open 360° Cockpit →</a>
+                    </div>
+                </div>
+
+                <div class="stepper-wrap" id="bpStepperWrap">
+                    {% for step in selected_payload['stages'] %}
+                    <div class="step-node {{ step.state }}">
+                        <div class="step-circle">
+                            {% if step.state == 'done' %}✓{% elif step.state == 'warning' %}!{% else %}{{ step.num }}{%
+                            endif %}
+                        </div>
+                        <span class="step-label">{{ step.label }}</span>
+                    </div>
+                    {% endfor %}
+                </div>
+            </section>
+
+            <!-- Tier 2: 4 KPI Summary Cards -->
+            <section class="kpi-four-grid">
+                <div class="kpi-stat-card kpi-indigo">
+                    <span class="kpi-stat-label">Order Value</span>
+                    <div class="kpi-stat-val" id="kpiOrderValue">{{ card.order_value_formatted or '₹0' }}</div>
+                    <span class="kpi-stat-foot">Confirmed total</span>
+                </div>
+                <div class="kpi-stat-card kpi-mint">
+                    <span class="kpi-stat-label">Payment Received</span>
+                    <div class="kpi-stat-val" id="kpiPaidVal">{{ card.advance_display or '₹0' }}</div>
+                    <div><span class="kpi-pill green" id="kpiPaidBadge">{{ card.payment_status_label or 'Pending'
+                            }}</span></div>
+                </div>
+                <div class="kpi-stat-card kpi-rose">
+                    <span class="kpi-stat-label">Balance Due</span>
+                    <div class="kpi-stat-val" id="kpiDueVal">{{ card.balance_due_display or '₹0' }}</div>
+                    <div><span class="kpi-pill amber" id="kpiDueBadge">Outstanding</span></div>
+                </div>
+                <div class="kpi-stat-card kpi-sky">
+                    <span class="kpi-stat-label">Expected Delivery</span>
+                    <div class="kpi-stat-val" id="kpiDueDate" style="font-size:1.25rem;">{{
+                        card.expected_delivery_formatted or 'Not Scheduled' }}</div>
+                    <span class="kpi-stat-foot" id="kpiDueSub">Delivery date target</span>
+                </div>
+            </section>
+
+            <!-- Tier 3: Inline Section Sub-Tabs (Synced with Left Sidebar) -->
+            <div class="inline-subtabs-bar" id="inlineSubtabsBar">
+                <button type="button" class="inline-tab-btn active" data-section="overview"
+                    onclick="switchWorkplaceSection('overview')">Overview</button>
+                <button type="button" class="inline-tab-btn" data-section="details"
+                    onclick="switchWorkplaceSection('details')">Order Details</button>
+                <button type="button" class="inline-tab-btn" data-section="vendors"
+                    onclick="switchWorkplaceSection('vendors')">Vendor Orders</button>
+                <button type="button" class="inline-tab-btn" data-section="delivery"
+                    onclick="switchWorkplaceSection('delivery')">Transport &amp; Delivery</button>
+                <button type="button" class="inline-tab-btn" data-section="fitting"
+                    onclick="switchWorkplaceSection('fitting')">Unloading &amp; Fitting</button>
+                <button type="button" class="inline-tab-btn" data-section="payments"
+                    onclick="switchWorkplaceSection('payments')">Payments</button>
+                <button type="button" class="inline-tab-btn" data-section="feedback"
+                    onclick="switchWorkplaceSection('feedback')">Feedback &amp; Complaints</button>
+                <button type="button" class="inline-tab-btn" data-section="timeline"
+                    onclick="switchWorkplaceSection('timeline')">Timeline</button>
+                <button type="button" class="inline-tab-btn" data-section="closure"
+                    onclick="switchWorkplaceSection('closure')">Closure</button>
+            </div>
+
+            <!-- ── PANE 1: OVERVIEW BRIEF (Summary + Delivery/Site + Items + Progress + Open Tasks) ── -->
+            <div id="panel-overview" class="ow-tab-pane active">
+                <div class="two-col-grid">
+                    <!-- Left: Order Summary -->
+                    <div class="ow-card">
+                        <div class="ow-card-header hdr-sky">
+                            <h3>Order Summary</h3>
+                            <span class="stage-pill st-confirmed" id="ovSummaryBadge">{{ ord.status.replace('_', ' ')
+                                }}</span>
+                        </div>
+                        <div style="padding:1rem 1.2rem;" class="mini-tiles-3" id="ovSummaryTiles"></div>
+                    </div>
+
+                    <!-- Right: Delivery / Site Details -->
+                    <div class="ow-card">
+                        <div class="ow-card-header hdr-mint">
+                            <h3>Delivery / Site Details</h3>
+                            <button type="button" class="ow-btn ow-btn-outline"
+                                style="padding:0.28rem 0.75rem; font-size:0.75rem;"
+                                onclick="openWorkplaceEditModal()">Edit</button>
+                        </div>
+                        <div style="padding:1rem 1.2rem;" id="ovSiteBox"></div>
+                    </div>
+                </div>
+
+                <!-- Full-Width Order Items Table -->
+                <div class="ow-card">
+                    <div class="ow-card-header hdr-lavender">
+                        <h3>Order Items</h3>
+                        <a class="ow-btn ow-btn-outline js-sel-cockpit"
+                            style="padding:0.32rem 0.8rem; font-size:0.76rem;"
+                            href="{{ selected_payload['detail_url'] }}">+ Manage Items</a>
+                    </div>
+                    <div style="overflow-x:auto;" id="ovItemsTable"></div>
+                </div>
+
+                <!-- Bottom Row: Order Progress + Open Tasks -->
+                <div class="two-col-grid">
+                    <div class="ow-card">
+                        <div class="ow-card-header hdr-aqua">
+                            <h3>Order Progress</h3>
+                        </div>
+                        <div style="padding:1.1rem 1.3rem;" id="ovProgressBox"></div>
+                    </div>
+                    <div class="ow-card">
+                        <div class="ow-card-header hdr-rose">
+                            <h3>Open Tasks</h3>
+                            <a id="ovTasksLink" href="{{ selected_payload['tasks_url'] }}" class="ow-btn ow-btn-outline"
+                                style="padding:0.28rem 0.75rem; font-size:0.75rem;">+ Task</a>
+                        </div>
+                        <div id="ovOpenTasksBox"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ── PANE 2–9: TABBED SECTION WORKSPACES ── -->
+            <div id="panel-details" class="ow-tab-pane">
+                <div class="ow-card">
+                    <div class="ow-card-header hdr-sky">
+                        <h3>Order Details — <span class="js-sel-num"></span></h3>
+                        <a class="ow-btn ow-btn-outline js-sel-cockpit" href="#">Manage on 360° Cockpit →</a>
+                    </div>
+                    <div class="kv-list" id="secDetailsMeta"></div>
+                </div>
+                <div class="ow-card">
+                    <div class="ow-card-header hdr-lavender">
+                        <h3>Line Items &amp; Progress</h3>
+                    </div>
+                    <div style="overflow-x:auto;" id="secDetailsItems"></div>
+                </div>
+            </div>
+
+            <div id="panel-vendors" class="ow-tab-pane">
+                <div class="ow-card">
+                    <div class="ow-card-header hdr-lavender">
+                        <h3>Vendor Purchase Orders &amp; Proforma Invoices — <span class="js-sel-num"></span></h3>
+                        <a class="ow-btn ow-btn-outline js-sel-cockpit" href="#">Issue PO / Allocate →</a>
+                    </div>
+                    <div style="overflow-x:auto;" id="secVendorsTable"></div>
+                </div>
+            </div>
+
+            <div id="panel-delivery" class="ow-tab-pane">
+                <div class="ow-card">
+                    <div class="ow-card-header hdr-aqua">
+                        <h3>Inbound Consignments &amp; Customer Deliveries — <span class="js-sel-num"></span></h3>
+                        <a class="ow-btn ow-btn-outline js-sel-cockpit" href="#">Dispatch / Confirm POD →</a>
+                    </div>
+                    <div style="overflow-x:auto;" id="secDeliveryTable"></div>
+                </div>
+            </div>
+
+            <div id="panel-fitting" class="ow-tab-pane">
+                <div class="ow-card">
+                    <div class="ow-card-header hdr-mint">
+                        <h3>Site Unloading &amp; Fitting Visits — <span class="js-sel-num"></span></h3>
+                        <a class="ow-btn ow-btn-outline js-sel-cockpit" href="#">Schedule / Complete Visit →</a>
+                    </div>
+                    <div style="overflow-x:auto;" id="secFittingTable"></div>
+                </div>
+            </div>
+
+            <div id="panel-payments" class="ow-tab-pane">
+                <div class="ow-card">
+                    <div class="ow-card-header hdr-mint">
+                        <h3>Financial &amp; Margin Summary — <span class="js-sel-num"></span></h3>
+                        <a class="ow-btn ow-btn-outline js-sel-cockpit" href="#">Allocate Payments / Bills →</a>
+                    </div>
+                    <div class="kv-list" id="secPaymentsSummary"></div>
+                </div>
+                <div class="two-col-grid">
+                    <div class="ow-card">
+                        <div class="ow-card-header hdr-sky">
+                            <h3>Customer Payment Allocations</h3>
+                        </div>
+                        <div style="overflow-x:auto;" id="secCustPayments"></div>
+                    </div>
+                    <div class="ow-card">
+                        <div class="ow-card-header hdr-rose">
+                            <h3>Vendor Bills</h3>
+                        </div>
+                        <div style="overflow-x:auto;" id="secVendorBills"></div>
+                    </div>
+                </div>
+            </div>
+
+            <div id="panel-feedback" class="ow-tab-pane">
+                <div class="ow-card">
+                    <div class="ow-card-header hdr-rose">
+                        <h3>Feedback, Issues &amp; Operational Remarks — <span class="js-sel-num"></span></h3>
+                    </div>
+                    <div style="overflow-x:auto;" id="secFeedbackBody"></div>
+                </div>
+            </div>
+
+            <div id="panel-timeline" class="ow-tab-pane">
+                <div class="ow-card">
+                    <div class="ow-card-header hdr-aqua">
+                        <h3>Audit &amp; Status Timeline — <span class="js-sel-num"></span></h3>
+                    </div>
+                    <div style="overflow-x:auto;" id="secTimelineBody"></div>
+                </div>
+            </div>
+
+            <div id="panel-closure" class="ow-tab-pane">
+                <div class="ow-card">
+                    <div class="ow-card-header hdr-mint">
+                        <h3>Order Closure &amp; Handover Readiness — <span class="js-sel-num"></span></h3>
+                        <a class="ow-btn ow-btn-gold js-sel-cockpit" href="#">Transition / Close Order →</a>
+                    </div>
+                    <div class="kv-list" id="secClosureBody"></div>
+                </div>
+            </div>
+
+        </div>
+        {% else %}
+        <div class="ow-card">
+            <div class="detail-empty">Select an order from the register above to inspect its details.</div>
+        </div>
+        {% endif %}
+
+    </main>
+</div>
+
+<!-- Quick Edit Modal for Selected Order -->
+<div id="workplaceEditModal" class="ow-modal-overlay" onclick="if(event.target===this) closeWorkplaceEditModal()">
+    <div class="ow-modal-box">
+        <div
+            style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem; padding-bottom:0.75rem; border-bottom:1px solid rgba(13,27,42,0.08);">
+            <h3 style="margin:0; font-size:1.05rem; color:var(--ow-navy);" id="weTitle">Edit Order</h3>
+            <button type="button" onclick="closeWorkplaceEditModal()"
+                style="background:none; border:none; font-size:1.4rem; cursor:pointer; color:var(--ow-muted);">&times;</button>
+        </div>
+        <form id="workplaceEditForm" method="POST" action="">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="box_name" value="identity">
+            <input type="hidden" name="next" id="we_next" value="{{ url_for('orders.order_workplace') }}">
+
+            <div class="ow-fg">
+                <label for="we_order_title">Order Title</label>
+                <input type="text" name="order_title" id="we_order_title">
+            </div>
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.75rem;">
+                <div class="ow-fg">
+                    <label for="we_priority">Priority</label>
+                    <select name="priority" id="we_priority">
+                        <option value="LOW">LOW</option>
+                        <option value="MEDIUM">MEDIUM</option>
+                        <option value="HIGH">HIGH</option>
+                        <option value="URGENT">URGENT</option>
+                    </select>
+                </div>
+                <div class="ow-fg">
+                    <label for="we_due">Expected Delivery Date</label>
+                    <input type="date" name="expected_delivery_date" id="we_due">
+                </div>
+            </div>
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.75rem;">
+                <div class="ow-fg">
+                    <label for="we_pm">Assigned PM</label>
+                    <select name="assigned_to_id" id="we_pm">
+                        <option value="">— Unassigned —</option>
+                        {% for pm in project_managers %}
+                        <option value="{{ pm.id }}">{{ pm.name }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="ow-fg">
+                    <label for="we_net">Net Order Value (₹)</label>
+                    <input type="number" step="0.01" min="0" name="net_order_amount" id="we_net">
+                </div>
+            </div>
+            <div class="ow-fg">
+                <label for="we_ship">Shipping / Site Address</label>
+                <input type="text" name="shipping_address" id="we_ship">
+            </div>
+            <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:1rem;">
+                <button type="button" class="ow-btn ow-btn-outline" onclick="closeWorkplaceEditModal()">Cancel</button>
+                <button type="submit" class="ow-btn ow-btn-gold">Save Changes</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script>
+    let CURRENT_WORKPLACE_PAYLOAD = {{ selected_payload | tojson if selected_payload else 'null' }};
+
+    function escOw(val) {
+        return String(val ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#039;');
+    }
+
+    function fmtInr(num) {
+        const n = Number(num || 0);
+        return '₹' + n.toLocaleString('en-IN', { maximumFractionDigits: 2 });
+    }
+
+    function statusBadgeClass(st) {
+        st = String(st || '').toUpperCase();
+        if (st === 'CONFIRMED') return 'st-confirmed';
+        if (st.includes('PROCUREMENT') || st.includes('RECEIVED')) return 'st-proc';
+        if (st.includes('DELIVER') && st !== 'DELIVERED') return 'st-delivery';
+        if (st.includes('FITTING')) return 'st-fitting';
+        if (['DELIVERED', 'COMPLETED', 'CLOSED'].includes(st)) return 'st-completed';
+        if (st === 'ON_HOLD') return 'st-hold';
+        if (st === 'CANCELLED') return 'st-cancelled';
+        return 'st-draft';
+    }
+
+    function switchWorkplaceSection(sectionName, btnEl) {
+        document.querySelectorAll('.ow-tab-pane').forEach(p => p.classList.remove('active'));
+        const targetPanel = document.getElementById(`panel-${sectionName}`);
+        if (targetPanel) targetPanel.classList.add('active');
+
+        document.querySelectorAll('#workplaceNavList .rail-nav-btn').forEach(b => {
+            b.classList.toggle('active', b.getAttribute('data-section') === sectionName);
+        });
+        document.querySelectorAll('#inlineSubtabsBar .inline-tab-btn').forEach(b => {
+            b.classList.toggle('active', b.getAttribute('data-section') === sectionName);
+        });
+    }
+
+    function selectWorkplaceOrder(orderId) {
+        document.querySelectorAll('#registerTableBody tr').forEach(tr => {
+            const isSel = Number(tr.getAttribute('data-order-id')) === Number(orderId);
+            tr.classList.toggle('selected-row', isSel);
+            const btn = tr.querySelector('.ow-btn-select');
+            if (btn) btn.textContent = isSel ? 'Selected' : 'View';
+        });
+
+        const url = new URL(window.location.href);
+        url.searchParams.set('order_id', String(orderId));
+        window.history.replaceState({}, '', url.toString());
+
+        fetch(`/orders/api/${encodeURIComponent(orderId)}/workplace-preview`, {
+            headers: { 'Accept': 'application/json' }
+        })
+            .then(r => r.json())
+            .then(res => {
+                if (res && res.success && res.payload) {
+                    CURRENT_WORKPLACE_PAYLOAD = res.payload;
+                    renderWorkplacePayload(res.payload);
+                }
+            })
+            .catch(err => console.error('Failed to load order preview:', err));
+    }
+
+    function openWorkplaceEditModal() {
+        const p = CURRENT_WORKPLACE_PAYLOAD;
+        if (!p || !p.order) return;
+        const ord = p.order;
+        document.getElementById('weTitle').textContent = `Edit Order — ${ord.master_order_number}`;
+        document.getElementById('workplaceEditForm').action = p.update_box_url || `/orders/${ord.id}/update-box`;
+        document.getElementById('we_next').value = `/orders/workplace?order_id=${ord.id}`;
+        document.getElementById('we_order_title').value = ord.order_title || '';
+        document.getElementById('we_priority').value = String(ord.priority || 'MEDIUM').toUpperCase();
+        document.getElementById('we_due').value = ord.expected_delivery_date_iso || '';
+        document.getElementById('we_pm').value = (ord.assigned_to && ord.assigned_to.id) ? String(ord.assigned_to.id) : '';
+        document.getElementById('we_net').value = ord.net_order_amount ?? 0;
+        document.getElementById('we_ship').value = ord.shipping_address || ord.site_address || '';
+        document.getElementById('workplaceEditModal').style.display = 'flex';
+    }
+
+    function closeWorkplaceEditModal() {
+        document.getElementById('workplaceEditModal').style.display = 'none';
+    }
+
+    function renderWorkplacePayload(p) {
+        if (!p || !p.order) return;
+        const ord = p.order;
+        const card = p.card || {};
+        const fin = p.financials || {};
+        const cust = ord.customer || {};
+        const delivMeta = p.delivery_details || {};
+        const instMeta = p.installation_details || {};
+
+        // Left rail box + counters
+        const railBox = document.getElementById('railActiveOrderBox');
+        if (railBox) railBox.style.display = 'block';
+        document.getElementById('railOrderNum').textContent = ord.master_order_number || '';
+        document.getElementById('railOrderTitle').textContent = ord.order_title || '';
+        document.getElementById('railDetailLink').href = p.detail_url || `/orders/${ord.id}`;
+
+        document.getElementById('rc-items').textContent = (p.items || []).length;
+        document.getElementById('rc-pos').textContent = (p.procurements || []).length;
+        document.getElementById('rc-delv').textContent = (p.deliveries || []).length;
+        document.getElementById('rc-fit').textContent = (p.fitting_visits || []).length;
+        document.getElementById('rc-pay').textContent = (p.payments || []).length + (p.vendor_bills || []).length;
+        document.getElementById('rc-hist').textContent = (p.status_history || []).length;
+
+        document.querySelectorAll('.js-sel-num').forEach(el => el.textContent = ord.master_order_number || '');
+        document.querySelectorAll('.js-sel-cockpit').forEach(el => el.href = p.detail_url || `/orders/${ord.id}`);
+
+        // Tier 1 Header & 8-stage stepper
+        document.getElementById('bpOrderNumber').textContent = ord.master_order_number;
+        const badge = document.getElementById('bpStatusBadge');
+        badge.textContent = String(ord.status || '').replace(/_/g, ' ');
+        badge.className = `stage-pill ${statusBadgeClass(ord.status)}`;
+        document.getElementById('bpMetaLine').textContent =
+            `Project: ${ord.order_title || 'Order'} · ${p.city || '—'}`;
+        document.getElementById('bpPdfLink').href = p.pdf_url || `/orders/${ord.id}/pdf`;
+        document.getElementById('bpCockpitLink').href = p.detail_url || `/orders/${ord.id}`;
+
+        document.getElementById('bpStepperWrap').innerHTML = (p.stages || []).map(st => {
+            const sym = st.state === 'done' ? '✓' : (st.state === 'warning' ? '!' : st.num);
+            return `<div class="step-node ${escOw(st.state)}">
+            <div class="step-circle">${sym}</div>
+            <span class="step-label">${escOw(st.label)}</span>
+        </div>`;
+        }).join('');
+
+        // Tier 2: 4 KPI Cards
+        document.getElementById('kpiOrderValue').textContent = card.order_value_formatted || fmtInr(ord.net_order_amount);
+        document.getElementById('kpiPaidVal').textContent = card.advance_display || fmtInr(ord.total_customer_paid);
+        const paidBadge = document.getElementById('kpiPaidBadge');
+        const paidAmt = Number(ord.total_customer_paid || 0);
+        const dueAmt = Number(fin.customer_outstanding || 0);
+        paidBadge.textContent = card.payment_status_label || (paidAmt > 0 ? 'Received' : 'Pending');
+        paidBadge.className = `kpi-pill ${paidAmt > 0 && dueAmt <= 0.01 ? 'green' : (paidAmt > 0 ? 'green' : 'amber')}`;
+
+        document.getElementById('kpiDueVal').textContent = card.balance_due_display || fmtInr(dueAmt);
+        const dueBadge = document.getElementById('kpiDueBadge');
+        dueBadge.textContent = dueAmt <= 0.01 ? 'Settled' : (card.is_overdue ? 'Overdue' : 'Pending');
+        dueBadge.className = `kpi-pill ${dueAmt <= 0.01 ? 'green' : (card.is_overdue ? 'red' : 'amber')}`;
+
+        document.getElementById('kpiDueDate').textContent = card.expected_delivery_formatted || ord.expected_delivery_date || 'Not Scheduled';
+        document.getElementById('kpiDueSub').textContent = card.is_overdue ? 'Past expected target' : 'Delivery date target';
+
+        // Tier 4 Overview Left: Order Summary 6 tiles
+        const sumBadge = document.getElementById('ovSummaryBadge');
+        sumBadge.textContent = String(ord.status || '').replace(/_/g, ' ');
+        sumBadge.className = `stage-pill ${statusBadgeClass(ord.status)}`;
+
+        const quoteRef = (cust.quotation && cust.quotation.quotation_number)
+            ? cust.quotation.quotation_number
+            : (ord.customer_po_number || 'Direct Order');
+
+        document.getElementById('ovSummaryTiles').innerHTML = `
+        <div class="mini-tile"><span class="mini-tile-label">Customer</span><div class="mini-tile-val">${escOw(cust.name || '—')}</div></div>
+        <div class="mini-tile"><span class="mini-tile-label">Customer Company</span><div class="mini-tile-val">${escOw(cust.company || cust.name || '—')}</div></div>
+        <div class="mini-tile"><span class="mini-tile-label">Order Owner</span><div class="mini-tile-val">${escOw(card.assigned_pm || 'Unassigned')}</div></div>
+        <div class="mini-tile"><span class="mini-tile-label">Order Date</span><div class="mini-tile-val">${escOw(ord.order_date || '—')}</div></div>
+        <div class="mini-tile"><span class="mini-tile-label">Priority</span><div class="mini-tile-val"><span class="stage-pill st-proc">${escOw(ord.priority || 'MEDIUM')}</span></div></div>
+        <div class="mini-tile"><span class="mini-tile-label">Reference / PO</span><div class="mini-tile-val">${escOw(quoteRef)}</div></div>
+    `;
+
+        // Tier 4 Overview Right: Delivery / Site Details
+        const siteAddr = ord.site_address || ord.shipping_address || p.city || 'Site address not specified';
+        const siteContact = (delivMeta.delivery_contact_person || instMeta.site_contact_person || cust.name || '—')
+            + (delivMeta.delivery_contact_phone || instMeta.site_contact_phone || cust.phone ? ` · ${delivMeta.delivery_contact_phone || instMeta.site_contact_phone || cust.phone}` : '');
+        const delivType = delivMeta.delivery_type || String(ord.delivery_status || 'SCHEDULED').replace(/_/g, ' ');
+        const siteReadiness = instMeta.site_readiness_status || (ord.fitting_status === 'NOT_REQUIRED' ? 'Fitting Not Req.' : String(ord.fitting_status || '').replace(/_/g, ' '));
+
+        document.getElementById('ovSiteBox').innerHTML = `
+        <div class="site-headline-block">
+            <h4>${escOw(ord.order_title || 'Site Project')}</h4>
+            <p>${escOw(siteAddr)}</p>
+        </div>
+        <div class="mini-tiles-3">
+            <div class="mini-tile"><span class="mini-tile-label">Site Contact</span><div class="mini-tile-val">${escOw(siteContact)}</div></div>
+            <div class="mini-tile"><span class="mini-tile-label">Delivery Mode</span><div class="mini-tile-val">${escOw(delivType)}</div></div>
+            <div class="mini-tile"><span class="mini-tile-label">Site / Fitting</span><div class="mini-tile-val">${escOw(siteReadiness)}</div></div>
+        </div>
+    `;
+
+        // Tier 5 Overview: Order Items Table
+        const items = p.items || [];
+        document.getElementById('ovItemsTable').innerHTML = items.length ? `
+        <table class="detail-table">
+            <thead><tr><th>#</th><th>Product / Specification</th><th>Specs / UOM</th><th>Qty</th><th>Unit Price</th><th>Total</th></tr></thead>
+            <tbody>${items.map((it, idx) => `<tr>
+                <td style="color:var(--ow-muted); font-weight:700;">${idx + 1}</td>
+                <td><strong>${escOw(it.item_description)}</strong></td>
+                <td style="color:var(--ow-muted);">${escOw(it.specifications || 'Standard')}</td>
+                <td>${it.quantity}</td>
+                <td>${fmtInr(it.unit_price)}</td>
+                <td><strong>${fmtInr(it.total_price)}</strong></td>
+            </tr>`).join('')}</tbody>
+        </table>` : `<div class="detail-empty">No line items recorded on this order yet.</div>`;
+
+        // Tier 6 Overview: Order Progress + Open Tasks
+        const pct = Number(p.progress_pct || 0);
+        document.getElementById('ovProgressBox').innerHTML = `
+        <div style="display:flex; justify-content:space-between; align-items:center; font-size:0.84rem; font-weight:700; color:var(--ow-navy);">
+            <span>Workflow completion</span>
+            <span>${pct}%</span>
+        </div>
+        <div class="progress-track"><div class="progress-fill" style="width:${pct}%;"></div></div>
+        <p style="margin:0; font-size:0.81rem; color:var(--ow-muted);">${escOw(p.progress_summary || '')}</p>
+    `;
+
+        const tasks = p.open_tasks || [];
+        document.getElementById('ovTasksLink').href = p.tasks_url || '/tasks';
+        document.getElementById('ovOpenTasksBox').innerHTML = tasks.length ? `
+        <div class="task-list-stack">${tasks.map(t => `
+            <div class="task-row-item">
+                <div>
+                    <div class="task-row-title">${escOw(t.title)}</div>
+                    <div class="task-row-meta">Owner: ${escOw(t.owner)} &middot; Due: ${escOw(t.due)}</div>
+                </div>
+                <span class="kpi-pill amber">${escOw(t.status)}</span>
+            </div>`).join('')}
+        </div>` : `<div class="detail-empty">All operational milestones for this order are complete.</div>`;
+
+        // Section 2: Order Details
+        document.getElementById('secDetailsMeta').innerHTML = `
+        <div class="kv-item"><span class="kv-k">Order Title</span><span class="kv-v">${escOw(ord.order_title)}</span></div>
+        <div class="kv-item"><span class="kv-k">Customer / Lead</span><span class="kv-v">${escOw(cust.name)} (${escOw(cust.phone || 'No phone')})</span></div>
+        <div class="kv-item"><span class="kv-k">Order Date</span><span class="kv-v">${escOw(ord.order_date || '—')}</span></div>
+        <div class="kv-item"><span class="kv-k">Expected Delivery</span><span class="kv-v">${escOw(ord.expected_delivery_date || 'Not Scheduled')}</span></div>
+        <div class="kv-item"><span class="kv-k">Site / Shipping Address</span><span class="kv-v">${escOw(siteAddr)}</span></div>
+        <div class="kv-item"><span class="kv-k">Notes</span><span class="kv-v">${escOw(ord.notes || '—')}</span></div>
+    `;
+        document.getElementById('secDetailsItems').innerHTML = items.length ? `
+        <table class="detail-table">
+            <thead><tr><th>Item Description</th><th>Qty</th><th>Unit Rate</th><th>Tax %</th><th>Line Total</th><th>Delivered / Fitted</th></tr></thead>
+            <tbody>${items.map(it => `<tr>
+                <td><strong>${escOw(it.item_description)}</strong>${it.specifications ? `<div style="font-size:0.75rem;color:var(--ow-muted);">${escOw(it.specifications)}</div>` : ''}</td>
+                <td>${it.quantity}</td>
+                <td>${fmtInr(it.unit_price)}</td>
+                <td>${it.tax_rate}%</td>
+                <td><strong>${fmtInr(it.total_price)}</strong></td>
+                <td>${it.delivered_quantity} / ${it.installed_quantity}</td>
+            </tr>`).join('')}</tbody>
+        </table>` : `<div class="detail-empty">No line items recorded on this order.</div>`;
+
+        // Section 3: Vendor Orders
+        const pos = p.procurements || [];
+        const pis = p.vendor_proforma_invoices || [];
+        document.getElementById('secVendorsTable').innerHTML = (pos.length || pis.length) ? `
+        <table class="detail-table">
+            <thead><tr><th>PO / Reference</th><th>Vendor</th><th>Status</th><th>Date</th><th>Amount</th></tr></thead>
+            <tbody>
+                ${pos.map(po => `<tr><td><strong>${escOw(po.po_number)}</strong></td><td>${escOw(po.vendor_name)}</td><td><span class="stage-pill st-proc">${escOw(po.status)}</span></td><td>${escOw(po.po_date || '—')}</td><td><strong>${fmtInr(po.net_amount)}</strong></td></tr>`).join('')}
+                ${pis.map(pi => `<tr><td><strong>${escOw(pi.title)}</strong></td><td>${escOw(pi.vendor_name)}</td><td><span class="stage-pill st-draft">Vendor PI</span></td><td>${escOw(pi.created_at || '—')}</td><td>${escOw(pi.file_size_formatted || '—')}</td></tr>`).join('')}
+            </tbody>
+        </table>` : `<div class="detail-empty">No Purchase Orders or Vendor Proforma Invoices recorded yet.</div>`;
+
+        // Section 4: Transport & Delivery
+        const delvs = p.deliveries || [];
+        const cons = p.consignments || [];
+        document.getElementById('secDeliveryTable').innerHTML = (delvs.length || cons.length) ? `
+        <table class="detail-table">
+            <thead><tr><th>Type &amp; Number</th><th>Partner / Recipient</th><th>Status</th><th>Date</th><th>Reference</th></tr></thead>
+            <tbody>
+                ${cons.map(c => `<tr><td><strong>Consignment ${escOw(c.consignment_number)}</strong></td><td>${escOw(c.transporter_name || 'Transporter')}</td><td><span class="stage-pill st-delivery">${escOw(c.status)}</span></td><td>${escOw(c.dispatch_date || '—')}</td><td>${escOw(c.lr_number || c.vehicle_number || '—')}</td></tr>`).join('')}
+                ${delvs.map(d => `<tr><td><strong>Delivery ${escOw(d.delivery_number)}</strong></td><td>${escOw(d.recipient_name || 'Customer')}</td><td><span class="stage-pill st-completed">${escOw(d.status)}</span></td><td>${escOw(d.delivery_date || '—')}</td><td>${escOw(d.challan_number || '—')}</td></tr>`).join('')}
+            </tbody>
+        </table>` : `<div class="detail-empty">No consignments or delivery challans dispatched yet.</div>`;
+
+        // Section 5: Fitting
+        const fits = p.fitting_visits || [];
+        document.getElementById('secFittingTable').innerHTML = fits.length ? `
+        <table class="detail-table">
+            <thead><tr><th>Visit #</th><th>Technician</th><th>Scheduled Date</th><th>Status</th><th>Client Sign-off</th></tr></thead>
+            <tbody>${fits.map(f => `<tr>
+                <td><strong>${escOw(f.visit_number)}</strong></td>
+                <td>${escOw((f.technician && f.technician.name) || 'Unassigned')}</td>
+                <td>${escOw(f.scheduled_date || '—')}</td>
+                <td><span class="stage-pill st-fitting">${escOw(f.status)}</span></td>
+                <td>${f.client_signoff ? 'Signed Off' : 'Pending'}</td>
+            </tr>`).join('')}</tbody>
+        </table>` : `<div class="detail-empty">Fitting status: <strong>${escOw(String(ord.fitting_status || '').replace(/_/g, ' '))}</strong>. No site fitting visits scheduled yet.</div>`;
+
+        // Section 6: Payments
+        document.getElementById('secPaymentsSummary').innerHTML = `
+        <div class="kv-item"><span class="kv-k">Net Order Value</span><span class="kv-v">${fmtInr(fin.net_order_amount)}</span></div>
+        <div class="kv-item"><span class="kv-k">Customer Paid / Due</span><span class="kv-v">${fmtInr(fin.total_customer_paid)} / ${fmtInr(fin.customer_outstanding)}</span></div>
+        <div class="kv-item"><span class="kv-k">Vendor Billed / Paid</span><span class="kv-v">${fmtInr(fin.total_vendor_billed)} / ${fmtInr(fin.total_vendor_paid)}</span></div>
+        <div class="kv-item"><span class="kv-k">Gross Profit &amp; Margin</span><span class="kv-v">${fmtInr(fin.gross_profit)} (${fin.gross_margin_percentage || 0}%)</span></div>
+    `;
+        const pays = p.payments || [];
+        document.getElementById('secCustPayments').innerHTML = pays.length ? `
+        <table class="detail-table">
+            <thead><tr><th>Payment</th><th>Type</th><th>Amount</th><th>Date</th></tr></thead>
+            <tbody>${pays.map(pa => `<tr><td>${escOw((pa.payment && pa.payment.payment_number) || pa.payment_id)}</td><td>${escOw(pa.allocation_type)}</td><td><strong>${fmtInr(pa.amount)}</strong></td><td>${escOw(pa.allocation_date)}</td></tr>`).join('')}</tbody>
+        </table>` : `<div class="detail-empty">No customer payments allocated yet.</div>`;
+
+        const bills = p.vendor_bills || [];
+        document.getElementById('secVendorBills').innerHTML = bills.length ? `
+        <table class="detail-table">
+            <thead><tr><th>Bill #</th><th>Vendor</th><th>Total / Paid</th><th>Status</th></tr></thead>
+            <tbody>${bills.map(b => `<tr><td><strong>${escOw(b.bill_number)}</strong></td><td>${escOw(b.vendor_name)}</td><td>${fmtInr(b.total_amount)} / ${fmtInr(b.paid_amount)}</td><td>${escOw(b.status)}</td></tr>`).join('')}</tbody>
+        </table>` : `<div class="detail-empty">No vendor bills recorded yet.</div>`;
+
+        // Section 7: Feedback & Complaints
+        const issues = [];
+        if (ord.notes) issues.push({ source: 'Order Notes', detail: ord.notes, date: ord.order_date || '—' });
+        (cons || []).forEach(c => {
+            if (c.failure_reason) issues.push({ source: `Consignment ${c.consignment_number}`, detail: c.failure_reason, date: c.dispatch_date || '—' });
+        });
+        (p.status_history || []).forEach(h => {
+            if (h.remarks) issues.push({ source: `${h.status_type} (${h.to_status})`, detail: h.remarks, date: h.created_at });
+        });
+        document.getElementById('secFeedbackBody').innerHTML = issues.length ? `
+        <table class="detail-table">
+            <thead><tr><th>Source</th><th>Remarks / Feedback</th><th>Timestamp</th></tr></thead>
+            <tbody>${issues.map(i => `<tr><td><strong>${escOw(i.source)}</strong></td><td>${escOw(i.detail)}</td><td>${escOw(i.date)}</td></tr>`).join('')}</tbody>
+        </table>` : `<div class="detail-empty">No complaints or operational remarks logged for this order.</div>`;
+
+        // Section 8: Timeline
+        const hist = (p.status_history || []).slice().reverse();
+        document.getElementById('secTimelineBody').innerHTML = hist.length ? `
+        <table class="detail-table">
+            <thead><tr><th>Domain</th><th>Transition</th><th>Remarks</th><th>Actor</th><th>Timestamp</th></tr></thead>
+            <tbody>${hist.map(h => `<tr>
+                <td><strong>${escOw(h.status_type)}</strong></td>
+                <td>${escOw(h.from_status || 'INIT')} → <strong>${escOw(h.to_status)}</strong></td>
+                <td>${escOw(h.remarks || '—')}</td>
+                <td>${escOw((h.changed_by && h.changed_by.name) || 'System')}</td>
+                <td style="white-space:nowrap;">${escOw(h.created_at)}</td>
+            </tr>`).join('')}</tbody>
+        </table>` : `<div class="detail-empty">No timeline events recorded yet.</div>`;
+
+        // Section 9: Order Closure
+        const exc = p.exceptional_closure;
+        document.getElementById('secClosureBody').innerHTML = `
+        <div class="kv-item"><span class="kv-k">Current Master Status</span><span class="kv-v">${escOw(ord.status)}</span></div>
+        <div class="kv-item"><span class="kv-k">Delivery Readiness</span><span class="kv-v">${escOw(ord.delivery_status)}</span></div>
+        <div class="kv-item"><span class="kv-k">Fitting Readiness</span><span class="kv-v">${escOw(ord.fitting_status)}</span></div>
+        <div class="kv-item"><span class="kv-k">Customer / Vendor Settlement</span><span class="kv-v">${escOw(ord.customer_payment_status)} / ${escOw(ord.vendor_payment_status)}</span></div>
+        ${exc ? `<div class="kv-item"><span class="kv-k">Exceptional Closure (${escOw(exc.closure_type)})</span><span class="kv-v">${escOw(exc.closure_reason)} (Approved by ${escOw(exc.approved_by)})</span></div>` : ''}
+    `;
+    }
+
+    if (CURRENT_WORKPLACE_PAYLOAD) {
+        renderWorkplacePayload(CURRENT_WORKPLACE_PAYLOAD);
+    }
+</script>
+{% endblock %}

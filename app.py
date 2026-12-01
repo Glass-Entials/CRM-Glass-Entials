@@ -689,7 +689,13 @@ def home_page():
 
 
     # --- Vendor Metrics ---
-    from model import Vendor, VendorStatus
+    from model import (
+        Vendor, VendorStatus, OrderMaster, MasterOrderStatus,
+        Quotation, Invoice, InvoiceStatus, Employee,
+        LeadFollowUp, CallLog, CallFollowUpStatus
+    )
+    from datetime import datetime as dt_cls
+
     vendor_filter = request.args.get("vendor_status", "Total")
     vendor_query = Vendor.query.filter_by(organization_id=org_id, is_deleted=False)
 
@@ -700,8 +706,208 @@ def home_page():
 
     total_vendors = vendor_query.count()
 
+    # --- OMS Orders Summary & Recent Orders ---
+    orders_all = (
+        OrderMaster.query.filter_by(organization_id=org_id, is_deleted=False)
+        .order_by(OrderMaster.created_at.desc())
+        .all()
+    )
+    total_orders_count = len(orders_all)
+    closed_order_statuses = {
+        MasterOrderStatus.COMPLETED.value,
+        MasterOrderStatus.CANCELLED.value,
+        MasterOrderStatus.CLOSED.value,
+    }
+    active_orders_count = sum(1 for o in orders_all if o.status not in closed_order_statuses)
+    orders_total_value = sum(float(o.net_order_amount or 0) for o in orders_all if o.status != MasterOrderStatus.CANCELLED.value)
+    orders_collected_value = sum(float(o.total_customer_paid or 0) for o in orders_all if o.status != MasterOrderStatus.CANCELLED.value)
+    orders_balance_due = max(0.0, orders_total_value - orders_collected_value)
+    orders_collection_pct = round((orders_collected_value / orders_total_value) * 100, 1) if orders_total_value > 0 else 0.0
+    recent_orders = orders_all[:6]
+
+    stage_buckets = {
+        "Confirmed / Draft": 0,
+        "Procurement": 0,
+        "Delivery": 0,
+        "Fitting": 0,
+        "Completed / Closed": 0,
+        "On Hold": 0,
+    }
+    for o in orders_all:
+        st = (o.status or "").upper()
+        if st in (MasterOrderStatus.DRAFT.value, MasterOrderStatus.CONFIRMED.value):
+            stage_buckets["Confirmed / Draft"] += 1
+        elif st in (MasterOrderStatus.IN_PROCUREMENT.value, MasterOrderStatus.PARTIALLY_RECEIVED.value, MasterOrderStatus.RECEIVED.value):
+            stage_buckets["Procurement"] += 1
+        elif st in (MasterOrderStatus.IN_DELIVERY.value, MasterOrderStatus.PARTIALLY_DELIVERED.value, MasterOrderStatus.DELIVERED.value):
+            stage_buckets["Delivery"] += 1
+        elif st == MasterOrderStatus.IN_FITTING.value:
+            stage_buckets["Fitting"] += 1
+        elif st in (MasterOrderStatus.COMPLETED.value, MasterOrderStatus.CLOSED.value):
+            stage_buckets["Completed / Closed"] += 1
+        elif st == MasterOrderStatus.ON_HOLD.value:
+            stage_buckets["On Hold"] += 1
+    order_stage_summary = [
+        {"label": k, "count": v, "pct": round((v / total_orders_count) * 100, 1) if total_orders_count else 0}
+        for k, v in stage_buckets.items()
+    ]
+
+    # --- Lead Conversion Funnel ---
+    all_org_leads_statuses = (
+        db.session.query(Lead.status)
+        .filter(Lead.organization_id == org_id, Lead.is_deleted == False)
+        .all()
+    )
+    total_leads_all = len(all_org_leads_statuses)
+    lead_counts_map = {st.value: 0 for st in LeadStatus}
+    for (st_val,) in all_org_leads_statuses:
+        key = st_val.value if st_val else None
+        if key in lead_counts_map:
+            lead_counts_map[key] += 1
+    lead_pipeline = [
+        {
+            "label": st.value,
+            "count": lead_counts_map[st.value],
+            "pct": round((lead_counts_map[st.value] / total_leads_all) * 100, 1) if total_leads_all else 0,
+        }
+        for st in [LeadStatus.NEW, LeadStatus.PROSPECT, LeadStatus.ACTIVE, LeadStatus.CLOSED, LeadStatus.INACTIVE]
+    ]
+
+    # --- Quotations & Invoices Summary ---
+    quotations_q = Quotation.query.filter_by(organization_id=org_id, is_deleted=False)
+    total_quotations_count = quotations_q.count()
+    quotations_value = (
+        db.session.query(db.func.sum(Quotation.total_amount))
+        .filter(Quotation.organization_id == org_id, Quotation.is_deleted == False)
+        .scalar() or 0.0
+    )
+    recent_quotations = quotations_q.order_by(Quotation.created_at.desc()).limit(6).all()
+
+    invoices_rows = (
+        db.session.query(Invoice.status, Invoice.total_amount)
+        .filter(Invoice.organization_id == org_id)
+        .all()
+    )
+    invoice_paid = sum(float(amt or 0) for st, amt in invoices_rows if st == InvoiceStatus.PAID)
+    invoice_unpaid = sum(
+        float(amt or 0)
+        for st, amt in invoices_rows
+        if st in (InvoiceStatus.UNPAID, InvoiceStatus.PARTIALLY_PAID, InvoiceStatus.OVERDUE)
+    )
+    invoice_summary = {
+        "count": len(invoices_rows),
+        "paid_amount": invoice_paid,
+        "unpaid_amount": invoice_unpaid,
+        "total_amount": invoice_paid + invoice_unpaid,
+    }
+
+    # --- Payments Receivables Summary ---
+    due_amt = float(
+        db.session.query(db.func.sum(Payment.amount))
+        .filter(Payment.organization_id == org_id, Payment.is_deleted == False, Payment.status == PaymentStatus.PENDING)
+        .scalar() or 0
+    )
+    rec_amt = float(
+        db.session.query(db.func.sum(Payment.amount))
+        .filter(Payment.organization_id == org_id, Payment.is_deleted == False, Payment.status == PaymentStatus.RECEIVED)
+        .scalar() or 0
+    )
+    due_pay_count = Payment.query.filter_by(
+        organization_id=org_id, is_deleted=False, status=PaymentStatus.PENDING
+    ).count()
+    tot_pay_pool = due_amt + rec_amt
+    payment_summary = {
+        "due_amount": due_amt,
+        "received_amount": rec_amt,
+        "total_amount": tot_pay_pool,
+        "collection_pct": round((rec_amt / tot_pay_pool) * 100, 1) if tot_pay_pool > 0 else 0.0,
+        "due_count": due_pay_count,
+    }
+    due_payments_list = (
+        Payment.query.filter_by(organization_id=org_id, is_deleted=False, status=PaymentStatus.PENDING)
+        .order_by(Payment.due_date.asc())
+        .limit(6)
+        .all()
+    )
+
+    # --- Priority Action Queues (Urgent Tasks & Follow-Ups) ---
+    urgent_tasks = (
+        Task.query.filter(
+            Task.organization_id == org_id,
+            db.or_(Task.is_deleted == False, Task.is_deleted.is_(None)),
+            Task.status.notin_([TaskStatus.COMPLETED, TaskStatus.CANCELLED]),
+        )
+        .order_by(db.case((Task.due_date.is_(None), 1), else_=0), Task.due_date.asc(), Task.created_at.desc())
+        .limit(6)
+        .all()
+    )
+    my_tasks_list = (
+        Task.query.filter(
+            Task.organization_id == org_id,
+            db.or_(Task.is_deleted == False, Task.is_deleted.is_(None)),
+            Task.assigned_to == emp_id,
+            Task.status.notin_([TaskStatus.COMPLETED, TaskStatus.CANCELLED]),
+        )
+        .order_by(db.case((Task.due_date.is_(None), 1), else_=0), Task.due_date.asc(), Task.created_at.desc())
+        .limit(6)
+        .all()
+        if emp_id
+        else []
+    )
+
+    upcoming_followups = (
+        LeadFollowUp.query.join(Lead)
+        .filter(
+            LeadFollowUp.organization_id == org_id,
+            LeadFollowUp.is_done == False,
+            Lead.is_deleted == False,
+        )
+        .order_by(LeadFollowUp.follow_up_date.asc())
+        .limit(6)
+        .all()
+    )
+    my_followups_list = (
+        LeadFollowUp.query.join(Lead)
+        .filter(
+            LeadFollowUp.organization_id == org_id,
+            LeadFollowUp.is_done == False,
+            Lead.is_deleted == False,
+            Lead.assigned_to == emp_id,
+        )
+        .order_by(LeadFollowUp.follow_up_date.asc())
+        .limit(6)
+        .all()
+        if emp_id
+        else []
+    )
+
+    # --- Team & Call Pulse ---
+    active_employees_count = Employee.query.filter_by(
+        organization_id=org_id, is_deleted=False
+    ).count()
+    todays_calls_count = CallLog.query.filter(
+        CallLog.organization_id == org_id,
+        db.func.date(CallLog.started_at) == today,
+    ).count()
+    pending_call_followups = CallLog.query.filter_by(
+        organization_id=org_id,
+        follow_up_status=CallFollowUpStatus.PENDING,
+    ).count()
+
+    staff_hours_map = {}
+    for wl in DailyTask.query.filter_by(organization_id=org_id, date=today).all():
+        if wl.employee:
+            eid = wl.employee.id
+            if eid not in staff_hours_map:
+                staff_hours_map[eid] = {"employee": wl.employee, "hours": 0.0, "logs": 0}
+            staff_hours_map[eid]["hours"] += float(wl.hours_spent or 0)
+            staff_hours_map[eid]["logs"] += 1
+    staff_today_hours = sorted(staff_hours_map.values(), key=lambda x: x["hours"], reverse=True)[:5]
+
     return render_template(
         "home/home.html",
+        today=today,
+        now_utc=dt_cls.utcnow(),
         total_customers=total_customers,
         total_leads=total_leads,
         active_projects_count=active_projects_count,
@@ -724,6 +930,30 @@ def home_page():
         total_payments=total_payments,
         total_vendors=total_vendors,
         vendor_filter=vendor_filter,
+        total_orders_count=total_orders_count,
+        active_orders_count=active_orders_count,
+        orders_total_value=orders_total_value,
+        orders_collected_value=orders_collected_value,
+        orders_balance_due=orders_balance_due,
+        orders_collection_pct=orders_collection_pct,
+        recent_orders=recent_orders,
+        order_stage_summary=order_stage_summary,
+        lead_pipeline=lead_pipeline,
+        total_leads_all=total_leads_all,
+        total_quotations_count=total_quotations_count,
+        quotations_value=quotations_value,
+        recent_quotations=recent_quotations,
+        invoice_summary=invoice_summary,
+        payment_summary=payment_summary,
+        due_payments_list=due_payments_list,
+        urgent_tasks=urgent_tasks,
+        my_tasks_list=my_tasks_list,
+        upcoming_followups=upcoming_followups,
+        my_followups_list=my_followups_list,
+        active_employees_count=active_employees_count,
+        todays_calls_count=todays_calls_count,
+        pending_call_followups=pending_call_followups,
+        staff_today_hours=staff_today_hours,
     )
 
 

@@ -37,6 +37,7 @@
             <a href="#" {% if request.blueprint=='orders' or request.blueprint=='projects' %}class="active" {% endif %}>Orders ▾</a>
             <div class="dropdown-content">
                 <a href="{{ url_for('orders.list_orders') }}">Order Dashboard</a>
+                <a href="{{ url_for('orders.order_workplace') }}">Order Workplace</a>
                 <a href="{{ url_for('projects.projects_list') }}">Projects</a>
             </div>
         </div>

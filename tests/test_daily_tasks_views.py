@@ -60,7 +60,7 @@ class DailyTasksViewsTests(unittest.TestCase):
         # Dummy routes referenced by navbar.html & daily_tasks.html
         for ep in [
             "home_page", "customers.customers_list", "org_customers.org_customers_list",
-            "leads.leads_list", "leads.all_follow_ups", "orders.list_orders",
+            "leads.leads_list", "leads.all_follow_ups", "orders.list_orders", "orders.order_workplace",
             "projects.projects_list", "quotations.quotation_list", "accounts.invoice_list",
             "payments.due_payments", "payments.received_payments", "expenses.expenses_list",
             "gst_reports.gst_report_page", "products.products_list",

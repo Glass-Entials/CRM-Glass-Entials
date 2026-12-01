@@ -37,6 +37,8 @@ from model import (
     CustomerStatus,
     Product,
     Project,
+    Task,
+    TaskStatus,
     Employee,
     Payment,
     Invoice,
@@ -277,6 +279,321 @@ def list_orders():
         valid_transitions_by_status=valid_transitions_by_status,
         status_labels_map=status_labels_map,
     )
+
+
+def _compute_workplace_stages(cockpit: dict) -> list:
+    """Compute 8-stage operational progress indicators from real OMS cockpit data."""
+    order = cockpit.get("order", {})
+    status = order.get("status") or MasterOrderStatus.DRAFT.value
+    proc_status = order.get("procurement_status") or OrderProcurementStatus.DRAFT.value
+    deliv_status = order.get("delivery_status") or OrderDeliveryStatus.SCHEDULED.value
+    fit_status = order.get("fitting_status") or OrderFittingStatus.NOT_REQUIRED.value
+    items = cockpit.get("items") or []
+    procurements = cockpit.get("procurements") or []
+    consignments = cockpit.get("consignments") or []
+
+    post_confirm = {
+        MasterOrderStatus.IN_PROCUREMENT.value,
+        MasterOrderStatus.PARTIALLY_RECEIVED.value,
+        MasterOrderStatus.RECEIVED.value,
+        MasterOrderStatus.IN_DELIVERY.value,
+        MasterOrderStatus.PARTIALLY_DELIVERED.value,
+        MasterOrderStatus.DELIVERED.value,
+        MasterOrderStatus.IN_FITTING.value,
+        MasterOrderStatus.COMPLETED.value,
+        MasterOrderStatus.CLOSED.value,
+    }
+    post_proc = {
+        MasterOrderStatus.RECEIVED.value,
+        MasterOrderStatus.IN_DELIVERY.value,
+        MasterOrderStatus.PARTIALLY_DELIVERED.value,
+        MasterOrderStatus.DELIVERED.value,
+        MasterOrderStatus.IN_FITTING.value,
+        MasterOrderStatus.COMPLETED.value,
+        MasterOrderStatus.CLOSED.value,
+    }
+    post_deliv = {
+        MasterOrderStatus.DELIVERED.value,
+        MasterOrderStatus.IN_FITTING.value,
+        MasterOrderStatus.COMPLETED.value,
+        MasterOrderStatus.CLOSED.value,
+    }
+
+    s1_state = "warning" if status == MasterOrderStatus.CANCELLED.value else (
+        "done" if status != MasterOrderStatus.DRAFT.value else "active"
+    )
+    has_alloc = any((it.get("allocated_quantity") or 0) > 0 or bool(it.get("allocations")) for it in items)
+    s2_state = "done" if (has_alloc or bool(procurements) or status in post_confirm) else (
+        "active" if status == MasterOrderStatus.CONFIRMED.value else "pending"
+    )
+    s3_state = "done" if (
+        proc_status in (
+            OrderProcurementStatus.PO_ISSUED.value,
+            OrderProcurementStatus.ACKNOWLEDGED.value,
+            OrderProcurementStatus.IN_TRANSIT.value,
+            OrderProcurementStatus.PARTIALLY_RECEIVED.value,
+            OrderProcurementStatus.RECEIVED.value,
+        ) or bool(procurements) or status in post_proc
+    ) else ("active" if s2_state == "done" else "pending")
+
+    has_qc_issue = any(str(c.get("status") or "").upper() == "DAMAGED" for c in consignments)
+    if has_qc_issue:
+        s4_state = "warning"
+    elif proc_status == OrderProcurementStatus.RECEIVED.value or status in post_proc:
+        s4_state = "done"
+    elif proc_status == OrderProcurementStatus.PARTIALLY_RECEIVED.value or bool(consignments):
+        s4_state = "active"
+    else:
+        s4_state = "pending"
+
+    s5_state = "done" if (
+        deliv_status in (OrderDeliveryStatus.DELIVERED.value, OrderDeliveryStatus.PARTIALLY_DELIVERED.value)
+        or status in {MasterOrderStatus.PARTIALLY_DELIVERED.value} | post_deliv
+    ) else ("active" if (deliv_status == OrderDeliveryStatus.OUT_FOR_DELIVERY.value or status == MasterOrderStatus.IN_DELIVERY.value) else "pending")
+
+    s6_state = "done" if (deliv_status == OrderDeliveryStatus.DELIVERED.value or status in post_deliv) else (
+        "active" if (deliv_status == OrderDeliveryStatus.PARTIALLY_DELIVERED.value or status == MasterOrderStatus.PARTIALLY_DELIVERED.value) else "pending"
+    )
+
+    if fit_status == OrderFittingStatus.FAILED.value:
+        s7_state = "warning"
+    elif fit_status == OrderFittingStatus.COMPLETED.value or status in (MasterOrderStatus.COMPLETED.value, MasterOrderStatus.CLOSED.value) or (
+        fit_status == OrderFittingStatus.NOT_REQUIRED.value and s6_state == "done"
+    ):
+        s7_state = "done"
+    elif fit_status in (OrderFittingStatus.SCHEDULED.value, OrderFittingStatus.IN_PROGRESS.value, OrderFittingStatus.PARTIALLY_FITTED.value) or status == MasterOrderStatus.IN_FITTING.value:
+        s7_state = "active"
+    else:
+        s7_state = "pending"
+
+    if status in (MasterOrderStatus.COMPLETED.value, MasterOrderStatus.CLOSED.value):
+        s8_state = "done"
+    elif status in (MasterOrderStatus.CANCELLED.value, MasterOrderStatus.ON_HOLD.value):
+        s8_state = "warning"
+    elif s7_state == "done":
+        s8_state = "active"
+    else:
+        s8_state = "pending"
+
+    return [
+        {"num": 1, "label": "Confirmed", "state": s1_state},
+        {"num": 2, "label": "Allocated", "state": s2_state},
+        {"num": 3, "label": "Vendor PO", "state": s3_state},
+        {"num": 4, "label": "QC Cleared", "state": s4_state},
+        {"num": 5, "label": "Dispatch", "state": s5_state},
+        {"num": 6, "label": "Delivered", "state": s6_state},
+        {"num": 7, "label": "Fitting (N/A)" if fit_status == OrderFittingStatus.NOT_REQUIRED.value else "Fitting", "state": s7_state},
+        {"num": 8, "label": "Closure", "state": s8_state},
+    ]
+
+
+def _build_workplace_order_payload(org_id: int, order_id: int) -> dict:
+    """Assemble selected order brief + section details for Order Workplace."""
+    cockpit = OrderMasterService.get_order_cockpit_details(org_id, order_id)
+    order_obj = OrderMaster.query.filter_by(id=order_id, organization_id=org_id, is_deleted=False).first()
+    card = OrderMasterService.build_tracking_card_data(order_obj) if order_obj else {}
+
+    # Normalize allocation supply dates for clean JSON serialization
+    for it in cockpit.get("items", []):
+        for alloc in it.get("allocations", []):
+            sup_dt = alloc.get("expected_supply_date")
+            if sup_dt is not None and not isinstance(sup_dt, str):
+                alloc["expected_supply_date"] = sup_dt.strftime("%d %b %Y")
+
+    cust_obj = order_obj.customer if order_obj else None
+    lead_obj = order_obj.lead if order_obj else None
+    city = (
+        (cust_obj.city if cust_obj and getattr(cust_obj, "city", None) else None)
+        or (lead_obj.city if lead_obj and getattr(lead_obj, "city", None) else None)
+        or (order_obj.site_address if order_obj and order_obj.site_address else None)
+        or "Site Location"
+    )
+
+    stages = _compute_workplace_stages(cockpit)
+    order_dict = cockpit.get("order", {})
+    status_val = order_dict.get("status") or MasterOrderStatus.DRAFT.value
+
+    if status_val in (MasterOrderStatus.COMPLETED.value, MasterOrderStatus.CLOSED.value):
+        progress_pct = 100
+    else:
+        done_cnt = sum(1 for s in stages if s["state"] == "done")
+        active_cnt = sum(1 for s in stages if s["state"] == "active")
+        progress_pct = min(99, round(((done_cnt + 0.5 * active_cnt) / 8.0) * 100))
+
+    from services.oms.status_engine import STATUS_METADATA
+    status_meta = STATUS_METADATA.get(status_val, {})
+    progress_summary = status_meta.get("description") or f"Order is currently in {status_val.replace('_', ' ')} stage."
+
+    # Linked CRM Tasks (from Project or Lead) + live OMS operational checkpoints
+    open_tasks = []
+    if order_obj and (order_obj.project_id or order_obj.lead_id):
+        task_q = Task.query.filter_by(organization_id=org_id, is_deleted=False).filter(
+            Task.status != TaskStatus.COMPLETED
+        )
+        if order_obj.project_id and order_obj.lead_id:
+            task_q = task_q.filter(or_(Task.project_id == order_obj.project_id, Task.lead_id == order_obj.lead_id))
+        elif order_obj.project_id:
+            task_q = task_q.filter(Task.project_id == order_obj.project_id)
+        else:
+            task_q = task_q.filter(Task.lead_id == order_obj.lead_id)
+
+        for t in task_q.order_by(Task.due_date.asc().nullslast(), Task.id.desc()).limit(6).all():
+            t_status = t.status.value if hasattr(t.status, "value") else str(t.status or "Pending")
+            open_tasks.append({
+                "title": t.title,
+                "owner": t.assignee.name if t.assignee else (card.get("assigned_pm") or "Unassigned"),
+                "due": t.due_date.strftime("%d %b %Y") if t.due_date else "No due date",
+                "status": t_status,
+                "is_crm_task": True,
+            })
+
+    if not open_tasks and status_val not in (
+        MasterOrderStatus.COMPLETED.value,
+        MasterOrderStatus.CLOSED.value,
+        MasterOrderStatus.CANCELLED.value,
+    ):
+        pm_name = card.get("assigned_pm") or "Operations"
+        due_str = order_dict.get("expected_delivery_date") or "TBD"
+        if order_dict.get("procurement_status") not in (OrderProcurementStatus.RECEIVED.value,):
+            open_tasks.append({
+                "title": "Complete vendor procurement & arrival QC",
+                "owner": pm_name,
+                "due": due_str,
+                "status": (order_dict.get("procurement_status") or "PENDING").replace("_", " ").title(),
+                "is_crm_task": False,
+            })
+        if order_dict.get("delivery_status") != OrderDeliveryStatus.DELIVERED.value:
+            open_tasks.append({
+                "title": "Confirm dispatch & customer delivery challan",
+                "owner": pm_name,
+                "due": due_str,
+                "status": (order_dict.get("delivery_status") or "SCHEDULED").replace("_", " ").title(),
+                "is_crm_task": False,
+            })
+        if order_dict.get("fitting_status") not in (
+            OrderFittingStatus.NOT_REQUIRED.value,
+            OrderFittingStatus.COMPLETED.value,
+        ):
+            open_tasks.append({
+                "title": "Schedule & complete site unloading / fitting visit",
+                "owner": pm_name,
+                "due": order_dict.get("expected_fitting_date") or due_str,
+                "status": (order_dict.get("fitting_status") or "PENDING").replace("_", " ").title(),
+                "is_crm_task": False,
+            })
+        if (cockpit.get("financials", {}).get("customer_outstanding") or 0) > 0:
+            open_tasks.append({
+                "title": "Collect remaining customer payment balance",
+                "owner": pm_name,
+                "due": due_str,
+                "status": "Pending",
+                "is_crm_task": False,
+            })
+
+    try:
+        tasks_url = url_for("tasks.tasks_list")
+    except Exception:
+        tasks_url = "/tasks"
+
+    cockpit["card"] = card
+    cockpit["city"] = city
+    cockpit["stages"] = stages
+    cockpit["progress_pct"] = progress_pct
+    cockpit["progress_summary"] = progress_summary
+    cockpit["open_tasks"] = open_tasks[:6]
+    cockpit["tasks_url"] = tasks_url
+    cockpit["detail_url"] = url_for("orders.detail_order", order_id=order_id)
+    cockpit["pdf_url"] = url_for("orders.export_order_pdf", order_id=order_id)
+    cockpit["update_box_url"] = url_for("orders.update_order_box", order_id=order_id)
+    return cockpit
+
+
+@orders_bp.route("/workplace", methods=["GET"])
+@login_required
+@require_roles("admin", "manager", "employee")
+def order_workplace():
+    """Order Workplace: unified top register & bottom live order preview with left navigation rail."""
+    org_id = _get_org_id()
+    scope = request.args.get("scope", "all").strip()
+    status_filter = request.args.get("status", "").strip()
+    search_query = request.args.get("q", "").strip()
+    selected_order_id = request.args.get("order_id", type=int)
+
+    res = OrderMasterService.list_orders(
+        org_id=org_id,
+        scope=scope or "all",
+        status=status_filter or None,
+        search_query=search_query or None,
+        sort_by="newest",
+        page=1,
+        per_page=100,
+    )
+
+    register_rows = []
+    for ord_obj in res.items:
+        card = OrderMasterService.build_tracking_card_data(ord_obj)
+        cust_city = ord_obj.customer.city if ord_obj.customer and getattr(ord_obj.customer, "city", None) else None
+        lead_city = ord_obj.lead.city if ord_obj.lead and getattr(ord_obj.lead, "city", None) else None
+        city = cust_city or lead_city or ord_obj.site_address or "—"
+        register_rows.append({
+            "id": ord_obj.id,
+            "master_order_number": ord_obj.master_order_number,
+            "customer_name": card.get("customer_name") or "—",
+            "project_title": card.get("project_title") or ord_obj.order_title or "Order",
+            "city": city,
+            "order_value_formatted": card.get("order_value_formatted") or "₹0",
+            "status": ord_obj.status,
+            "status_label": ord_obj.status.replace("_", " ").title(),
+            "expected_delivery_formatted": card.get("expected_delivery_formatted") or "Not Scheduled",
+            "is_overdue": bool(card.get("is_overdue")),
+        })
+
+    selected_payload = None
+    if selected_order_id:
+        try:
+            selected_payload = _build_workplace_order_payload(org_id, selected_order_id)
+        except OMSError:
+            selected_order_id = None
+
+    if selected_payload is None and register_rows:
+        selected_order_id = register_rows[0]["id"]
+        try:
+            selected_payload = _build_workplace_order_payload(org_id, selected_order_id)
+        except OMSError:
+            selected_payload = None
+
+    project_managers = (
+        Employee.query.filter_by(organization_id=org_id)
+        .filter(Employee.is_deleted.isnot(True))
+        .order_by(Employee.name.asc())
+        .all()
+    )
+
+    return render_template(
+        "orders/workplace.html",
+        register_rows=register_rows,
+        total_orders=res.total,
+        selected_order_id=selected_order_id,
+        selected_payload=selected_payload,
+        scope=scope,
+        status_filter=status_filter,
+        search_query=search_query,
+        master_statuses=[s.value for s in MasterOrderStatus],
+        project_managers=project_managers,
+    )
+
+
+@orders_bp.route("/api/<int:order_id>/workplace-preview", methods=["GET"])
+@login_required
+@require_roles("admin", "manager", "employee")
+def api_workplace_order_preview(order_id: int):
+    """Fetch tenant-isolated live brief and section data for Order Workplace preview."""
+    org_id = _get_org_id()
+    try:
+        payload = _build_workplace_order_payload(org_id, order_id)
+        return jsonify({"success": True, "payload": payload})
+    except OMSError as e:
+        return jsonify({"success": False, "error": str(e)}), 404
 
 
 @orders_bp.route("/api/leads/<int:lead_id>/confirm-to-order", methods=["POST"])

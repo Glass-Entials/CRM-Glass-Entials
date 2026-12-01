@@ -698,6 +698,67 @@ class OMSOrderTrackingDashboardTests(unittest.TestCase):
         with self.assertRaises(OMSValidationError):
             OrderMasterService.get_order_cockpit_details(org_id=1, order_id=order.id)
 
+    def test_25_order_workplace_nav_and_blank_page(self):
+        """25. Orders dropdown includes Order Workplace link and /orders/workplace shows register & bottom preview."""
+        self._login(1)
+        ord1 = OrderMasterService.create_order(
+            org_id=1,
+            customer_id=1,
+            order_title="Workplace Overview Order One",
+            items_data=[{
+                "item_description": "Tempered Glass 12mm",
+                "quantity": Decimal("10"),
+                "unit_price": Decimal("1000"),
+                "tax_rate": Decimal("18"),
+            }],
+            action_type="confirm_order",
+            actor_id=1,
+        )
+        ord2 = OrderMasterService.create_order(
+            org_id=1,
+            customer_id=1,
+            order_title="Workplace Overview Order Two",
+            items_data=[],
+            action_type="save_draft",
+            actor_id=1,
+        )
+
+        resp_list = self.client.get("/orders/")
+        self.assertEqual(resp_list.status_code, 200)
+        html_list = resp_list.get_data(as_text=True)
+        self.assertIn('/orders/workplace', html_list)
+        self.assertIn('Order Workplace', html_list)
+
+        resp_wp = self.client.get(f"/orders/workplace?order_id={ord1.id}")
+        self.assertEqual(resp_wp.status_code, 200)
+        html_wp = resp_wp.get_data(as_text=True)
+        self.assertIn('Order Workplace | GlassEntials CRM', html_wp)
+        self.assertIn('Master Order Register', html_wp)
+        self.assertIn(ord1.master_order_number, html_wp)
+        self.assertIn(ord2.master_order_number, html_wp)
+        self.assertIn('Workplace Overview Order One', html_wp)
+        self.assertIn('workplaceNavList', html_wp)
+        self.assertIn('Order Summary', html_wp)
+        self.assertIn('Delivery / Site Details', html_wp)
+        self.assertIn('Order Items', html_wp)
+        self.assertIn('Order Progress', html_wp)
+        self.assertIn('Open Tasks', html_wp)
+
+        # Preview API returns selected order details & 8-stage stepper and isolates tenants
+        resp_prev = self.client.get(f"/orders/api/{ord2.id}/workplace-preview")
+        self.assertEqual(resp_prev.status_code, 200)
+        pdata = resp_prev.get_json()
+        self.assertTrue(pdata["success"])
+        self.assertEqual(pdata["payload"]["order"]["id"], ord2.id)
+        self.assertEqual(len(pdata["payload"]["stages"]), 8)
+        self.assertIn("progress_pct", pdata["payload"])
+        self.assertIn("open_tasks", pdata["payload"])
+
+        # Cross-tenant isolation check
+        self._login(2)
+        resp_iso = self.client.get(f"/orders/api/{ord1.id}/workplace-preview")
+        self.assertEqual(resp_iso.status_code, 404)
+
 
 if __name__ == "__main__":
     unittest.main()
