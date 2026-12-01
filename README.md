@@ -26,21 +26,21 @@
 
 <div align="center">
 
-| 🏛️ Core Platform Architecture | 🔄 System Workflows & Sequences | 🛡️ Security, Data & Specs |
+| 🏛️ Core Platform Architecture | 🔄 System Workflows & Sequences | 🛡️ Security, OMS & Specs |
 | :--- | :--- | :--- |
-| • [**Executive Topology Matrix**](#️-executive-architecture--system-topology)<br>• [**Zero-Trust Security & RBAC**](#️-zero-trust-security-compliance--data-isolation)<br>• [**Entity-Relationship (ERD)**](#-enterprise-data-model--entity-relationship-erd)<br>• [**High-Throughput Tech Stack**](#️-high-throughput-technology-stack-specs)<br>• [**Codebase Topology Map**](#-codebase-organization--topology)<br>• [**Platform Roadmap**](#️-future-architectural-roadmap) | • [**1. Multi-Tenant SaaS Lifecycle**](#1-multi-tenant-saas-lifecycle--billing-engine)<br>• [**2. Sales & Glass Fabrication Pipeline**](#2-end-to-end-sales-fabrication--project-lifecycle)<br>• [**3. Private AI RAG Copilot Workflow**](#3-privacy-first-ai-copilot-rag--vector-engine)<br>• [**4. Android Telephony Hardware Sync**](#4-android-hardware-telephony-sync--call-disposition)<br>• [**5. Financial Invoicing & Indian GST**](#5-financial-ledger-invoicing--indian-gst-engine)<br>• [**6. Real-Time WebSockets Engine**](#6-real-time-collaboration--websockets-topology) | • [**Confidentiality & Governance**](#-governance-copyright--trademarks)<br>• [**OWASP Security Guard**](#️-zero-trust-security-compliance--data-isolation)<br>• [**Database Architecture**](#-enterprise-data-model--entity-relationship-erd)<br>• [**Telephony Protocol Specs**](#module-12--android-mobile-telephony-sync-gateway)<br>• [**PhonePe AutoPay SaaS Billing**](#module-2--multi-tenant-saas-subscriptions--quota-management)<br>• [**Universal Trash Station**](#module-15--enterprise-trash-station--universal-audit-logs) |
+| • [**Executive Topology Matrix**](#️-executive-architecture--system-topology)<br>• [**Zero-Trust Security & RBAC**](#️-zero-trust-security-compliance--data-isolation)<br>• [**Entity-Relationship (ERD)**](#-enterprise-data-model--entity-relationship-erd)<br>• [**High-Throughput Tech Stack**](#️-high-throughput-technology-stack-specs)<br>• [**Codebase Topology Map**](#-codebase-organization--topology)<br>• [**Platform Roadmap**](#️-future-architectural-roadmap) | • [**1. Multi-Tenant SaaS Lifecycle**](#1-multi-tenant-saas-lifecycle--billing-engine)<br>• [**2. Sales & Glass Fabrication Pipeline**](#2-end-to-end-sales-fabrication--project-lifecycle)<br>• [**3. Private AI RAG Copilot Workflow**](#3-privacy-first-ai-copilot-rag--vector-engine)<br>• [**4. Android Telephony Hardware Sync**](#4-android-hardware-telephony-sync--call-disposition)<br>• [**5. Financial Invoicing & Indian GST**](#5-financial-ledger-invoicing--indian-gst-engine)<br>• [**6. Real-Time WebSockets Engine**](#6-real-time-collaboration--websockets-topology)<br>• [**7. Complete OMS Architecture & Flows**](#-complete-order-management-system-oms---architecture--workflows) | • [**OMS State Machine & Aggregation**](#72-authoritative-master-order-state-machine)<br>• [**OMS 19-Model Data Schema**](#77-oms-19-model-entity-relationship-diagram-erd)<br>• [**OMS Services & API Matrix**](#78-oms-services--endpoint-reference)<br>• [**Private Document Security**](#76-soft-delete-trash-recovery--private-document-vault)<br>• [**PhonePe & Razorpay SaaS Billing**](#module-2--multi-tenant-saas-subscriptions--quota-management)<br>• [**Universal Trash & Orders Recovery**](#module-15--enterprise-trash-station--universal-audit-logs) |
 
 </div>
 
 <details open>
-<summary><b>🔥 Explore the 15 Core Enterprise Modules (Click to Expand / Collapse)</b></summary>
+<summary><b>🔥 Explore the 16 Core Enterprise Modules (Click to Expand / Collapse)</b></summary>
 <br>
 
 <table width="100%">
   <thead>
     <tr>
       <th width="33%"><b>💼 Sales, Clients & B2B</b></th>
-      <th width="33%"><b>📐 Industrial Fabrication & Projects</b></th>
+      <th width="33%"><b>📐 Industrial Fabrication & OMS</b></th>
       <th width="33%"><b>⚡ Enterprise Operations & AI</b></th>
     </tr>
   </thead>
@@ -56,7 +56,8 @@
         • <a href="#module-6--precision-quotation--glass-fabrication-studio"><b>Module 06:</b> 📜 Quotation & Glass Studio</a><br>
         • <a href="#module-7--industrial-catalog--dimensional-matrix"><b>Module 07:</b> 📦 Industrial Catalog & Matrix</a><br>
         • <a href="#module-8--project-management--site-engineering"><b>Module 08:</b> 🏗️ Projects & Site Engineering</a><br>
-        • <a href="#module-11--supply-chain--vendor-hub"><b>Module 11:</b> 🚚 Supply Chain & Vendors</a>
+        • <a href="#module-11--supply-chain--vendor-hub"><b>Module 11:</b> 🚚 Supply Chain & Vendors</a><br>
+        • <a href="#module-16--enterprise-order-management-system-oms"><b>Module 16:</b> 📋 Order Management System (OMS)</a>
       </td>
       <td valign="top">
         • <a href="#module-1--private-ai-copilot--natural-language-query-engine"><b>Module 01:</b> 🤖 Private AI Copilot (RAG)</a><br>
@@ -101,6 +102,7 @@ flowchart TD
         subgraph BusinessEngines["Micro-Modular Business Services"]
             SalesEngine["Sales & Leads Service"]
             QuoteEngine["Glass Fabrication Quotation Studio"]
+            OMSEngine["Order Management System (OMS)\n(services/oms/* & /orders)"]
             ProjectEngine["Engineering & Site Projects"]
             FinanceEngine["Tax Invoicing, Payments & GST"]
             SupplyEngine["Procurement & Vendor Hub"]
@@ -112,10 +114,10 @@ flowchart TD
     end
 
     subgraph DataTier["Enterprise Persistence & Storage Layer"]
-        MySQL[("MySQL 8.0 Primary Cluster\n100+ Relational Domain Models\nSoft-Delete Architecture")]
+        MySQL[("MySQL 8.0 Primary Cluster\n100+ Relational Domain Models\n19 OMS Models & Soft-Delete")]
         RedisQueue[("Redis In-Memory Data Store\nSession Store & Socket.IO Message Broker")]
         VectorDB[("Vector Storage & Document Store\nLocal Document Embeddings")]
-        MediaVault[("Encrypted Media Vault / AWS S3\nCAD Blueprints, Receipts & PDFs")]
+        MediaVault[("Private Upload Vault (var/uploads)\nOrder Docs, CAD Blueprints & PDFs")]
         SecretsVault[("AWS Secrets Manager / Encrypted Vault")]
     end
 
@@ -318,6 +320,329 @@ flowchart TD
 
 ---
 
+## 📦 Complete Order Management System (OMS) — Architecture & Workflows
+
+GlassEntials includes a full-lifecycle, multi-tenant **Enterprise Order Management System (`routes/orders.py`, `services/oms/*`)** built on **19 relational models** and **10 dedicated domain services** with strict row-level locking (`lock_order`), immutable audit trails, 3-way AP matching, and soft-delete Trash recovery.
+
+### 7.1 End-to-End 7-Section Master Order Creation & Multi-Document Flow
+
+Supports creation from an existing **Confirmed Lead** (`/orders/api/leads/<lead_id>/confirm-to-order`), **Customer**, or **Inline Creation** (`/orders/api/leads/inline`, `/orders/api/customers/inline`, `/orders/api/vendors/inline`), capturing commercial terms, multi-vendor allocations, and multi-file attachments in one atomic transaction.
+
+```mermaid
+flowchart TD
+    Entry{"Entry Mode (/orders/new)"}
+    LeadMode["Entity Mode: Lead\n(Search or Create Inline Lead)"]
+    CustMode["Entity Mode: Customer\n(Search or Create Inline Customer)"]
+
+    Sec1["Sec 1: Identity & Ownership\n(Title, Priority, PM, Quotation, Project)"]
+    Sec2["Sec 2: Multi-Vendor Selection\n(+ Per-Vendor & Additional Proforma Invoices)"]
+    Sec3["Sec 3: Line Items & Allocations\n(Product, SKU, UOM, Qty, Rate, Tax, Vendor Split)"]
+    Sec4["Sec 4: Commercial Terms & Summary\n(Advance %, Discount, Freight, Intra/Inter-State GST)"]
+    Sec5["Sec 5: Transit & Delivery Params\n(Delivery Type, Address, Inline Delivery Challan)"]
+    Sec6["Sec 6: Site Fitting Parameters\n(Installation Flag, Site Readiness, Expected Date)"]
+    Sec7["Sec 7: Multi-Document Attachments\n(order_documents -> Private Vault var/uploads)"]
+
+    Action{"Submission Action\n(POST /orders/)"}
+    DraftState["Save as DRAFT\n(ORD-YYYY-NNNNN)"]
+    ConfirmState["Confirm Order -> CONFIRMED\n(Auto-Create Customer if Lead Mode)"]
+
+    Snapshot["Generate Initial OrderRevision (REV-1)\n+ OrderStatusHistory Entry"]
+    Cockpit["Redirect to 360° Order Cockpit\n(/orders/<order_id>)"]
+
+    Entry --> LeadMode --> Sec1
+    Entry --> CustMode --> Sec1
+    Sec1 --> Sec2 --> Sec3 --> Sec4 --> Sec5 --> Sec6 --> Sec7 --> Action
+    Action -- "save_draft" --> DraftState --> Snapshot
+    Action -- "confirm_order" --> ConfirmState --> Snapshot
+    Snapshot --> Cockpit
+```
+
+---
+
+### 7.2 Authoritative Master Order State Machine
+
+All lifecycle transitions are validated centrally by `OMSStatusEngine` (`VALID_MASTER_TRANSITIONS` in `services/oms/status_engine.py`) and persisted with immutable `OrderStatusHistory` entries (`before_update` / `before_delete` guarded).
+
+```mermaid
+stateDiagram-v2
+    [*] --> DRAFT: Create Draft Order
+    DRAFT --> CONFIRMED: Confirm Order
+    DRAFT --> CANCELLED: Cancel Draft
+
+    CONFIRMED --> IN_PROCUREMENT: Issue Purchase Orders
+    CONFIRMED --> IN_DELIVERY: Direct Dispatch (Stock)
+    CONFIRMED --> ON_HOLD: Pause Order
+    CONFIRMED --> CANCELLED: Exceptional Closure
+
+    IN_PROCUREMENT --> PARTIALLY_RECEIVED: Partial Consignment QC
+    IN_PROCUREMENT --> RECEIVED: Full Material QC Passed
+    IN_PROCUREMENT --> IN_DELIVERY: Dispatch to Site
+    IN_PROCUREMENT --> ON_HOLD: Hold
+    IN_PROCUREMENT --> CANCELLED: Cancel
+
+    PARTIALLY_RECEIVED --> RECEIVED: Remaining Lots Received
+    PARTIALLY_RECEIVED --> IN_DELIVERY: Partial Dispatch
+    PARTIALLY_RECEIVED --> ON_HOLD: Hold
+    PARTIALLY_RECEIVED --> CANCELLED: Cancel
+
+    RECEIVED --> IN_DELIVERY: Dispatch Challan
+    RECEIVED --> DELIVERED: Direct Site Handover
+    RECEIVED --> ON_HOLD: Hold
+    RECEIVED --> CANCELLED: Cancel
+
+    IN_DELIVERY --> PARTIALLY_DELIVERED: Partial POD Confirmed
+    IN_DELIVERY --> DELIVERED: Full POD Confirmed
+    IN_DELIVERY --> ON_HOLD: Hold
+    IN_DELIVERY --> CANCELLED: Cancel
+
+    PARTIALLY_DELIVERED --> DELIVERED: Balance Delivered
+    PARTIALLY_DELIVERED --> IN_FITTING: Start Fitting on Delivered Lots
+    PARTIALLY_DELIVERED --> ON_HOLD: Hold
+    PARTIALLY_DELIVERED --> CANCELLED: Cancel
+
+    DELIVERED --> IN_FITTING: Start Fitting Visit
+    DELIVERED --> COMPLETED: Auto-Complete (Fitting NOT_REQUIRED)
+    DELIVERED --> CLOSED: Commercial Closure
+    DELIVERED --> ON_HOLD: Hold
+
+    IN_FITTING --> COMPLETED: 100% Installed & Signed Off
+    IN_FITTING --> CLOSED: Force Close
+    IN_FITTING --> ON_HOLD: Hold
+
+    ON_HOLD --> CONFIRMED: Resume
+    ON_HOLD --> IN_PROCUREMENT: Resume Procurement
+    ON_HOLD --> PARTIALLY_RECEIVED: Resume Receiving
+    ON_HOLD --> RECEIVED: Resume Post-QC
+    ON_HOLD --> IN_DELIVERY: Resume Transit
+    ON_HOLD --> PARTIALLY_DELIVERED: Resume Delivery
+    ON_HOLD --> DELIVERED: Resume Post-Delivery
+    ON_HOLD --> IN_FITTING: Resume Installation
+    ON_HOLD --> CANCELLED: Cancel from Hold
+
+    COMPLETED --> CLOSED: Reconciled & Archived
+    CLOSED --> [*]
+    CANCELLED --> [*]
+```
+
+---
+
+### 7.3 Multi-Vendor Child-to-Parent Aggregation & Synchronization
+
+Unlike naive flag updates, `OMSStatusEngine` aggregates **line-item quantities across all active vendors, POs, consignments, deliveries, and fitting visits** before updating `OrderMaster` sub-statuses and syncing the master status — preventing premature completion on multi-vendor or partial-fulfillment orders.
+
+```mermaid
+flowchart LR
+    subgraph LineCounters["OrderItem Quantity Accumulators (Numeric 12,3)"]
+        AllocQty["allocated_quantity"]
+        ProcQty["procured_quantity"]
+        DelivQty["delivered_quantity"]
+        InstQty["installed_quantity"]
+    end
+
+    subgraph SubEngines["Sub-Workflow Recalculation"]
+        ProcAgg["recalculate_procurement_status()\nDRAFT -> PO_ISSUED / IN_TRANSIT ->\nPARTIALLY_RECEIVED -> RECEIVED"]
+        DelivAgg["recalculate_delivery_status()\nSCHEDULED -> OUT_FOR_DELIVERY ->\nPARTIALLY_DELIVERED -> DELIVERED"]
+        FitAgg["recalculate_fitting_status()\nNOT_REQUIRED or PENDING_SCHEDULE ->\nSCHEDULED / IN_PROGRESS -> PARTIALLY_FITTED -> COMPLETED"]
+    end
+
+    Sync["synchronize_order_master_status()\nHarmonizes Sub-States -> MasterOrderStatus\n(Auto-completes if DELIVERED + Fitting NOT_REQUIRED)"]
+    Audit["Immutable OrderStatusHistory\n+ Stakeholder Notification (OMSNotificationService)"]
+
+    AllocQty --> ProcAgg
+    ProcQty --> ProcAgg
+    DelivQty --> DelivAgg
+    InstQty --> FitAgg
+
+    ProcAgg --> Sync
+    DelivAgg --> Sync
+    FitAgg --> Sync
+    Sync --> Audit
+```
+
+---
+
+### 7.4 Multi-Vendor Procurement, Arrival QC, Delivery & Site Installation Flow
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor PM as Project Manager / Ops
+    participant OrderSvc as OrderMasterService
+    participant ProcSvc as ProcurementService
+    participant DelvSvc as DeliveryService
+    participant Engine as OMSStatusEngine
+    participant Notify as OMSNotificationService
+
+    PM->>OrderSvc: Split line item across multiple Vendors (allocate_item_vendors)
+    PM->>ProcSvc: Issue Vendor Purchase Order (create_purchase_order -> PO-YYYY-NNNNN)
+    ProcSvc->>Engine: Update allocation -> PO_CREATED & sync Master Status
+
+    PM->>ProcSvc: Record Transporter Dispatch (record_consignment -> CON-YYYY-NNNNN)
+    PM->>ProcSvc: Log Warehouse/Site Arrival & QC (record_consignment_qc_arrival)
+    Note over ProcSvc: Validates Accepted + Damaged + Rejected <= Shipped Qty
+    ProcSvc->>Engine: Increment PO accepted_quantity & recalculate_procurement_status()
+    Engine->>Notify: Notify Order Stakeholders (Socket.IO + DB Alert)
+
+    PM->>DelvSvc: Create Customer Delivery Challan (create_delivery_challan -> DEL-YYYY-NNNNN)
+    PM->>DelvSvc: Dispatch Vehicle (dispatch_delivery -> OUT_FOR_DELIVERY)
+    PM->>DelvSvc: Confirm Site Receipt & POD (confirm_delivery)
+    DelvSvc->>Engine: Increment OrderItem.delivered_quantity & sync Master Status
+
+    opt Installation Required (fitting_status != NOT_REQUIRED)
+        PM->>DelvSvc: Schedule Technician Visit (schedule_fitting_visit -> FIT-YYYY-NNNNN)
+        PM->>DelvSvc: Complete Installation & Client Sign-Off (complete_fitting_visit)
+        DelvSvc->>Engine: Increment OrderItem.installed_quantity -> COMPLETED
+        Engine->>Notify: Notify Stakeholders of Handover Completion
+    end
+```
+
+---
+
+### 7.5 3-Way Financial Matching & Margin Reconciliation
+
+`FinancialReconciliationService` enforces strict tenant-scoped arithmetic across Accounts Receivable (Customer payments) and Accounts Payable (Vendor bills & payouts), preventing over-billing and over-allocation.
+
+```mermaid
+flowchart TD
+    subgraph ARFlow["Customer Receivables (AR)"]
+        CustPay["Customer Payment (Payment Model)"]
+        PayAlloc["allocate_customer_payment()\nValidates Remaining Payment Balance"]
+        OrderPaid["Update OrderMaster.total_customer_paid\n& OrderCustomerPaymentStatus\n(UNPAID -> PARTIALLY_PAID -> PAID / OVERPAID)"]
+        CustPay --> PayAlloc --> OrderPaid
+    end
+
+    subgraph APFlow["Vendor Payables & 3-Way Match (AP)"]
+        PO["OrderVendorProcurement (PO Line Qty)"]
+        ArrivalQC["ConsignmentItem Arrival QC (Accepted Qty)"]
+        DelvRef["DeliveryItem Reference (Optional)"]
+        MatchCheck{"3-Way Match Guard:\nbilled_qty <= (accepted_qty - already_billed)"}
+        Bill["create_vendor_bill() -> VendorBill"]
+        VPay["record_vendor_payment() -> VendorPayment\nValidates amount <= (bill.total_amount - paid_amount)"]
+        OrderVP["Update total_vendor_billed, total_vendor_paid\n& OrderVendorPaymentStatus"]
+
+        PO --> MatchCheck
+        ArrivalQC --> MatchCheck
+        DelvRef --> MatchCheck
+        MatchCheck -- Pass --> Bill --> VPay --> OrderVP
+        MatchCheck -- Exceeds --> Reject["Raise OMSInvariantError (Atomic Rollback)"]
+    end
+
+    Recon["reconcile_order_financials() &\nOMSReportingService.get_dashboard_metrics()\n(Gross Profit, Margin %, Operating Cash Margin)"]
+    OrderPaid --> Recon
+    OrderVP --> Recon
+```
+
+---
+
+### 7.6 Soft Delete, Trash Recovery & Private Document Vault
+
+Orders deleted from the **Orders Dashboard 3-dot Quick Actions menu** (`Edit Order`, `Change Status`, `Delete Order`) are never removed via raw SQL `DELETE`; they enter **Trash Management (`/workplace/trash/`)** with full audit history and private tenant-isolated document security.
+
+```mermaid
+flowchart LR
+    subgraph DashboardActions["Orders Dashboard (/orders/) 3-Dot Menu"]
+        QuickEdit["Edit Order -> POST /orders/<id>/update-box"]
+        QuickStatus["Change Status -> POST /orders/<id>/status"]
+        QuickDelete["Delete Order -> POST /orders/<id>/delete"]
+    end
+
+    SoftDel["OrderMasterService.soft_delete_order()\nis_deleted = True + OrderStatusHistory\n(Hides from List, Cockpit, Metrics & Overdue Alerts)"]
+
+    subgraph TrashVault["Trash Management (/workplace/trash/)"]
+        TrashView["Module Tab: orders\n(Hydrates deleted_by & deleted_at via OrderStatusHistory)"]
+        Restore["Restore -> is_deleted = False\n+ OrderStatusHistory Restore Audit"]
+        DepScan["Scan Dependencies -> 19 OMS Child Tables\n(Strict Leaf-to-Parent RESTRICT Order)"]
+        Purge["Permanent Delete (TrashManager.permanently_delete)"]
+    end
+
+    subgraph DocSecurity["OMSDocumentService (var/uploads/order_docs/org_<id>)"]
+        UploadGuard["Extension & MIME Allowlist\n15 MB File Cap | 500 MB Org Quota"]
+        PathGuard["os.path.commonpath() Traversal Guard\nUUID Prefixed Filenames Outside Public Static Root"]
+        AuthServe["Authenticated Tenant-Scoped Routes\n(/documents/<doc_id>/preview & /download)"]
+        UploadGuard --> PathGuard --> AuthServe
+    end
+
+    QuickDelete --> SoftDel --> TrashView
+    TrashView --> Restore
+    TrashView --> DepScan --> Purge
+```
+
+---
+
+### 7.7 OMS 19-Model Entity-Relationship Diagram (ERD)
+
+Every OMS table enforces composite foreign keys `(order_id, organization_id)` referencing `(order_master.id, order_master.organization_id)` with `ondelete="RESTRICT"` and optimistic concurrency via `OrderMaster.version_id`.
+
+```mermaid
+erDiagram
+    ORDER_MASTER ||--o{ ORDER_ITEM : contains
+    ORDER_MASTER ||--o{ ORDER_VENDOR_PROCUREMENT : issues_po
+    ORDER_MASTER ||--o{ ORDER_CONSIGNMENT : ships_inbound
+    ORDER_MASTER ||--o{ ORDER_DELIVERY : dispatches_outbound
+    ORDER_MASTER ||--o{ ORDER_FITTING_VISIT : schedules_site_work
+    ORDER_MASTER ||--o{ ORDER_PAYMENT_ALLOCATION : receives_ar
+    ORDER_MASTER ||--o{ ORDER_DOCUMENT : stores_files
+    ORDER_MASTER ||--o{ ORDER_REVISION : snapshots
+    ORDER_MASTER ||--o{ ORDER_STATUS_HISTORY : audits_transitions
+    ORDER_MASTER ||--o| ORDER_EXCEPTIONAL_CLOSURE : records_closure
+
+    ORDER_ITEM ||--o{ ORDER_ITEM_VENDOR_ALLOCATION : splits_to_vendors
+    ORDER_VENDOR_PROCUREMENT ||--o{ ORDER_ITEM_VENDOR_ALLOCATION : groups
+    ORDER_VENDOR_PROCUREMENT ||--o{ ORDER_PROCUREMENT_ITEM : line_items
+    ORDER_ITEM_VENDOR_ALLOCATION ||--o{ ORDER_PROCUREMENT_ITEM : fulfills
+
+    ORDER_VENDOR_PROCUREMENT ||--o{ ORDER_CONSIGNMENT : dispatches
+    ORDER_CONSIGNMENT ||--o{ CONSIGNMENT_ITEM : carries
+    ORDER_PROCUREMENT_ITEM ||--o{ CONSIGNMENT_ITEM : shipped_as
+
+    ORDER_DELIVERY ||--o{ DELIVERY_ITEM : delivers
+    ORDER_ITEM ||--o{ DELIVERY_ITEM : delivered_line
+    CONSIGNMENT_ITEM ||--o{ DELIVERY_ITEM : sourced_from
+
+    ORDER_FITTING_VISIT ||--o{ FITTING_VISIT_ITEM : installs
+    ORDER_ITEM ||--o{ FITTING_VISIT_ITEM : installed_line
+
+    ORDER_VENDOR_PROCUREMENT ||--o{ VENDOR_BILL : billed_against
+    VENDOR_BILL ||--o{ VENDOR_BILL_ITEM : bills_lines
+    ORDER_PROCUREMENT_ITEM ||--o{ VENDOR_BILL_ITEM : three_way_po
+    DELIVERY_ITEM ||--o{ VENDOR_BILL_ITEM : three_way_delivery
+    VENDOR_BILL ||--o{ VENDOR_PAYMENT : paid_by
+```
+
+---
+
+### 7.8 OMS Services & Endpoint Reference
+
+| Domain Layer | Service / Module | Core Responsibilities & Guardrails |
+| :--- | :--- | :--- |
+| **Order Master & Cockpit** | `OrderMasterService` (`services/oms/order_master_service.py`) | Sequential `ORD-YYYY-NNNNN` numbering, 7-section creation, Lead-to-Order conversion, multi-vendor allocation, 360° Cockpit data, revisions, soft delete (`is_deleted=True`), `lock_order()` row locking |
+| **Status & Aggregation** | `OMSStatusEngine` (`services/oms/status_engine.py`) | Authoritative `VALID_MASTER_TRANSITIONS`, child-to-parent quantity aggregation (`recalculate_procurement_status`, `recalculate_delivery_status`, `recalculate_fitting_status`), `synchronize_order_master_status()` |
+| **Procurement & QC** | `ProcurementService` (`services/oms/procurement_service.py`) | Purchase Orders (`PO-YYYY-NNNNN`), Consignments (`CON-YYYY-NNNNN`), Arrival QC (`accepted + damaged + rejected <= shipped` invariant) |
+| **Delivery & Fitting** | `DeliveryService` (`services/oms/delivery_service.py`) | Customer Delivery Challans (`DEL-YYYY-NNNNN`), Dispatch/POD confirmation, Site Fitting Visits (`FIT-YYYY-NNNNN`) & installation completion |
+| **Financial Reconciliation** | `FinancialReconciliationService` (`services/oms/financial_reconciliation_service.py`) | Customer payment allocation, 3-way matched Vendor Bills, Vendor Payments, Gross Margin & Operating Cash Margin calculation |
+| **Private Documents** | `OMSDocumentService` (`services/oms/document_service.py`) | Extension/MIME validation, 15 MB file & 500 MB org quota checks, `os.path.commonpath()` traversal protection, private tenant upload dir (`var/uploads/order_docs`) |
+| **Stakeholder Alerts** | `OMSNotificationService` (`services/oms/notification_service.py`) | Directly-involved stakeholder scoping (`created_by_id`, `assigned_to_id`, technicians, PO owners, delivery owners), 15-min deduplication, overdue order scan (`is_deleted=False` guarded) |
+| **Reporting & Exports** | `OMSReportingService` & `OMSExportService` (`services/oms/reporting_service.py`, `export_service.py`) | Executive cockpit KPIs, overdue tracking list, multi-filter CSV/Excel exports, `fpdf2` Order Summary PDFs |
+| **Domain Exceptions** | `OMSError` Hierarchy (`services/oms/exceptions.py`) | `OMSValidationError`, `OMSTransitionError`, `OMSInvariantError`, `OMSTenantIsolationError` |
+
+<details>
+<summary><b>🔗 Complete OMS HTTP & JSON API Route Matrix (<code>routes/orders.py</code> — Blueprint Prefix <code>/orders</code>)</b></summary>
+
+| Category | Method & Route | Purpose |
+| :--- | :--- | :--- |
+| **Dashboard & Views** | `GET /orders/` · `GET /orders/dashboard` · `GET /orders/overdue` · `GET /orders/<id>` | Order Tracking Dashboard (with 3-dot Quick Edit/Status/Delete), Analytics Cockpit, Overdue Tracker, 360° Order Profile |
+| **Order Creation & Pickers** | `GET /orders/new` · `POST /orders/` · `POST /orders/api/leads/<id>/confirm-to-order` | 7-Section Master Order Creation (multi-doc upload, vendor PIs, inline challan) & Lead-to-Order 1-click conversion |
+| **Inline Search & Create** | `GET/POST /orders/api/leads/...` · `GET/POST /orders/api/customers/...` · `GET/POST /orders/api/vendors/...` | Async Lead, Customer & Vendor search/fetch and inline modal creation inside Order Studio |
+| **Lifecycle, Edit & Delete** | `POST /orders/<id>/status` · `POST /orders/<id>/update-box` · `POST /orders/<id>/delete` · `POST /orders/<id>/close` · `POST /orders/<id>/revisions` | Validated state transitions, box-wise 360° & Quick Edit updates, soft delete to Trash, exceptional closure, immutable revision snapshots |
+| **Procurement & QC** | `POST /orders/<id>/items/<item_id>/allocate` · `POST /orders/<id>/procurements` · `POST /orders/<id>/consignments` · `POST /orders/<id>/consignments/<cons_id>/qc` | Vendor split allocation, PO issuance, consignment dispatch & arrival QC verification |
+| **Delivery & Installation** | `POST /orders/<id>/deliveries` · `POST /orders/<id>/deliveries/<delv_id>/confirm` · `POST /orders/<id>/upload-delivery-challan` · `POST /orders/<id>/deliveries/<delv_id>/delete` · `POST /orders/<id>/fitting-visits` · `POST /orders/<id>/fitting-visits/<visit_id>/complete` | Delivery challan lifecycle, inline challan/POD uploads, fitting visit scheduling & client sign-off |
+| **Financials** | `POST /orders/<id>/payments/allocate` · `POST /orders/<id>/vendor-bills` · `POST /orders/<id>/vendor-payments` · `GET /orders/<id>/financials` | Customer AR allocation, 3-way matched Vendor Bills, Vendor AP payouts & live margin reconciliation |
+| **Documents & Exports** | `POST /orders/<id>/documents/upload` · `GET /orders/<id>/documents/<doc_id>/preview` · `GET /orders/<id>/documents/<doc_id>/download` · `POST /orders/<id>/documents/<doc_id>/delete` · `POST /orders/<id>/vendor-proforma-invoice` · `GET /orders/export/csv` · `GET /orders/export/excel` · `GET /orders/<id>/pdf` | Secure private vault document upload/preview/download/delete, vendor PI sync, CSV/Excel/PDF exports |
+
+</details>
+
+---
+
 ## 🔥 Comprehensive Core Enterprise Modules
 
 ### Module 1: 🤖 Private AI Copilot & Natural Language Query Engine
@@ -416,9 +741,17 @@ Master command center (`/admin`) for platform operators and SaaS system administ
 
 ### Module 15: 🗄️ Enterprise Trash Station & Universal Audit Logs
 Safeguard operational integrity with universal soft deletion and immutable audit trails.
-- **Universal Soft-Delete Engine**: Data is never deleted with raw `DELETE` SQL commands; records are tagged with an `is_deleted` flag.
-- **Central Recovery Station (`/workplace/trash`)**: Centralized trash manager allowing authorized managers to search, inspect, and 1-click restore records.
-- **Granular Audit Ledger**: Every update, status transition, creation, and soft deletion records the actor, IP address, timestamp, and field-level diff snapshot.
+- **Universal Soft-Delete Engine**: Data is never deleted with raw `DELETE` SQL commands; records across **Customers, Leads, Contacts, Projects, Tasks, and Orders (`OrderMaster`)** are tagged with an `is_deleted` flag.
+- **Central Recovery Station (`/workplace/trash`)**: Centralized trash manager featuring module pill tabs with live counts, search, initial-avatar actor attribution, 1-click restore (with `OrderStatusHistory` restore logging for Orders), and a dependency scanner (`DependencyRegistry`) performing leaf-to-parent permanent purges safely across `RESTRICT` foreign keys.
+- **Granular Audit Ledger**: Every update, status transition, creation, and soft deletion records the actor, timestamp, and immutable snapshot (`OrderStatusHistory`, `OrderRevision`, `ActivityLog`).
+
+### Module 16: 📋 Enterprise Order Management System (OMS)
+Full-lifecycle commercial, procurement, logistics, installation, and margin control platform engineered specifically for multi-vendor glass manufacturing and site glazing.
+- **7-Section Order Creation Studio (`/orders/new`)**: Capture Lead/Customer identity (with inline creation), multi-vendor allocations, product/dimension line items, commercial terms (GST, freight, discounts, advance), transit/delivery challans, site installation schedules, and multi-document uploads (`order_documents` & per-vendor Proforma Invoices).
+- **Order Tracking Dashboard & 360° Cockpit (`/orders/`, `/orders/<id>`)**: Filterable operational dashboard with live KPI strip, scope tabs, and **3-dot card actions** (*Edit Order*, *Change Status*, *Soft Delete* to Trash).
+- **Authoritative Status & Aggregation Engine**: 13-state `MasterOrderStatus` machine harmonized with child-to-parent quantity aggregation across Purchase Orders (`PO-YYYY-NNNNN`), Consignments (`CON-YYYY-NNNNN`), Arrival QC, Deliveries (`DEL-YYYY-NNNNN`), and Fitting Visits (`FIT-YYYY-NNNNN`).
+- **3-Way Financial Reconciliation & Margin Tracking**: Reconciles customer payment allocations against arrival-QC-validated vendor bills (`VendorBill`, `VendorPayment`) to compute real-time gross margin and operating cash margin.
+- **Private Document Vault & Stakeholder Alerts**: Stores sensitive order documents outside the public web root (`var/uploads/order_docs/org_<id>`) with `os.path.commonpath()` traversal protection, and sends de-duplicated notifications strictly to directly involved order stakeholders.
 
 ---
 
@@ -468,6 +801,7 @@ erDiagram
     ORGANIZATION ||--o{ LEAD : owns
     ORGANIZATION ||--o{ CUSTOMER : services
     ORGANIZATION ||--o{ PROJECT : executes
+    ORGANIZATION ||--o{ ORDER_MASTER : fulfills
     ORGANIZATION ||--o{ QUOTATION : issues
     ORGANIZATION ||--o{ INVOICE : bills
     ORGANIZATION ||--o{ PAYMENT : collects
@@ -483,10 +817,18 @@ erDiagram
     LEAD ||--o{ LEAD_ACTIVITY : logs
     LEAD ||--o{ LEAD_FOLLOWUP : schedules
     LEAD ||--o{ QUOTATION : generates
+    LEAD ||--o{ ORDER_MASTER : converts_to
 
     CUSTOMER ||--o{ PROJECT : initiates
+    CUSTOMER ||--o{ ORDER_MASTER : places
     CUSTOMER ||--o{ INVOICE : billed
     CUSTOMER ||--o{ CUSTOMER_DOCUMENT : stores
+
+    ORDER_MASTER ||--o{ ORDER_ITEM : contains
+    ORDER_MASTER ||--o{ ORDER_VENDOR_PROCUREMENT : sources
+    ORDER_MASTER ||--o{ ORDER_DELIVERY : dispatches
+    ORDER_MASTER ||--o{ ORDER_FITTING_VISIT : installs
+    ORDER_MASTER ||--o{ VENDOR_BILL : settles_ap
 
     QUOTATION ||--o{ QUOTATION_ITEM : contains
     QUOTATION ||--o{ QUOTATION_TERM_LINK : enforces
@@ -558,6 +900,7 @@ CRM-GlassEntials/
 │   ├── leads.py                     # Lead capture, pipeline & conversion
 │   ├── messages.py                  # Socket.IO real-time internal messaging
 │   ├── microsoft_auth.py            # Azure AD (Microsoft Entra ID) SSO flow
+│   ├── orders.py                    # Enterprise OMS routes (Dashboard, 360° Cockpit, PO/QC, Delivery, Financials)
 │   ├── org.py                       # Organization profile, branding & settings
 │   ├── org_customers.py             # Corporate B2B accounts & branch networks
 │   ├── password_reset.py            # Secure token-based password recovery
@@ -578,6 +921,17 @@ CRM-GlassEntials/
 │   └── templates/                   # Dedicated Super Admin UI views
 │
 ├── services/                        # ⚙️ Reusable Business Logic Services
+│   ├── oms/                         # 📦 Order Management System Domain Engines
+│   │   ├── delivery_service.py      # Delivery challans, POD confirmation & fitting visits
+│   │   ├── document_service.py      # Private tenant upload vault & path-traversal guard
+│   │   ├── exceptions.py            # Domain exception hierarchy (OMSValidationError, etc.)
+│   │   ├── export_service.py        # Multi-filter CSV/Excel exports & PDF order summary
+│   │   ├── financial_reconciliation_service.py # Customer AR, 3-way matched Vendor AP & margin calc
+│   │   ├── notification_service.py  # Stakeholder-scoped alerts, deduplication & overdue scan
+│   │   ├── order_master_service.py  # Master order CRUD, Lead conversion, 360° Cockpit, soft delete
+│   │   ├── procurement_service.py   # Purchase Orders, consignments & arrival QC inspection
+│   │   ├── reporting_service.py     # Executive cockpit KPIs & overdue metrics
+│   │   └── status_engine.py         # State machine & child-to-parent status aggregation
 │   ├── gst_export_service.py        # Excel/CSV GSTR calculation engine
 │   ├── oauth_service.py             # Social auth token resolution
 │   └── org_limits.py                # Tenant quota enforcement
@@ -605,6 +959,7 @@ CRM-GlassEntials/
 │   ├── home/                        # Executive dashboard & marketing landing
 │   ├── leads/                       # Sales pipeline, kanban & detail views
 │   ├── messages/                    # Socket.IO chat windows & direct channels
+│   ├── orders/                      # OMS 7-section creator, Tracking Dashboard, Analytics Cockpit & 360° Profile
 │   ├── org_customers/               # Enterprise B2B client trees & branches
 │   ├── projects/                    # Project trackers & milestone boards
 │   ├── tasks/                       # Task lists, follow-ups & daily reports
@@ -629,9 +984,10 @@ CRM-GlassEntials/
 - [x] **Phase 5: Android Mobile Hardware Telephony Sync Gateway**
 - [x] **Phase 6: Real-Time Bidirectional WebSockets Messaging Grid**
 - [x] **Phase 7: Air-Gapped Local Vector AI Copilot (Ollama + RAG)**
-- [ ] **Phase 8: WhatsApp Cloud API Integration** (Automated quotation delivery and payment reminders)
-- [ ] **Phase 9: Barcode & QR Code Inventory Scanning** (Warehouse dispatch and site delivery verification)
-- [ ] **Phase 10: Native Flutter Mobile Application** (Unified iOS and Android executive suite)
+- [x] **Phase 8: Enterprise Order Management System (OMS) & 3-Way Financial Reconciliation**
+- [ ] **Phase 9: WhatsApp Cloud API Integration** (Automated quotation delivery and payment reminders)
+- [ ] **Phase 10: Barcode & QR Code Inventory Scanning** (Warehouse dispatch and site delivery verification)
+- [ ] **Phase 11: Native Flutter Mobile Application** (Unified iOS and Android executive suite)
 
 ---
 
