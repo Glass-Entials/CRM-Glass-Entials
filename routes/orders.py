@@ -45,6 +45,13 @@ from model import (
     OrderDelivery,
     OrderConsignment,
     OrderConsignmentStatus,
+    OrderDriverAssignmentHistory,
+    DriverMaster,
+    OrderFittingVisit,
+    OrderStatusHistory,
+    OrderVendorProcurement,
+    OrderItemVendorAllocation,
+    VendorBill,
     OrderDocument,
     MasterOrderStatus,
     OrderProcurementStatus,
@@ -66,6 +73,7 @@ from services.oms import (
     OMSNotificationService,
     OMSReportingService,
     OMSExportService,
+    DriverService,
     OMSError,
     OMSValidationError,
     OMSTransitionError,
@@ -508,11 +516,1160 @@ def _build_workplace_order_payload(org_id: int, order_id: int) -> dict:
     return cockpit
 
 
+def _ow_safe_order_urls(order_id: int):
+    try:
+        workplace_url = url_for("orders.order_workplace", order_id=order_id)
+        cockpit_url = url_for("orders.detail_order", order_id=order_id)
+    except Exception:
+        workplace_url = f"/orders/workplace?order_id={order_id}"
+        cockpit_url = f"/orders/{order_id}"
+    return workplace_url, cockpit_url
+
+
+def _build_orderwise_rows(org_id: int):
+    """Return lightweight order rows with linked vendor & product summary counts."""
+    orders = (
+        OrderMaster.query
+        .filter(OrderMaster.organization_id == org_id, OrderMaster.is_deleted.isnot(True))
+        .order_by(OrderMaster.created_at.desc(), OrderMaster.id.desc())
+        .all()
+    )
+    if not orders:
+        return []
+
+    order_ids = [o.id for o in orders]
+    items = (
+        OrderItem.query
+        .filter(OrderItem.organization_id == org_id, OrderItem.is_deleted.isnot(True), OrderItem.order_id.in_(order_ids))
+        .all()
+    )
+    allocs = (
+        OrderItemVendorAllocation.query
+        .filter(
+            OrderItemVendorAllocation.organization_id == org_id,
+            OrderItemVendorAllocation.is_deleted.isnot(True),
+            OrderItemVendorAllocation.order_id.in_(order_ids),
+        )
+        .all()
+    )
+    pos = (
+        OrderVendorProcurement.query
+        .filter(
+            OrderVendorProcurement.organization_id == org_id,
+            OrderVendorProcurement.is_deleted.isnot(True),
+            OrderVendorProcurement.order_id.in_(order_ids),
+        )
+        .all()
+    )
+
+    items_by_order = {}
+    for it in items:
+        items_by_order.setdefault(it.order_id, []).append(it)
+
+    vendors_by_order = {}
+    alloc_cost_by_order = {}
+    for al in allocs:
+        vendors_by_order.setdefault(al.order_id, {})
+        if al.vendor and not al.vendor.is_deleted:
+            vendors_by_order[al.order_id][al.vendor_id] = al.vendor.company_name
+        alloc_cost_by_order[al.order_id] = alloc_cost_by_order.get(al.order_id, 0.0) + float(al.estimated_cost or 0)
+
+    pos_by_order = {}
+    po_total_by_order = {}
+    for po in pos:
+        pos_by_order.setdefault(po.order_id, []).append(po)
+        po_total_by_order[po.order_id] = po_total_by_order.get(po.order_id, 0.0) + float(po.net_procurement_amount or 0)
+        vendors_by_order.setdefault(po.order_id, {})
+        if po.vendor and not po.vendor.is_deleted:
+            vendors_by_order[po.order_id][po.vendor_id] = po.vendor.company_name
+
+    rows = []
+    for o in orders:
+        v_map = vendors_by_order.get(o.id, {})
+        v_names = sorted(v_map.values())
+        o_items = items_by_order.get(o.id, [])
+        o_pos = pos_by_order.get(o.id, [])
+        po_val = po_total_by_order.get(o.id, 0.0) or alloc_cost_by_order.get(o.id, 0.0) or float(o.total_procurement_cost or 0)
+        workplace_url, cockpit_url = _ow_safe_order_urls(o.id)
+        rows.append({
+            "id": o.id,
+            "master_order_number": o.master_order_number,
+            "order_title": o.order_title,
+            "client_name": o.client_name,
+            "status": o.status,
+            "order_date": o.order_date.strftime("%d %b %Y") if o.order_date else "—",
+            "expected_delivery": o.expected_delivery_date.strftime("%d %b %Y") if o.expected_delivery_date else "Not Scheduled",
+            "net_order_amount": float(o.net_order_amount or 0),
+            "vendor_count": len(v_map),
+            "vendor_names": v_names,
+            "item_count": len(o_items),
+            "po_count": len(o_pos),
+            "procurement_value": po_val,
+            "workplace_url": workplace_url,
+            "cockpit_url": cockpit_url,
+        })
+    return rows
+
+
+def _build_order_vendor_breakdown(org_id: int, order_id: int):
+    """Build detailed breakdown of all vendors and products for a given Master Order."""
+    order = OrderMaster.query.filter(
+        OrderMaster.id == order_id,
+        OrderMaster.organization_id == org_id,
+        OrderMaster.is_deleted.isnot(True),
+    ).first()
+    if not order:
+        return None
+
+    items = (
+        OrderItem.query
+        .filter(OrderItem.order_id == order_id, OrderItem.organization_id == org_id, OrderItem.is_deleted.isnot(True))
+        .order_by(OrderItem.id.asc())
+        .all()
+    )
+    allocs = (
+        OrderItemVendorAllocation.query
+        .filter(OrderItemVendorAllocation.order_id == order_id, OrderItemVendorAllocation.organization_id == org_id, OrderItemVendorAllocation.is_deleted.isnot(True))
+        .order_by(OrderItemVendorAllocation.id.asc())
+        .all()
+    )
+    pos = (
+        OrderVendorProcurement.query
+        .filter(OrderVendorProcurement.order_id == order_id, OrderVendorProcurement.organization_id == org_id, OrderVendorProcurement.is_deleted.isnot(True))
+        .order_by(OrderVendorProcurement.id.desc())
+        .all()
+    )
+    bills = (
+        VendorBill.query
+        .filter(VendorBill.order_id == order_id, VendorBill.organization_id == org_id, VendorBill.is_deleted.isnot(True))
+        .all()
+    )
+
+    po_by_id = {po.id: po for po in pos}
+    vendor_bucket = {}
+
+    def _ensure_vendor(v_obj):
+        if not v_obj or v_obj.is_deleted:
+            return None
+        if v_obj.id not in vendor_bucket:
+            vendor_bucket[v_obj.id] = {
+                "vendor_id": v_obj.id,
+                "company_name": v_obj.company_name,
+                "code": v_obj.code,
+                "category": v_obj.category.name if v_obj.category else "—",
+                "contact_person": v_obj.contact_person or "—",
+                "phone": v_obj.phone or "—",
+                "city": v_obj.city or "—",
+                "status": v_obj.status_display,
+                "detail_url": _safe_vendor_url(v_obj.id),
+                "allocated_items_count": 0,
+                "total_allocated_qty": 0.0,
+                "estimated_cost": 0.0,
+                "po_total_amount": 0.0,
+                "billed_amount": 0.0,
+                "paid_amount": 0.0,
+                "pos": [],
+                "_item_ids": set(),
+            }
+        return vendor_bucket[v_obj.id]
+
+    allocs_by_item = {}
+    for al in allocs:
+        allocs_by_item.setdefault(al.order_item_id, []).append(al)
+        vb = _ensure_vendor(al.vendor)
+        if vb:
+            vb["_item_ids"].add(al.order_item_id)
+            vb["allocated_items_count"] = len(vb["_item_ids"])
+            vb["total_allocated_qty"] += float(al.allocated_quantity or 0)
+            vb["estimated_cost"] += float(al.estimated_cost or 0)
+
+    for po in pos:
+        vb = _ensure_vendor(po.vendor)
+        if vb:
+            vb["po_total_amount"] += float(po.net_procurement_amount or 0)
+            vb["pos"].append({
+                "id": po.id,
+                "po_number": po.po_number,
+                "status": po.status,
+                "po_date": po.po_date.strftime("%d %b %Y") if po.po_date else "—",
+                "net_amount": float(po.net_procurement_amount or 0),
+            })
+
+    for bill in bills:
+        vb = _ensure_vendor(bill.vendor)
+        if vb:
+            vb["billed_amount"] += float(bill.total_amount or 0)
+            vb["paid_amount"] += float(bill.paid_amount or 0)
+
+    vendors_out = []
+    for vb in vendor_bucket.values():
+        vb.pop("_item_ids", None)
+        vendors_out.append(vb)
+    vendors_out.sort(key=lambda x: x["company_name"].lower())
+
+    products_out = []
+    for it in items:
+        prod_name = it.product.name if it.product else it.item_description
+        sku = it.product.sku if it.product and it.product.sku else ""
+        unit = it.product.unit if it.product and it.product.unit else ""
+        it_allocs = []
+        for al in allocs_by_item.get(it.id, []):
+            po_obj = po_by_id.get(al.procurement_id) if al.procurement_id else None
+            it_allocs.append({
+                "allocation_id": al.id,
+                "vendor_id": al.vendor_id,
+                "vendor_name": al.vendor.company_name if al.vendor else "Vendor",
+                "vendor_code": al.vendor.code if al.vendor else "",
+                "vendor_detail_url": _safe_vendor_url(al.vendor_id),
+                "allocated_quantity": float(al.allocated_quantity or 0),
+                "expected_rate": float(al.expected_rate or 0),
+                "estimated_cost": float(al.estimated_cost or 0),
+                "received_quantity": float(al.received_quantity or 0),
+                "status": al.allocation_status,
+                "po_number": po_obj.po_number if po_obj else "",
+                "expected_supply_date": al.expected_supply_date.strftime("%d %b %Y") if al.expected_supply_date else "—",
+            })
+        products_out.append({
+            "order_item_id": it.id,
+            "product_name": prod_name,
+            "item_description": it.item_description,
+            "sku": sku,
+            "unit": unit,
+            "specifications": it.specifications or "—",
+            "quantity": float(it.quantity or 0),
+            "unit_price": float(it.unit_price or 0),
+            "total_price": float(it.total_price or 0),
+            "allocated_quantity": float(it.allocated_quantity or 0),
+            "delivered_quantity": float(it.delivered_quantity or 0),
+            "installed_quantity": float(it.installed_quantity or 0),
+            "allocations": it_allocs,
+        })
+
+    workplace_url, cockpit_url = _ow_safe_order_urls(order.id)
+    return {
+        "order": {
+            "id": order.id,
+            "master_order_number": order.master_order_number,
+            "order_title": order.order_title,
+            "client_name": order.client_name,
+            "status": order.status,
+            "order_date": order.order_date.strftime("%d %b %Y") if order.order_date else "—",
+            "expected_delivery": order.expected_delivery_date.strftime("%d %b %Y") if order.expected_delivery_date else "Not Scheduled",
+            "net_order_amount": float(order.net_order_amount or 0),
+            "total_procurement_cost": float(order.total_procurement_cost or 0),
+            "workplace_url": workplace_url,
+            "cockpit_url": cockpit_url,
+        },
+        "vendors": vendors_out,
+        "products": products_out,
+    }
+
+
+def _build_vendor_metrics_map(org_id: int, vendor_ids: list):
+    """Aggregate linked order counts, product counts, and cost per vendor."""
+    metrics = {vid: {"orders_count": 0, "items_count": 0, "po_count": 0, "total_cost": 0.0} for vid in vendor_ids}
+    if not vendor_ids:
+        return metrics
+
+    active_order_ids = {
+        row[0] for row in db.session.query(OrderMaster.id).filter(
+            OrderMaster.organization_id == org_id,
+            OrderMaster.is_deleted.isnot(True),
+        ).all()
+    }
+    if not active_order_ids:
+        return metrics
+
+    allocs = (
+        OrderItemVendorAllocation.query
+        .filter(
+            OrderItemVendorAllocation.organization_id == org_id,
+            OrderItemVendorAllocation.is_deleted.isnot(True),
+            OrderItemVendorAllocation.vendor_id.in_(vendor_ids),
+            OrderItemVendorAllocation.order_id.in_(active_order_ids),
+        )
+        .all()
+    )
+    pos = (
+        OrderVendorProcurement.query
+        .filter(
+            OrderVendorProcurement.organization_id == org_id,
+            OrderVendorProcurement.is_deleted.isnot(True),
+            OrderVendorProcurement.vendor_id.in_(vendor_ids),
+            OrderVendorProcurement.order_id.in_(active_order_ids),
+        )
+        .all()
+    )
+
+    ord_sets = {vid: set() for vid in vendor_ids}
+    item_sets = {vid: set() for vid in vendor_ids}
+    alloc_cost = {vid: 0.0 for vid in vendor_ids}
+    po_cost = {vid: 0.0 for vid in vendor_ids}
+
+    for al in allocs:
+        ord_sets[al.vendor_id].add(al.order_id)
+        item_sets[al.vendor_id].add(al.order_item_id)
+        alloc_cost[al.vendor_id] += float(al.estimated_cost or 0)
+
+    for po in pos:
+        ord_sets[po.vendor_id].add(po.order_id)
+        metrics[po.vendor_id]["po_count"] += 1
+        po_cost[po.vendor_id] += float(po.net_procurement_amount or 0)
+
+    for vid in vendor_ids:
+        metrics[vid]["orders_count"] = len(ord_sets[vid])
+        metrics[vid]["items_count"] = len(item_sets[vid])
+        metrics[vid]["total_cost"] = po_cost[vid] if po_cost[vid] > 0 else alloc_cost[vid]
+
+    return metrics
+
+
+def _build_vendor_order_breakdown(org_id: int, vendor_id: int):
+    """Build detailed breakdown of all orders and products supplied by a given Vendor."""
+    vendor = Vendor.query.filter(
+        Vendor.id == vendor_id,
+        Vendor.organization_id == org_id,
+        Vendor.is_deleted.isnot(True),
+    ).first()
+    if not vendor:
+        return None
+
+    allocs = (
+        OrderItemVendorAllocation.query
+        .join(OrderMaster, (OrderItemVendorAllocation.order_id == OrderMaster.id) & (OrderItemVendorAllocation.organization_id == OrderMaster.organization_id))
+        .filter(
+            OrderItemVendorAllocation.organization_id == org_id,
+            OrderItemVendorAllocation.vendor_id == vendor_id,
+            OrderItemVendorAllocation.is_deleted.isnot(True),
+            OrderMaster.is_deleted.isnot(True),
+        )
+        .order_by(OrderMaster.created_at.desc(), OrderItemVendorAllocation.id.asc())
+        .all()
+    )
+    pos = (
+        OrderVendorProcurement.query
+        .join(OrderMaster, (OrderVendorProcurement.order_id == OrderMaster.id) & (OrderVendorProcurement.organization_id == OrderMaster.organization_id))
+        .filter(
+            OrderVendorProcurement.organization_id == org_id,
+            OrderVendorProcurement.vendor_id == vendor_id,
+            OrderVendorProcurement.is_deleted.isnot(True),
+            OrderMaster.is_deleted.isnot(True),
+        )
+        .order_by(OrderVendorProcurement.po_date.desc())
+        .all()
+    )
+    bills = (
+        VendorBill.query
+        .join(OrderMaster, (VendorBill.order_id == OrderMaster.id) & (VendorBill.organization_id == OrderMaster.organization_id))
+        .filter(
+            VendorBill.organization_id == org_id,
+            VendorBill.vendor_id == vendor_id,
+            VendorBill.is_deleted.isnot(True),
+            OrderMaster.is_deleted.isnot(True),
+        )
+        .all()
+    )
+
+    po_by_id = {po.id: po for po in pos}
+    order_bucket = {}
+
+    def _ensure_order(o_obj):
+        if not o_obj or o_obj.is_deleted:
+            return None
+        if o_obj.id not in order_bucket:
+            workplace_url, cockpit_url = _ow_safe_order_urls(o_obj.id)
+            order_bucket[o_obj.id] = {
+                "order_id": o_obj.id,
+                "master_order_number": o_obj.master_order_number,
+                "order_title": o_obj.order_title,
+                "client_name": o_obj.client_name,
+                "status": o_obj.status,
+                "order_date": o_obj.order_date.strftime("%d %b %Y") if o_obj.order_date else "—",
+                "expected_delivery": o_obj.expected_delivery_date.strftime("%d %b %Y") if o_obj.expected_delivery_date else "Not Scheduled",
+                "items_count": 0,
+                "allocated_qty": 0.0,
+                "estimated_cost": 0.0,
+                "po_amount": 0.0,
+                "billed_amount": 0.0,
+                "paid_amount": 0.0,
+                "pos": [],
+                "workplace_url": workplace_url,
+                "cockpit_url": cockpit_url,
+                "_item_ids": set(),
+            }
+        return order_bucket[o_obj.id]
+
+    products_out = []
+    for al in allocs:
+        o_obj = al.order
+        ob = _ensure_order(o_obj)
+        if ob:
+            ob["_item_ids"].add(al.order_item_id)
+            ob["items_count"] = len(ob["_item_ids"])
+            ob["allocated_qty"] += float(al.allocated_quantity or 0)
+            ob["estimated_cost"] += float(al.estimated_cost or 0)
+
+        it = al.order_item
+        if it and not it.is_deleted:
+            po_obj = po_by_id.get(al.procurement_id) if al.procurement_id else None
+            _, cockpit_url = _ow_safe_order_urls(al.order_id)
+            products_out.append({
+                "allocation_id": al.id,
+                "order_id": al.order_id,
+                "master_order_number": o_obj.master_order_number if o_obj else f"ORD-{al.order_id}",
+                "order_title": o_obj.order_title if o_obj else "",
+                "client_name": o_obj.client_name if o_obj else "—",
+                "product_name": it.product.name if it.product else it.item_description,
+                "item_description": it.item_description,
+                "sku": it.product.sku if it.product and it.product.sku else "",
+                "unit": it.product.unit if it.product and it.product.unit else "",
+                "specifications": it.specifications or "—",
+                "allocated_quantity": float(al.allocated_quantity or 0),
+                "expected_rate": float(al.expected_rate or 0),
+                "estimated_cost": float(al.estimated_cost or 0),
+                "received_quantity": float(al.received_quantity or 0),
+                "allocation_status": al.allocation_status,
+                "po_number": po_obj.po_number if po_obj else "",
+                "expected_supply_date": al.expected_supply_date.strftime("%d %b %Y") if al.expected_supply_date else "—",
+                "cockpit_url": cockpit_url,
+            })
+
+    for po in pos:
+        ob = _ensure_order(po.order)
+        if ob:
+            ob["po_amount"] += float(po.net_procurement_amount or 0)
+            ob["pos"].append({
+                "po_number": po.po_number,
+                "status": po.status,
+                "po_date": po.po_date.strftime("%d %b %Y") if po.po_date else "—",
+                "net_amount": float(po.net_procurement_amount or 0),
+            })
+
+    for bill in bills:
+        ob = _ensure_order(bill.order)
+        if ob:
+            ob["billed_amount"] += float(bill.total_amount or 0)
+            ob["paid_amount"] += float(bill.paid_amount or 0)
+
+    orders_out = []
+    for ob in order_bucket.values():
+        ob.pop("_item_ids", None)
+        orders_out.append(ob)
+
+    v_detail_url = _safe_vendor_url(vendor.id)
+    return {
+        "vendor": {
+            "id": vendor.id,
+            "company_name": vendor.company_name,
+            "code": vendor.code,
+            "category": vendor.category.name if vendor.category else "—",
+            "contact_person": vendor.contact_person or "—",
+            "phone": vendor.phone or "—",
+            "email": vendor.email or "—",
+            "city": vendor.city or "—",
+            "gstin": vendor.gstin or "—",
+            "status": vendor.status_display,
+            "verification": vendor.verification_display,
+            "detail_url": v_detail_url,
+            "edit_url": f"/vendors/{vendor.id}/edit",
+        },
+        "orders": orders_out,
+        "products": products_out,
+    }
+
+
+def _build_transport_orderwise_rows(org_id: int, all_orders: list):
+    """Return lightweight order rows with linked driver, vehicle, and transport summary."""
+    if not all_orders:
+        return []
+
+    order_ids = [o.id for o in all_orders]
+    cons_rows = (
+        OrderConsignment.query
+        .filter(
+            OrderConsignment.organization_id == org_id,
+            OrderConsignment.is_deleted.isnot(True),
+            OrderConsignment.order_id.in_(order_ids),
+        )
+        .order_by(OrderConsignment.id.desc())
+        .all()
+    )
+    delv_rows = (
+        OrderDelivery.query
+        .filter(
+            OrderDelivery.organization_id == org_id,
+            OrderDelivery.is_deleted.isnot(True),
+            OrderDelivery.order_id.in_(order_ids),
+        )
+        .all()
+    )
+    hist_rows = (
+        OrderDriverAssignmentHistory.query
+        .filter(
+            OrderDriverAssignmentHistory.organization_id == org_id,
+            OrderDriverAssignmentHistory.order_id.in_(order_ids),
+        )
+        .order_by(OrderDriverAssignmentHistory.assigned_at.desc(), OrderDriverAssignmentHistory.id.desc())
+        .all()
+    )
+
+    cons_by_order = {}
+    drivers_by_order = {}
+    transporters_by_order = {}
+    primary_driver_info = {}
+    for c in cons_rows:
+        cons_by_order.setdefault(c.order_id, []).append(c)
+        if c.transporter_name:
+            transporters_by_order.setdefault(c.order_id, set()).add(c.transporter_name)
+        if c.driver_name:
+            drv_key = c.driver_id or c.driver_name
+            drivers_by_order.setdefault(c.order_id, {})[drv_key] = c.driver_name
+            if c.order_id not in primary_driver_info:
+                vtype = c.vehicle_type_name or (c.vehicle_type.display_name if getattr(c, "vehicle_type", None) else "")
+                primary_driver_info[c.order_id] = {
+                    "driver_name": c.driver_name,
+                    "driver_phone": c.driver_contact or "",
+                    "vehicle_type_name": vtype,
+                    "vehicle_number": c.vehicle_number or "",
+                }
+
+    for h in hist_rows:
+        drivers_by_order.setdefault(h.order_id, {})[h.driver_id] = h.driver_name
+        if h.order_id not in primary_driver_info:
+            primary_driver_info[h.order_id] = {
+                "driver_name": h.driver_name,
+                "driver_phone": h.driver_phone or "",
+                "vehicle_type_name": h.vehicle_type_name or "",
+                "vehicle_number": h.vehicle_number or "",
+            }
+
+    delvs_by_order = {}
+    for d in delv_rows:
+        delvs_by_order.setdefault(d.order_id, []).append(d)
+
+    rows = []
+    for o in all_orders:
+        d_map = drivers_by_order.get(o.id, {})
+        o_cons = cons_by_order.get(o.id, [])
+        o_delvs = delvs_by_order.get(o.id, [])
+        t_names = sorted(transporters_by_order.get(o.id, set()))
+        p_drv = primary_driver_info.get(o.id)
+        workplace_url, cockpit_url = _ow_safe_order_urls(o.id)
+        rows.append({
+            "id": o.id,
+            "master_order_number": o.master_order_number,
+            "order_title": o.order_title,
+            "client_name": o.client_name,
+            "status": o.status,
+            "delivery_status": o.delivery_status,
+            "order_date": o.order_date.strftime("%d %b %Y") if o.order_date else "—",
+            "expected_delivery": o.expected_delivery_date.strftime("%d %b %Y") if o.expected_delivery_date else "Not Scheduled",
+            "driver_count": len(d_map),
+            "driver_names": sorted(d_map.values()),
+            "primary_driver": p_drv,
+            "transporter_names": t_names,
+            "consignment_count": len(o_cons),
+            "delivery_count": len(o_delvs),
+            "workplace_url": workplace_url,
+            "cockpit_url": cockpit_url,
+        })
+    return rows
+
+
+def _build_order_transport_breakdown(org_id: int, order_id: int):
+    """Build detailed breakdown of all drivers, vehicles, consignments, and deliveries for an order."""
+    order = OrderMaster.query.filter(
+        OrderMaster.id == order_id,
+        OrderMaster.organization_id == org_id,
+        OrderMaster.is_deleted.isnot(True),
+    ).first()
+    if not order:
+        return None
+
+    cons_rows = (
+        OrderConsignment.query
+        .filter(
+            OrderConsignment.order_id == order_id,
+            OrderConsignment.organization_id == org_id,
+            OrderConsignment.is_deleted.isnot(True),
+        )
+        .order_by(OrderConsignment.id.desc())
+        .all()
+    )
+    delv_rows = (
+        OrderDelivery.query
+        .filter(
+            OrderDelivery.order_id == order_id,
+            OrderDelivery.organization_id == org_id,
+            OrderDelivery.is_deleted.isnot(True),
+        )
+        .order_by(OrderDelivery.id.desc())
+        .all()
+    )
+    hist_rows = (
+        OrderDriverAssignmentHistory.query
+        .filter(
+            OrderDriverAssignmentHistory.order_id == order_id,
+            OrderDriverAssignmentHistory.organization_id == org_id,
+        )
+        .order_by(OrderDriverAssignmentHistory.assigned_at.desc(), OrderDriverAssignmentHistory.id.desc())
+        .all()
+    )
+
+    active_driver_ids = {c.driver_id for c in cons_rows if c.driver_id}
+    driver_bucket = {}
+
+    for c in cons_rows:
+        if not (c.driver_id or c.driver_name):
+            continue
+        key = c.driver_id or f"manual:{c.driver_name}"
+        if key not in driver_bucket:
+            drv_obj = c.driver if c.driver_id else None
+            vtype = c.vehicle_type_name or (c.vehicle_type.display_name if getattr(c, "vehicle_type", None) else "—")
+            driver_bucket[key] = {
+                "driver_id": c.driver_id,
+                "driver_code": drv_obj.driver_code if drv_obj else "—",
+                "driver_name": c.driver_name,
+                "phone_number": c.driver_contact or (drv_obj.phone_number if drv_obj else "—"),
+                "vehicle_type_name": vtype,
+                "vehicle_number": c.vehicle_number or "",
+                "status": drv_obj.status if drv_obj else "MANUAL",
+                "currently_assigned": True,
+                "assignment_count": 0,
+                "last_assigned_at": c.created_at.strftime("%d %b %Y, %I:%M %p") if c.created_at else "—",
+            }
+
+    for h in hist_rows:
+        key = h.driver_id
+        if key not in driver_bucket:
+            drv_obj = h.driver
+            driver_bucket[key] = {
+                "driver_id": h.driver_id,
+                "driver_code": h.driver_code or (drv_obj.driver_code if drv_obj else "—"),
+                "driver_name": h.driver_name,
+                "phone_number": h.driver_phone or "—",
+                "vehicle_type_name": h.vehicle_type_name or "—",
+                "vehicle_number": h.vehicle_number or "",
+                "status": drv_obj.status if drv_obj else "INACTIVE",
+                "currently_assigned": h.driver_id in active_driver_ids,
+                "assignment_count": 0,
+                "last_assigned_at": h.assigned_at.strftime("%d %b %Y, %I:%M %p") if h.assigned_at else "—",
+            }
+        driver_bucket[key]["assignment_count"] += 1
+
+    drivers_out = sorted(
+        driver_bucket.values(),
+        key=lambda x: (not x["currently_assigned"], (x["driver_name"] or "").lower()),
+    )
+
+    consignments_out = []
+    for c in cons_rows:
+        vtype = c.vehicle_type_name or (c.vehicle_type.display_name if getattr(c, "vehicle_type", None) else "")
+        consignments_out.append({
+            "id": c.id,
+            "consignment_number": c.consignment_number,
+            "transporter_name": c.transporter_name or "—",
+            "pickup_location": c.pickup_location or "—",
+            "lr_number": c.lr_number or "—",
+            "driver_id": c.driver_id,
+            "driver_name": c.driver_name or "Unassigned",
+            "driver_contact": c.driver_contact or "",
+            "vehicle_type_name": vtype,
+            "vehicle_number": c.vehicle_number or "",
+            "status": c.status,
+            "dispatch_date": c.dispatch_date.strftime("%d %b %Y") if c.dispatch_date else "—",
+            "expected_arrival_date": c.expected_arrival_date.strftime("%d %b %Y") if c.expected_arrival_date else "—",
+            "shipping_cost": float(c.shipping_cost or 0),
+            "pod_signed": bool(c.pod_signed),
+        })
+
+    deliveries_out = [
+        {
+            "id": d.id,
+            "delivery_number": d.delivery_number,
+            "challan_number": d.challan_number or "—",
+            "recipient_name": d.recipient_name or "—",
+            "recipient_phone": d.recipient_phone or "—",
+            "status": d.status,
+            "delivery_date": d.delivery_date.strftime("%d %b %Y") if d.delivery_date else "—",
+        }
+        for d in delv_rows
+    ]
+
+    assignments_out = [
+        {
+            "id": h.id,
+            "driver_id": h.driver_id,
+            "driver_code": h.driver_code or "—",
+            "driver_name": h.driver_name,
+            "driver_phone": h.driver_phone,
+            "vehicle_type_name": h.vehicle_type_name,
+            "vehicle_number": h.vehicle_number or "",
+            "assignment_action": h.assignment_action,
+            "remarks": h.remarks or "—",
+            "assigned_by": h.assigned_by.name if h.assigned_by else "System",
+            "assigned_at": h.assigned_at.strftime("%d %b %Y, %I:%M %p") if h.assigned_at else "—",
+        }
+        for h in hist_rows
+    ]
+
+    workplace_url, cockpit_url = _ow_safe_order_urls(order.id)
+    return {
+        "order": {
+            "id": order.id,
+            "master_order_number": order.master_order_number,
+            "order_title": order.order_title,
+            "client_name": order.client_name,
+            "status": order.status,
+            "delivery_status": order.delivery_status,
+            "order_date": order.order_date.strftime("%d %b %Y") if order.order_date else "—",
+            "expected_delivery": order.expected_delivery_date.strftime("%d %b %Y") if order.expected_delivery_date else "Not Scheduled",
+            "shipping_address": order.shipping_address or order.site_address or "—",
+            "workplace_url": workplace_url,
+            "cockpit_url": cockpit_url,
+        },
+        "drivers": drivers_out,
+        "consignments": consignments_out,
+        "deliveries": deliveries_out,
+        "assignments": assignments_out,
+    }
+
+
+def _build_driver_transport_rows(org_id: int):
+    """Return all company drivers in org with linked OMS orders & assignment counts."""
+    drivers = (
+        DriverMaster.query
+        .filter(DriverMaster.organization_id == org_id)
+        .order_by(DriverMaster.driver_name.asc(), DriverMaster.id.desc())
+        .all()
+    )
+    if not drivers:
+        return []
+
+    driver_ids = [d.id for d in drivers]
+    active_order_ids = {
+        row[0] for row in db.session.query(OrderMaster.id).filter(
+            OrderMaster.organization_id == org_id,
+            OrderMaster.is_deleted.isnot(True),
+        ).all()
+    }
+
+    ord_sets = {did: set() for did in driver_ids}
+    cons_counts = {did: 0 for did in driver_ids}
+    assign_counts = {did: 0 for did in driver_ids}
+    last_assigned = {did: "—" for did in driver_ids}
+
+    if active_order_ids:
+        cons_rows = (
+            OrderConsignment.query
+            .filter(
+                OrderConsignment.organization_id == org_id,
+                OrderConsignment.is_deleted.isnot(True),
+                OrderConsignment.driver_id.in_(driver_ids),
+                OrderConsignment.order_id.in_(active_order_ids),
+            )
+            .all()
+        )
+        for c in cons_rows:
+            ord_sets[c.driver_id].add(c.order_id)
+            cons_counts[c.driver_id] += 1
+
+        hist_rows = (
+            OrderDriverAssignmentHistory.query
+            .filter(
+                OrderDriverAssignmentHistory.organization_id == org_id,
+                OrderDriverAssignmentHistory.driver_id.in_(driver_ids),
+                OrderDriverAssignmentHistory.order_id.in_(active_order_ids),
+            )
+            .order_by(OrderDriverAssignmentHistory.assigned_at.desc(), OrderDriverAssignmentHistory.id.desc())
+            .all()
+        )
+        for h in hist_rows:
+            ord_sets[h.driver_id].add(h.order_id)
+            assign_counts[h.driver_id] += 1
+            if last_assigned[h.driver_id] == "—" and h.assigned_at:
+                last_assigned[h.driver_id] = h.assigned_at.strftime("%d %b %Y")
+
+    rows = []
+    for d in drivers:
+        vt = d.vehicle_type
+        rows.append({
+            "id": d.id,
+            "driver_code": d.driver_code,
+            "driver_name": d.driver_name,
+            "phone_number": d.phone_number,
+            "vehicle_type_name": vt.display_name if vt else "—",
+            "vehicle_type_status": vt.status if vt else "INACTIVE",
+            "vehicle_number": d.vehicle_number or "",
+            "status": d.status,
+            "orders_count": len(ord_sets[d.id]),
+            "consignments_count": cons_counts[d.id],
+            "assignments_count": assign_counts[d.id],
+            "last_assigned_at": last_assigned[d.id],
+        })
+    return rows
+
+
+def _build_driver_transport_breakdown(org_id: int, driver_id: int):
+    """Build detailed breakdown of all OMS orders and consignments linked to a Driver."""
+    drv = DriverMaster.query.filter_by(id=driver_id, organization_id=org_id).first()
+    if not drv:
+        return None
+
+    cons_rows = (
+        OrderConsignment.query
+        .join(OrderMaster, (OrderConsignment.order_id == OrderMaster.id) & (OrderConsignment.organization_id == OrderMaster.organization_id))
+        .filter(
+            OrderConsignment.organization_id == org_id,
+            OrderConsignment.driver_id == driver_id,
+            OrderConsignment.is_deleted.isnot(True),
+            OrderMaster.is_deleted.isnot(True),
+        )
+        .order_by(OrderConsignment.id.desc())
+        .all()
+    )
+    hist_rows = (
+        OrderDriverAssignmentHistory.query
+        .join(OrderMaster, (OrderDriverAssignmentHistory.order_id == OrderMaster.id) & (OrderDriverAssignmentHistory.organization_id == OrderMaster.organization_id))
+        .filter(
+            OrderDriverAssignmentHistory.organization_id == org_id,
+            OrderDriverAssignmentHistory.driver_id == driver_id,
+            OrderMaster.is_deleted.isnot(True),
+        )
+        .order_by(OrderDriverAssignmentHistory.assigned_at.desc(), OrderDriverAssignmentHistory.id.desc())
+        .all()
+    )
+
+    order_bucket = {}
+
+    def _ensure_order(o_obj):
+        if not o_obj or o_obj.is_deleted:
+            return None
+        if o_obj.id not in order_bucket:
+            workplace_url, cockpit_url = _ow_safe_order_urls(o_obj.id)
+            order_bucket[o_obj.id] = {
+                "order_id": o_obj.id,
+                "master_order_number": o_obj.master_order_number,
+                "order_title": o_obj.order_title,
+                "client_name": o_obj.client_name,
+                "status": o_obj.status,
+                "delivery_status": o_obj.delivery_status,
+                "expected_delivery": o_obj.expected_delivery_date.strftime("%d %b %Y") if o_obj.expected_delivery_date else "Not Scheduled",
+                "transporter_names": set(),
+                "consignment_numbers": [],
+                "assignment_role": "Historical",
+                "last_assigned_at": "—",
+                "workplace_url": workplace_url,
+                "cockpit_url": cockpit_url,
+            }
+        return order_bucket[o_obj.id]
+
+    cons_out = []
+    for c in cons_rows:
+        o_obj = c.order
+        ob = _ensure_order(o_obj)
+        if ob:
+            ob["assignment_role"] = "Currently Assigned"
+            ob["consignment_numbers"].append(c.consignment_number)
+            if c.transporter_name:
+                ob["transporter_names"].add(c.transporter_name)
+        cons_out.append({
+            "order_id": c.order_id,
+            "master_order_number": o_obj.master_order_number if o_obj else f"ORD-{c.order_id}",
+            "client_name": o_obj.client_name if o_obj else "—",
+            "consignment_number": c.consignment_number,
+            "transporter_name": c.transporter_name or "—",
+            "pickup_location": c.pickup_location or "—",
+            "status": c.status,
+            "dispatch_date": c.dispatch_date.strftime("%d %b %Y") if c.dispatch_date else "—",
+            "vehicle_number": c.vehicle_number or "",
+            "pod_signed": bool(c.pod_signed),
+        })
+
+    logs_out = []
+    for h in hist_rows:
+        o_obj = h.order
+        ob = _ensure_order(o_obj)
+        ts = h.assigned_at.strftime("%d %b %Y, %I:%M %p") if h.assigned_at else "—"
+        if ob and ob["last_assigned_at"] == "—":
+            ob["last_assigned_at"] = ts
+        logs_out.append({
+            "id": h.id,
+            "order_id": h.order_id,
+            "master_order_number": o_obj.master_order_number if o_obj else f"ORD-{h.order_id}",
+            "client_name": o_obj.client_name if o_obj else "—",
+            "assignment_action": h.assignment_action,
+            "vehicle_type_name": h.vehicle_type_name,
+            "vehicle_number": h.vehicle_number or "",
+            "remarks": h.remarks or "—",
+            "assigned_by": h.assigned_by.name if h.assigned_by else "System",
+            "assigned_at": ts,
+        })
+
+    orders_out = []
+    for ob in order_bucket.values():
+        ob["transporter_names"] = sorted(ob["transporter_names"])
+        orders_out.append(ob)
+
+    vt = drv.vehicle_type
+    return {
+        "driver": {
+            "id": drv.id,
+            "driver_code": drv.driver_code,
+            "driver_name": drv.driver_name,
+            "phone_number": drv.phone_number,
+            "vehicle_type_name": vt.display_name if vt else "—",
+            "vehicle_type_status": vt.status if vt else "INACTIVE",
+            "vehicle_number": drv.vehicle_number or "",
+            "status": drv.status,
+            "updated_at": drv.updated_at.strftime("%d %b %Y, %I:%M %p") if drv.updated_at else "—",
+        },
+        "orders": orders_out,
+        "consignments": cons_out,
+        "assignments": logs_out,
+    }
+
+
+def _build_overall_workplace_data(org_id: int, all_orders: list):
+    """Build organization-wide datasets for Order Workplace's Overall Left Sidebar."""
+    order_map = {o.id: o for o in all_orders}
+    order_ids = list(order_map.keys())
+
+    # 1. Overall Vendor Operations (Orderwise + Vendorwise)
+    overall_orders_vendorwise = _build_orderwise_rows(org_id)
+    all_vendors = (
+        Vendor.query
+        .filter(Vendor.organization_id == org_id, Vendor.is_deleted.isnot(True))
+        .order_by(Vendor.company_name.asc())
+        .all()
+    )
+    v_metrics = _build_vendor_metrics_map(org_id, [v.id for v in all_vendors])
+    overall_vendors_rows = []
+    for v in all_vendors:
+        vm = v_metrics.get(v.id, {})
+        overall_vendors_rows.append({
+            "id": v.id,
+            "company_name": v.company_name,
+            "code": v.code,
+            "category": v.category.name if v.category else "—",
+            "contact_person": v.contact_person or "—",
+            "phone": v.phone or "—",
+            "city": v.city or "—",
+            "gstin": v.gstin or "—",
+            "status": v.status_display,
+            "orders_count": vm.get("orders_count", 0),
+            "items_count": vm.get("items_count", 0),
+            "total_cost": vm.get("total_cost", 0.0),
+            "profile_url": f"/vendors/{v.id}",
+        })
+
+    initial_ow_order_breakdown = (
+        _build_order_vendor_breakdown(org_id, overall_orders_vendorwise[0]["id"])
+        if overall_orders_vendorwise else None
+    )
+    initial_ow_vendor_breakdown = (
+        _build_vendor_order_breakdown(org_id, overall_vendors_rows[0]["id"])
+        if overall_vendors_rows else None
+    )
+
+    # 2. Overall Transport & Delivery (Orderwise + Driverwise)
+    overall_orders_transportwise = _build_transport_orderwise_rows(org_id, all_orders)
+    overall_drivers_rows = _build_driver_transport_rows(org_id)
+    initial_ow_transport_order_breakdown = (
+        _build_order_transport_breakdown(org_id, overall_orders_transportwise[0]["id"])
+        if overall_orders_transportwise else None
+    )
+    initial_ow_transport_driver_breakdown = (
+        _build_driver_transport_breakdown(org_id, overall_drivers_rows[0]["id"])
+        if overall_drivers_rows else None
+    )
+
+    overall_deliveries = []
+    if order_ids:
+        cons_rows = (
+            OrderConsignment.query
+            .filter(OrderConsignment.organization_id == org_id, OrderConsignment.is_deleted == False, OrderConsignment.order_id.in_(order_ids))
+            .order_by(OrderConsignment.id.desc())
+            .limit(80)
+            .all()
+        )
+        for c in cons_rows:
+            o = order_map.get(c.order_id)
+            drv_summary = None
+            if c.driver_name:
+                vtype = c.vehicle_type_name or (c.vehicle_type.display_name if getattr(c, "vehicle_type", None) else "")
+                vno = c.vehicle_number or ""
+                parts = [c.driver_name]
+                if c.driver_contact:
+                    parts.append(c.driver_contact)
+                if vtype:
+                    parts.append(vtype)
+                if vno:
+                    parts.append(vno)
+                drv_summary = " | ".join(parts)
+            overall_deliveries.append({
+                "order_id": c.order_id,
+                "order_num": o.master_order_number if o else f"ORD-{c.order_id}",
+                "client": o.client_name if o else "—",
+                "kind": "Inbound Consignment",
+                "ref_num": c.consignment_number,
+                "partner": drv_summary or c.transporter_name or "Transporter",
+                "status": c.status,
+                "date": c.dispatch_date.strftime("%d %b %Y") if c.dispatch_date else "—",
+                "extra": c.lr_number or c.vehicle_number or "—",
+            })
+        delv_rows = (
+            OrderDelivery.query
+            .filter(OrderDelivery.organization_id == org_id, OrderDelivery.is_deleted == False, OrderDelivery.order_id.in_(order_ids))
+            .order_by(OrderDelivery.id.desc())
+            .limit(80)
+            .all()
+        )
+        for d in delv_rows:
+            o = order_map.get(d.order_id)
+            overall_deliveries.append({
+                "order_id": d.order_id,
+                "order_num": o.master_order_number if o else f"ORD-{d.order_id}",
+                "client": o.client_name if o else "—",
+                "kind": "Customer Delivery",
+                "ref_num": d.delivery_number,
+                "partner": d.recipient_name or (o.client_name if o else "Customer"),
+                "status": d.status,
+                "date": d.delivery_date.strftime("%d %b %Y") if d.delivery_date else "—",
+                "extra": d.challan_number or "—",
+            })
+
+    # 3. Overall Unloading & Fitting Visits
+    overall_fittings = []
+    if order_ids:
+        fit_rows = (
+            OrderFittingVisit.query
+            .filter(OrderFittingVisit.organization_id == org_id, OrderFittingVisit.is_deleted == False, OrderFittingVisit.order_id.in_(order_ids))
+            .order_by(OrderFittingVisit.scheduled_date.desc(), OrderFittingVisit.id.desc())
+            .limit(80)
+            .all()
+        )
+        for f in fit_rows:
+            o = order_map.get(f.order_id)
+            overall_fittings.append({
+                "order_id": f.order_id,
+                "order_num": o.master_order_number if o else f"ORD-{f.order_id}",
+                "client": o.client_name if o else "—",
+                "visit_number": f.visit_number,
+                "technician": f.technician.name if f.technician else "Unassigned",
+                "scheduled_date": f.scheduled_date.strftime("%d %b %Y") if f.scheduled_date else "—",
+                "status": f.status,
+                "signoff": "Signed Off" if f.client_signoff else "Pending",
+            })
+
+    # 4. Overall Payments & Closure Summary per Order
+    overall_payments = []
+    overall_closure = []
+    for o in all_orders:
+        net_amt = float(o.net_order_amount or 0)
+        cust_paid = float(o.total_customer_paid or 0)
+        cust_due = max(0.0, net_amt - cust_paid)
+        overall_payments.append({
+            "order_id": o.id,
+            "order_num": o.master_order_number,
+            "client": o.client_name,
+            "net_amount": net_amt,
+            "customer_paid": cust_paid,
+            "customer_due": cust_due,
+            "procurement_cost": float(o.total_procurement_cost or 0),
+            "vendor_billed": float(o.total_vendor_billed or 0),
+            "vendor_paid": float(o.total_vendor_paid or 0),
+            "cust_status": o.customer_payment_status,
+            "vend_status": o.vendor_payment_status,
+        })
+        overall_closure.append({
+            "order_id": o.id,
+            "order_num": o.master_order_number,
+            "client": o.client_name,
+            "title": o.order_title,
+            "status": o.status,
+            "delivery_status": o.delivery_status,
+            "fitting_status": o.fitting_status,
+            "cust_payment": o.customer_payment_status,
+            "vend_payment": o.vendor_payment_status,
+        })
+
+    # 5. Overall Feedback / Remarks & Overall Timeline
+    overall_feedback = []
+    overall_timeline = []
+    if order_ids:
+        hist_rows = (
+            OrderStatusHistory.query
+            .filter(OrderStatusHistory.organization_id == org_id, OrderStatusHistory.order_id.in_(order_ids))
+            .order_by(OrderStatusHistory.created_at.desc(), OrderStatusHistory.id.desc())
+            .limit(80)
+            .all()
+        )
+        for h in hist_rows:
+            o = order_map.get(h.order_id)
+            ts = h.created_at.strftime("%d %b %Y, %I:%M %p") if h.created_at else "—"
+            overall_timeline.append({
+                "order_id": h.order_id,
+                "order_num": o.master_order_number if o else f"ORD-{h.order_id}",
+                "client": o.client_name if o else "—",
+                "status_type": h.status_type,
+                "from_status": h.from_status or "INIT",
+                "to_status": h.to_status,
+                "remarks": h.remarks or "—",
+                "actor": h.changed_by.name if h.changed_by else "System",
+                "created_at": ts,
+            })
+            if h.remarks:
+                overall_feedback.append({
+                    "order_id": h.order_id,
+                    "order_num": o.master_order_number if o else f"ORD-{h.order_id}",
+                    "source": f"{h.status_type} ({h.to_status})",
+                    "detail": h.remarks,
+                    "date": ts,
+                })
+        for o in all_orders:
+            if o.notes:
+                overall_feedback.append({
+                    "order_id": o.id,
+                    "order_num": o.master_order_number,
+                    "source": "Order Notes",
+                    "detail": o.notes,
+                    "date": o.order_date.strftime("%d %b %Y") if o.order_date else "—",
+                })
+
+    return {
+        "overall_orders_vendorwise": overall_orders_vendorwise,
+        "overall_vendors_rows": overall_vendors_rows,
+        "initial_ow_order_breakdown": initial_ow_order_breakdown,
+        "initial_ow_vendor_breakdown": initial_ow_vendor_breakdown,
+        "overall_orders_transportwise": overall_orders_transportwise,
+        "overall_drivers_rows": overall_drivers_rows,
+        "initial_ow_transport_order_breakdown": initial_ow_transport_order_breakdown,
+        "initial_ow_transport_driver_breakdown": initial_ow_transport_driver_breakdown,
+        "overall_deliveries": overall_deliveries,
+        "overall_fittings": overall_fittings,
+        "overall_payments": overall_payments,
+        "overall_feedback": overall_feedback,
+        "overall_timeline": overall_timeline,
+        "overall_closure": overall_closure,
+        "overall_counts": {
+            "orders": len(all_orders),
+            "vendors": len(overall_vendors_rows),
+            "delivery": len(overall_deliveries),
+            "fitting": len(overall_fittings),
+            "payments": len(overall_payments),
+            "feedback": len(overall_feedback),
+            "timeline": len(overall_timeline),
+            "closure": len(overall_closure),
+        },
+    }
+
+
 @orders_bp.route("/workplace", methods=["GET"])
 @login_required
 @require_roles("admin", "manager", "employee")
 def order_workplace():
-    """Order Workplace: unified top register & bottom live order preview with left navigation rail."""
+    """Order Workplace: overall sidebar control center + individual selected order preview."""
     org_id = _get_org_id()
     scope = request.args.get("scope", "all").strip()
     status_filter = request.args.get("status", "").strip()
@@ -562,12 +1719,22 @@ def order_workplace():
         except OMSError:
             selected_payload = None
 
+    all_org_orders = (
+        OrderMaster.query
+        .filter(OrderMaster.organization_id == org_id, OrderMaster.is_deleted.isnot(True))
+        .order_by(OrderMaster.created_at.desc(), OrderMaster.id.desc())
+        .all()
+    )
+    overall_ctx = _build_overall_workplace_data(org_id, all_org_orders)
+
     project_managers = (
         Employee.query.filter_by(organization_id=org_id)
         .filter(Employee.is_deleted.isnot(True))
         .order_by(Employee.name.asc())
         .all()
     )
+
+    active_drivers = DriverService.list_drivers(org_id=org_id, active_only=True, per_page=200)["drivers"]
 
     return render_template(
         "orders/workplace.html",
@@ -580,7 +1747,62 @@ def order_workplace():
         search_query=search_query,
         master_statuses=[s.value for s in MasterOrderStatus],
         project_managers=project_managers,
+        active_drivers=active_drivers,
+        **overall_ctx,
     )
+
+
+@orders_bp.route("/<int:order_id>/assign-driver", methods=["POST"])
+@login_required
+@require_roles("admin", "manager", "employee")
+def assign_order_driver(order_id: int):
+    """Assign or reassign a registered active driver to an OMS order / consignment."""
+    org_id = _get_org_id()
+    actor_id = _get_actor_id()
+    wants_json = request.is_json or "application/json" in (request.headers.get("Accept") or "")
+    data = request.get_json(silent=True) if request.is_json else request.form
+
+    try:
+        result = DriverService.assign_driver_to_order(
+            org_id=org_id,
+            order_id=order_id,
+            driver_id=data.get("driver_id"),
+            consignment_id=data.get("consignment_id") or None,
+            remarks=data.get("remarks"),
+            transporter_name=data.get("transporter_name"),
+            pickup_location=data.get("pickup_location"),
+            actor_id=actor_id,
+        )
+        db.session.commit()
+        action_word = "reassigned" if result["action"] == "REASSIGNED" else "assigned"
+        msg = f"Driver {result['driver']['driver_name']} {action_word} successfully."
+        if wants_json:
+            return jsonify({
+                "success": True,
+                "message": msg,
+                "action": result["action"],
+                "driver": result["driver"],
+                "payload": _build_workplace_order_payload(org_id, order_id),
+            })
+        flash(msg, "order_success")
+    except OMSTenantIsolationError as e:
+        db.session.rollback()
+        if wants_json:
+            return jsonify({"success": False, "error": str(e)}), 404
+        flash(str(e), "order_error")
+    except OMSError as e:
+        db.session.rollback()
+        if wants_json:
+            return jsonify({"success": False, "error": str(e)}), 400
+        flash(str(e), "order_error")
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception("Failed assigning driver to order")
+        if wants_json:
+            return jsonify({"success": False, "error": "Failed to assign driver."}), 500
+        flash("Failed to assign driver.", "order_error")
+
+    return redirect(url_for("orders.order_workplace", order_id=order_id))
 
 
 @orders_bp.route("/api/<int:order_id>/workplace-preview", methods=["GET"])
@@ -594,6 +1816,54 @@ def api_workplace_order_preview(order_id: int):
         return jsonify({"success": True, "payload": payload})
     except OMSError as e:
         return jsonify({"success": False, "error": str(e)}), 404
+
+
+@orders_bp.route("/api/workplace/vendor-order/<int:order_id>", methods=["GET"])
+@login_required
+@require_roles("admin", "manager", "employee")
+def api_workplace_vendor_order_breakdown(order_id: int):
+    """Orderwise breakdown (vendors & products for an order) inside Order Workplace."""
+    org_id = _get_org_id()
+    payload = _build_order_vendor_breakdown(org_id, order_id)
+    if not payload:
+        return jsonify({"success": False, "error": "Order not found."}), 404
+    return jsonify({"success": True, "payload": payload})
+
+
+@orders_bp.route("/api/workplace/vendor/<int:vendor_id>", methods=["GET"])
+@login_required
+@require_roles("admin", "manager", "employee")
+def api_workplace_vendor_breakdown(vendor_id: int):
+    """Vendorwise breakdown (orders & products for a vendor) inside Order Workplace."""
+    org_id = _get_org_id()
+    payload = _build_vendor_order_breakdown(org_id, vendor_id)
+    if not payload:
+        return jsonify({"success": False, "error": "Vendor not found."}), 404
+    return jsonify({"success": True, "payload": payload})
+
+
+@orders_bp.route("/api/workplace/transport-order/<int:order_id>", methods=["GET"])
+@login_required
+@require_roles("admin", "manager", "employee")
+def api_workplace_transport_order_breakdown(order_id: int):
+    """Orderwise transport & driver breakdown for a given Master Order inside Order Workplace."""
+    org_id = _get_org_id()
+    payload = _build_order_transport_breakdown(org_id, order_id)
+    if not payload:
+        return jsonify({"success": False, "error": "Order not found."}), 404
+    return jsonify({"success": True, "payload": payload})
+
+
+@orders_bp.route("/api/workplace/transport-driver/<int:driver_id>", methods=["GET"])
+@login_required
+@require_roles("admin", "manager", "employee")
+def api_workplace_transport_driver_breakdown(driver_id: int):
+    """Driverwise breakdown (orders & consignments linked to a driver) inside Order Workplace."""
+    org_id = _get_org_id()
+    payload = _build_driver_transport_breakdown(org_id, driver_id)
+    if not payload:
+        return jsonify({"success": False, "error": "Driver not found."}), 404
+    return jsonify({"success": True, "payload": payload})
 
 
 @orders_bp.route("/api/leads/<int:lead_id>/confirm-to-order", methods=["POST"])
@@ -1240,6 +2510,7 @@ def new_order():
     products = Product.query.filter_by(organization_id=org_id, is_deleted=False).order_by(Product.name.asc()).all()
     projects = Project.query.filter_by(organization_id=org_id).order_by(Project.name.asc()).all()
     employees = Employee.query.filter_by(organization_id=org_id, is_deleted=False).order_by(Employee.name.asc()).all()
+    active_drivers = DriverService.list_drivers(org_id=org_id, active_only=True, per_page=200)["drivers"]
     next_order_number = OrderMasterService.generate_order_number(org_id)
     is_privileged = (current_user.is_authenticated and current_user.role and current_user.role.value in ["admin", "manager"])
 
@@ -1252,6 +2523,7 @@ def new_order():
         products=products,
         projects=projects,
         employees=employees,
+        active_drivers=active_drivers,
         next_order_number=next_order_number,
         is_privileged=is_privileged,
         vendor_business_types=[e.value for e in VendorBusinessType],
@@ -1313,6 +2585,9 @@ def create_order():
                 "delivery_instructions": request.form.get("delivery_instructions", "").strip() or None,
                 "delivery_contact_person": request.form.get("delivery_contact_person", "").strip() or None,
                 "delivery_contact_phone": request.form.get("delivery_contact_phone", "").strip() or None,
+                "transporter_name": request.form.get("transporter_name", "").strip() or None,
+                "pickup_location": request.form.get("pickup_location", "").strip() or None,
+                "driver_id": request.form.get("driver_id", type=int) or request.form.get("assigned_driver_id", type=int) or None,
             },
             "installation_details": {
                 "installation_required": request.form.get("installation_required") in ["true", "True", "1", True, "on", "yes"],
@@ -1534,6 +2809,34 @@ def create_order():
                 except Exception as dc_err:
                     current_app.logger.warning(f"Error saving order delivery challan: {dc_err}")
 
+        # Handle separate Transport & Registered Driver Assignment in Section 06
+        deliv_info = data.get("delivery_details") or {}
+        create_driver_id = data.get("driver_id") or data.get("assigned_driver_id") or deliv_info.get("driver_id")
+        create_transporter = (data.get("transporter_name") or deliv_info.get("transporter_name") or "").strip() or None
+        create_pickup = (data.get("pickup_location") or deliv_info.get("pickup_location") or "").strip() or None
+
+        if create_driver_id:
+            DriverService.assign_driver_to_order(
+                org_id=org_id,
+                order_id=order.id,
+                driver_id=create_driver_id,
+                transporter_name=create_transporter,
+                pickup_location=create_pickup,
+                remarks="Assigned during order creation",
+                actor_id=actor_id,
+            )
+        elif create_transporter or create_pickup:
+            now_str = datetime.utcnow().strftime("%Y%m%d%H%M%S")
+            cons = OrderConsignment(
+                order_id=order.id,
+                organization_id=org_id,
+                consignment_number=f"GLS-TRP-{now_str}-{order.id}",
+                transporter_name=create_transporter,
+                pickup_location=create_pickup,
+                status="SCHEDULED",
+            )
+            db.session.add(cons)
+
         db.session.commit()
 
         status_msg = "confirmed" if order.status == MasterOrderStatus.CONFIRMED.value else "saved as draft"
@@ -1643,11 +2946,14 @@ def detail_order(order_id: int):
         "CANCELLED": "⛔ Cancel Order",
     }
 
+    active_drivers = DriverService.list_drivers(org_id=org_id, active_only=True, per_page=200)["drivers"]
+
     return render_template(
         "orders/detail.html",
         cockpit=cockpit_data,
         vendors=vendors,
         employees=employees,
+        active_drivers=active_drivers,
         available_payments=available_payments,
         master_statuses=[s.value for s in MasterOrderStatus],
         valid_transitions=valid_transitions,
@@ -1942,12 +3248,25 @@ def update_order_box(order_id: int):
                 cons.transporter_name = data["transporter_name"].strip()
             if "transit_status" in data and data["transit_status"]:
                 cons.status = data["transit_status"].strip()
-            if "vehicle_number" in data:
-                cons.vehicle_number = data["vehicle_number"].strip()
-            if "driver_name" in data:
-                cons.driver_name = data["driver_name"].strip()
-            if "driver_contact" in data:
-                cons.driver_contact = data["driver_contact"].strip()
+            if "driver_id" in data and str(data.get("driver_id") or "").strip():
+                res_drv = DriverService.assign_driver_to_order(
+                    org_id=org_id,
+                    order_id=order.id,
+                    driver_id=data.get("driver_id"),
+                    consignment_id=cons.id,
+                    transporter_name=data.get("transporter_name"),
+                    pickup_location=data.get("pickup_location"),
+                    remarks=data.get("logistics_notes") or "Assigned via transport details",
+                    actor_id=actor_id,
+                )
+                cons = res_drv["consignment"]
+            else:
+                if "vehicle_number" in data:
+                    cons.vehicle_number = data["vehicle_number"].strip()
+                if "driver_name" in data:
+                    cons.driver_name = data["driver_name"].strip()
+                if "driver_contact" in data:
+                    cons.driver_contact = data["driver_contact"].strip()
             if "pickup_location" in data:
                 cons.pickup_location = data["pickup_location"].strip()
             if "shipping_cost" in data and data["shipping_cost"]:
@@ -2431,6 +3750,17 @@ def record_consignment(order_id: int):
             notes=notes or None,
             actor_id=actor_id,
         )
+        driver_id_val = data.get("driver_id", type=int) if not request.is_json else data.get("driver_id")
+        if driver_id_val:
+            DriverService.assign_driver_to_order(
+                org_id=org_id,
+                order_id=order_id,
+                driver_id=driver_id_val,
+                consignment_id=cons.id,
+                transporter_name=data.get("transporter_name"),
+                remarks="Assigned while recording consignment",
+                actor_id=actor_id,
+            )
         db.session.commit()
         if request.is_json:
             return jsonify({"success": True, "consignment_number": cons.consignment_number, "message": f"Consignment {cons.consignment_number} recorded."})

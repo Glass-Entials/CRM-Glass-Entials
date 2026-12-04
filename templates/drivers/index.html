@@ -1,0 +1,1411 @@
+{% extends "base.html" %}
+
+{% block title %}Driver &amp; Vehicle Management | GlassEntials CRM{% endblock %}
+
+{% block extra_css %}
+<style>
+    :root {
+        --dm-bg: #f8fafc;
+        --dm-surface: #ffffff;
+        --dm-ink: #0f172a;
+        --dm-sub: #475569;
+        --dm-muted: #64748b;
+        --dm-border: #e2e8f0;
+        --dm-radius: 12px;
+    }
+
+    body.dashboard-page {
+        background-color: var(--dm-bg);
+        color: var(--dm-ink);
+    }
+
+    .dm-shell {
+        max-width: 1440px;
+        margin: 0 auto;
+        padding: 1.5rem 1.75rem 3.5rem;
+        display: flex;
+        flex-direction: column;
+        gap: 1.15rem;
+        font-variant-numeric: tabular-nums;
+    }
+
+    /* ── Top Header (Matches Executive Dashboard & OMS Workplace) ── */
+    .dm-header {
+        background: var(--dm-surface);
+        border: 1px solid var(--dm-border);
+        border-radius: var(--dm-radius);
+        padding: 1.25rem 1.5rem;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 1rem;
+        flex-wrap: wrap;
+    }
+
+    .dm-title-wrap h1 {
+        margin: 0;
+        font-family: var(--font-heading, 'Playfair Display', serif);
+        font-size: 1.55rem;
+        font-weight: 700;
+        color: var(--dm-ink);
+        letter-spacing: -0.015em;
+    }
+
+    .dm-title-wrap p {
+        margin: 4px 0 0;
+        font-size: 0.84rem;
+        color: var(--dm-muted);
+    }
+
+    .dm-header-actions {
+        display: flex;
+        align-items: center;
+        gap: 0.65rem;
+        flex-wrap: wrap;
+    }
+
+    /* ── Buttons ── */
+    .dm-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        padding: 0.52rem 1rem;
+        border-radius: 8px;
+        font-family: var(--font-body);
+        font-size: 0.82rem;
+        font-weight: 600;
+        cursor: pointer;
+        text-decoration: none;
+        border: 1px solid transparent;
+        transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+        white-space: nowrap;
+    }
+
+    .dm-btn-primary {
+        background: #0f172a;
+        color: #ffffff;
+        border-color: #0f172a;
+    }
+
+    .dm-btn-primary:hover {
+        background: #1e293b;
+        color: #ffffff;
+    }
+
+    .dm-btn-outline {
+        background: #ffffff;
+        color: var(--dm-ink);
+        border-color: #cbd5e1;
+    }
+
+    .dm-btn-outline:hover {
+        background: #f8fafc;
+        border-color: #94a3b8;
+    }
+
+    .dm-btn-sm {
+        padding: 0.34rem 0.72rem;
+        font-size: 0.76rem;
+        border-radius: 6px;
+    }
+
+    .dm-btn:disabled {
+        opacity: 0.55;
+        cursor: not-allowed;
+    }
+
+    /* ── 4 Summary Cards ── */
+    .dm-kpi-grid {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 0.9rem;
+    }
+
+    .dm-kpi-card {
+        background: var(--dm-surface);
+        border: 1px solid var(--dm-border);
+        border-radius: var(--dm-radius);
+        padding: 1rem 1.2rem;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+    }
+
+    .dm-kpi-label {
+        font-size: 0.75rem;
+        font-weight: 600;
+        color: var(--dm-muted);
+    }
+
+    .dm-kpi-val {
+        font-size: 1.55rem;
+        font-weight: 700;
+        color: var(--dm-ink);
+        line-height: 1.15;
+        letter-spacing: -0.02em;
+    }
+
+    /* ── Segmented View Switch ── */
+    .dm-toolbar-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1rem;
+        flex-wrap: wrap;
+    }
+
+    .dm-seg-group {
+        display: inline-flex;
+        background: #f1f5f9;
+        border: 1px solid var(--dm-border);
+        padding: 3px;
+        border-radius: 9px;
+        gap: 3px;
+    }
+
+    .dm-seg-btn {
+        border: 1px solid transparent;
+        background: transparent;
+        color: var(--dm-sub);
+        font-family: var(--font-body);
+        font-size: 0.82rem;
+        font-weight: 600;
+        padding: 0.44rem 0.95rem;
+        border-radius: 6px;
+        cursor: pointer;
+        transition: all 0.14s ease;
+    }
+
+    .dm-seg-btn.active {
+        background: #ffffff;
+        color: var(--dm-ink);
+        border-color: var(--dm-border);
+        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+    }
+
+    /* ── Main Card & Filter Bar ── */
+    .dm-card {
+        background: var(--dm-surface);
+        border: 1px solid var(--dm-border);
+        border-radius: var(--dm-radius);
+        overflow: hidden;
+    }
+
+    .dm-card-head {
+        padding: 0.9rem 1.25rem;
+        border-bottom: 1px solid var(--dm-border);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.85rem;
+        flex-wrap: wrap;
+        background: #ffffff;
+    }
+
+    .dm-card-head h2 {
+        margin: 0;
+        font-size: 0.98rem;
+        font-weight: 700;
+        color: var(--dm-ink);
+        letter-spacing: -0.01em;
+    }
+
+    .dm-filters {
+        display: flex;
+        align-items: center;
+        gap: 0.55rem;
+        flex-wrap: wrap;
+    }
+
+    .dm-input,
+    .dm-select {
+        padding: 0.46rem 0.8rem;
+        border-radius: 8px;
+        border: 1px solid #cbd5e1;
+        background: #ffffff;
+        font-family: var(--font-body);
+        font-size: 0.81rem;
+        color: var(--dm-ink);
+        outline: none;
+    }
+
+    .dm-input {
+        min-width: 240px;
+    }
+
+    .dm-input:focus,
+    .dm-select:focus {
+        border-color: #6366f1;
+        box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.12);
+    }
+
+    /* ── Tables ── */
+    .dm-table-wrap {
+        overflow-x: auto;
+    }
+
+    .dm-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 0.83rem;
+    }
+
+    .dm-table thead th {
+        background: #f8fafc;
+        color: var(--dm-muted);
+        text-align: left;
+        padding: 0.68rem 1.15rem;
+        font-size: 0.7rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        border-bottom: 1px solid var(--dm-border);
+        white-space: nowrap;
+    }
+
+    .dm-table tbody tr {
+        border-bottom: 1px solid #f1f5f9;
+        transition: background 0.12s ease;
+    }
+
+    .dm-table tbody tr:hover {
+        background: #f8fafc;
+    }
+
+    .dm-table tbody td {
+        padding: 0.82rem 1.15rem;
+        color: var(--dm-ink);
+        vertical-align: middle;
+    }
+
+    .dm-driver-name {
+        font-weight: 700;
+        color: var(--dm-ink);
+    }
+
+    .dm-driver-code {
+        font-size: 0.73rem;
+        color: var(--dm-muted);
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        margin-top: 2px;
+    }
+
+    .dm-mono {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 0.79rem;
+        font-weight: 600;
+        background: #f1f5f9;
+        border: 1px solid #e2e8f0;
+        padding: 2px 7px;
+        border-radius: 5px;
+        color: #1e293b;
+        display: inline-block;
+    }
+
+    .dm-tag {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 2px 9px;
+        border-radius: 999px;
+        font-size: 0.72rem;
+        font-weight: 600;
+        border: 1px solid var(--dm-border);
+        background: #f8fafc;
+        color: #475569;
+        white-space: nowrap;
+    }
+
+    .dm-tag.is-active {
+        background: #f0fdf4;
+        border-color: #bbf7d0;
+        color: #15803d;
+    }
+
+    .dm-tag.is-inactive {
+        background: #f1f5f9;
+        border-color: #cbd5e1;
+        color: #475569;
+    }
+
+    .dm-tag.is-info {
+        background: #eff6ff;
+        border-color: #bfdbfe;
+        color: #1d4ed8;
+    }
+
+    .dm-actions-cell {
+        text-align: right;
+        white-space: nowrap;
+    }
+
+    .dm-actions-cell .dm-btn {
+        margin-left: 4px;
+    }
+
+    /* ── Pagination & Empty/Loading States ── */
+    .dm-pagination {
+        padding: 0.75rem 1.25rem;
+        border-top: 1px solid var(--dm-border);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1rem;
+        font-size: 0.8rem;
+        color: var(--dm-muted);
+        background: #ffffff;
+    }
+
+    .dm-empty {
+        padding: 2.5rem 1.5rem;
+        text-align: center;
+        color: var(--dm-muted);
+        font-size: 0.86rem;
+    }
+
+    .dm-pane {
+        display: none;
+        flex-direction: column;
+        gap: 1rem;
+    }
+
+    .dm-pane.active {
+        display: flex;
+    }
+
+    /* ── Toast Notification ── */
+    .dm-toast-wrap {
+        position: fixed;
+        top: 1.2rem;
+        right: 1.2rem;
+        z-index: 3000;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        pointer-events: none;
+    }
+
+    .dm-toast {
+        pointer-events: auto;
+        min-width: 260px;
+        max-width: 420px;
+        padding: 0.75rem 1rem;
+        border-radius: 9px;
+        font-size: 0.82rem;
+        font-weight: 600;
+        background: #0f172a;
+        color: #ffffff;
+        box-shadow: 0 10px 25px rgba(15, 23, 42, 0.18);
+        border: 1px solid #1e293b;
+    }
+
+    .dm-toast.is-error {
+        background: #991b1b;
+        border-color: #7f1d1d;
+    }
+
+    /* ── Modals ── */
+    .dm-modal-overlay {
+        display: none;
+        position: fixed;
+        inset: 0;
+        z-index: 2000;
+        background: rgba(15, 23, 42, 0.45);
+        backdrop-filter: blur(2px);
+        align-items: center;
+        justify-content: center;
+        padding: 1rem;
+    }
+
+    .dm-modal-overlay.open {
+        display: flex;
+    }
+
+    .dm-modal-box {
+        width: 100%;
+        max-width: 540px;
+        max-height: 90vh;
+        overflow-y: auto;
+        background: #ffffff;
+        border: 1px solid var(--dm-border);
+        border-radius: 14px;
+        box-shadow: 0 20px 50px rgba(15, 23, 42, 0.18);
+    }
+
+    .dm-modal-box.wide {
+        max-width: 760px;
+    }
+
+    .dm-modal-head {
+        padding: 1rem 1.25rem;
+        border-bottom: 1px solid var(--dm-border);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+    }
+
+    .dm-modal-head h3 {
+        margin: 0;
+        font-size: 1.02rem;
+        font-weight: 700;
+        color: var(--dm-ink);
+    }
+
+    .dm-modal-close {
+        background: none;
+        border: none;
+        font-size: 1.35rem;
+        color: var(--dm-muted);
+        cursor: pointer;
+        line-height: 1;
+    }
+
+    .dm-modal-body {
+        padding: 1.15rem 1.25rem;
+        display: flex;
+        flex-direction: column;
+        gap: 0.9rem;
+    }
+
+    .dm-modal-foot {
+        padding: 0.85rem 1.25rem;
+        border-top: 1px solid var(--dm-border);
+        background: #f8fafc;
+        display: flex;
+        justify-content: flex-end;
+        gap: 0.6rem;
+    }
+
+    .dm-fg {
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+    }
+
+    .dm-fg label {
+        font-size: 0.77rem;
+        font-weight: 600;
+        color: var(--dm-ink);
+    }
+
+    .dm-fg input,
+    .dm-fg select,
+    .dm-fg textarea {
+        width: 100%;
+        padding: 0.52rem 0.78rem;
+        border: 1px solid #cbd5e1;
+        border-radius: 8px;
+        font-family: var(--font-body);
+        font-size: 0.83rem;
+        color: var(--dm-ink);
+        background: #ffffff;
+        box-sizing: border-box;
+    }
+
+    .dm-fg input:focus,
+    .dm-fg select:focus,
+    .dm-fg textarea:focus {
+        outline: none;
+        border-color: #6366f1;
+        box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.12);
+    }
+
+    .dm-form-err {
+        display: none;
+        padding: 0.6rem 0.85rem;
+        border-radius: 8px;
+        background: #fef2f2;
+        border: 1px solid #fecaca;
+        color: #b91c1c;
+        font-size: 0.79rem;
+        font-weight: 600;
+    }
+
+    .dm-detail-grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 0.75rem;
+        background: #f8fafc;
+        border: 1px solid var(--dm-border);
+        border-radius: 10px;
+        padding: 0.9rem 1rem;
+    }
+
+    .dm-kv-k {
+        font-size: 0.7rem;
+        font-weight: 600;
+        color: var(--dm-muted);
+    }
+
+    .dm-kv-v {
+        font-size: 0.85rem;
+        font-weight: 700;
+        color: var(--dm-ink);
+        margin-top: 2px;
+    }
+
+    @media (max-width: 960px) {
+        .dm-kpi-grid {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+
+        .dm-detail-grid {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+    }
+
+    @media (max-width: 600px) {
+        .dm-kpi-grid,
+        .dm-detail-grid {
+            grid-template-columns: 1fr;
+        }
+
+        .dm-input {
+            min-width: 100%;
+        }
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="dm-toast-wrap" id="dmToastWrap"></div>
+
+<div class="dm-shell">
+    <!-- Top Header -->
+    <header class="dm-header">
+        <div class="dm-title-wrap">
+            <h1>Driver &amp; Vehicle Management</h1>
+            <p>Manage registered drivers and their vehicle information.</p>
+        </div>
+        <div class="dm-header-actions">
+            <a href="{{ url_for('orders.order_workplace') }}" class="dm-btn dm-btn-outline">OMS Workplace &rarr;</a>
+            {% if can_manage %}
+            <button type="button" class="dm-btn dm-btn-outline" onclick="openVehicleTypeModal()">+ Add Vehicle Type</button>
+            <button type="button" class="dm-btn dm-btn-primary" onclick="openDriverModal()">+ Add Driver</button>
+            {% endif %}
+        </div>
+    </header>
+
+    <!-- Summary Cards -->
+    <section class="dm-kpi-grid">
+        <div class="dm-kpi-card">
+            <div class="dm-kpi-label">Total Drivers</div>
+            <div class="dm-kpi-val" id="sumTotalDrivers">{{ initial_data.summary.total_drivers }}</div>
+        </div>
+        <div class="dm-kpi-card">
+            <div class="dm-kpi-label">Active Drivers</div>
+            <div class="dm-kpi-val" id="sumActiveDrivers">{{ initial_data.summary.active_drivers }}</div>
+        </div>
+        <div class="dm-kpi-card">
+            <div class="dm-kpi-label">Inactive Drivers</div>
+            <div class="dm-kpi-val" id="sumInactiveDrivers">{{ initial_data.summary.inactive_drivers }}</div>
+        </div>
+        <div class="dm-kpi-card">
+            <div class="dm-kpi-label">Total Vehicle Types</div>
+            <div class="dm-kpi-val" id="sumTotalVehicleTypes">{{ initial_data.summary.total_vehicle_types }}</div>
+        </div>
+    </section>
+
+    <!-- View Switcher -->
+    <div class="dm-toolbar-bar">
+        <div class="dm-seg-group">
+            <button type="button" id="tabBtnDrivers" class="dm-seg-btn active" onclick="switchModuleTab('drivers')">
+                Drivers Master
+            </button>
+            <button type="button" id="tabBtnVehicleTypes" class="dm-seg-btn" onclick="switchModuleTab('vehicle_types')">
+                Vehicle Type Master
+            </button>
+        </div>
+        <span style="font-size:0.78rem; color:var(--dm-muted);">
+            Only active drivers with active vehicle types appear in OMS delivery &amp; logistics assignment dropdowns.
+        </span>
+    </div>
+
+    <!-- ══ PANE 1: DRIVER MANAGEMENT ══ -->
+    <section id="paneDrivers" class="dm-pane active">
+        <div class="dm-card">
+            <div class="dm-card-head">
+                <h2>Registered Drivers</h2>
+                <div class="dm-filters">
+                    <input type="text" id="drvSearchInput" class="dm-input" value="{{ search_query }}"
+                        placeholder="Search name, phone, vehicle number..." oninput="debouncedLoadDrivers()">
+                    <select id="drvVtypeFilter" class="dm-select" onchange="loadDrivers(1)">
+                        <option value="">All Vehicle Types</option>
+                        {% for vt in vehicle_types %}
+                        <option value="{{ vt.id }}" {% if vehicle_type_filter|string == vt.id|string %}selected{% endif %}>
+                            {{ vt.display_name }}{% if not vt.is_active %} (Inactive){% endif %}
+                        </option>
+                        {% endfor %}
+                    </select>
+                    <select id="drvStatusFilter" class="dm-select" onchange="loadDrivers(1)">
+                        <option value="">All Statuses</option>
+                        <option value="ACTIVE" {% if status_filter == 'ACTIVE' %}selected{% endif %}>Active</option>
+                        <option value="INACTIVE" {% if status_filter == 'INACTIVE' %}selected{% endif %}>Inactive</option>
+                    </select>
+                    <button type="button" class="dm-btn dm-btn-outline dm-btn-sm" onclick="resetDriverFilters()">Reset</button>
+                </div>
+            </div>
+
+            <div class="dm-table-wrap">
+                <table class="dm-table">
+                    <thead>
+                        <tr>
+                            <th>Driver</th>
+                            <th>Phone Number</th>
+                            <th>Vehicle Type</th>
+                            <th>Vehicle Number</th>
+                            <th>Status</th>
+                            <th style="text-align:right;">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="driversTableBody">
+                        <tr>
+                            <td colspan="6" class="dm-empty">Loading drivers...</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="dm-pagination">
+                <span id="drvPaginationInfo">Showing 0 of 0 drivers</span>
+                <div style="display:flex; gap:6px;">
+                    <button type="button" id="drvPrevBtn" class="dm-btn dm-btn-outline dm-btn-sm" onclick="loadDrivers(DRV_PAGE - 1)">Prev</button>
+                    <button type="button" id="drvNextBtn" class="dm-btn dm-btn-outline dm-btn-sm" onclick="loadDrivers(DRV_PAGE + 1)">Next</button>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- ══ PANE 2: VEHICLE TYPE MASTER ══ -->
+    <section id="paneVehicleTypes" class="dm-pane">
+        <div class="dm-card">
+            <div class="dm-card-head">
+                <h2>Vehicle Type Master</h2>
+                <div class="dm-filters">
+                    <input type="text" id="vtSearchInput" class="dm-input"
+                        placeholder="Search vehicle type or description..." oninput="debouncedLoadVehicleTypes()">
+                    <select id="vtStatusFilter" class="dm-select" onchange="loadVehicleTypes()">
+                        <option value="">All Statuses</option>
+                        <option value="ACTIVE">Active</option>
+                        <option value="INACTIVE">Inactive</option>
+                    </select>
+                    {% if can_manage %}
+                    <button type="button" class="dm-btn dm-btn-primary dm-btn-sm" onclick="openVehicleTypeModal()">+ Add Vehicle Type</button>
+                    {% endif %}
+                </div>
+            </div>
+
+            <div class="dm-table-wrap">
+                <table class="dm-table">
+                    <thead>
+                        <tr>
+                            <th>Vehicle Type Name</th>
+                            <th>Normalized Value</th>
+                            <th>Description</th>
+                            <th>Drivers</th>
+                            <th>Status</th>
+                            <th style="text-align:right;">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="vehicleTypesTableBody">
+                        <tr>
+                            <td colspan="6" class="dm-empty">Loading vehicle types...</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+</div>
+
+<!-- ══ MODAL 1: ADD / EDIT DRIVER ══ -->
+<div id="driverFormModal" class="dm-modal-overlay" onclick="if(event.target===this) closeModal('driverFormModal')">
+    <div class="dm-modal-box">
+        <div class="dm-modal-head">
+            <h3 id="driverModalTitle">Add Driver</h3>
+            <button type="button" class="dm-modal-close" onclick="closeModal('driverFormModal')">&times;</button>
+        </div>
+        <form id="driverForm" onsubmit="submitDriverForm(event)">
+            <input type="hidden" id="df_id" value="">
+            <div class="dm-modal-body">
+                <div id="df_error" class="dm-form-err"></div>
+                <div class="dm-fg">
+                    <label for="df_name">Driver Name <span style="color:#dc2626;">*</span></label>
+                    <input type="text" id="df_name" required maxlength="120" placeholder="e.g. Rajesh Kumar">
+                </div>
+                <div class="dm-fg">
+                    <label for="df_phone">Phone Number <span style="color:#dc2626;">*</span></label>
+                    <input type="text" id="df_phone" required maxlength="20" placeholder="e.g. 9876543210">
+                </div>
+                <div class="dm-fg">
+                    <label for="df_vtype">Vehicle Type <span style="color:#dc2626;">*</span></label>
+                    <select id="df_vtype" required></select>
+                </div>
+                <div class="dm-fg">
+                    <label for="df_vnum">Vehicle Number</label>
+                    <input type="text" id="df_vnum" maxlength="50" placeholder="Optional — e.g. GJ01AB1234"
+                        style="text-transform:uppercase;">
+                </div>
+                <div class="dm-fg">
+                    <label for="df_status">Status</label>
+                    <select id="df_status">
+                        <option value="ACTIVE">Active</option>
+                        <option value="INACTIVE">Inactive</option>
+                    </select>
+                </div>
+            </div>
+            <div class="dm-modal-foot">
+                <button type="button" class="dm-btn dm-btn-outline" onclick="closeModal('driverFormModal')">Cancel</button>
+                <button type="submit" id="df_submit_btn" class="dm-btn dm-btn-primary">Save Driver</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- ══ MODAL 2: DRIVER DETAIL & OMS ASSIGNMENT HISTORY ══ -->
+<div id="driverDetailModal" class="dm-modal-overlay" onclick="if(event.target===this) closeModal('driverDetailModal')">
+    <div class="dm-modal-box wide">
+        <div class="dm-modal-head">
+            <h3 id="ddTitle">Driver Profile</h3>
+            <button type="button" class="dm-modal-close" onclick="closeModal('driverDetailModal')">&times;</button>
+        </div>
+        <div class="dm-modal-body" id="ddBody">
+            <div class="dm-empty">Loading driver profile...</div>
+        </div>
+        <div class="dm-modal-foot">
+            <button type="button" class="dm-btn dm-btn-outline" onclick="closeModal('driverDetailModal')">Close</button>
+        </div>
+    </div>
+</div>
+
+<!-- ══ MODAL 3: ADD / EDIT VEHICLE TYPE ══ -->
+<div id="vehicleTypeModal" class="dm-modal-overlay" onclick="if(event.target===this) closeModal('vehicleTypeModal')">
+    <div class="dm-modal-box">
+        <div class="dm-modal-head">
+            <h3 id="vtModalTitle">Add Vehicle Type</h3>
+            <button type="button" class="dm-modal-close" onclick="closeModal('vehicleTypeModal')">&times;</button>
+        </div>
+        <form id="vehicleTypeForm" onsubmit="submitVehicleTypeForm(event)">
+            <input type="hidden" id="vtf_id" value="">
+            <div class="dm-modal-body">
+                <div id="vtf_error" class="dm-form-err"></div>
+                <div class="dm-fg">
+                    <label for="vtf_name">Vehicle Type Name <span style="color:#dc2626;">*</span></label>
+                    <input type="text" id="vtf_name" required maxlength="100"
+                        placeholder="Enter vehicle category" oninput="updateNormalizedPreview()">
+                </div>
+                <div class="dm-fg">
+                    <label>Normalized Identifier Preview</label>
+                    <div><span class="dm-mono" id="vtf_norm_preview">—</span></div>
+                </div>
+                <div class="dm-fg">
+                    <label for="vtf_desc">Description</label>
+                    <textarea id="vtf_desc" rows="2" maxlength="255" placeholder="Optional notes or capacity details"></textarea>
+                </div>
+                <div class="dm-fg">
+                    <label for="vtf_status">Status</label>
+                    <select id="vtf_status">
+                        <option value="ACTIVE">Active</option>
+                        <option value="INACTIVE">Inactive</option>
+                    </select>
+                </div>
+            </div>
+            <div class="dm-modal-foot">
+                <button type="button" class="dm-btn dm-btn-outline" onclick="closeModal('vehicleTypeModal')">Cancel</button>
+                <button type="submit" id="vtf_submit_btn" class="dm-btn dm-btn-primary">Save Vehicle Type</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- ══ MODAL 4: CONFIRMATION DIALOG ══ -->
+<div id="confirmActionModal" class="dm-modal-overlay" onclick="if(event.target===this) closeModal('confirmActionModal')">
+    <div class="dm-modal-box" style="max-width:440px;">
+        <div class="dm-modal-head">
+            <h3 id="confirmModalTitle">Confirm Action</h3>
+            <button type="button" class="dm-modal-close" onclick="closeModal('confirmActionModal')">&times;</button>
+        </div>
+        <div class="dm-modal-body">
+            <p id="confirmModalText" style="margin:0; font-size:0.86rem; color:var(--dm-sub); line-height:1.5;"></p>
+        </div>
+        <div class="dm-modal-foot">
+            <button type="button" class="dm-btn dm-btn-outline" onclick="closeModal('confirmActionModal')">Cancel</button>
+            <button type="button" id="confirmModalBtn" class="dm-btn dm-btn-primary">Confirm</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    const CSRF_TOKEN = "{{ csrf_token() }}";
+    const CAN_MANAGE = {{ 'true' if can_manage else 'false' }};
+    let DRV_PAGE = {{ initial_data.page or 1 }};
+    let INITIAL_DRIVERS_PAYLOAD = {{ initial_data | tojson }};
+    let ALL_VEHICLE_TYPES = {{ vehicle_types | tojson }};
+    let CURRENT_DRIVERS_MAP = {};
+    let _drvTimer = null;
+    let _vtTimer = null;
+
+    function escDm(val) {
+        return String(val ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#039;');
+    }
+
+    function showToast(msg, isError = false) {
+        const wrap = document.getElementById('dmToastWrap');
+        const el = document.createElement('div');
+        el.className = `dm-toast ${isError ? 'is-error' : ''}`;
+        el.textContent = msg;
+        wrap.appendChild(el);
+        setTimeout(() => el.remove(), 3600);
+    }
+
+    function openModal(id) {
+        document.getElementById(id)?.classList.add('open');
+    }
+
+    function closeModal(id) {
+        document.getElementById(id)?.classList.remove('open');
+    }
+
+    function updateSummary(summary) {
+        if (!summary) return;
+        document.getElementById('sumTotalDrivers').textContent = summary.total_drivers ?? 0;
+        document.getElementById('sumActiveDrivers').textContent = summary.active_drivers ?? 0;
+        document.getElementById('sumInactiveDrivers').textContent = summary.inactive_drivers ?? 0;
+        document.getElementById('sumTotalVehicleTypes').textContent = summary.total_vehicle_types ?? 0;
+    }
+
+    function switchModuleTab(tab) {
+        const isDrivers = (tab === 'drivers');
+        document.getElementById('paneDrivers').classList.toggle('active', isDrivers);
+        document.getElementById('paneVehicleTypes').classList.toggle('active', !isDrivers);
+        document.getElementById('tabBtnDrivers').classList.toggle('active', isDrivers);
+        document.getElementById('tabBtnVehicleTypes').classList.toggle('active', !isDrivers);
+        if (!isDrivers) loadVehicleTypes();
+    }
+
+    // ── Drivers Loading & Rendering ─────────────────────────────────────────
+    function debouncedLoadDrivers() {
+        clearTimeout(_drvTimer);
+        _drvTimer = setTimeout(() => loadDrivers(1), 220);
+    }
+
+    function resetDriverFilters() {
+        document.getElementById('drvSearchInput').value = '';
+        document.getElementById('drvVtypeFilter').value = '';
+        document.getElementById('drvStatusFilter').value = '';
+        loadDrivers(1);
+    }
+
+    function loadDrivers(page = 1) {
+        const q = (document.getElementById('drvSearchInput').value || '').trim();
+        const vt = document.getElementById('drvVtypeFilter').value || '';
+        const st = document.getElementById('drvStatusFilter').value || '';
+        const params = new URLSearchParams({ page: String(page), per_page: '15' });
+        if (q) params.set('q', q);
+        if (vt) params.set('vehicle_type_id', vt);
+        if (st) params.set('status', st);
+
+        const tbody = document.getElementById('driversTableBody');
+        tbody.innerHTML = `<tr><td colspan="6" class="dm-empty">Loading drivers...</td></tr>`;
+
+        fetch(`/api/drivers?${params.toString()}`, { headers: { 'Accept': 'application/json' } })
+            .then(r => r.json())
+            .then(data => {
+                if (!data || !data.success) {
+                    tbody.innerHTML = `<tr><td colspan="6" class="dm-empty">${escDm(data?.error || 'Failed to load drivers.')}</td></tr>`;
+                    return;
+                }
+                renderDriversTable(data);
+            })
+            .catch(() => {
+                tbody.innerHTML = `<tr><td colspan="6" class="dm-empty">Network error while loading drivers.</td></tr>`;
+            });
+    }
+
+    function renderDriversTable(data) {
+        const rows = data.drivers || [];
+        DRV_PAGE = data.page || 1;
+        CURRENT_DRIVERS_MAP = {};
+        rows.forEach(d => { CURRENT_DRIVERS_MAP[d.id] = d; });
+        updateSummary(data.summary);
+
+        const tbody = document.getElementById('driversTableBody');
+        if (!rows.length) {
+            tbody.innerHTML = `<tr><td colspan="6" class="dm-empty">No matching drivers found.</td></tr>`;
+        } else {
+            tbody.innerHTML = rows.map(d => {
+                const isAct = d.status === 'ACTIVE';
+                const nextStatus = isAct ? 'INACTIVE' : 'ACTIVE';
+                const toggleLabel = isAct ? 'Deactivate' : 'Activate';
+                const vtWarn = d.vehicle_type_status !== 'ACTIVE' ? ' <span class="dm-tag is-inactive" title="Vehicle type inactive">Type Inactive</span>' : '';
+                return `
+                <tr>
+                    <td>
+                        <div class="dm-driver-name">${escDm(d.driver_name)}</div>
+                        <div class="dm-driver-code">${escDm(d.driver_code)}</div>
+                    </td>
+                    <td>${escDm(d.phone_number)}</td>
+                    <td>
+                        <span class="dm-tag is-info">${escDm(d.vehicle_type_name)}</span>${vtWarn}
+                    </td>
+                    <td>${d.vehicle_number ? `<span class="dm-mono">${escDm(d.vehicle_number)}</span>` : '<span style="color:var(--dm-muted);">—</span>'}</td>
+                    <td>
+                        <span class="dm-tag ${isAct ? 'is-active' : 'is-inactive'}">${isAct ? 'Active' : 'Inactive'}</span>
+                    </td>
+                    <td class="dm-actions-cell">
+                        <button type="button" class="dm-btn dm-btn-outline dm-btn-sm" onclick="viewDriverDetail(${d.id})">View</button>
+                        ${CAN_MANAGE ? `
+                            <button type="button" class="dm-btn dm-btn-outline dm-btn-sm" onclick="openDriverModal(${d.id})">Edit</button>
+                            <button type="button" class="dm-btn dm-btn-outline dm-btn-sm"
+                                onclick="confirmToggleDriver(${d.id}, '${nextStatus}', '${escDm(d.driver_name)}')">${toggleLabel}</button>
+                        ` : ''}
+                    </td>
+                </tr>`;
+            }).join('');
+        }
+
+        const total = data.total || 0;
+        const pages = data.pages || 1;
+        document.getElementById('drvPaginationInfo').textContent =
+            `Page ${DRV_PAGE} of ${pages} (${total} driver${total === 1 ? '' : 's'})`;
+        document.getElementById('drvPrevBtn').disabled = DRV_PAGE <= 1;
+        document.getElementById('drvNextBtn').disabled = DRV_PAGE >= pages;
+    }
+
+    // ── Add / Edit Driver Modal ─────────────────────────────────────────────
+    function populateDriverVehicleSelect(currentVtId = null) {
+        const sel = document.getElementById('df_vtype');
+        const activeTypes = (ALL_VEHICLE_TYPES || []).filter(vt => vt.is_active);
+        const curType = currentVtId ? (ALL_VEHICLE_TYPES || []).find(vt => Number(vt.id) === Number(currentVtId)) : null;
+
+        let html = `<option value="">— Select Vehicle Type —</option>`;
+        activeTypes.forEach(vt => {
+            html += `<option value="${vt.id}">${escDm(vt.display_name)}</option>`;
+        });
+        if (curType && !curType.is_active) {
+            html += `<option value="${curType.id}">${escDm(curType.display_name)} (Inactive - current)</option>`;
+        }
+        sel.innerHTML = html;
+        if (currentVtId) sel.value = String(currentVtId);
+    }
+
+    function openDriverModal(driverId = null) {
+        if (!CAN_MANAGE) return;
+        const errEl = document.getElementById('df_error');
+        errEl.style.display = 'none';
+        errEl.textContent = '';
+
+        const d = driverId ? CURRENT_DRIVERS_MAP[driverId] : null;
+        document.getElementById('driverModalTitle').textContent = d ? `Edit Driver — ${d.driver_code}` : 'Add Driver';
+        document.getElementById('df_id').value = d ? String(d.id) : '';
+        document.getElementById('df_name').value = d ? d.driver_name : '';
+        document.getElementById('df_phone').value = d ? d.phone_number : '';
+        document.getElementById('df_vnum').value = d ? d.vehicle_number : '';
+        document.getElementById('df_status').value = d ? d.status : 'ACTIVE';
+        populateDriverVehicleSelect(d ? d.vehicle_type_id : null);
+        openModal('driverFormModal');
+    }
+
+    function submitDriverForm(evt) {
+        evt.preventDefault();
+        const errEl = document.getElementById('df_error');
+        const btn = document.getElementById('df_submit_btn');
+        errEl.style.display = 'none';
+
+        const drvId = document.getElementById('df_id').value;
+        const payload = {
+            driver_name: document.getElementById('df_name').value.trim(),
+            phone_number: document.getElementById('df_phone').value.trim(),
+            vehicle_type_id: document.getElementById('df_vtype').value,
+            vehicle_number: document.getElementById('df_vnum').value.trim().toUpperCase(),
+            status: document.getElementById('df_status').value,
+        };
+
+        if (!payload.driver_name || !payload.phone_number || !payload.vehicle_type_id) {
+            errEl.textContent = 'Driver name, phone number, and vehicle type are required.';
+            errEl.style.display = 'block';
+            return;
+        }
+
+        btn.disabled = true;
+        btn.textContent = 'Saving...';
+
+        const url = drvId ? `/api/drivers/${encodeURIComponent(drvId)}` : '/api/drivers';
+        const method = drvId ? 'PUT' : 'POST';
+
+        fetch(url, {
+            method,
+            headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+                'X-CSRFToken': CSRF_TOKEN,
+            },
+            body: JSON.stringify(payload),
+        })
+            .then(r => r.json())
+            .then(res => {
+                if (!res || !res.success) {
+                    errEl.textContent = res?.error || 'Could not save driver.';
+                    errEl.style.display = 'block';
+                    return;
+                }
+                closeModal('driverFormModal');
+                showToast(res.message || 'Driver saved.');
+                loadDrivers(drvId ? DRV_PAGE : 1);
+            })
+            .catch(() => {
+                errEl.textContent = 'Network error saving driver.';
+                errEl.style.display = 'block';
+            })
+            .finally(() => {
+                btn.disabled = false;
+                btn.textContent = 'Save Driver';
+            });
+    }
+
+    function confirmToggleDriver(driverId, nextStatus, driverName) {
+        const isActivating = nextStatus === 'ACTIVE';
+        document.getElementById('confirmModalTitle').textContent = isActivating ? 'Activate Driver' : 'Deactivate Driver';
+        document.getElementById('confirmModalText').textContent = isActivating
+            ? `Activate "${driverName}" so they become selectable in OMS delivery assignments?`
+            : `Deactivate "${driverName}"? They will remain visible on historical orders but cannot be selected for new assignments.`;
+
+        const btn = document.getElementById('confirmModalBtn');
+        btn.textContent = isActivating ? 'Activate' : 'Deactivate';
+        btn.onclick = () => {
+            btn.disabled = true;
+            fetch(`/api/drivers/${encodeURIComponent(driverId)}/status`, {
+                method: 'PATCH',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json',
+                    'X-CSRFToken': CSRF_TOKEN,
+                },
+                body: JSON.stringify({ status: nextStatus }),
+            })
+                .then(r => r.json())
+                .then(res => {
+                    closeModal('confirmActionModal');
+                    if (!res || !res.success) {
+                        showToast(res?.error || 'Status update failed.', true);
+                        return;
+                    }
+                    showToast(res.message || 'Driver status updated.');
+                    loadDrivers(DRV_PAGE);
+                })
+                .catch(() => {
+                    closeModal('confirmActionModal');
+                    showToast('Network error updating driver status.', true);
+                })
+                .finally(() => { btn.disabled = false; });
+        };
+        openModal('confirmActionModal');
+    }
+
+    // ── View Driver Details & OMS History ───────────────────────────────────
+    function viewDriverDetail(driverId) {
+        const body = document.getElementById('ddBody');
+        document.getElementById('ddTitle').textContent = 'Driver Profile';
+        body.innerHTML = `<div class="dm-empty">Loading driver history...</div>`;
+        openModal('driverDetailModal');
+
+        fetch(`/api/drivers/${encodeURIComponent(driverId)}`, { headers: { 'Accept': 'application/json' } })
+            .then(r => r.json())
+            .then(res => {
+                if (!res || !res.success || !res.driver) {
+                    body.innerHTML = `<div class="dm-empty">${escDm(res?.error || 'Could not load driver details.')}</div>`;
+                    return;
+                }
+                const d = res.driver;
+                const hist = d.assignment_history || [];
+                document.getElementById('ddTitle').textContent = `${d.driver_name} (${d.driver_code})`;
+                body.innerHTML = `
+                    <div class="dm-detail-grid">
+                        <div><div class="dm-kv-k">Driver ID</div><div class="dm-kv-v">${escDm(d.driver_code)}</div></div>
+                        <div><div class="dm-kv-k">Phone Number</div><div class="dm-kv-v">${escDm(d.phone_number)}</div></div>
+                        <div><div class="dm-kv-k">Status</div><div class="dm-kv-v">${escDm(d.status)}</div></div>
+                        <div><div class="dm-kv-k">Vehicle Type</div><div class="dm-kv-v">${escDm(d.vehicle_type_name)}</div></div>
+                        <div><div class="dm-kv-k">Vehicle Number</div><div class="dm-kv-v">${d.vehicle_number ? `<span class="dm-mono">${escDm(d.vehicle_number)}</span>` : '—'}</div></div>
+                        <div><div class="dm-kv-k">Updated</div><div class="dm-kv-v" style="font-size:0.78rem;">${escDm(d.updated_at || '—')}</div></div>
+                    </div>
+                    <div style="font-size:0.84rem; font-weight:700; color:var(--dm-ink); margin-top:4px;">
+                        OMS Assignment History (${hist.length})
+                    </div>
+                    ${hist.length ? `
+                        <div class="dm-table-wrap" style="border:1px solid var(--dm-border); border-radius:8px;">
+                            <table class="dm-table">
+                                <thead>
+                                    <tr>
+                                        <th>Order #</th>
+                                        <th>Client</th>
+                                        <th>Action</th>
+                                        <th>Vehicle Snapshot</th>
+                                        <th>Assigned By</th>
+                                        <th>Timestamp</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    ${hist.map(h => `
+                                        <tr>
+                                            <td><a href="/orders/workplace?order_id=${h.order_id}" style="font-weight:700; color:#4f46e5; text-decoration:none;">${escDm(h.master_order_number)}</a></td>
+                                            <td>${escDm(h.client_name)}</td>
+                                            <td><span class="dm-tag is-info">${escDm(h.assignment_action)} (${escDm(h.role_in_event)})</span></td>
+                                            <td>${escDm(h.vehicle_type_name)}${h.vehicle_number ? ` · <span class="dm-mono">${escDm(h.vehicle_number)}</span>` : ''}</td>
+                                            <td>${escDm(h.assigned_by)}</td>
+                                            <td style="white-space:nowrap;">${escDm(h.assigned_at)}</td>
+                                        </tr>`).join('')}
+                                </tbody>
+                            </table>
+                        </div>
+                    ` : `<div class="dm-empty" style="border:1px dashed var(--dm-border); border-radius:8px; padding:1.25rem;">No OMS order assignments recorded for this driver yet.</div>`}
+                `;
+            })
+            .catch(() => {
+                body.innerHTML = `<div class="dm-empty">Network error loading driver details.</div>`;
+            });
+    }
+
+    // ── Vehicle Type Master CRUD ────────────────────────────────────────────
+    function updateNormalizedPreview() {
+        const raw = document.getElementById('vtf_name').value || '';
+        const norm = raw.trim().replace(/\s+/g, ' ').toLowerCase();
+        document.getElementById('vtf_norm_preview').textContent = norm || '—';
+    }
+
+    function debouncedLoadVehicleTypes() {
+        clearTimeout(_vtTimer);
+        _vtTimer = setTimeout(() => loadVehicleTypes(), 220);
+    }
+
+    function refreshVehicleFilterDropdown() {
+        const sel = document.getElementById('drvVtypeFilter');
+        const current = sel.value;
+        let html = `<option value="">All Vehicle Types</option>`;
+        (ALL_VEHICLE_TYPES || []).forEach(vt => {
+            html += `<option value="${vt.id}">${escDm(vt.display_name)}${vt.is_active ? '' : ' (Inactive)'}</option>`;
+        });
+        sel.innerHTML = html;
+        if (current) sel.value = current;
+    }
+
+    function loadVehicleTypes() {
+        const q = (document.getElementById('vtSearchInput').value || '').trim();
+        const st = document.getElementById('vtStatusFilter').value || '';
+        const params = new URLSearchParams();
+        if (q) params.set('q', q);
+        if (st) params.set('status', st);
+
+        const tbody = document.getElementById('vehicleTypesTableBody');
+        tbody.innerHTML = `<tr><td colspan="6" class="dm-empty">Loading vehicle types...</td></tr>`;
+
+        fetch(`/api/vehicle-types?${params.toString()}`, { headers: { 'Accept': 'application/json' } })
+            .then(r => r.json())
+            .then(data => {
+                if (!data || !data.success) {
+                    tbody.innerHTML = `<tr><td colspan="6" class="dm-empty">${escDm(data?.error || 'Failed to load vehicle types.')}</td></tr>`;
+                    return;
+                }
+                if (!q && !st) {
+                    ALL_VEHICLE_TYPES = data.vehicle_types || [];
+                    refreshVehicleFilterDropdown();
+                }
+                updateSummary(data.summary);
+                renderVehicleTypesTable(data.vehicle_types || []);
+            })
+            .catch(() => {
+                tbody.innerHTML = `<tr><td colspan="6" class="dm-empty">Network error loading vehicle types.</td></tr>`;
+            });
+    }
+
+    function renderVehicleTypesTable(rows) {
+        const tbody = document.getElementById('vehicleTypesTableBody');
+        if (!rows.length) {
+            tbody.innerHTML = `<tr><td colspan="6" class="dm-empty">No vehicle types configured yet. Click "+ Add Vehicle Type" to create one.</td></tr>`;
+            return;
+        }
+        tbody.innerHTML = rows.map(vt => {
+            const isAct = vt.status === 'ACTIVE';
+            const nextStatus = isAct ? 'INACTIVE' : 'ACTIVE';
+            return `
+            <tr>
+                <td><strong>${escDm(vt.display_name)}</strong></td>
+                <td><span class="dm-mono">${escDm(vt.normalized_name)}</span></td>
+                <td style="color:var(--dm-muted);">${escDm(vt.description || '—')}</td>
+                <td><span class="dm-tag">${vt.driver_count} driver${vt.driver_count === 1 ? '' : 's'}</span></td>
+                <td><span class="dm-tag ${isAct ? 'is-active' : 'is-inactive'}">${isAct ? 'Active' : 'Inactive'}</span></td>
+                <td class="dm-actions-cell">
+                    ${CAN_MANAGE ? `
+                        <button type="button" class="dm-btn dm-btn-outline dm-btn-sm" onclick="openVehicleTypeModal(${vt.id})">Edit</button>
+                        <button type="button" class="dm-btn dm-btn-outline dm-btn-sm"
+                            onclick="confirmToggleVehicleType(${vt.id}, '${nextStatus}', '${escDm(vt.display_name)}')">${isAct ? 'Deactivate' : 'Activate'}</button>
+                        ${vt.driver_count === 0 ? `<button type="button" class="dm-btn dm-btn-outline dm-btn-sm" onclick="confirmDeleteVehicleType(${vt.id}, '${escDm(vt.display_name)}')">Delete</button>` : ''}
+                    ` : '<span style="color:var(--dm-muted); font-size:0.76rem;">Read-only</span>'}
+                </td>
+            </tr>`;
+        }).join('');
+    }
+
+    function openVehicleTypeModal(vtId = null) {
+        if (!CAN_MANAGE) return;
+        const errEl = document.getElementById('vtf_error');
+        errEl.style.display = 'none';
+        errEl.textContent = '';
+
+        const vt = vtId ? (ALL_VEHICLE_TYPES || []).find(item => Number(item.id) === Number(vtId)) : null;
+        document.getElementById('vtModalTitle').textContent = vt ? `Edit Vehicle Type — ${vt.display_name}` : 'Add Vehicle Type';
+        document.getElementById('vtf_id').value = vt ? String(vt.id) : '';
+        document.getElementById('vtf_name').value = vt ? vt.display_name : '';
+        document.getElementById('vtf_desc').value = vt ? (vt.description || '') : '';
+        document.getElementById('vtf_status').value = vt ? vt.status : 'ACTIVE';
+        updateNormalizedPreview();
+        openModal('vehicleTypeModal');
+    }
+
+    function submitVehicleTypeForm(evt) {
+        evt.preventDefault();
+        const errEl = document.getElementById('vtf_error');
+        const btn = document.getElementById('vtf_submit_btn');
+        errEl.style.display = 'none';
+
+        const vtId = document.getElementById('vtf_id').value;
+        const payload = {
+            display_name: document.getElementById('vtf_name').value.trim(),
+            description: document.getElementById('vtf_desc').value.trim(),
+            status: document.getElementById('vtf_status').value,
+        };
+
+        if (!payload.display_name) {
+            errEl.textContent = 'Vehicle type name is required.';
+            errEl.style.display = 'block';
+            return;
+        }
+
+        btn.disabled = true;
+        btn.textContent = 'Saving...';
+
+        const url = vtId ? `/api/vehicle-types/${encodeURIComponent(vtId)}` : '/api/vehicle-types';
+        const method = vtId ? 'PUT' : 'POST';
+
+        fetch(url, {
+            method,
+            headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+                'X-CSRFToken': CSRF_TOKEN,
+            },
+            body: JSON.stringify(payload),
+        })
+            .then(r => r.json())
+            .then(res => {
+                if (!res || !res.success) {
+                    errEl.textContent = res?.error || 'Could not save vehicle type.';
+                    errEl.style.display = 'block';
+                    return;
+                }
+                closeModal('vehicleTypeModal');
+                showToast(res.message || 'Vehicle type saved.');
+                fetch('/api/vehicle-types', { headers: { 'Accept': 'application/json' } })
+                    .then(r => r.json())
+                    .then(vRes => {
+                        if (vRes && vRes.success) {
+                            ALL_VEHICLE_TYPES = vRes.vehicle_types || [];
+                            refreshVehicleFilterDropdown();
+                        }
+                    });
+                loadVehicleTypes();
+                loadDrivers(DRV_PAGE);
+            })
+            .catch(() => {
+                errEl.textContent = 'Network error saving vehicle type.';
+                errEl.style.display = 'block';
+            })
+            .finally(() => {
+                btn.disabled = false;
+                btn.textContent = 'Save Vehicle Type';
+            });
+    }
+
+    function confirmToggleVehicleType(vtId, nextStatus, name) {
+        const isAct = nextStatus === 'ACTIVE';
+        document.getElementById('confirmModalTitle').textContent = isAct ? 'Activate Vehicle Type' : 'Deactivate Vehicle Type';
+        document.getElementById('confirmModalText').textContent = isAct
+            ? `Activate "${name}" so it can be selected for drivers?`
+            : `Deactivate "${name}"? Existing driver records and historical OMS assignments will remain intact, but new drivers cannot select it.`;
+
+        const btn = document.getElementById('confirmModalBtn');
+        btn.textContent = isAct ? 'Activate' : 'Deactivate';
+        btn.onclick = () => {
+            btn.disabled = true;
+            fetch(`/api/vehicle-types/${encodeURIComponent(vtId)}/status`, {
+                method: 'PATCH',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json',
+                    'X-CSRFToken': CSRF_TOKEN,
+                },
+                body: JSON.stringify({ status: nextStatus }),
+            })
+                .then(r => r.json())
+                .then(res => {
+                    closeModal('confirmActionModal');
+                    if (!res || !res.success) {
+                        showToast(res?.error || 'Could not update status.', true);
+                        return;
+                    }
+                    showToast(res.message || 'Vehicle type status updated.');
+                    loadVehicleTypes();
+                })
+                .catch(() => {
+                    closeModal('confirmActionModal');
+                    showToast('Network error updating status.', true);
+                })
+                .finally(() => { btn.disabled = false; });
+        };
+        openModal('confirmActionModal');
+    }
+
+    function confirmDeleteVehicleType(vtId, name) {
+        document.getElementById('confirmModalTitle').textContent = 'Delete Vehicle Type';
+        document.getElementById('confirmModalText').textContent =
+            `Delete unreferenced vehicle type "${name}"? This cannot be undone.`;
+        const btn = document.getElementById('confirmModalBtn');
+        btn.textContent = 'Delete';
+        btn.onclick = () => {
+            btn.disabled = true;
+            fetch(`/api/vehicle-types/${encodeURIComponent(vtId)}`, {
+                method: 'DELETE',
+                headers: {
+                    'Accept': 'application/json',
+                    'X-CSRFToken': CSRF_TOKEN,
+                },
+            })
+                .then(r => r.json())
+                .then(res => {
+                    closeModal('confirmActionModal');
+                    if (!res || !res.success) {
+                        showToast(res?.error || 'Could not delete vehicle type.', true);
+                        return;
+                    }
+                    showToast(res.message || 'Vehicle type deleted.');
+                    loadVehicleTypes();
+                })
+                .catch(() => {
+                    closeModal('confirmActionModal');
+                    showToast('Network error deleting vehicle type.', true);
+                })
+                .finally(() => { btn.disabled = false; });
+        };
+        openModal('confirmActionModal');
+    }
+
+    // Hydrate initial tables
+    renderDriversTable(INITIAL_DRIVERS_PAYLOAD);
+    renderVehicleTypesTable(ALL_VEHICLE_TYPES);
+</script>
+{% endblock %}

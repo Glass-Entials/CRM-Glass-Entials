@@ -3962,6 +3962,11 @@ class OrderMaster(db.Model):
     revisions = db.relationship("OrderRevision", back_populates="order")
     status_history = db.relationship("OrderStatusHistory", back_populates="order")
     exceptional_closure = db.relationship("OrderExceptionalClosure", back_populates="order", uselist=False)
+    driver_assignments = db.relationship(
+        "OrderDriverAssignmentHistory",
+        back_populates="order",
+        order_by="OrderDriverAssignmentHistory.assigned_at.desc(), OrderDriverAssignmentHistory.id.desc()",
+    )
 
     @property
     def order_title(self):
@@ -4268,6 +4273,9 @@ class OrderConsignment(db.Model):
     notes = db.Column(db.Text, nullable=True)
 
     # Extended transport fields
+    driver_id = db.Column(db.Integer, nullable=True, index=True)
+    vehicle_type_id = db.Column(db.Integer, nullable=True, index=True)
+    vehicle_type_name = db.Column(db.String(100), nullable=True)
     driver_name = db.Column(db.String(100), nullable=True)
     driver_contact = db.Column(db.String(20), nullable=True)
     pickup_location = db.Column(db.String(200), nullable=True)
@@ -4289,6 +4297,18 @@ class OrderConsignment(db.Model):
             name="fk_consignment_order_org",
             ondelete="RESTRICT",
         ),
+        ForeignKeyConstraint(
+            ["driver_id", "organization_id"],
+            ["driver_master.id", "driver_master.organization_id"],
+            name="fk_consignment_driver_org",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["vehicle_type_id", "organization_id"],
+            ["vehicle_type_master.id", "vehicle_type_master.organization_id"],
+            name="fk_consignment_vtype_org",
+            ondelete="RESTRICT",
+        ),
         UniqueConstraint("id", "order_id", "organization_id", name="uq_consignment_id_order_org"),
         UniqueConstraint("organization_id", "consignment_number", name="uq_consignment_org_num"),
     )
@@ -4296,6 +4316,8 @@ class OrderConsignment(db.Model):
     order = db.relationship("OrderMaster", back_populates="consignments")
     procurement = db.relationship("OrderVendorProcurement", back_populates="consignments", foreign_keys=[procurement_id])
     received_by = db.relationship("Employee", foreign_keys=[received_by_id])
+    driver = db.relationship("DriverMaster", foreign_keys=[driver_id])
+    vehicle_type = db.relationship("VehicleTypeMaster", foreign_keys=[vehicle_type_id])
     items = db.relationship("ConsignmentItem", back_populates="consignment", overlaps="consignment,items,consignment_items")
 
     def __repr__(self):
@@ -4950,4 +4972,179 @@ def _prevent_order_revision_update(mapper, connection, target):
 @event.listens_for(OrderRevision, "before_delete")
 def _prevent_order_revision_delete(mapper, connection, target):
     raise ImmutableModelError("OrderRevision records are immutable and cannot be deleted.")
+
+
+# --- DRIVER & VEHICLE MANAGEMENT (OMS LOGISTICS MASTER) ---
+
+class DriverRecordStatus(Enum):
+    ACTIVE = "ACTIVE"
+    INACTIVE = "INACTIVE"
+
+
+class VehicleTypeMaster(db.Model):
+    """Centrally managed, tenant-isolated Vehicle Type Master (no hardcoded types)."""
+    __tablename__ = "vehicle_type_master"
+
+    id = db.Column(db.Integer, primary_key=True)
+    organization_id = db.Column(
+        db.Integer, db.ForeignKey("organization.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    display_name = db.Column(db.String(100), nullable=False)
+    normalized_name = db.Column(db.String(100), nullable=False)
+    description = db.Column(db.String(255), nullable=True)
+    status = db.Column(db.String(20), nullable=False, default=DriverRecordStatus.ACTIVE.value, index=True)
+
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+    created_by = db.Column(db.Integer, db.ForeignKey("employee.id", ondelete="RESTRICT"), nullable=True)
+    updated_by = db.Column(db.Integer, db.ForeignKey("employee.id", ondelete="RESTRICT"), nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint("organization_id", "normalized_name", name="uq_vehicle_type_org_norm"),
+        UniqueConstraint("id", "organization_id", name="uq_vehicle_type_id_org"),
+        Index("ix_vehicle_type_org_status", "organization_id", "status"),
+    )
+
+    drivers = db.relationship("DriverMaster", back_populates="vehicle_type")
+    creator = db.relationship("Employee", foreign_keys=[created_by])
+    updater = db.relationship("Employee", foreign_keys=[updated_by])
+
+    @property
+    def is_active(self):
+        return self.status == DriverRecordStatus.ACTIVE.value
+
+    def __repr__(self):
+        return f"<VehicleTypeMaster id={self.id} '{self.display_name}' ({self.status})>"
+
+
+class DriverMaster(db.Model):
+    """Centralized Company Driver & Assigned Vehicle Master."""
+    __tablename__ = "driver_master"
+
+    id = db.Column(db.Integer, primary_key=True)
+    driver_code = db.Column(db.String(30), nullable=False)
+    organization_id = db.Column(
+        db.Integer, db.ForeignKey("organization.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    driver_name = db.Column(db.String(120), nullable=False, index=True)
+    phone_number = db.Column(db.String(20), nullable=False, index=True)
+    normalized_phone = db.Column(db.String(20), nullable=False, index=True)
+    vehicle_type_id = db.Column(db.Integer, nullable=False, index=True)
+    vehicle_number = db.Column(db.String(50), nullable=True, index=True)
+    status = db.Column(db.String(20), nullable=False, default=DriverRecordStatus.ACTIVE.value, index=True)
+
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+    created_by = db.Column(db.Integer, db.ForeignKey("employee.id", ondelete="RESTRICT"), nullable=True)
+    updated_by = db.Column(db.Integer, db.ForeignKey("employee.id", ondelete="RESTRICT"), nullable=True)
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["vehicle_type_id", "organization_id"],
+            ["vehicle_type_master.id", "vehicle_type_master.organization_id"],
+            name="fk_driver_vehicle_type_org",
+            ondelete="RESTRICT",
+        ),
+        UniqueConstraint("organization_id", "driver_code", name="uq_driver_org_code"),
+        UniqueConstraint("id", "organization_id", name="uq_driver_id_org"),
+        Index("ix_driver_org_status", "organization_id", "status"),
+        Index("ix_driver_org_phone_status", "organization_id", "normalized_phone", "status"),
+    )
+
+    vehicle_type = db.relationship(
+        "VehicleTypeMaster",
+        back_populates="drivers",
+        foreign_keys=[vehicle_type_id, organization_id],
+        overlaps="drivers",
+    )
+    creator = db.relationship("Employee", foreign_keys=[created_by])
+    updater = db.relationship("Employee", foreign_keys=[updated_by])
+    assignments = db.relationship(
+        "OrderDriverAssignmentHistory",
+        back_populates="driver",
+        foreign_keys="OrderDriverAssignmentHistory.driver_id",
+        order_by="OrderDriverAssignmentHistory.assigned_at.desc(), OrderDriverAssignmentHistory.id.desc()",
+    )
+
+    @property
+    def is_active(self):
+        return self.status == DriverRecordStatus.ACTIVE.value
+
+    def __repr__(self):
+        return f"<DriverMaster {self.driver_code} '{self.driver_name}' ({self.status})>"
+
+
+class OrderDriverAssignmentHistory(db.Model):
+    """Immutable audit log of OMS order driver assignments and reassignments."""
+    __tablename__ = "order_driver_assignment_history"
+
+    id = db.Column(db.Integer, primary_key=True)
+    organization_id = db.Column(
+        db.Integer, db.ForeignKey("organization.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    order_id = db.Column(db.Integer, nullable=False, index=True)
+    consignment_id = db.Column(db.Integer, nullable=True, index=True)
+    driver_id = db.Column(db.Integer, nullable=False, index=True)
+    previous_driver_id = db.Column(db.Integer, nullable=True, index=True)
+
+    # Immutable snapshots preserving historical order visibility
+    driver_code = db.Column(db.String(30), nullable=True)
+    driver_name = db.Column(db.String(120), nullable=False)
+    driver_phone = db.Column(db.String(20), nullable=False)
+    vehicle_type_name = db.Column(db.String(100), nullable=False)
+    vehicle_number = db.Column(db.String(50), nullable=True)
+
+    assignment_action = db.Column(db.String(30), nullable=False, default="ASSIGNED")
+    remarks = db.Column(db.Text, nullable=True)
+    assigned_by_id = db.Column(db.Integer, db.ForeignKey("employee.id", ondelete="RESTRICT"), nullable=True)
+    assigned_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False, index=True)
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["order_id", "organization_id"],
+            ["order_master.id", "order_master.organization_id"],
+            name="fk_driver_hist_order_org",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["driver_id", "organization_id"],
+            ["driver_master.id", "driver_master.organization_id"],
+            name="fk_driver_hist_driver_org",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["previous_driver_id", "organization_id"],
+            ["driver_master.id", "driver_master.organization_id"],
+            name="fk_driver_hist_prev_driver_org",
+            ondelete="RESTRICT",
+        ),
+        Index("ix_driver_hist_order_org", "organization_id", "order_id", "assigned_at"),
+    )
+
+    order = db.relationship("OrderMaster", back_populates="driver_assignments", overlaps="driver_assignments")
+    driver = db.relationship(
+        "DriverMaster",
+        back_populates="assignments",
+        foreign_keys=[driver_id, organization_id],
+        overlaps="assignments,driver_assignments,order",
+    )
+    previous_driver = db.relationship(
+        "DriverMaster",
+        foreign_keys=[previous_driver_id, organization_id],
+        overlaps="driver,assignments,order,driver_assignments",
+    )
+    assigned_by = db.relationship("Employee", foreign_keys=[assigned_by_id])
+
+    def __repr__(self):
+        return f"<OrderDriverAssignmentHistory order={self.order_id} driver={self.driver_id} {self.assignment_action}>"
+
+
+@event.listens_for(OrderDriverAssignmentHistory, "before_update")
+def _prevent_driver_assignment_history_update(mapper, connection, target):
+    raise ImmutableModelError("OrderDriverAssignmentHistory records are immutable and cannot be updated.")
+
+
+@event.listens_for(OrderDriverAssignmentHistory, "before_delete")
+def _prevent_driver_assignment_history_delete(mapper, connection, target):
+    raise ImmutableModelError("OrderDriverAssignmentHistory records are immutable and cannot be deleted.")
 

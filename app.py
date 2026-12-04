@@ -46,6 +46,7 @@ from routes.messages import messages_bp
 from routes.org_customers import org_customers_bp
 from routes.vendors import vendors_bp
 from routes.orders import orders_bp
+from routes.drivers import drivers_bp
 
 from dotenv import load_dotenv
 load_dotenv()
@@ -346,6 +347,7 @@ app.register_blueprint(org_customers_bp)
 app.register_blueprint(vendors_bp)
 app.register_blueprint(messages_bp)
 app.register_blueprint(orders_bp)
+app.register_blueprint(drivers_bp)
 # Exempt the Android device API from CSRF (uses Bearer token auth instead)
 csrf.exempt(call_logger_api_bp)
 # Specific external webhook/callback endpoints in saas_bp are exempted individually via @csrf.exempt.

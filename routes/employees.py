@@ -22,7 +22,7 @@ def employee_list():
 
 @employees_bp.route("/add-employee", methods=["GET", "POST"])
 @login_required
-@require_roles(UserRole.ADMIN)
+@require_roles(UserRole.ADMIN, UserRole.MANAGER)
 def add_employee():
     if request.method == "POST":
         name = request.form.get("name", "").strip()

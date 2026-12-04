@@ -975,6 +975,310 @@
         background: #f8fafc;
     }
 
+    /* ── Overall Sidebar Panes vs Individual Order Sub-tabs ── */
+    .ow-overall-pane {
+        display: none;
+        flex-direction: column;
+        gap: 1.2rem;
+    }
+
+    .ow-overall-pane.active {
+        display: flex;
+    }
+
+    .ow-vw-toggle-bar {
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 10px;
+        padding: 0.65rem 1rem;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1rem;
+        flex-wrap: wrap;
+    }
+
+    .ow-vw-group {
+        display: inline-flex;
+        background: #f1f5f9;
+        border: 1px solid #e2e8f0;
+        padding: 3px;
+        border-radius: 8px;
+        gap: 2px;
+    }
+
+    .ow-vw-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 0.42rem 0.9rem;
+        border-radius: 6px;
+        border: 1px solid transparent;
+        background: transparent;
+        color: #475569;
+        font-family: var(--font-body);
+        font-size: 0.81rem;
+        font-weight: 600;
+        cursor: pointer;
+        transition: all 0.12s ease;
+    }
+
+    .ow-vw-btn:hover {
+        color: #0f172a;
+    }
+
+    .ow-vw-btn.active {
+        background: #ffffff;
+        color: #0f172a;
+        border-color: #e2e8f0;
+        box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+    }
+
+    .ow-vw-cnt {
+        font-size: 0.71rem;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+        padding: 1px 6px;
+        border-radius: 5px;
+        background: #e2e8f0;
+        color: #334155;
+    }
+
+    .ow-vw-btn.active .ow-vw-cnt {
+        background: #0f172a;
+        color: #ffffff;
+    }
+
+    .ow-vw-mode {
+        display: none;
+        flex-direction: column;
+        gap: 1rem;
+    }
+
+    .ow-vw-mode.active {
+        display: flex;
+    }
+
+    .ow-card-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1rem;
+        padding: 0.9rem 1.25rem;
+        border-bottom: 1px solid #e2e8f0;
+        background: #ffffff;
+        flex-wrap: wrap;
+    }
+
+    .ow-card-head h2 {
+        margin: 0;
+        font-family: var(--font-body, 'Plus Jakarta Sans', -apple-system, sans-serif);
+        font-size: 0.98rem;
+        font-weight: 700;
+        letter-spacing: -0.015em;
+        color: #0f172a;
+    }
+
+    .ow-card-sub {
+        margin: 2px 0 0;
+        font-size: 0.78rem;
+        color: #64748b;
+    }
+
+    .register-controls {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        flex-wrap: wrap;
+    }
+
+    .ow-table-wrap {
+        max-height: 360px;
+        overflow: auto;
+    }
+
+    .ow-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 0.82rem;
+    }
+
+    .ow-table thead th {
+        position: sticky;
+        top: 0;
+        z-index: 2;
+        background: #f8fafc;
+        color: #64748b;
+        text-align: left;
+        padding: 0.62rem 1rem;
+        font-size: 0.69rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        border-bottom: 1px solid #e2e8f0;
+        white-space: nowrap;
+    }
+
+    .ow-table tbody tr {
+        border-bottom: 1px solid #f1f5f9;
+        cursor: pointer;
+        transition: background 0.12s ease;
+    }
+
+    .ow-table tbody tr:hover {
+        background: #f8fafc;
+    }
+
+    .ow-table tbody tr.selected-row {
+        background: #f8fafc;
+        box-shadow: inset 3px 0 0 #0f172a;
+    }
+
+    .ow-table tbody td {
+        padding: 0.72rem 1rem;
+        color: #0f172a;
+        vertical-align: middle;
+        font-variant-numeric: tabular-nums;
+    }
+
+    .order-num-link {
+        font-weight: 700;
+        color: #0f172a;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+    }
+
+    /* ── Clean 4-Column Metric Bar & Flat Table Sections inside Detail Box ── */
+    .ow-metric-strip {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        background: #f8fafc;
+        border-bottom: 1px solid #e2e8f0;
+    }
+
+    .ow-metric-cell {
+        padding: 0.85rem 1.25rem;
+        border-right: 1px solid #e2e8f0;
+        min-width: 0;
+    }
+
+    .ow-metric-cell:last-child {
+        border-right: none;
+    }
+
+    .ow-metric-label {
+        font-size: 0.71rem;
+        font-weight: 600;
+        color: #64748b;
+        margin-bottom: 4px;
+    }
+
+    .ow-metric-val {
+        font-size: 1.15rem;
+        font-weight: 700;
+        color: #0f172a;
+        font-variant-numeric: tabular-nums;
+        letter-spacing: -0.015em;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .ow-section-block {
+        border-top: 1px solid #e2e8f0;
+    }
+
+    .ow-section-block:first-of-type {
+        border-top: none;
+    }
+
+    .ow-section-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0.65rem 1.25rem;
+        background: #ffffff;
+        border-bottom: 1px solid #f1f5f9;
+    }
+
+    .ow-section-head h3 {
+        margin: 0;
+        font-family: var(--font-body, 'Plus Jakarta Sans', -apple-system, sans-serif);
+        font-size: 0.81rem;
+        font-weight: 700;
+        color: #0f172a;
+        letter-spacing: -0.01em;
+    }
+
+    .ow-section-body {
+        overflow-x: auto;
+    }
+
+    .ow-tag {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 2px 8px;
+        border-radius: 6px;
+        font-size: 0.72rem;
+        font-weight: 600;
+        line-height: 1.35;
+        border: 1px solid #e2e8f0;
+        background: #f8fafc;
+        color: #334155;
+        white-space: nowrap;
+    }
+
+    .ow-tag.is-info {
+        background: #eff6ff;
+        border-color: #bfdbfe;
+        color: #1d4ed8;
+    }
+
+    .ow-tag.is-ok {
+        background: #f0fdf4;
+        border-color: #bbf7d0;
+        color: #15803d;
+    }
+
+    .ow-tag.is-warn {
+        background: #fffbeb;
+        border-color: #fde68a;
+        color: #b45309;
+    }
+
+    .ow-alloc-line {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 6px;
+        padding: 3px 0;
+        font-size: 0.78rem;
+        color: #334155;
+        font-variant-numeric: tabular-nums;
+    }
+
+    .ow-alloc-line strong {
+        color: #0f172a;
+        font-weight: 600;
+    }
+
+    .ow-num {
+        font-variant-numeric: tabular-nums;
+        text-align: right;
+        white-space: nowrap;
+    }
+
+    @media (max-width: 900px) {
+        .ow-metric-strip {
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+
+        .ow-metric-cell {
+            border-bottom: 1px solid #e2e8f0;
+        }
+    }
+
     @media (max-width: 1120px) {
         .workplace-shell {
             grid-template-columns: 1fr;
@@ -1019,17 +1323,17 @@
 {% block content %}
 <div class="workplace-shell">
 
-    <!-- ══ LEFT SIDE WORKSPACE NAVIGATION RAIL ══ -->
-    <aside class="workplace-rail" aria-label="Order Workplace Sections">
+    <!-- ══ LEFT SIDE WORKSPACE NAVIGATION RAIL (OVERALL OPERATIONS) ══ -->
+    <aside class="workplace-rail" aria-label="Overall Order Workplace Sections">
         <div class="rail-brand-block">
             <span class="rail-eyebrow">GlassEntials OMS</span>
             <h2 class="rail-title">Order Workplace</h2>
-            <p class="rail-subtitle">Unified control across every order stage</p>
+            <p class="rail-subtitle">Overall control across all orders</p>
         </div>
 
         <nav class="rail-nav-list" id="workplaceNavList">
-            <button type="button" class="rail-nav-btn active" data-section="overview"
-                onclick="switchWorkplaceSection('overview', this)">
+            <button type="button" class="rail-nav-btn active" data-overall="overview"
+                onclick="switchOverallSection('overview', this)">
                 <span class="rail-nav-left">
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <rect x="3" y="3" width="7" height="7"></rect>
@@ -1039,22 +1343,10 @@
                     </svg>
                     Order Overview
                 </span>
-                <span class="rail-count-pill">{{ total_orders }}</span>
+                <span class="rail-count-pill">{{ overall_counts.orders if overall_counts else total_orders }}</span>
             </button>
-            <button type="button" class="rail-nav-btn" data-section="details"
-                onclick="switchWorkplaceSection('details', this)">
-                <span class="rail-nav-left">
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
-                        <polyline points="14 2 14 8 20 8"></polyline>
-                    </svg>
-                    Order Details
-                </span>
-                <span class="rail-count-pill" id="rc-items">{{ selected_payload['items']|length if selected_payload else
-                    0 }}</span>
-            </button>
-            <button type="button" class="rail-nav-btn" data-section="vendors"
-                onclick="switchWorkplaceSection('vendors', this)">
+            <button type="button" class="rail-nav-btn" data-overall="vendors"
+                onclick="switchOverallSection('vendors', this)">
                 <span class="rail-nav-left">
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"></path>
@@ -1062,11 +1354,10 @@
                     </svg>
                     Vendor Orders
                 </span>
-                <span class="rail-count-pill" id="rc-pos">{{ selected_payload['procurements']|length if selected_payload
-                    else 0 }}</span>
+                <span class="rail-count-pill">{{ overall_counts.vendors if overall_counts else 0 }}</span>
             </button>
-            <button type="button" class="rail-nav-btn" data-section="delivery"
-                onclick="switchWorkplaceSection('delivery', this)">
+            <button type="button" class="rail-nav-btn" data-overall="delivery"
+                onclick="switchOverallSection('delivery', this)">
                 <span class="rail-nav-left">
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <rect x="1" y="3" width="15" height="13"></rect>
@@ -1076,11 +1367,10 @@
                     </svg>
                     Transport &amp; Delivery
                 </span>
-                <span class="rail-count-pill" id="rc-delv">{{ selected_payload['deliveries']|length if selected_payload
-                    else 0 }}</span>
+                <span class="rail-count-pill">{{ overall_counts.delivery if overall_counts else 0 }}</span>
             </button>
-            <button type="button" class="rail-nav-btn" data-section="fitting"
-                onclick="switchWorkplaceSection('fitting', this)">
+            <button type="button" class="rail-nav-btn" data-overall="fitting"
+                onclick="switchOverallSection('fitting', this)">
                 <span class="rail-nav-left">
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <path
@@ -1089,11 +1379,10 @@
                     </svg>
                     Unloading &amp; Fitting
                 </span>
-                <span class="rail-count-pill" id="rc-fit">{{ selected_payload['fitting_visits']|length if
-                    selected_payload else 0 }}</span>
+                <span class="rail-count-pill">{{ overall_counts.fitting if overall_counts else 0 }}</span>
             </button>
-            <button type="button" class="rail-nav-btn" data-section="payments"
-                onclick="switchWorkplaceSection('payments', this)">
+            <button type="button" class="rail-nav-btn" data-overall="payments"
+                onclick="switchOverallSection('payments', this)">
                 <span class="rail-nav-left">
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <line x1="12" y1="1" x2="12" y2="23"></line>
@@ -1101,20 +1390,20 @@
                     </svg>
                     Payments
                 </span>
-                <span class="rail-count-pill" id="rc-pay">{{ (selected_payload['payments']|length +
-                    selected_payload['vendor_bills']|length) if selected_payload else 0 }}</span>
+                <span class="rail-count-pill">{{ overall_counts.payments if overall_counts else 0 }}</span>
             </button>
-            <button type="button" class="rail-nav-btn" data-section="feedback"
-                onclick="switchWorkplaceSection('feedback', this)">
+            <button type="button" class="rail-nav-btn" data-overall="feedback"
+                onclick="switchOverallSection('feedback', this)">
                 <span class="rail-nav-left">
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
                     </svg>
                     Feedback &amp; Complaints
                 </span>
+                <span class="rail-count-pill">{{ overall_counts.feedback if overall_counts else 0 }}</span>
             </button>
-            <button type="button" class="rail-nav-btn" data-section="timeline"
-                onclick="switchWorkplaceSection('timeline', this)">
+            <button type="button" class="rail-nav-btn" data-overall="timeline"
+                onclick="switchOverallSection('timeline', this)">
                 <span class="rail-nav-left">
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <circle cx="12" cy="12" r="10"></circle>
@@ -1122,11 +1411,10 @@
                     </svg>
                     Timeline
                 </span>
-                <span class="rail-count-pill" id="rc-hist">{{ selected_payload['status_history']|length if
-                    selected_payload else 0 }}</span>
+                <span class="rail-count-pill">{{ overall_counts.timeline if overall_counts else 0 }}</span>
             </button>
-            <button type="button" class="rail-nav-btn" data-section="closure"
-                onclick="switchWorkplaceSection('closure', this)">
+            <button type="button" class="rail-nav-btn" data-overall="closure"
+                onclick="switchOverallSection('closure', this)">
                 <span class="rail-nav-left">
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path>
@@ -1134,6 +1422,7 @@
                     </svg>
                     Order Closure
                 </span>
+                <span class="rail-count-pill">{{ overall_counts.closure if overall_counts else 0 }}</span>
             </button>
         </nav>
 
@@ -1156,8 +1445,7 @@
         <header class="workplace-topbar">
             <div>
                 <h1>Order Control Center</h1>
-                <p>Select any order from the register to inspect its complete operational overview, items, financials,
-                    and timeline.</p>
+                <p>Left rail controls overall multi-order operations; select any order below to inspect its individual lifecycle.</p>
             </div>
             <div class="ow-actions">
                 <a href="{{ url_for('orders.export_orders_csv', q=search_query, status=status_filter) }}"
@@ -1167,6 +1455,7 @@
             </div>
         </header>
 
+        <div id="overall-overview" class="ow-overall-pane active">
         <!-- ── TOP CARD: MASTER ORDER REGISTER (Visible on Order Overview) ── -->
         <section class="ow-card" id="orderRegisterCard">
             <div class="ow-card-header hdr-sky">
@@ -1328,26 +1617,24 @@
                 </div>
             </section>
 
-            <!-- Tier 3: Inline Section Sub-Tabs (Synced with Left Sidebar) -->
+            <!-- Tier 3: Inline Section Sub-Tabs (Individual Selected Order Only) -->
             <div class="inline-subtabs-bar" id="inlineSubtabsBar">
                 <button type="button" class="inline-tab-btn active" data-section="overview"
-                    onclick="switchWorkplaceSection('overview')">Overview</button>
-                <button type="button" class="inline-tab-btn" data-section="details"
-                    onclick="switchWorkplaceSection('details')">Order Details</button>
+                    onclick="switchOrderTab('overview', this)">Order Overview</button>
                 <button type="button" class="inline-tab-btn" data-section="vendors"
-                    onclick="switchWorkplaceSection('vendors')">Vendor Orders</button>
+                    onclick="switchOrderTab('vendors', this)">Vendor Orders</button>
                 <button type="button" class="inline-tab-btn" data-section="delivery"
-                    onclick="switchWorkplaceSection('delivery')">Transport &amp; Delivery</button>
+                    onclick="switchOrderTab('delivery', this)">Transport &amp; Delivery</button>
                 <button type="button" class="inline-tab-btn" data-section="fitting"
-                    onclick="switchWorkplaceSection('fitting')">Unloading &amp; Fitting</button>
+                    onclick="switchOrderTab('fitting', this)">Unloading &amp; Fitting</button>
                 <button type="button" class="inline-tab-btn" data-section="payments"
-                    onclick="switchWorkplaceSection('payments')">Payments</button>
+                    onclick="switchOrderTab('payments', this)">Payments</button>
                 <button type="button" class="inline-tab-btn" data-section="feedback"
-                    onclick="switchWorkplaceSection('feedback')">Feedback &amp; Complaints</button>
+                    onclick="switchOrderTab('feedback', this)">Feedback &amp; Complaints</button>
                 <button type="button" class="inline-tab-btn" data-section="timeline"
-                    onclick="switchWorkplaceSection('timeline')">Timeline</button>
+                    onclick="switchOrderTab('timeline', this)">Timeline</button>
                 <button type="button" class="inline-tab-btn" data-section="closure"
-                    onclick="switchWorkplaceSection('closure')">Closure</button>
+                    onclick="switchOrderTab('closure', this)">Closure</button>
             </div>
 
             <!-- ── PANE 1: OVERVIEW BRIEF (Summary + Delivery/Site + Items + Progress + Open Tasks) ── -->
@@ -1405,23 +1692,7 @@
                 </div>
             </div>
 
-            <!-- ── PANE 2–9: TABBED SECTION WORKSPACES ── -->
-            <div id="panel-details" class="ow-tab-pane">
-                <div class="ow-card">
-                    <div class="ow-card-header hdr-sky">
-                        <h3>Order Details — <span class="js-sel-num"></span></h3>
-                        <a class="ow-btn ow-btn-outline js-sel-cockpit" href="#">Manage on 360° Cockpit →</a>
-                    </div>
-                    <div class="kv-list" id="secDetailsMeta"></div>
-                </div>
-                <div class="ow-card">
-                    <div class="ow-card-header hdr-lavender">
-                        <h3>Line Items &amp; Progress</h3>
-                    </div>
-                    <div style="overflow-x:auto;" id="secDetailsItems"></div>
-                </div>
-            </div>
-
+            <!-- ── PANE 2–8: TABBED SECTION WORKSPACES ── -->
             <div id="panel-vendors" class="ow-tab-pane">
                 <div class="ow-card">
                     <div class="ow-card-header hdr-lavender">
@@ -1433,12 +1704,67 @@
             </div>
 
             <div id="panel-delivery" class="ow-tab-pane">
-                <div class="ow-card">
+                <!-- Driver & Vehicle Assignment Card -->
+                <div class="ow-card" style="margin-bottom:1rem;">
+                    <div class="ow-card-head">
+                        <div>
+                            <h2>Driver &amp; Logistics Assignment — <span class="js-sel-num"></span></h2>
+                            <p class="ow-card-sub">Select a registered active driver from Driver &amp; Vehicle Management; reassignment preserves immutable history.</p>
+                        </div>
+                        <a href="/drivers" class="ow-btn ow-btn-outline" style="padding:0.38rem 0.85rem; font-size:0.78rem;">Manage Drivers &rarr;</a>
+                    </div>
+                    <div style="padding:1rem 1.25rem; display:grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.3fr); gap:1.15rem; align-items:start;">
+                        <!-- Current Assigned Driver Snapshot -->
+                        <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:0.9rem 1rem;" id="wpAssignedDriverBox">
+                            <div style="font-size:0.72rem; font-weight:700; color:#64748b; text-transform:uppercase; letter-spacing:0.05em;">Currently Assigned Driver</div>
+                            <div style="margin-top:6px; font-size:0.86rem; color:#64748b;">No driver assigned to this order yet.</div>
+                        </div>
+
+                        <!-- Searchable Driver Assignment Form -->
+                        <div style="display:flex; flex-direction:column; gap:0.65rem;">
+                            <div style="position:relative;">
+                                <label for="wpDriverSearch" style="display:block; font-size:0.76rem; font-weight:600; color:#0f172a; margin-bottom:4px;">
+                                    Select Registered Driver (Active Only)
+                                </label>
+                                <input type="hidden" id="wpSelectedDriverId" value="">
+                                <input type="text" id="wpDriverSearch" class="ow-input" style="width:100%;"
+                                    autocomplete="off"
+                                    placeholder="Search by Driver Name, Phone, Vehicle Type, or Vehicle No..."
+                                    onfocus="openWpDriverDropdown()"
+                                    oninput="filterWpDriverOptions()">
+                                <div id="wpDriverDropdown"
+                                    style="display:none; position:absolute; left:0; right:0; top:100%; z-index:40; max-height:230px; overflow-y:auto; background:#ffffff; border:1px solid #cbd5e1; border-radius:8px; margin-top:4px; box-shadow:0 12px 28px rgba(15,23,42,0.12);">
+                                </div>
+                            </div>
+                            <div style="display:flex; gap:0.6rem; align-items:center; flex-wrap:wrap;">
+                                <input type="text" id="wpDriverRemarks" class="ow-input" style="flex:1; min-width:180px;"
+                                    placeholder="Optional dispatch / reassignment remarks">
+                                <button type="button" id="wpAssignDriverBtn" class="ow-btn ow-btn-gold"
+                                    style="background:#0f172a; color:#ffffff; border-color:#0f172a;"
+                                    onclick="submitWorkplaceDriverAssignment()">Assign Driver</button>
+                            </div>
+                            <div id="wpDriverAssignMsg" style="display:none; font-size:0.78rem; font-weight:600;"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="ow-card" style="margin-bottom:1rem;">
                     <div class="ow-card-header hdr-aqua">
                         <h3>Inbound Consignments &amp; Customer Deliveries — <span class="js-sel-num"></span></h3>
                         <a class="ow-btn ow-btn-outline js-sel-cockpit" href="#">Dispatch / Confirm POD →</a>
                     </div>
                     <div style="overflow-x:auto;" id="secDeliveryTable"></div>
+                </div>
+
+                <!-- Driver Assignment History -->
+                <div class="ow-card">
+                    <div class="ow-card-head">
+                        <div>
+                            <h2>Driver Assignment History — <span class="js-sel-num"></span></h2>
+                            <p class="ow-card-sub">Immutable audit trail of all driver assignments and reassignments (historical snapshots preserved).</p>
+                        </div>
+                    </div>
+                    <div style="overflow-x:auto;" id="secDriverHistoryBody"></div>
                 </div>
             </div>
 
@@ -1510,6 +1836,800 @@
             <div class="detail-empty">Select an order from the register above to inspect its details.</div>
         </div>
         {% endif %}
+        </div> <!-- /#overall-overview -->
+
+        <!-- ══ OVERALL SECTION 2: VENDOR ORDERS (Orderwise <-> Vendor wise Toggle) ══ -->
+        <div id="overall-vendors" class="ow-overall-pane">
+            {% if overall_orders_vendorwise is not defined %}
+            <div class="ow-card" style="padding:1rem 1.25rem; border-left:4px solid #f59e0b; background:#fffbeb; color:#92400e; font-size:0.86rem; font-weight:600;">
+                Backend server restart required: please stop your running Flask process (<code>Ctrl+C</code>) and restart <code>python app.py</code>, then refresh this page so Workplace Vendor orders and vendors load.
+            </div>
+            {% endif %}
+            <div class="ow-vw-toggle-bar">
+                <div class="ow-vw-group">
+                    <button type="button" id="owBtnModeOrderwise" class="ow-vw-btn active"
+                        onclick="switchWorkplaceVendorMode('orderwise')">
+                        Orderwise <span class="ow-vw-cnt">{{ overall_orders_vendorwise|length }}</span>
+                    </button>
+                    <button type="button" id="owBtnModeVendorwise" class="ow-vw-btn"
+                        onclick="switchWorkplaceVendorMode('vendorwise')">
+                        Vendor wise <span class="ow-vw-cnt">{{ overall_vendors_rows|length }}</span>
+                    </button>
+                </div>
+                        <div style="display:flex; align-items:center; gap:0.75rem; flex-wrap:wrap;">
+                            <span id="owVwHint" style="font-size:0.77rem; color:#64748b;">
+                                Select an order to inspect its vendors and line items
+                            </span>
+                            <a href="/vendors" class="ow-btn ow-btn-outline" style="padding:0.4rem 0.85rem; font-size:0.78rem;">Vendor Directory &rarr;</a>
+                        </div>
+                    </div>
+
+                    <!-- Mode 1: Orderwise (All Orders Top Table + Selected Order Vendors/Products Bottom Box) -->
+                    <section id="owPaneOrderwise" class="ow-vw-mode active">
+                        <section class="ow-card">
+                            <div class="ow-card-head">
+                                <div>
+                                    <h2>Orders — Vendor &amp; Item Breakdown</h2>
+                                    <p class="ow-card-sub">Select any order to review linked suppliers, POs, and allocated products.</p>
+                                </div>
+                                <div class="register-controls">
+                                    <input type="text" id="owVendOrderSearch" class="ow-input"
+                                        placeholder="Filter orders, clients, vendors..." oninput="filterOwOrders()">
+                                    <select id="owVendOrderStage" class="ow-select" onchange="filterOwOrders()">
+                                        <option value="">All Stages</option>
+                                        <option value="CONFIRMED">Confirmed</option>
+                                        <option value="IN_PROCUREMENT">In Procurement</option>
+                                        <option value="PARTIALLY_RECEIVED">Partially Received</option>
+                                        <option value="READY_FOR_DISPATCH">Ready for Dispatch</option>
+                                        <option value="IN_TRANSIT">In Transit</option>
+                                        <option value="DELIVERED">Delivered</option>
+                                        <option value="COMPLETED">Completed</option>
+                                    </select>
+                                </div>
+                            </div>
+                            {% if overall_orders_vendorwise %}
+                            <div class="ow-table-wrap">
+                                <table class="ow-table" id="owVendOrderTable">
+                                    <thead>
+                                        <tr>
+                                            <th>Order #</th>
+                                            <th>Client / Project</th>
+                                            <th>Stage</th>
+                                            <th>Vendors</th>
+                                            <th>Products</th>
+                                            <th class="ow-num">Procurement</th>
+                                            <th class="ow-num">Order Value</th>
+                                            <th style="text-align:right;">Action</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {% for ord in overall_orders_vendorwise %}
+                                        <tr data-order-id="{{ ord.id }}" data-stage="{{ ord.status }}"
+                                            class="{% if initial_ow_order_breakdown and initial_ow_order_breakdown.order.id == ord.id %}selected-row{% endif %}"
+                                            onclick="selectOwVendorOrder({{ ord.id }})">
+                                            <td>
+                                                <span class="order-num-link">{{ ord.master_order_number }}</span>
+                                                <div style="font-size:0.72rem; color:#64748b;">{{ ord.order_date }}</div>
+                                            </td>
+                                            <td>
+                                                <div style="font-weight:600; color:#0f172a;">{{ ord.client_name }}</div>
+                                                <div style="font-size:0.74rem; color:#64748b;">{{ ord.order_title }}</div>
+                                            </td>
+                                            <td><span class="ow-tag is-info">{{ ord.status|replace('_', ' ')|title }}</span></td>
+                                            <td>
+                                                {% if ord.vendor_count > 0 %}
+                                                <span class="ow-tag is-ok">{{ ord.vendor_count }} vendor{% if ord.vendor_count != 1 %}s{% endif %}</span>
+                                                <div style="font-size:0.72rem; color:#64748b; margin-top:2px; max-width:200px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
+                                                    {{ ord.vendor_names|join(', ') }}
+                                                </div>
+                                                {% else %}
+                                                <span class="ow-tag is-warn">Unassigned</span>
+                                                {% endif %}
+                                            </td>
+                                            <td><span class="ow-tag">{{ ord.item_count }} item{% if ord.item_count != 1 %}s{% endif %}</span></td>
+                                            <td class="ow-num" style="font-weight:600;">₹{{ '{:,.0f}'.format(ord.procurement_value or 0) }}</td>
+                                            <td class="ow-num" style="font-weight:600;">₹{{ '{:,.0f}'.format(ord.net_order_amount or 0) }}</td>
+                                            <td style="text-align:right;" onclick="event.stopPropagation()">
+                                                <button type="button" class="ow-btn ow-btn-select" onclick="selectOwVendorOrder({{ ord.id }})">
+                                                    {% if initial_ow_order_breakdown and initial_ow_order_breakdown.order.id == ord.id %}Selected{% else %}View{% endif %}
+                                                </button>
+                                            </td>
+                                        </tr>
+                                        {% endfor %}
+                                    </tbody>
+                                </table>
+                            </div>
+                            {% else %}
+                            <div class="detail-empty">No orders found in your organization yet.</div>
+                            {% endif %}
+                        </section>
+
+                        <!-- Orderwise Bottom Detail Box -->
+                        <section class="ow-card" id="owVendOrderBox">
+                            <div class="ow-card-head">
+                                <div>
+                                    <h2 id="owObTitle">Select an order above</h2>
+                                    <p class="ow-card-sub" id="owObMeta">Linked vendors and allocated products will display here.</p>
+                                </div>
+                                <div class="ow-actions">
+                                    <button type="button" class="ow-btn ow-btn-outline" id="owObOpenOrderBtn"
+                                        style="padding:0.42rem 0.85rem; font-size:0.78rem;"
+                                        onclick="openOrderFromOverall(CURRENT_OW_ORDER_ID, 'vendors')">Open Order Overview &rarr;</button>
+                                </div>
+                            </div>
+                            <div class="ow-metric-strip">
+                                <div class="ow-metric-cell">
+                                    <div class="ow-metric-label">Vendors Linked</div>
+                                    <div class="ow-metric-val" id="owObKpiVendors">0</div>
+                                </div>
+                                <div class="ow-metric-cell">
+                                    <div class="ow-metric-label">Order Products</div>
+                                    <div class="ow-metric-val" id="owObKpiProducts">0</div>
+                                </div>
+                                <div class="ow-metric-cell">
+                                    <div class="ow-metric-label">Procurement Cost</div>
+                                    <div class="ow-metric-val" id="owObKpiProcCost">₹0</div>
+                                </div>
+                                <div class="ow-metric-cell">
+                                    <div class="ow-metric-label">Net Order Value</div>
+                                    <div class="ow-metric-val" id="owObKpiNetVal">₹0</div>
+                                </div>
+                            </div>
+                            <div class="ow-section-block">
+                                <div class="ow-section-head">
+                                    <h3>Assigned Vendors &amp; Purchase Orders (<span id="owObVendorsCount">0</span>)</h3>
+                                </div>
+                                <div class="ow-section-body" id="owObVendorsWrap">
+                                    <div class="detail-empty">Select an order above to inspect linked vendors.</div>
+                                </div>
+                            </div>
+                            <div class="ow-section-block">
+                                <div class="ow-section-head">
+                                    <h3>Products &amp; Vendor Allocations (<span id="owObProductsCount">0</span>)</h3>
+                                </div>
+                                <div class="ow-section-body" id="owObProductsWrap">
+                                    <div class="detail-empty">Select an order above to inspect order products.</div>
+                                </div>
+                            </div>
+                        </section>
+                    </section>
+
+                    <!-- Mode 2: Vendor wise (All Vendors Top Table + Selected Vendor Orders/Products Bottom Box) -->
+                    <section id="owPaneVendorwise" class="ow-vw-mode">
+                        <section class="ow-card">
+                            <div class="ow-card-head">
+                                <div>
+                                    <h2>Vendors — Order &amp; Product Supply</h2>
+                                    <p class="ow-card-sub">Select any vendor to review all linked orders and supplied items.</p>
+                                </div>
+                                <div class="register-controls">
+                                    <input type="text" id="owVendVendorSearch" class="ow-input"
+                                        placeholder="Filter vendor name, code, city..." oninput="filterOwVendors()">
+                                </div>
+                            </div>
+                            {% if overall_vendors_rows %}
+                            <div class="ow-table-wrap">
+                                <table class="ow-table" id="owVendVendorTable">
+                                    <thead>
+                                        <tr>
+                                            <th>Vendor</th>
+                                            <th>Category</th>
+                                            <th>Contact / City</th>
+                                            <th>Status</th>
+                                            <th>Orders</th>
+                                            <th>Items</th>
+                                            <th class="ow-num">Supply Value</th>
+                                            <th style="text-align:right;">Action</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {% for v in overall_vendors_rows %}
+                                        <tr data-vendor-id="{{ v.id }}"
+                                            class="{% if initial_ow_vendor_breakdown and initial_ow_vendor_breakdown.vendor.id == v.id %}selected-row{% endif %}"
+                                            onclick="selectOwVendor({{ v.id }})">
+                                            <td>
+                                                <span class="order-num-link">{{ v.company_name }}</span>
+                                                <div style="font-size:0.72rem; color:#64748b;">{{ v.code }}</div>
+                                            </td>
+                                            <td><span class="ow-tag">{{ v.category }}</span></td>
+                                            <td>
+                                                <div style="font-weight:600; color:#0f172a;">{{ v.contact_person }}</div>
+                                                <div style="font-size:0.74rem; color:#64748b;">{{ v.phone }} · {{ v.city }}</div>
+                                            </td>
+                                            <td><span class="ow-tag {{ 'is-ok' if v.status == 'ACTIVE' else 'is-warn' }}">{{ v.status|replace('_', ' ')|title }}</span></td>
+                                            <td><span class="ow-tag is-info">{{ v.orders_count }} order{% if v.orders_count != 1 %}s{% endif %}</span></td>
+                                            <td><span class="ow-tag">{{ v.items_count }} item{% if v.items_count != 1 %}s{% endif %}</span></td>
+                                            <td class="ow-num" style="font-weight:600;">₹{{ '{:,.0f}'.format(v.total_cost or 0) }}</td>
+                                            <td style="text-align:right;" onclick="event.stopPropagation()">
+                                                <button type="button" class="ow-btn ow-btn-select" onclick="selectOwVendor({{ v.id }})">
+                                                    {% if initial_ow_vendor_breakdown and initial_ow_vendor_breakdown.vendor.id == v.id %}Selected{% else %}View{% endif %}
+                                                </button>
+                                            </td>
+                                        </tr>
+                                        {% endfor %}
+                                    </tbody>
+                                </table>
+                            </div>
+                            {% else %}
+                            <div class="detail-empty">No vendors registered for your organization yet.</div>
+                            {% endif %}
+                        </section>
+
+                        <!-- Vendorwise Bottom Detail Box -->
+                        <section class="ow-card" id="owVendVendorBox">
+                            <div class="ow-card-head">
+                                <div>
+                                    <h2 id="owVbTitle">Select a vendor above</h2>
+                                    <p class="ow-card-sub" id="owVbMeta">Orders and supplied products for the selected vendor will display here.</p>
+                                </div>
+                                <div class="ow-actions">
+                                    <a id="owVbProfileLink" href="/vendors" class="ow-btn ow-btn-outline"
+                                        style="padding:0.42rem 0.85rem; font-size:0.78rem;">Full Vendor Profile &rarr;</a>
+                                </div>
+                            </div>
+                            <div class="ow-metric-strip">
+                                <div class="ow-metric-cell">
+                                    <div class="ow-metric-label">Orders Linked</div>
+                                    <div class="ow-metric-val" id="owVbKpiOrders">0</div>
+                                </div>
+                                <div class="ow-metric-cell">
+                                    <div class="ow-metric-label">Products Supplied</div>
+                                    <div class="ow-metric-val" id="owVbKpiProducts">0</div>
+                                </div>
+                                <div class="ow-metric-cell">
+                                    <div class="ow-metric-label">Category</div>
+                                    <div class="ow-metric-val" id="owVbKpiCategory" style="font-size:0.95rem;">—</div>
+                                </div>
+                                <div class="ow-metric-cell">
+                                    <div class="ow-metric-label">GSTIN</div>
+                                    <div class="ow-metric-val" id="owVbKpiGstin" style="font-size:0.95rem;">—</div>
+                                </div>
+                            </div>
+                            <div class="ow-section-block">
+                                <div class="ow-section-head">
+                                    <h3>Linked Orders (<span id="owVbOrdersCount">0</span>)</h3>
+                                </div>
+                                <div class="ow-section-body" id="owVbOrdersWrap">
+                                    <div class="detail-empty">Select a vendor above to inspect related orders.</div>
+                                </div>
+                            </div>
+                            <div class="ow-section-block">
+                                <div class="ow-section-head">
+                                    <h3>Supplied Products Across Orders (<span id="owVbProductsCount">0</span>)</h3>
+                                </div>
+                                <div class="ow-section-body" id="owVbProductsWrap">
+                                    <div class="detail-empty">Select a vendor above to inspect supplied products.</div>
+                                </div>
+                            </div>
+                        </section>
+                    </section>
+        </div> <!-- /#overall-vendors -->
+
+        <!-- ══ OVERALL SECTION 3: TRANSPORT & DELIVERY (Orderwise <-> Driver wise Toggle) ══ -->
+        <div id="overall-delivery" class="ow-overall-pane">
+            {% if overall_orders_transportwise is not defined %}
+            <div class="ow-card" style="padding:1rem 1.25rem; border-left:4px solid #f59e0b; background:#fffbeb; color:#92400e; font-size:0.86rem; font-weight:600;">
+                Backend server restart required: please stop your running Flask process (<code>Ctrl+C</code>) and restart <code>python app.py</code> to load Transport Orderwise &amp; Driverwise data.
+            </div>
+            {% endif %}
+            <div class="ow-vw-toggle-bar">
+                <div class="ow-vw-group">
+                    <button type="button" id="owBtnTransOrderwise" class="ow-vw-btn active"
+                        onclick="switchWorkplaceTransportMode('orderwise')">
+                        Orderwise <span class="ow-vw-cnt">{{ (overall_orders_transportwise | default([]))|length }}</span>
+                    </button>
+                    <button type="button" id="owBtnTransDriverwise" class="ow-vw-btn"
+                        onclick="switchWorkplaceTransportMode('driverwise')">
+                        Driver wise <span class="ow-vw-cnt">{{ (overall_drivers_rows | default([]))|length }}</span>
+                    </button>
+                </div>
+                <div style="display:flex; align-items:center; gap:0.75rem; flex-wrap:wrap;">
+                    <span id="owTransHint" style="font-size:0.77rem; color:#64748b;">
+                        Select an order to inspect assigned drivers, vehicles, and consignments
+                    </span>
+                    <a href="/drivers" class="ow-btn ow-btn-outline" style="padding:0.4rem 0.85rem; font-size:0.78rem;">Driver &amp; Vehicle Management &rarr;</a>
+                </div>
+            </div>
+
+            <!-- Mode 1: Transport Orderwise (All Orders Top Table + Drivers/Consignments Bottom Box) -->
+            <section id="owPaneTransOrderwise" class="ow-vw-mode active">
+                <section class="ow-card">
+                    <div class="ow-card-head">
+                        <div>
+                            <h2>Orders — Transport &amp; Driver Register</h2>
+                            <p class="ow-card-sub">Select any order to review assigned drivers, vehicles, consignments, and delivery challans.</p>
+                        </div>
+                        <div class="register-controls">
+                            <input type="text" id="owTransOrderSearch" class="ow-input"
+                                placeholder="Filter orders, clients, drivers, vehicles..." oninput="filterOwTransOrders()">
+                            <select id="owTransOrderStage" class="ow-select" onchange="filterOwTransOrders()">
+                                <option value="">All Stages</option>
+                                <option value="CONFIRMED">Confirmed</option>
+                                <option value="IN_PROCUREMENT">In Procurement</option>
+                                <option value="PARTIALLY_RECEIVED">Partially Received</option>
+                                <option value="RECEIVED">Received / QC Passed</option>
+                                <option value="IN_DELIVERY">In Delivery</option>
+                                <option value="PARTIALLY_DELIVERED">Partially Delivered</option>
+                                <option value="DELIVERED">Delivered</option>
+                                <option value="COMPLETED">Completed</option>
+                            </select>
+                        </div>
+                    </div>
+                    {% if overall_orders_transportwise %}
+                    <div class="ow-table-wrap">
+                        <table class="ow-table" id="owTransOrderTable">
+                            <thead>
+                                <tr>
+                                    <th>Order #</th>
+                                    <th>Client / Project</th>
+                                    <th>Stage</th>
+                                    <th>Assigned Driver &amp; Vehicle</th>
+                                    <th>Transporter / Trips</th>
+                                    <th>Delivery Status</th>
+                                    <th>Target</th>
+                                    <th style="text-align:right;">Action</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for ord in overall_orders_transportwise %}
+                                <tr data-order-id="{{ ord.id }}" data-stage="{{ ord.status }}"
+                                    class="{% if initial_ow_transport_order_breakdown and initial_ow_transport_order_breakdown.order.id == ord.id %}selected-row{% endif %}"
+                                    onclick="selectOwTransportOrder({{ ord.id }})">
+                                    <td>
+                                        <span class="order-num-link">{{ ord.master_order_number }}</span>
+                                        <div style="font-size:0.72rem; color:#64748b;">{{ ord.order_date }}</div>
+                                    </td>
+                                    <td>
+                                        <div style="font-weight:600; color:#0f172a;">{{ ord.client_name }}</div>
+                                        <div style="font-size:0.74rem; color:#64748b;">{{ ord.order_title }}</div>
+                                    </td>
+                                    <td><span class="ow-tag is-info">{{ ord.status|replace('_', ' ')|title }}</span></td>
+                                    <td>
+                                        {% if ord.primary_driver %}
+                                        <div style="font-weight:600; color:#0f172a;">{{ ord.primary_driver.driver_name }}</div>
+                                        <div style="font-size:0.72rem; color:#64748b;">
+                                            {% if ord.primary_driver.vehicle_type_name %}{{ ord.primary_driver.vehicle_type_name }}{% endif %}
+                                            {% if ord.primary_driver.vehicle_number %} · <span style="font-family:monospace; font-weight:700;">{{ ord.primary_driver.vehicle_number }}</span>{% endif %}
+                                            {% if ord.driver_count > 1 %} · +{{ ord.driver_count - 1 }} more{% endif %}
+                                        </div>
+                                        {% else %}
+                                        <span class="ow-tag is-warn">Unassigned</span>
+                                        {% endif %}
+                                    </td>
+                                    <td>
+                                        <div style="font-size:0.79rem; color:#0f172a;">{{ ord.transporter_names|join(', ') if ord.transporter_names else '—' }}</div>
+                                        <div style="font-size:0.72rem; color:#64748b;">
+                                            {{ ord.consignment_count }} consignment{% if ord.consignment_count != 1 %}s{% endif %} · {{ ord.delivery_count }} challan{% if ord.delivery_count != 1 %}s{% endif %}
+                                        </div>
+                                    </td>
+                                    <td><span class="ow-tag">{{ ord.delivery_status|replace('_', ' ')|title }}</span></td>
+                                    <td style="white-space:nowrap;">{{ ord.expected_delivery }}</td>
+                                    <td style="text-align:right;" onclick="event.stopPropagation()">
+                                        <button type="button" class="ow-btn ow-btn-select" onclick="selectOwTransportOrder({{ ord.id }})">
+                                            {% if initial_ow_transport_order_breakdown and initial_ow_transport_order_breakdown.order.id == ord.id %}Selected{% else %}View{% endif %}
+                                        </button>
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                    {% else %}
+                    <div class="detail-empty">No orders found in your organization yet.</div>
+                    {% endif %}
+                </section>
+
+                <!-- Transport Orderwise Bottom Detail Box -->
+                <section class="ow-card" id="owTransOrderBox">
+                    <div class="ow-card-head">
+                        <div>
+                            <h2 id="owTobTitle">Select an order above</h2>
+                            <p class="ow-card-sub" id="owTobMeta">Assigned drivers, vehicles, and consignments for the selected order will display here.</p>
+                        </div>
+                        <div class="ow-actions">
+                            <button type="button" class="ow-btn ow-btn-outline" id="owTobOpenOrderBtn"
+                                style="padding:0.42rem 0.85rem; font-size:0.78rem;"
+                                onclick="openOrderFromOverall(CURRENT_OW_TRANS_ORDER_ID, 'delivery')">Manage Transport / Assign Driver &rarr;</button>
+                        </div>
+                    </div>
+                    <div class="ow-metric-strip">
+                        <div class="ow-metric-cell">
+                            <div class="ow-metric-label">Drivers Linked</div>
+                            <div class="ow-metric-val" id="owTobKpiDrivers">0</div>
+                        </div>
+                        <div class="ow-metric-cell">
+                            <div class="ow-metric-label">Consignments</div>
+                            <div class="ow-metric-val" id="owTobKpiConsignments">0</div>
+                        </div>
+                        <div class="ow-metric-cell">
+                            <div class="ow-metric-label">Delivery Challans</div>
+                            <div class="ow-metric-val" id="owTobKpiDeliveries">0</div>
+                        </div>
+                        <div class="ow-metric-cell">
+                            <div class="ow-metric-label">Delivery Readiness</div>
+                            <div class="ow-metric-val" id="owTobKpiStatus" style="font-size:0.95rem;">—</div>
+                        </div>
+                    </div>
+                    <div class="ow-section-block">
+                        <div class="ow-section-head">
+                            <h3>Assigned Drivers &amp; History (<span id="owTobDriversCount">0</span>)</h3>
+                        </div>
+                        <div class="ow-section-body" id="owTobDriversWrap">
+                            <div class="detail-empty">Select an order above to inspect assigned drivers.</div>
+                        </div>
+                    </div>
+                    <div class="ow-section-block">
+                        <div class="ow-section-head">
+                            <h3>Consignments &amp; Delivery Challans (<span id="owTobConsCount">0</span>)</h3>
+                        </div>
+                        <div class="ow-section-body" id="owTobConsWrap">
+                            <div class="detail-empty">Select an order above to inspect transport consignments and deliveries.</div>
+                        </div>
+                    </div>
+                </section>
+            </section>
+
+            <!-- Mode 2: Driver wise (All Drivers Top Table + Selected Driver Orders/Consignments Bottom Box) -->
+            <section id="owPaneTransDriverwise" class="ow-vw-mode">
+                <section class="ow-card">
+                    <div class="ow-card-head">
+                        <div>
+                            <h2>Drivers — Order &amp; Dispatch Register</h2>
+                            <p class="ow-card-sub">Select any driver to inspect all linked orders, consignments, and assignment history.</p>
+                        </div>
+                        <div class="register-controls">
+                            <input type="text" id="owTransDriverSearch" class="ow-input"
+                                placeholder="Filter driver name, phone, vehicle..." oninput="filterOwTransDrivers()">
+                            <select id="owTransDriverStatus" class="ow-select" onchange="filterOwTransDrivers()">
+                                <option value="">All Statuses</option>
+                                <option value="ACTIVE">Active</option>
+                                <option value="INACTIVE">Inactive</option>
+                            </select>
+                        </div>
+                    </div>
+                    {% if overall_drivers_rows %}
+                    <div class="ow-table-wrap">
+                        <table class="ow-table" id="owTransDriverTable">
+                            <thead>
+                                <tr>
+                                    <th>Driver</th>
+                                    <th>Phone Number</th>
+                                    <th>Vehicle Type</th>
+                                    <th>Vehicle Number</th>
+                                    <th>Status</th>
+                                    <th>Orders</th>
+                                    <th>Consignments / Logs</th>
+                                    <th>Last Assigned</th>
+                                    <th style="text-align:right;">Action</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for d in overall_drivers_rows %}
+                                <tr data-driver-id="{{ d.id }}" data-status="{{ d.status }}"
+                                    class="{% if initial_ow_transport_driver_breakdown and initial_ow_transport_driver_breakdown.driver.id == d.id %}selected-row{% endif %}"
+                                    onclick="selectOwTransportDriver({{ d.id }})">
+                                    <td>
+                                        <span class="order-num-link">{{ d.driver_name }}</span>
+                                        <div style="font-size:0.72rem; color:#64748b;">{{ d.driver_code }}</div>
+                                    </td>
+                                    <td>{{ d.phone_number }}</td>
+                                    <td><span class="ow-tag is-info">{{ d.vehicle_type_name }}</span></td>
+                                    <td>
+                                        {% if d.vehicle_number %}
+                                        <span style="font-family:monospace; font-weight:700;">{{ d.vehicle_number }}</span>
+                                        {% else %}
+                                        <span style="color:#64748b;">—</span>
+                                        {% endif %}
+                                    </td>
+                                    <td><span class="ow-tag {{ 'is-ok' if d.status == 'ACTIVE' else 'is-warn' }}">{{ d.status|title }}</span></td>
+                                    <td><span class="ow-tag">{{ d.orders_count }} order{% if d.orders_count != 1 %}s{% endif %}</span></td>
+                                    <td><span class="ow-tag">{{ d.consignments_count }} trip{% if d.consignments_count != 1 %}s{% endif %} · {{ d.assignments_count }} log{% if d.assignments_count != 1 %}s{% endif %}</span></td>
+                                    <td style="white-space:nowrap;">{{ d.last_assigned_at }}</td>
+                                    <td style="text-align:right;" onclick="event.stopPropagation()">
+                                        <button type="button" class="ow-btn ow-btn-select" onclick="selectOwTransportDriver({{ d.id }})">
+                                            {% if initial_ow_transport_driver_breakdown and initial_ow_transport_driver_breakdown.driver.id == d.id %}Selected{% else %}View{% endif %}
+                                        </button>
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                    {% else %}
+                    <div class="detail-empty">No drivers registered yet. Add drivers in <a href="/drivers" style="color:#4f46e5; font-weight:600;">Driver &amp; Vehicle Management</a>.</div>
+                    {% endif %}
+                </section>
+
+                <!-- Transport Driverwise Bottom Detail Box -->
+                <section class="ow-card" id="owTransDriverBox">
+                    <div class="ow-card-head">
+                        <div>
+                            <h2 id="owTdbTitle">Select a driver above</h2>
+                            <p class="ow-card-sub" id="owTdbMeta">Orders and transport assignments linked to the selected driver will display here.</p>
+                        </div>
+                        <div class="ow-actions">
+                            <a href="/drivers" class="ow-btn ow-btn-outline" style="padding:0.42rem 0.85rem; font-size:0.78rem;">Open Driver Master &rarr;</a>
+                        </div>
+                    </div>
+                    <div class="ow-metric-strip">
+                        <div class="ow-metric-cell">
+                            <div class="ow-metric-label">Orders Linked</div>
+                            <div class="ow-metric-val" id="owTdbKpiOrders">0</div>
+                        </div>
+                        <div class="ow-metric-cell">
+                            <div class="ow-metric-label">Active Consignments</div>
+                            <div class="ow-metric-val" id="owTdbKpiCons">0</div>
+                        </div>
+                        <div class="ow-metric-cell">
+                            <div class="ow-metric-label">Assignment Events</div>
+                            <div class="ow-metric-val" id="owTdbKpiLogs">0</div>
+                        </div>
+                        <div class="ow-metric-cell">
+                            <div class="ow-metric-label">Vehicle Type</div>
+                            <div class="ow-metric-val" id="owTdbKpiVtype" style="font-size:0.95rem;">—</div>
+                        </div>
+                    </div>
+                    <div class="ow-section-block">
+                        <div class="ow-section-head">
+                            <h3>Orders Linked to This Driver (<span id="owTdbOrdersCount">0</span>)</h3>
+                        </div>
+                        <div class="ow-section-body" id="owTdbOrdersWrap">
+                            <div class="detail-empty">Select a driver above to inspect linked orders.</div>
+                        </div>
+                    </div>
+                    <div class="ow-section-block">
+                        <div class="ow-section-head">
+                            <h3>Consignments &amp; Assignment History (<span id="owTdbLogsCount">0</span>)</h3>
+                        </div>
+                        <div class="ow-section-body" id="owTdbLogsWrap">
+                            <div class="detail-empty">Select a driver above to inspect dispatch logs.</div>
+                        </div>
+                    </div>
+                </section>
+            </section>
+        </div>
+
+        <!-- ══ OVERALL SECTION 4: UNLOADING & FITTING ══ -->
+        <div id="overall-fitting" class="ow-overall-pane">
+            <section class="ow-card">
+                <div class="ow-card-head">
+                    <div>
+                        <h2>Overall Unloading &amp; Fitting Schedule</h2>
+                        <p class="ow-card-sub">All installation visits, technicians, and sign-off statuses across orders</p>
+                    </div>
+                </div>
+                {% if overall_fittings %}
+                <div class="ow-table-wrap">
+                    <table class="ow-table">
+                        <thead>
+                            <tr>
+                                <th>Order #</th>
+                                <th>Customer</th>
+                                <th>Visit #</th>
+                                <th>Technician</th>
+                                <th>Scheduled Date</th>
+                                <th>Status</th>
+                                <th>Client Sign-off</th>
+                                <th style="text-align:right;">Open Order</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for f in overall_fittings %}
+                            <tr>
+                                <td><span class="order-num-link">{{ f.order_num }}</span></td>
+                                <td>{{ f.client }}</td>
+                                <td><strong>{{ f.visit_number }}</strong></td>
+                                <td>{{ f.technician }}</td>
+                                <td>{{ f.scheduled_date }}</td>
+                                <td><span class="stage-pill st-fitting">{{ f.status }}</span></td>
+                                <td><span class="kpi-pill {{ 'green' if f.signoff else 'amber' }}">{{ 'Signed Off' if f.signoff else 'Pending' }}</span></td>
+                                <td style="text-align:right;">
+                                    <button type="button" class="ow-btn-select"
+                                        onclick="openOrderFromOverall({{ f.order_id }}, 'fitting')">Inspect Order &rarr;</button>
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% else %}
+                <div class="detail-empty">No site fitting or unloading visits scheduled across orders yet.</div>
+                {% endif %}
+            </section>
+        </div>
+
+        <!-- ══ OVERALL SECTION 5: PAYMENTS ══ -->
+        <div id="overall-payments" class="ow-overall-pane">
+            <section class="ow-card">
+                <div class="ow-card-head">
+                    <div>
+                        <h2>Overall Order Financials &amp; Payments</h2>
+                        <p class="ow-card-sub">Customer receivables vs vendor procurement payables across every order</p>
+                    </div>
+                </div>
+                {% if overall_payments %}
+                <div class="ow-table-wrap">
+                    <table class="ow-table">
+                        <thead>
+                            <tr>
+                                <th>Order #</th>
+                                <th>Customer</th>
+                                <th>Net Value</th>
+                                <th>Customer Paid / Due</th>
+                                <th>Vendor Billed / Paid</th>
+                                <th>Cust. Status</th>
+                                <th>Vendor Status</th>
+                                <th style="text-align:right;">Open Order</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for pm in overall_payments %}
+                            <tr>
+                                <td><span class="order-num-link">{{ pm.order_num }}</span></td>
+                                <td>{{ pm.client }}</td>
+                                <td style="font-weight:700;">₹{{ '{:,.0f}'.format(pm.net_amount or 0) }}</td>
+                                <td>₹{{ '{:,.0f}'.format(pm.customer_paid or 0) }} / <strong style="color:#be123c;">₹{{ '{:,.0f}'.format(pm.customer_due or 0) }}</strong></td>
+                                <td>₹{{ '{:,.0f}'.format(pm.vendor_billed or 0) }} / ₹{{ '{:,.0f}'.format(pm.vendor_paid or 0) }}</td>
+                                <td><span class="kpi-pill {{ 'green' if pm.cust_status == 'PAID' else 'amber' }}">{{ pm.cust_status|replace('_', ' ') }}</span></td>
+                                <td><span class="stage-pill st-proc">{{ pm.vend_status|replace('_', ' ') }}</span></td>
+                                <td style="text-align:right;">
+                                    <button type="button" class="ow-btn-select"
+                                        onclick="openOrderFromOverall({{ pm.order_id }}, 'payments')">Inspect Order &rarr;</button>
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% else %}
+                <div class="detail-empty">No order payment summaries available yet.</div>
+                {% endif %}
+            </section>
+        </div>
+
+        <!-- ══ OVERALL SECTION 6: FEEDBACK & COMPLAINTS ══ -->
+        <div id="overall-feedback" class="ow-overall-pane">
+            <section class="ow-card">
+                <div class="ow-card-head">
+                    <div>
+                        <h2>Overall Feedback, Remarks &amp; Exceptions</h2>
+                        <p class="ow-card-sub">Consolidated notes, consignment exceptions, and operational remarks across all orders</p>
+                    </div>
+                </div>
+                {% if overall_feedback %}
+                <div class="ow-table-wrap">
+                    <table class="ow-table">
+                        <thead>
+                            <tr>
+                                <th>Order #</th>
+                                <th>Source</th>
+                                <th>Feedback / Remark</th>
+                                <th>Date</th>
+                                <th style="text-align:right;">Open Order</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for fb in overall_feedback %}
+                            <tr>
+                                <td><span class="order-num-link">{{ fb.order_num }}</span></td>
+                                <td><strong>{{ fb.source }}</strong></td>
+                                <td>{{ fb.detail }}</td>
+                                <td style="white-space:nowrap;">{{ fb.date }}</td>
+                                <td style="text-align:right;">
+                                    <button type="button" class="ow-btn-select"
+                                        onclick="openOrderFromOverall({{ fb.order_id }}, 'feedback')">Inspect Order &rarr;</button>
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% else %}
+                <div class="detail-empty">No operational feedback or remarks logged across orders yet.</div>
+                {% endif %}
+            </section>
+        </div>
+
+        <!-- ══ OVERALL SECTION 7: TIMELINE ══ -->
+        <div id="overall-timeline" class="ow-overall-pane">
+            <section class="ow-card">
+                <div class="ow-card-head">
+                    <div>
+                        <h2>Overall Order Execution Timeline</h2>
+                        <p class="ow-card-sub">Recent status transitions across all orders</p>
+                    </div>
+                </div>
+                {% if overall_timeline %}
+                <div class="ow-table-wrap">
+                    <table class="ow-table">
+                        <thead>
+                            <tr>
+                                <th>Order #</th>
+                                <th>Customer</th>
+                                <th>Domain</th>
+                                <th>Transition</th>
+                                <th>Remarks</th>
+                                <th>Actor</th>
+                                <th>Timestamp</th>
+                                <th style="text-align:right;">Open Order</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for th in overall_timeline %}
+                            <tr>
+                                <td><span class="order-num-link">{{ th.order_num }}</span></td>
+                                <td>{{ th.client }}</td>
+                                <td><strong>{{ th.status_type }}</strong></td>
+                                <td>{{ th.from_status }} &rarr; <strong>{{ th.to_status }}</strong></td>
+                                <td>{{ th.remarks }}</td>
+                                <td>{{ th.actor }}</td>
+                                <td style="white-space:nowrap;">{{ th.created_at }}</td>
+                                <td style="text-align:right;">
+                                    <button type="button" class="ow-btn-select"
+                                        onclick="openOrderFromOverall({{ th.order_id }}, 'timeline')">Inspect Order &rarr;</button>
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% else %}
+                <div class="detail-empty">No timeline transitions recorded yet.</div>
+                {% endif %}
+            </section>
+        </div>
+
+        <!-- ══ OVERALL SECTION 8: ORDER CLOSURE ══ -->
+        <div id="overall-closure" class="ow-overall-pane">
+            <section class="ow-card">
+                <div class="ow-card-head">
+                    <div>
+                        <h2>Overall Order Closure Readiness</h2>
+                        <p class="ow-card-sub">Cross-order sign-off matrix showing delivery, fitting, and settlement readiness</p>
+                    </div>
+                </div>
+                {% if overall_closure %}
+                <div class="ow-table-wrap">
+                    <table class="ow-table">
+                        <thead>
+                            <tr>
+                                <th>Order #</th>
+                                <th>Customer / Project</th>
+                                <th>Master Status</th>
+                                <th>Delivery</th>
+                                <th>Fitting</th>
+                                <th>Cust. Payment</th>
+                                <th>Vend. Payment</th>
+                                <th style="text-align:right;">Open Order</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for cl in overall_closure %}
+                            <tr>
+                                <td><span class="order-num-link">{{ cl.order_num }}</span></td>
+                                <td>
+                                    <div style="font-weight:700; color:var(--ow-navy);">{{ cl.client }}</div>
+                                    <div style="font-size:0.73rem; color:var(--ow-muted);">{{ cl.title }}</div>
+                                </td>
+                                <td><span class="stage-pill st-proc">{{ cl.status|replace('_', ' ') }}</span></td>
+                                <td>{{ cl.delivery_status|replace('_', ' ') }}</td>
+                                <td>{{ cl.fitting_status|replace('_', ' ') }}</td>
+                                <td>{{ cl.cust_payment|replace('_', ' ') }}</td>
+                                <td>{{ cl.vend_payment|replace('_', ' ') }}</td>
+                                <td style="text-align:right;">
+                                    <button type="button" class="ow-btn-select"
+                                        onclick="openOrderFromOverall({{ cl.order_id }}, 'closure')">Inspect Order &rarr;</button>
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% else %}
+                <div class="detail-empty">No orders available for closure review.</div>
+                {% endif %}
+            </section>
+        </div>
 
     </main>
 </div>
@@ -1576,6 +2696,34 @@
 
 <script>
     let CURRENT_WORKPLACE_PAYLOAD = {{ selected_payload | tojson if selected_payload else 'null' }};
+    const WORKPLACE_CSRF_TOKEN = "{{ csrf_token() }}";
+    let ACTIVE_OMS_DRIVERS = {{ (active_drivers | default([])) | tojson }};
+    const INITIAL_OW_ORDER_BREAKDOWN = {{ initial_ow_order_breakdown | tojson if initial_ow_order_breakdown else 'null' }};
+    const INITIAL_OW_VENDOR_BREAKDOWN = {{ initial_ow_vendor_breakdown | tojson if initial_ow_vendor_breakdown else 'null' }};
+    const INITIAL_OW_TRANS_ORDER_BREAKDOWN = {{ (initial_ow_transport_order_breakdown | default(none)) | tojson }};
+    const INITIAL_OW_TRANS_DRIVER_BREAKDOWN = {{ (initial_ow_transport_driver_breakdown | default(none)) | tojson }};
+    let CURRENT_OW_ORDER_ID = INITIAL_OW_ORDER_BREAKDOWN && INITIAL_OW_ORDER_BREAKDOWN.order ? INITIAL_OW_ORDER_BREAKDOWN.order.id : null;
+    let CURRENT_OW_VENDOR_ID = INITIAL_OW_VENDOR_BREAKDOWN && INITIAL_OW_VENDOR_BREAKDOWN.vendor ? INITIAL_OW_VENDOR_BREAKDOWN.vendor.id : null;
+    let CURRENT_OW_TRANS_ORDER_ID = INITIAL_OW_TRANS_ORDER_BREAKDOWN && INITIAL_OW_TRANS_ORDER_BREAKDOWN.order ? INITIAL_OW_TRANS_ORDER_BREAKDOWN.order.id : null;
+    let CURRENT_OW_TRANS_DRIVER_ID = INITIAL_OW_TRANS_DRIVER_BREAKDOWN && INITIAL_OW_TRANS_DRIVER_BREAKDOWN.driver ? INITIAL_OW_TRANS_DRIVER_BREAKDOWN.driver.id : null;
+
+    function fmtQty(num) {
+        const n = Number(num || 0);
+        return Number.isInteger(n) ? String(n) : n.toLocaleString('en-IN', { maximumFractionDigits: 2 });
+    }
+
+    function fmtStatus(val) {
+        return String(val || '—')
+            .replace(/_/g, ' ')
+            .toLowerCase()
+            .replace(/\b\w/g, c => c.toUpperCase())
+            .replace(/\bPo\b/g, 'PO');
+    }
+
+    function fmtPlural(count, singular, plural) {
+        const n = Number(count || 0);
+        return `${n} ${n === 1 ? singular : (plural || `${singular}s`)}`;
+    }
 
     function escOw(val) {
         return String(val ?? '')
@@ -1603,17 +2751,38 @@
         return 'st-draft';
     }
 
-    function switchWorkplaceSection(sectionName, btnEl) {
-        document.querySelectorAll('.ow-tab-pane').forEach(p => p.classList.remove('active'));
+    function switchOverallSection(sectionName, btnEl) {
+        document.querySelectorAll('.ow-overall-pane').forEach(p => p.classList.remove('active'));
+        const targetOverall = document.getElementById(`overall-${sectionName}`);
+        if (targetOverall) targetOverall.classList.add('active');
+
+        document.querySelectorAll('#workplaceNavList .rail-nav-btn').forEach(b => {
+            b.classList.toggle('active', b.getAttribute('data-overall') === sectionName);
+        });
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function switchOrderTab(sectionName, btnEl) {
+        document.querySelectorAll('#selectedOrderWorkspace .ow-tab-pane').forEach(p => p.classList.remove('active'));
         const targetPanel = document.getElementById(`panel-${sectionName}`);
         if (targetPanel) targetPanel.classList.add('active');
 
-        document.querySelectorAll('#workplaceNavList .rail-nav-btn').forEach(b => {
-            b.classList.toggle('active', b.getAttribute('data-section') === sectionName);
-        });
         document.querySelectorAll('#inlineSubtabsBar .inline-tab-btn').forEach(b => {
             b.classList.toggle('active', b.getAttribute('data-section') === sectionName);
         });
+    }
+
+    function switchWorkplaceSection(sectionName, btnEl) {
+        switchOrderTab(sectionName, btnEl);
+    }
+
+    function openOrderFromOverall(orderId, orderTab = 'overview') {
+        if (!orderId) return;
+        switchOverallSection('overview');
+        switchOrderTab(orderTab || 'overview');
+        selectWorkplaceOrder(orderId);
+        const ws = document.getElementById('selectedOrderWorkspace');
+        if (ws) ws.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
 
     function selectWorkplaceOrder(orderId) {
@@ -1670,19 +2839,12 @@
         const delivMeta = p.delivery_details || {};
         const instMeta = p.installation_details || {};
 
-        // Left rail box + counters
+        // Left rail active-order preview card
         const railBox = document.getElementById('railActiveOrderBox');
         if (railBox) railBox.style.display = 'block';
         document.getElementById('railOrderNum').textContent = ord.master_order_number || '';
         document.getElementById('railOrderTitle').textContent = ord.order_title || '';
         document.getElementById('railDetailLink').href = p.detail_url || `/orders/${ord.id}`;
-
-        document.getElementById('rc-items').textContent = (p.items || []).length;
-        document.getElementById('rc-pos').textContent = (p.procurements || []).length;
-        document.getElementById('rc-delv').textContent = (p.deliveries || []).length;
-        document.getElementById('rc-fit').textContent = (p.fitting_visits || []).length;
-        document.getElementById('rc-pay').textContent = (p.payments || []).length + (p.vendor_bills || []).length;
-        document.getElementById('rc-hist').textContent = (p.status_history || []).length;
 
         document.querySelectorAll('.js-sel-num').forEach(el => el.textContent = ord.master_order_number || '');
         document.querySelectorAll('.js-sel-cockpit').forEach(el => el.href = p.detail_url || `/orders/${ord.id}`);
@@ -1763,13 +2925,15 @@
         const items = p.items || [];
         document.getElementById('ovItemsTable').innerHTML = items.length ? `
         <table class="detail-table">
-            <thead><tr><th>#</th><th>Product / Specification</th><th>Specs / UOM</th><th>Qty</th><th>Unit Price</th><th>Total</th></tr></thead>
+            <thead><tr><th>#</th><th>Product / Specification</th><th>Specs / UOM</th><th>Qty</th><th>Unit Price</th><th>Tax %</th><th>Deliv. / Fit.</th><th>Total</th></tr></thead>
             <tbody>${items.map((it, idx) => `<tr>
                 <td style="color:var(--ow-muted); font-weight:700;">${idx + 1}</td>
                 <td><strong>${escOw(it.item_description)}</strong></td>
                 <td style="color:var(--ow-muted);">${escOw(it.specifications || 'Standard')}</td>
                 <td>${it.quantity}</td>
                 <td>${fmtInr(it.unit_price)}</td>
+                <td>${it.tax_rate ?? 0}%</td>
+                <td>${it.delivered_quantity ?? 0} / ${it.installed_quantity ?? 0}</td>
                 <td><strong>${fmtInr(it.total_price)}</strong></td>
             </tr>`).join('')}</tbody>
         </table>` : `<div class="detail-empty">No line items recorded on this order yet.</div>`;
@@ -1798,51 +2962,111 @@
             </div>`).join('')}
         </div>` : `<div class="detail-empty">All operational milestones for this order are complete.</div>`;
 
-        // Section 2: Order Details
-        document.getElementById('secDetailsMeta').innerHTML = `
-        <div class="kv-item"><span class="kv-k">Order Title</span><span class="kv-v">${escOw(ord.order_title)}</span></div>
-        <div class="kv-item"><span class="kv-k">Customer / Lead</span><span class="kv-v">${escOw(cust.name)} (${escOw(cust.phone || 'No phone')})</span></div>
-        <div class="kv-item"><span class="kv-k">Order Date</span><span class="kv-v">${escOw(ord.order_date || '—')}</span></div>
-        <div class="kv-item"><span class="kv-k">Expected Delivery</span><span class="kv-v">${escOw(ord.expected_delivery_date || 'Not Scheduled')}</span></div>
-        <div class="kv-item"><span class="kv-k">Site / Shipping Address</span><span class="kv-v">${escOw(siteAddr)}</span></div>
-        <div class="kv-item"><span class="kv-k">Notes</span><span class="kv-v">${escOw(ord.notes || '—')}</span></div>
-    `;
-        document.getElementById('secDetailsItems').innerHTML = items.length ? `
-        <table class="detail-table">
-            <thead><tr><th>Item Description</th><th>Qty</th><th>Unit Rate</th><th>Tax %</th><th>Line Total</th><th>Delivered / Fitted</th></tr></thead>
-            <tbody>${items.map(it => `<tr>
-                <td><strong>${escOw(it.item_description)}</strong>${it.specifications ? `<div style="font-size:0.75rem;color:var(--ow-muted);">${escOw(it.specifications)}</div>` : ''}</td>
-                <td>${it.quantity}</td>
-                <td>${fmtInr(it.unit_price)}</td>
-                <td>${it.tax_rate}%</td>
-                <td><strong>${fmtInr(it.total_price)}</strong></td>
-                <td>${it.delivered_quantity} / ${it.installed_quantity}</td>
-            </tr>`).join('')}</tbody>
-        </table>` : `<div class="detail-empty">No line items recorded on this order.</div>`;
-
-        // Section 3: Vendor Orders
+        // Section 2: Vendor Orders (Purchase Orders, Vendor PIs, and Item Vendor Allocations)
         const pos = p.procurements || [];
         const pis = p.vendor_proforma_invoices || [];
-        document.getElementById('secVendorsTable').innerHTML = (pos.length || pis.length) ? `
+        const allocRows = [];
+        (p.items || []).forEach(it => {
+            (it.allocations || []).forEach(al => {
+                allocRows.push({
+                    item_name: it.item_description || it.product_name || 'Item',
+                    vendor_name: al.vendor_name || 'Assigned Vendor',
+                    qty: al.allocated_quantity ?? 0,
+                    rate: al.expected_rate ?? 0,
+                    cost: al.estimated_cost ?? 0,
+                    status: al.status || 'ALLOCATED',
+                    po_number: al.po_number || ''
+                });
+            });
+        });
+        document.getElementById('secVendorsTable').innerHTML = (pos.length || pis.length || allocRows.length) ? `
         <table class="detail-table">
-            <thead><tr><th>PO / Reference</th><th>Vendor</th><th>Status</th><th>Date</th><th>Amount</th></tr></thead>
+            <thead><tr><th>PO / Item Assignment</th><th>Vendor</th><th>Status</th><th>Date / Qty</th><th>Amount</th></tr></thead>
             <tbody>
                 ${pos.map(po => `<tr><td><strong>${escOw(po.po_number)}</strong></td><td>${escOw(po.vendor_name)}</td><td><span class="stage-pill st-proc">${escOw(po.status)}</span></td><td>${escOw(po.po_date || '—')}</td><td><strong>${fmtInr(po.net_amount)}</strong></td></tr>`).join('')}
+                ${allocRows.map(al => `<tr><td><strong>${escOw(al.item_name)}</strong>${al.po_number ? `<div style="font-size:0.72rem; color:var(--ow-muted);">PO: ${escOw(al.po_number)}</div>` : ''}</td><td>${escOw(al.vendor_name)}</td><td><span class="stage-pill st-confirmed">${escOw(al.status)}</span></td><td>Qty ${fmtQty(al.qty)} @ ${fmtInr(al.rate)}</td><td><strong>${fmtInr(al.cost)}</strong></td></tr>`).join('')}
                 ${pis.map(pi => `<tr><td><strong>${escOw(pi.title)}</strong></td><td>${escOw(pi.vendor_name)}</td><td><span class="stage-pill st-draft">Vendor PI</span></td><td>${escOw(pi.created_at || '—')}</td><td>${escOw(pi.file_size_formatted || '—')}</td></tr>`).join('')}
             </tbody>
-        </table>` : `<div class="detail-empty">No Purchase Orders or Vendor Proforma Invoices recorded yet.</div>`;
+        </table>` : `<div class="detail-empty">No Vendor Allocations, Purchase Orders, or Vendor Proforma Invoices recorded yet.</div>`;
 
-        // Section 4: Transport & Delivery
+        // Section 4: Transport, Assigned Driver Snapshot, Consignments & Driver History
         const delvs = p.deliveries || [];
         const cons = p.consignments || [];
+        const drvHist = p.driver_assignments || [];
+        const primaryCons = cons.length ? cons[0] : null;
+        const latestDrv = drvHist.length ? drvHist[0] : null;
+        const assignedBox = document.getElementById('wpAssignedDriverBox');
+        const assignBtn = document.getElementById('wpAssignDriverBtn');
+        const msgBox = document.getElementById('wpDriverAssignMsg');
+        if (msgBox) { msgBox.style.display = 'none'; msgBox.textContent = ''; }
+
+        if (assignedBox) {
+            const dName = (primaryCons && primaryCons.driver_name) || (latestDrv && latestDrv.driver_name);
+            const dPhone = (primaryCons && primaryCons.driver_contact) || (latestDrv && latestDrv.driver_phone);
+            const dVtype = (primaryCons && primaryCons.vehicle_type_name) || (latestDrv && latestDrv.vehicle_type_name) || '—';
+            const dVnum = (primaryCons && primaryCons.vehicle_number) || (latestDrv && latestDrv.vehicle_number) || '—';
+            if (dName) {
+                assignedBox.innerHTML = `
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px;">
+                        <span style="font-size:0.71rem; font-weight:700; color:#64748b; text-transform:uppercase; letter-spacing:0.05em;">Currently Assigned Driver</span>
+                        <span class="ow-tag is-ok">Assigned</span>
+                    </div>
+                    <div style="font-size:0.95rem; font-weight:700; color:#0f172a;">${escOw(dName)}</div>
+                    <div style="font-size:0.8rem; color:#475569; margin-top:3px;">
+                        Phone: <strong>${escOw(dPhone || '—')}</strong> · Vehicle Type: <strong>${escOw(dVtype)}</strong> · Reg: <strong style="font-family:monospace;">${escOw(dVnum)}</strong>
+                    </div>
+                    ${latestDrv ? `<div style="font-size:0.73rem; color:#64748b; margin-top:6px;">${escOw(fmtStatus(latestDrv.assignment_action))} by ${escOw(latestDrv.assigned_by)} on ${escOw(latestDrv.assigned_at)}</div>` : ''}
+                `;
+                if (assignBtn) assignBtn.textContent = 'Reassign Driver';
+            } else {
+                assignedBox.innerHTML = `
+                    <div style="font-size:0.71rem; font-weight:700; color:#64748b; text-transform:uppercase; letter-spacing:0.05em;">Currently Assigned Driver</div>
+                    <div style="margin-top:6px; font-size:0.84rem; color:#64748b;">No driver assigned to this order yet. Search and select a registered active driver on the right.</div>
+                `;
+                if (assignBtn) assignBtn.textContent = 'Assign Driver';
+            }
+        }
+        if (document.getElementById('wpSelectedDriverId')) {
+            document.getElementById('wpSelectedDriverId').value = '';
+        }
+        if (document.getElementById('wpDriverSearch')) {
+            document.getElementById('wpDriverSearch').value = '';
+        }
+        if (document.getElementById('wpDriverRemarks')) {
+            document.getElementById('wpDriverRemarks').value = '';
+        }
+
         document.getElementById('secDeliveryTable').innerHTML = (delvs.length || cons.length) ? `
         <table class="detail-table">
-            <thead><tr><th>Type &amp; Number</th><th>Partner / Recipient</th><th>Status</th><th>Date</th><th>Reference</th></tr></thead>
+            <thead><tr><th>Type &amp; Number</th><th>Driver &amp; Vehicle</th><th>Partner / Recipient</th><th>Status</th><th>Date</th><th>Reference</th></tr></thead>
             <tbody>
-                ${cons.map(c => `<tr><td><strong>Consignment ${escOw(c.consignment_number)}</strong></td><td>${escOw(c.transporter_name || 'Transporter')}</td><td><span class="stage-pill st-delivery">${escOw(c.status)}</span></td><td>${escOw(c.dispatch_date || '—')}</td><td>${escOw(c.lr_number || c.vehicle_number || '—')}</td></tr>`).join('')}
-                ${delvs.map(d => `<tr><td><strong>Delivery ${escOw(d.delivery_number)}</strong></td><td>${escOw(d.recipient_name || 'Customer')}</td><td><span class="stage-pill st-completed">${escOw(d.status)}</span></td><td>${escOw(d.delivery_date || '—')}</td><td>${escOw(d.challan_number || '—')}</td></tr>`).join('')}
+                ${cons.map(c => {
+                    const drvText = c.driver_name
+                        ? `<strong>${escOw(c.driver_name)}</strong>${c.driver_contact ? ' · ' + escOw(c.driver_contact) : ''}<div style="font-size:0.72rem; color:#64748b;">${escOw(c.vehicle_type_name || '')} ${c.vehicle_number ? '· ' + escOw(c.vehicle_number) : ''}</div>`
+                        : '<span style="color:#64748b;">Unassigned</span>';
+                    return `<tr><td><strong>Consignment ${escOw(c.consignment_number)}</strong></td><td>${drvText}</td><td>${escOw(c.transporter_name || 'Transporter')}</td><td><span class="stage-pill st-delivery">${escOw(fmtStatus(c.status))}</span></td><td>${escOw(c.dispatch_date || '—')}</td><td>${escOw(c.lr_number || c.vehicle_number || '—')}</td></tr>`;
+                }).join('')}
+                ${delvs.map(d => `<tr><td><strong>Delivery ${escOw(d.delivery_number)}</strong></td><td>—</td><td>${escOw(d.recipient_name || 'Customer')}</td><td><span class="stage-pill st-completed">${escOw(fmtStatus(d.status))}</span></td><td>${escOw(d.delivery_date || '—')}</td><td>${escOw(d.challan_number || '—')}</td></tr>`).join('')}
             </tbody>
         </table>` : `<div class="detail-empty">No consignments or delivery challans dispatched yet.</div>`;
+
+        const drvHistWrap = document.getElementById('secDriverHistoryBody');
+        if (drvHistWrap) {
+            drvHistWrap.innerHTML = drvHist.length ? `
+            <table class="detail-table">
+                <thead><tr><th>Action</th><th>Driver</th><th>Phone</th><th>Vehicle Type</th><th>Vehicle No.</th><th>Remarks</th><th>Assigned By</th><th>Timestamp</th></tr></thead>
+                <tbody>${drvHist.map(h => `<tr>
+                    <td><span class="ow-tag ${h.assignment_action === 'REASSIGNED' ? 'is-info' : 'is-ok'}">${escOw(fmtStatus(h.assignment_action))}</span></td>
+                    <td><strong>${escOw(h.driver_name)}</strong>${h.driver_code ? `<div style="font-size:0.71rem; color:#64748b;">${escOw(h.driver_code)}</div>` : ''}</td>
+                    <td>${escOw(h.driver_phone)}</td>
+                    <td>${escOw(h.vehicle_type_name)}</td>
+                    <td>${h.vehicle_number ? `<strong style="font-family:monospace;">${escOw(h.vehicle_number)}</strong>` : '—'}</td>
+                    <td>${escOw(h.remarks || '—')}</td>
+                    <td>${escOw(h.assigned_by || 'System')}</td>
+                    <td style="white-space:nowrap;">${escOw(h.assigned_at)}</td>
+                </tr>`).join('')}</tbody>
+            </table>` : `<div class="detail-empty">No driver assignments recorded for this order yet.</div>`;
+        }
 
         // Section 5: Fitting
         const fits = p.fitting_visits || [];
@@ -1919,8 +3143,756 @@
     `;
     }
 
+    // ── Overall Vendor Orders: Orderwise <-> Vendor wise Toggle & Breakdown ──
+    function switchWorkplaceVendorMode(mode) {
+        const isOrder = (mode !== 'vendorwise');
+        const pOrd = document.getElementById('owPaneOrderwise');
+        const pVend = document.getElementById('owPaneVendorwise');
+        const bOrd = document.getElementById('owBtnModeOrderwise');
+        const bVend = document.getElementById('owBtnModeVendorwise');
+        const hint = document.getElementById('owVwHint');
+        if (pOrd) pOrd.classList.toggle('active', isOrder);
+        if (pVend) pVend.classList.toggle('active', !isOrder);
+        if (bOrd) bOrd.classList.toggle('active', isOrder);
+        if (bVend) bVend.classList.toggle('active', !isOrder);
+        if (hint) {
+            hint.textContent = isOrder
+                ? 'Click any order row to inspect all linked vendors & products below'
+                : 'Click any vendor row to inspect all linked orders & products below';
+        }
+    }
+
+    function filterOwOrders() {
+        const q = (document.getElementById('owVendOrderSearch')?.value || '').trim().toLowerCase();
+        const st = (document.getElementById('owVendOrderStage')?.value || '').trim().toUpperCase();
+        document.querySelectorAll('#owVendOrderTable tbody tr').forEach(tr => {
+            const text = (tr.textContent || '').toLowerCase();
+            const rowStage = String(tr.getAttribute('data-stage') || '').toUpperCase();
+            const show = (!q || text.includes(q)) && (!st || rowStage === st);
+            tr.style.display = show ? '' : 'none';
+        });
+    }
+
+    function filterOwVendors() {
+        const q = (document.getElementById('owVendVendorSearch')?.value || '').trim().toLowerCase();
+        document.querySelectorAll('#owVendVendorTable tbody tr').forEach(tr => {
+            const text = (tr.textContent || '').toLowerCase();
+            tr.style.display = (!q || text.includes(q)) ? '' : 'none';
+        });
+    }
+
+    function selectOwVendorOrder(orderId, scrollBox = false) {
+        document.querySelectorAll('#owVendOrderTable tbody tr').forEach(tr => {
+            const isSel = Number(tr.getAttribute('data-order-id')) === Number(orderId);
+            tr.classList.toggle('selected-row', isSel);
+            const btn = tr.querySelector('.ow-btn-select');
+            if (btn) btn.textContent = isSel ? 'Selected' : 'View';
+        });
+
+        fetch(`/orders/api/workplace/vendor-order/${encodeURIComponent(orderId)}`, {
+            headers: { 'Accept': 'application/json' }
+        })
+            .then(r => r.json())
+            .then(res => {
+                if (res && res.success && res.payload) {
+                    renderOwOrderBreakdown(res.payload);
+                    if (scrollBox) {
+                        const box = document.getElementById('owVendOrderBox');
+                        if (box) box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    }
+                }
+            })
+            .catch(err => console.error('Failed to load orderwise breakdown:', err));
+    }
+
+    function renderOwOrderBreakdown(p) {
+        if (!p || !p.order) return;
+        const ord = p.order;
+        const vendors = p.vendors || [];
+        const products = p.products || [];
+        CURRENT_OW_ORDER_ID = ord.id;
+
+        document.getElementById('owObTitle').textContent = `${ord.master_order_number} — ${ord.order_title}`;
+        document.getElementById('owObMeta').innerHTML =
+            `Client: <strong>${escOw(ord.client_name)}</strong> · Stage: <strong>${escOw(fmtStatus(ord.status))}</strong> · Target: <strong>${escOw(ord.expected_delivery || 'TBD')}</strong>`;
+        document.getElementById('owObKpiVendors').textContent = vendors.length;
+        document.getElementById('owObKpiProducts').textContent = products.length;
+        document.getElementById('owObKpiProcCost').textContent = fmtInr(ord.total_procurement_cost);
+        document.getElementById('owObKpiNetVal').textContent = fmtInr(ord.net_order_amount);
+        document.getElementById('owObVendorsCount').textContent = vendors.length;
+        document.getElementById('owObProductsCount').textContent = products.length;
+
+        const vendorsWrap = document.getElementById('owObVendorsWrap');
+        if (!vendors.length) {
+            vendorsWrap.innerHTML = `<div class="detail-empty">No vendors have been allocated or issued a PO on this order yet.</div>`;
+        } else {
+            vendorsWrap.innerHTML = `
+            <table class="detail-table">
+                <thead>
+                    <tr>
+                        <th>Vendor</th>
+                        <th>Contact</th>
+                        <th>Items</th>
+                        <th class="ow-num">Alloc Qty</th>
+                        <th class="ow-num">Est. / PO Cost</th>
+                        <th>Purchase Orders</th>
+                        <th class="ow-num">Billed / Paid</th>
+                        <th style="text-align:right;">Open</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    ${vendors.map(v => `
+                    <tr>
+                        <td>
+                            <div style="font-weight:600; color:#0f172a;">${escOw(v.company_name)}</div>
+                            <div style="font-size:0.72rem; color:#64748b;">${escOw(v.code)} · ${escOw(v.category)}</div>
+                        </td>
+                        <td>
+                            <div style="color:#0f172a;">${escOw(v.contact_person)}</div>
+                            <div style="font-size:0.72rem; color:#64748b;">${escOw(v.phone)}</div>
+                        </td>
+                        <td><span class="ow-tag">${escOw(fmtPlural(v.allocated_items_count, 'item'))}</span></td>
+                        <td class="ow-num"><strong>${fmtQty(v.total_allocated_qty)}</strong></td>
+                        <td class="ow-num"><strong>${fmtInr(v.po_total_amount > 0 ? v.po_total_amount : v.estimated_cost)}</strong></td>
+                        <td>
+                            ${(v.pos && v.pos.length)
+                                ? v.pos.map(po => `<span class="ow-tag is-info" style="margin:1px 3px 1px 0;">${escOw(po.po_number)} · ${escOw(fmtStatus(po.status))}</span>`).join('')
+                                : '<span class="ow-tag is-warn">Allocated</span>'}
+                        </td>
+                        <td class="ow-num">${fmtInr(v.billed_amount)} / ${fmtInr(v.paid_amount)}</td>
+                        <td style="text-align:right; white-space:nowrap;">
+                            <button type="button" class="ow-btn ow-btn-select" onclick="jumpWorkplaceVendor(${v.vendor_id})">Vendor wise &rarr;</button>
+                        </td>
+                    </tr>`).join('')}
+                </tbody>
+            </table>`;
+        }
+
+        const productsWrap = document.getElementById('owObProductsWrap');
+        if (!products.length) {
+            productsWrap.innerHTML = `<div class="detail-empty">No products recorded on this order yet.</div>`;
+        } else {
+            productsWrap.innerHTML = `
+            <table class="detail-table">
+                <thead>
+                    <tr>
+                        <th>#</th>
+                        <th>Product / Specification</th>
+                        <th class="ow-num">Order Qty</th>
+                        <th class="ow-num">Unit Price</th>
+                        <th class="ow-num">Line Total</th>
+                        <th>Assigned Vendors &amp; Allocation</th>
+                        <th class="ow-num">Deliv. / Fit.</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    ${products.map((it, idx) => `
+                    <tr>
+                        <td style="font-weight:600; color:#64748b;">${idx + 1}</td>
+                        <td>
+                            <div style="font-weight:600; color:#0f172a;">${escOw(it.product_name)}</div>
+                            <div style="font-size:0.72rem; color:#64748b;">${it.sku ? `SKU: ${escOw(it.sku)} · ` : ''}${escOw(it.specifications)}</div>
+                        </td>
+                        <td class="ow-num"><strong>${fmtQty(it.quantity)}</strong>${it.unit ? ' ' + escOw(it.unit) : ''}</td>
+                        <td class="ow-num">${fmtInr(it.unit_price)}</td>
+                        <td class="ow-num"><strong>${fmtInr(it.total_price)}</strong></td>
+                        <td>
+                            ${(it.allocations && it.allocations.length)
+                                ? it.allocations.map(al => `
+                                    <div class="ow-alloc-line">
+                                        <strong>${escOw(al.vendor_name)}</strong>
+                                        <span>· Qty ${fmtQty(al.allocated_quantity)} @ ${fmtInr(al.expected_rate)} (${fmtInr(al.estimated_cost)})</span>
+                                        ${al.po_number ? `<span class="ow-tag is-info">${escOw(al.po_number)}</span>` : ''}
+                                        <span class="ow-tag">${escOw(fmtStatus(al.status))}</span>
+                                    </div>`).join('')
+                                : '<span class="ow-tag is-warn">Unassigned</span>'}
+                        </td>
+                        <td class="ow-num">${fmtQty(it.delivered_quantity)} / ${fmtQty(it.installed_quantity)}</td>
+                    </tr>`).join('')}
+                </tbody>
+            </table>`;
+        }
+    }
+
+    function selectOwVendor(vendorId, scrollBox = false) {
+        document.querySelectorAll('#owVendVendorTable tbody tr').forEach(tr => {
+            const isSel = Number(tr.getAttribute('data-vendor-id')) === Number(vendorId);
+            tr.classList.toggle('selected-row', isSel);
+            const btn = tr.querySelector('.ow-btn-select');
+            if (btn) btn.textContent = isSel ? 'Selected' : 'View';
+        });
+
+        fetch(`/orders/api/workplace/vendor/${encodeURIComponent(vendorId)}`, {
+            headers: { 'Accept': 'application/json' }
+        })
+            .then(r => r.json())
+            .then(res => {
+                if (res && res.success && res.payload) {
+                    renderOwVendorBreakdown(res.payload);
+                    if (scrollBox) {
+                        const box = document.getElementById('owVendVendorBox');
+                        if (box) box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    }
+                }
+            })
+            .catch(err => console.error('Failed to load vendorwise breakdown:', err));
+    }
+
+    function renderOwVendorBreakdown(p) {
+        if (!p || !p.vendor) return;
+        const v = p.vendor;
+        const orders = p.orders || [];
+        const products = p.products || [];
+        CURRENT_OW_VENDOR_ID = v.id;
+
+        document.getElementById('owVbTitle').textContent = `${v.company_name} (${v.code})`;
+        document.getElementById('owVbMeta').innerHTML =
+            `Contact: <strong>${escOw(v.contact_person)}</strong> (${escOw(v.phone)}) · City: <strong>${escOw(v.city)}</strong> · Status: <strong>${escOw(fmtStatus(v.status))}</strong>`;
+        document.getElementById('owVbProfileLink').href = v.detail_url || `/vendors/${v.id}`;
+
+        document.getElementById('owVbKpiOrders').textContent = orders.length;
+        document.getElementById('owVbKpiProducts').textContent = products.length;
+        document.getElementById('owVbKpiCategory').textContent = v.category || '—';
+        document.getElementById('owVbKpiGstin').textContent = v.gstin || '—';
+        document.getElementById('owVbOrdersCount').textContent = orders.length;
+        document.getElementById('owVbProductsCount').textContent = products.length;
+
+        const ordersWrap = document.getElementById('owVbOrdersWrap');
+        if (!orders.length) {
+            ordersWrap.innerHTML = `<div class="detail-empty">This vendor is not linked to any Master Orders yet.</div>`;
+        } else {
+            ordersWrap.innerHTML = `
+            <table class="detail-table">
+                <thead>
+                    <tr>
+                        <th>Order #</th>
+                        <th>Client / Project</th>
+                        <th>Stage</th>
+                        <th>Purchase Orders</th>
+                        <th>Items</th>
+                        <th class="ow-num">Alloc / PO Value</th>
+                        <th class="ow-num">Billed / Paid</th>
+                        <th style="text-align:right;">Open</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    ${orders.map(o => `
+                    <tr>
+                        <td><span class="order-num-link">${escOw(o.master_order_number)}</span></td>
+                        <td>
+                            <div style="font-weight:600; color:#0f172a;">${escOw(o.client_name)}</div>
+                            <div style="font-size:0.72rem; color:#64748b;">${escOw(o.order_title)}</div>
+                        </td>
+                        <td><span class="ow-tag is-info">${escOw(fmtStatus(o.status))}</span></td>
+                        <td>
+                            ${(o.pos && o.pos.length)
+                                ? o.pos.map(po => `<span class="ow-tag is-ok" style="margin:1px 3px 1px 0;">${escOw(po.po_number)} · ${escOw(fmtStatus(po.status))}</span>`).join('')
+                                : '<span class="ow-tag is-warn">Allocated</span>'}
+                        </td>
+                        <td><span class="ow-tag">${escOw(fmtPlural(o.items_count, 'item'))}</span></td>
+                        <td class="ow-num"><strong>${fmtInr(o.po_amount > 0 ? o.po_amount : o.estimated_cost)}</strong></td>
+                        <td class="ow-num">${fmtInr(o.billed_amount)} / ${fmtInr(o.paid_amount)}</td>
+                        <td style="text-align:right; white-space:nowrap;">
+                            <button type="button" class="ow-btn ow-btn-select" onclick="jumpWorkplaceOrder(${o.order_id})">Orderwise &rarr;</button>
+                            <button type="button" class="ow-btn ow-btn-select" onclick="openOrderFromOverall(${o.order_id}, 'vendors')">Inspect</button>
+                        </td>
+                    </tr>`).join('')}
+                </tbody>
+            </table>`;
+        }
+
+        const productsWrap = document.getElementById('owVbProductsWrap');
+        if (!products.length) {
+            productsWrap.innerHTML = `<div class="detail-empty">No order line items have been allocated to this vendor yet.</div>`;
+        } else {
+            productsWrap.innerHTML = `
+            <table class="detail-table">
+                <thead>
+                    <tr>
+                        <th>Order #</th>
+                        <th>Product / Specification</th>
+                        <th class="ow-num">Alloc Qty</th>
+                        <th class="ow-num">Unit Rate</th>
+                        <th class="ow-num">Est. Cost</th>
+                        <th class="ow-num">Received</th>
+                        <th>PO #</th>
+                        <th>Status</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    ${products.map(pr => `
+                    <tr>
+                        <td>
+                            <span class="order-num-link">${escOw(pr.master_order_number)}</span>
+                            <div style="font-size:0.72rem; color:#64748b;">${escOw(pr.client_name)}</div>
+                        </td>
+                        <td>
+                            <div style="font-weight:600; color:#0f172a;">${escOw(pr.product_name)}</div>
+                            <div style="font-size:0.72rem; color:#64748b;">${pr.sku ? `SKU: ${escOw(pr.sku)} · ` : ''}${escOw(pr.specifications)}</div>
+                        </td>
+                        <td class="ow-num"><strong>${fmtQty(pr.allocated_quantity)}</strong>${pr.unit ? ' ' + escOw(pr.unit) : ''}</td>
+                        <td class="ow-num">${fmtInr(pr.expected_rate)}</td>
+                        <td class="ow-num"><strong>${fmtInr(pr.estimated_cost)}</strong></td>
+                        <td class="ow-num">${fmtQty(pr.received_quantity)}</td>
+                        <td>${pr.po_number ? `<span class="ow-tag is-info">${escOw(pr.po_number)}</span>` : '—'}</td>
+                        <td><span class="ow-tag is-ok">${escOw(fmtStatus(pr.allocation_status))}</span></td>
+                    </tr>`).join('')}
+                </tbody>
+            </table>`;
+        }
+    }
+
+    function jumpWorkplaceVendor(vendorId) {
+        switchWorkplaceVendorMode('vendorwise');
+        selectOwVendor(vendorId, true);
+    }
+
+    function jumpWorkplaceOrder(orderId) {
+        switchWorkplaceVendorMode('orderwise');
+        selectOwVendorOrder(orderId, true);
+    }
+
+    // ── OMS Workplace: Searchable Driver Picker & Assignment ──────────────────
+    function refreshActiveOmsDrivers() {
+        return fetch('/api/drivers?active_only=1&per_page=200', { headers: { 'Accept': 'application/json' } })
+            .then(r => r.json())
+            .then(res => {
+                if (res && res.success && Array.isArray(res.drivers)) {
+                    ACTIVE_OMS_DRIVERS = res.drivers;
+                }
+            })
+            .catch(() => {});
+    }
+
+    function openWpDriverDropdown() {
+        renderWpDriverOptions(document.getElementById('wpDriverSearch')?.value || '');
+        const dd = document.getElementById('wpDriverDropdown');
+        if (dd) dd.style.display = 'block';
+        refreshActiveOmsDrivers().then(() => {
+            if (dd && dd.style.display === 'block') {
+                renderWpDriverOptions(document.getElementById('wpDriverSearch')?.value || '');
+            }
+        });
+    }
+
+    function filterWpDriverOptions() {
+        document.getElementById('wpSelectedDriverId').value = '';
+        const dd = document.getElementById('wpDriverDropdown');
+        if (dd) dd.style.display = 'block';
+        renderWpDriverOptions(document.getElementById('wpDriverSearch')?.value || '');
+    }
+
+    function renderWpDriverOptions(queryText) {
+        const dd = document.getElementById('wpDriverDropdown');
+        if (!dd) return;
+        const q = String(queryText || '').trim().toLowerCase();
+        const matches = (ACTIVE_OMS_DRIVERS || []).filter(d => {
+            if (!q) return true;
+            const hay = `${d.driver_name} ${d.phone_number} ${d.vehicle_type_name} ${d.vehicle_number} ${d.driver_code}`.toLowerCase();
+            return hay.includes(q);
+        });
+        if (!matches.length) {
+            dd.innerHTML = `<div style="padding:0.75rem 0.9rem; font-size:0.8rem; color:#64748b;">No active drivers match "${escOw(queryText)}". <a href="/drivers" style="color:#4f46e5; font-weight:600;">Add Driver &rarr;</a></div>`;
+            return;
+        }
+        dd.innerHTML = matches.map(d => `
+            <button type="button"
+                onclick="selectWpDriverOption(${d.id})"
+                style="width:100%; text-align:left; background:#ffffff; border:none; border-bottom:1px solid #f1f5f9; padding:0.58rem 0.85rem; cursor:pointer; font-family:var(--font-body); font-size:0.81rem; color:#0f172a; display:flex; justify-content:space-between; align-items:center; gap:8px;"
+                onmouseover="this.style.background='#f8fafc'" onmouseout="this.style.background='#ffffff'">
+                <span><strong>${escOw(d.driver_name)}</strong> | ${escOw(d.phone_number)} | <span class="ow-tag is-info">${escOw(d.vehicle_type_name)}</span>${d.vehicle_number ? ` | <span style="font-family:monospace; font-weight:700;">${escOw(d.vehicle_number)}</span>` : ''}</span>
+            </button>
+        `).join('');
+    }
+
+    function selectWpDriverOption(driverId) {
+        const d = (ACTIVE_OMS_DRIVERS || []).find(item => Number(item.id) === Number(driverId));
+        if (!d) return;
+        document.getElementById('wpSelectedDriverId').value = String(d.id);
+        document.getElementById('wpDriverSearch').value = d.display_label || `${d.driver_name} | ${d.phone_number} | ${d.vehicle_type_name}${d.vehicle_number ? ' | ' + d.vehicle_number : ''}`;
+        const dd = document.getElementById('wpDriverDropdown');
+        if (dd) dd.style.display = 'none';
+    }
+
+    document.addEventListener('click', function (evt) {
+        const dd = document.getElementById('wpDriverDropdown');
+        const inp = document.getElementById('wpDriverSearch');
+        if (dd && inp && !dd.contains(evt.target) && evt.target !== inp) {
+            dd.style.display = 'none';
+        }
+    });
+
+    function submitWorkplaceDriverAssignment() {
+        const p = CURRENT_WORKPLACE_PAYLOAD;
+        if (!p || !p.order) return;
+        const driverId = document.getElementById('wpSelectedDriverId')?.value;
+        const remarks = document.getElementById('wpDriverRemarks')?.value || '';
+        const msgBox = document.getElementById('wpDriverAssignMsg');
+        const btn = document.getElementById('wpAssignDriverBtn');
+
+        if (!driverId) {
+            if (msgBox) {
+                msgBox.textContent = 'Please select an active driver from the searchable list.';
+                msgBox.style.color = '#dc2626';
+                msgBox.style.display = 'block';
+            }
+            return;
+        }
+
+        const hasExistingDriver = (p.consignments || []).some(c => c.driver_name) || (p.driver_assignments || []).length > 0;
+        if (hasExistingDriver && !window.confirm('Reassigning will replace the active driver for this order while preserving the historical assignment record. Continue?')) {
+            return;
+        }
+
+        btn.disabled = true;
+        const origText = btn.textContent;
+        btn.textContent = 'Saving...';
+
+        fetch(`/orders/${encodeURIComponent(p.order.id)}/assign-driver`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+                'X-CSRFToken': WORKPLACE_CSRF_TOKEN,
+            },
+            body: JSON.stringify({ driver_id: Number(driverId), remarks }),
+        })
+            .then(r => r.json())
+            .then(res => {
+                if (!res || !res.success) {
+                    if (msgBox) {
+                        msgBox.textContent = res?.error || 'Could not assign driver.';
+                        msgBox.style.color = '#dc2626';
+                        msgBox.style.display = 'block';
+                    }
+                    return;
+                }
+                if (res.payload) {
+                    CURRENT_WORKPLACE_PAYLOAD = res.payload;
+                    renderWorkplacePayload(res.payload);
+                }
+                const updatedMsgBox = document.getElementById('wpDriverAssignMsg');
+                if (updatedMsgBox) {
+                    updatedMsgBox.textContent = res.message || 'Driver assigned.';
+                    updatedMsgBox.style.color = '#15803d';
+                    updatedMsgBox.style.display = 'block';
+                }
+            })
+            .catch(() => {
+                if (msgBox) {
+                    msgBox.textContent = 'Network error while assigning driver.';
+                    msgBox.style.color = '#dc2626';
+                    msgBox.style.display = 'block';
+                }
+            })
+            .finally(() => {
+                btn.disabled = false;
+                btn.textContent = origText;
+            });
+    }
+
+    // ── Overall Transport & Delivery: Orderwise <-> Driver wise Toggle ──────
+    function switchWorkplaceTransportMode(mode) {
+        const isOrder = (mode !== 'driverwise');
+        const pOrd = document.getElementById('owPaneTransOrderwise');
+        const pDrv = document.getElementById('owPaneTransDriverwise');
+        const bOrd = document.getElementById('owBtnTransOrderwise');
+        const bDrv = document.getElementById('owBtnTransDriverwise');
+        const hint = document.getElementById('owTransHint');
+        if (pOrd) pOrd.classList.toggle('active', isOrder);
+        if (pDrv) pDrv.classList.toggle('active', !isOrder);
+        if (bOrd) bOrd.classList.toggle('active', isOrder);
+        if (bDrv) bDrv.classList.toggle('active', !isOrder);
+        if (hint) {
+            hint.textContent = isOrder
+                ? 'Select an order to inspect assigned drivers, vehicles, and consignments'
+                : 'Select a driver to inspect all linked orders, consignments, and dispatch history';
+        }
+    }
+
+    function filterOwTransOrders() {
+        const q = (document.getElementById('owTransOrderSearch')?.value || '').trim().toLowerCase();
+        const st = (document.getElementById('owTransOrderStage')?.value || '').trim().toUpperCase();
+        document.querySelectorAll('#owTransOrderTable tbody tr').forEach(tr => {
+            const text = (tr.textContent || '').toLowerCase();
+            const rowStage = String(tr.getAttribute('data-stage') || '').toUpperCase();
+            tr.style.display = ((!q || text.includes(q)) && (!st || rowStage === st)) ? '' : 'none';
+        });
+    }
+
+    function filterOwTransDrivers() {
+        const q = (document.getElementById('owTransDriverSearch')?.value || '').trim().toLowerCase();
+        const st = (document.getElementById('owTransDriverStatus')?.value || '').trim().toUpperCase();
+        document.querySelectorAll('#owTransDriverTable tbody tr').forEach(tr => {
+            const text = (tr.textContent || '').toLowerCase();
+            const rowStatus = String(tr.getAttribute('data-status') || '').toUpperCase();
+            tr.style.display = ((!q || text.includes(q)) && (!st || rowStatus === st)) ? '' : 'none';
+        });
+    }
+
+    function selectOwTransportOrder(orderId, scrollBox = false) {
+        document.querySelectorAll('#owTransOrderTable tbody tr').forEach(tr => {
+            const isSel = Number(tr.getAttribute('data-order-id')) === Number(orderId);
+            tr.classList.toggle('selected-row', isSel);
+            const btn = tr.querySelector('.ow-btn-select');
+            if (btn) btn.textContent = isSel ? 'Selected' : 'View';
+        });
+
+        fetch(`/orders/api/workplace/transport-order/${encodeURIComponent(orderId)}`, {
+            headers: { 'Accept': 'application/json' }
+        })
+            .then(r => r.json())
+            .then(res => {
+                if (res && res.success && res.payload) {
+                    renderOwTransportOrderBreakdown(res.payload);
+                    if (scrollBox) {
+                        const box = document.getElementById('owTransOrderBox');
+                        if (box) box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    }
+                }
+            })
+            .catch(err => console.error('Failed to load transport orderwise breakdown:', err));
+    }
+
+    function renderOwTransportOrderBreakdown(p) {
+        if (!p || !p.order) return;
+        const ord = p.order;
+        const drivers = p.drivers || [];
+        const consignments = p.consignments || [];
+        const deliveries = p.deliveries || [];
+        CURRENT_OW_TRANS_ORDER_ID = ord.id;
+
+        document.getElementById('owTobTitle').textContent = `${ord.master_order_number} — ${ord.order_title}`;
+        document.getElementById('owTobMeta').innerHTML =
+            `Client: <strong>${escOw(ord.client_name)}</strong> · Stage: <strong>${escOw(fmtStatus(ord.status))}</strong> · Target: <strong>${escOw(ord.expected_delivery || 'TBD')}</strong>`;
+        document.getElementById('owTobKpiDrivers').textContent = drivers.length;
+        document.getElementById('owTobKpiConsignments').textContent = consignments.length;
+        document.getElementById('owTobKpiDeliveries').textContent = deliveries.length;
+        document.getElementById('owTobKpiStatus').textContent = fmtStatus(ord.delivery_status);
+        document.getElementById('owTobDriversCount').textContent = drivers.length;
+        document.getElementById('owTobConsCount').textContent = consignments.length + deliveries.length;
+
+        const drvWrap = document.getElementById('owTobDriversWrap');
+        if (!drivers.length) {
+            drvWrap.innerHTML = `<div class="detail-empty">No drivers have been assigned to this order yet.</div>`;
+        } else {
+            drvWrap.innerHTML = `
+            <table class="detail-table">
+                <thead>
+                    <tr>
+                        <th>Driver</th>
+                        <th>Phone</th>
+                        <th>Vehicle Type</th>
+                        <th>Vehicle No.</th>
+                        <th>Assignment</th>
+                        <th>Last Updated</th>
+                        <th style="text-align:right;">Open</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    ${drivers.map(d => `
+                    <tr>
+                        <td>
+                            <div style="font-weight:600; color:#0f172a;">${escOw(d.driver_name)}</div>
+                            <div style="font-size:0.72rem; color:#64748b;">${escOw(d.driver_code)}</div>
+                        </td>
+                        <td>${escOw(d.phone_number)}</td>
+                        <td><span class="ow-tag is-info">${escOw(d.vehicle_type_name)}</span></td>
+                        <td>${d.vehicle_number ? `<strong style="font-family:monospace;">${escOw(d.vehicle_number)}</strong>` : '—'}</td>
+                        <td><span class="ow-tag ${d.currently_assigned ? 'is-ok' : ''}">${d.currently_assigned ? 'Currently Assigned' : 'Historical'}</span></td>
+                        <td style="white-space:nowrap;">${escOw(d.last_assigned_at || '—')}</td>
+                        <td style="text-align:right; white-space:nowrap;">
+                            ${d.driver_id ? `<button type="button" class="ow-btn ow-btn-select" onclick="jumpWorkplaceTransportDriver(${d.driver_id})">Driver wise &rarr;</button>` : '—'}
+                        </td>
+                    </tr>`).join('')}
+                </tbody>
+            </table>`;
+        }
+
+        const consWrap = document.getElementById('owTobConsWrap');
+        if (!consignments.length && !deliveries.length) {
+            consWrap.innerHTML = `<div class="detail-empty">No consignments or delivery challans recorded on this order yet.</div>`;
+        } else {
+            consWrap.innerHTML = `
+            <table class="detail-table">
+                <thead>
+                    <tr>
+                        <th>Type &amp; Ref #</th>
+                        <th>Transporter / Recipient</th>
+                        <th>Driver &amp; Vehicle</th>
+                        <th>Pickup / LR</th>
+                        <th>Date</th>
+                        <th>Status</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    ${consignments.map(c => `
+                    <tr>
+                        <td><strong>Consignment</strong> · ${escOw(c.consignment_number)}</td>
+                        <td>${escOw(c.transporter_name)}</td>
+                        <td>
+                            <div style="font-weight:600; color:#0f172a;">${escOw(c.driver_name)}</div>
+                            <div style="font-size:0.72rem; color:#64748b;">${escOw(c.vehicle_type_name || '')}${c.vehicle_number ? ' · ' + escOw(c.vehicle_number) : ''}</div>
+                        </td>
+                        <td>${escOw(c.pickup_location)} · ${escOw(c.lr_number)}</td>
+                        <td style="white-space:nowrap;">${escOw(c.dispatch_date)}</td>
+                        <td><span class="ow-tag is-info">${escOw(fmtStatus(c.status))}</span></td>
+                    </tr>`).join('')}
+                    ${deliveries.map(dl => `
+                    <tr>
+                        <td><strong>Delivery</strong> · ${escOw(dl.delivery_number)}</td>
+                        <td>${escOw(dl.recipient_name)}</td>
+                        <td>${escOw(dl.recipient_phone)}</td>
+                        <td>Challan: ${escOw(dl.challan_number)}</td>
+                        <td style="white-space:nowrap;">${escOw(dl.delivery_date)}</td>
+                        <td><span class="ow-tag is-ok">${escOw(fmtStatus(dl.status))}</span></td>
+                    </tr>`).join('')}
+                </tbody>
+            </table>`;
+        }
+    }
+
+    function selectOwTransportDriver(driverId, scrollBox = false) {
+        document.querySelectorAll('#owTransDriverTable tbody tr').forEach(tr => {
+            const isSel = Number(tr.getAttribute('data-driver-id')) === Number(driverId);
+            tr.classList.toggle('selected-row', isSel);
+            const btn = tr.querySelector('.ow-btn-select');
+            if (btn) btn.textContent = isSel ? 'Selected' : 'View';
+        });
+
+        fetch(`/orders/api/workplace/transport-driver/${encodeURIComponent(driverId)}`, {
+            headers: { 'Accept': 'application/json' }
+        })
+            .then(r => r.json())
+            .then(res => {
+                if (res && res.success && res.payload) {
+                    renderOwTransportDriverBreakdown(res.payload);
+                    if (scrollBox) {
+                        const box = document.getElementById('owTransDriverBox');
+                        if (box) box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    }
+                }
+            })
+            .catch(err => console.error('Failed to load transport driverwise breakdown:', err));
+    }
+
+    function renderOwTransportDriverBreakdown(p) {
+        if (!p || !p.driver) return;
+        const d = p.driver;
+        const orders = p.orders || [];
+        const consignments = p.consignments || [];
+        const assignments = p.assignments || [];
+        CURRENT_OW_TRANS_DRIVER_ID = d.id;
+
+        document.getElementById('owTdbTitle').textContent = `${d.driver_name} (${d.driver_code})`;
+        document.getElementById('owTdbMeta').innerHTML =
+            `Phone: <strong>${escOw(d.phone_number)}</strong> · Vehicle: <strong>${escOw(d.vehicle_type_name)}</strong>${d.vehicle_number ? ` (<span style="font-family:monospace; font-weight:700;">${escOw(d.vehicle_number)}</span>)` : ''} · Status: <strong>${escOw(fmtStatus(d.status))}</strong>`;
+        document.getElementById('owTdbKpiOrders').textContent = orders.length;
+        document.getElementById('owTdbKpiCons').textContent = consignments.length;
+        document.getElementById('owTdbKpiLogs').textContent = assignments.length;
+        document.getElementById('owTdbKpiVtype').textContent = d.vehicle_type_name || '—';
+        document.getElementById('owTdbOrdersCount').textContent = orders.length;
+        document.getElementById('owTdbLogsCount').textContent = assignments.length;
+
+        const ordWrap = document.getElementById('owTdbOrdersWrap');
+        if (!orders.length) {
+            ordWrap.innerHTML = `<div class="detail-empty">This driver has not been assigned to any Master Orders yet.</div>`;
+        } else {
+            ordWrap.innerHTML = `
+            <table class="detail-table">
+                <thead>
+                    <tr>
+                        <th>Order #</th>
+                        <th>Client / Project</th>
+                        <th>Stage</th>
+                        <th>Transporter / Consignments</th>
+                        <th>Role</th>
+                        <th>Last Assigned</th>
+                        <th style="text-align:right;">Open</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    ${orders.map(o => `
+                    <tr>
+                        <td><span class="order-num-link">${escOw(o.master_order_number)}</span></td>
+                        <td>
+                            <div style="font-weight:600; color:#0f172a;">${escOw(o.client_name)}</div>
+                            <div style="font-size:0.72rem; color:#64748b;">${escOw(o.order_title)}</div>
+                        </td>
+                        <td><span class="ow-tag is-info">${escOw(fmtStatus(o.status))}</span></td>
+                        <td>
+                            <div>${o.transporter_names && o.transporter_names.length ? escOw(o.transporter_names.join(', ')) : '—'}</div>
+                            ${o.consignment_numbers && o.consignment_numbers.length ? `<div style="font-size:0.72rem; color:#64748b;">${escOw(o.consignment_numbers.join(', '))}</div>` : ''}
+                        </td>
+                        <td><span class="ow-tag ${o.assignment_role === 'Currently Assigned' ? 'is-ok' : ''}">${escOw(o.assignment_role)}</span></td>
+                        <td style="white-space:nowrap;">${escOw(o.last_assigned_at)}</td>
+                        <td style="text-align:right; white-space:nowrap;">
+                            <button type="button" class="ow-btn ow-btn-select" onclick="jumpWorkplaceTransportOrder(${o.order_id})">Orderwise &rarr;</button>
+                            <button type="button" class="ow-btn ow-btn-select" onclick="openOrderFromOverall(${o.order_id}, 'delivery')">Inspect</button>
+                        </td>
+                    </tr>`).join('')}
+                </tbody>
+            </table>`;
+        }
+
+        const logsWrap = document.getElementById('owTdbLogsWrap');
+        if (!assignments.length) {
+            logsWrap.innerHTML = `<div class="detail-empty">No assignment history logged for this driver yet.</div>`;
+        } else {
+            logsWrap.innerHTML = `
+            <table class="detail-table">
+                <thead>
+                    <tr>
+                        <th>Order #</th>
+                        <th>Action</th>
+                        <th>Vehicle Snapshot</th>
+                        <th>Remarks</th>
+                        <th>Assigned By</th>
+                        <th>Timestamp</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    ${assignments.map(a => `
+                    <tr>
+                        <td>
+                            <span class="order-num-link">${escOw(a.master_order_number)}</span>
+                            <div style="font-size:0.72rem; color:#64748b;">${escOw(a.client_name)}</div>
+                        </td>
+                        <td><span class="ow-tag ${a.assignment_action === 'REASSIGNED' ? 'is-info' : 'is-ok'}">${escOw(fmtStatus(a.assignment_action))}</span></td>
+                        <td>${escOw(a.vehicle_type_name)}${a.vehicle_number ? ` · <strong style="font-family:monospace;">${escOw(a.vehicle_number)}</strong>` : ''}</td>
+                        <td>${escOw(a.remarks)}</td>
+                        <td>${escOw(a.assigned_by)}</td>
+                        <td style="white-space:nowrap;">${escOw(a.assigned_at)}</td>
+                    </tr>`).join('')}
+                </tbody>
+            </table>`;
+        }
+    }
+
+    function jumpWorkplaceTransportDriver(driverId) {
+        switchWorkplaceTransportMode('driverwise');
+        selectOwTransportDriver(driverId, true);
+    }
+
+    function jumpWorkplaceTransportOrder(orderId) {
+        switchWorkplaceTransportMode('orderwise');
+        selectOwTransportOrder(orderId, true);
+    }
+
     if (CURRENT_WORKPLACE_PAYLOAD) {
         renderWorkplacePayload(CURRENT_WORKPLACE_PAYLOAD);
+    }
+    if (INITIAL_OW_ORDER_BREAKDOWN) {
+        renderOwOrderBreakdown(INITIAL_OW_ORDER_BREAKDOWN);
+    }
+    if (INITIAL_OW_VENDOR_BREAKDOWN) {
+        renderOwVendorBreakdown(INITIAL_OW_VENDOR_BREAKDOWN);
+    }
+    if (INITIAL_OW_TRANS_ORDER_BREAKDOWN) {
+        renderOwTransportOrderBreakdown(INITIAL_OW_TRANS_ORDER_BREAKDOWN);
+    }
+    if (INITIAL_OW_TRANS_DRIVER_BREAKDOWN) {
+        renderOwTransportDriverBreakdown(INITIAL_OW_TRANS_DRIVER_BREAKDOWN);
     }
 </script>
 {% endblock %}

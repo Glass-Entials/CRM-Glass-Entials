@@ -1383,7 +1383,9 @@
                             </div>
                             <div class="kv-group">
                                 <span class="kv-label">Vehicle</span>
-                                <span class="kv-value">{{ (first_cons and first_cons.vehicle_number) or 'Dedicated A-Frame Truck (MH-04-AZ-8812)' }}</span>
+                                <span class="kv-value">
+                                    {% if first_cons and first_cons.vehicle_type_name %}{{ first_cons.vehicle_type_name }} · {% endif %}{{ (first_cons and first_cons.vehicle_number) or 'Dedicated A-Frame Truck (MH-04-AZ-8812)' }}
+                                </span>
                             </div>
                             <div class="kv-group">
                                 <span class="kv-label">Driver</span>
@@ -2463,10 +2465,28 @@
                         </select>
                     </div>
                 </div>
+                <div class="oms-fg">
+                    <label for="detTransportDriverSearch">Assign Registered Driver (Active Only)</label>
+                    <input type="text" id="detTransportDriverSearch" placeholder="Type to filter drivers by name, phone, vehicle..."
+                        oninput="filterDetailDriverSelect('detTransportDriverSearch', 'detTransportDriverSelect')" style="margin-bottom:6px;">
+                    <select name="driver_id" id="detTransportDriverSelect" onchange="syncDetailDriverPreview()">
+                        <option value="">— Keep Current / Manual Snapshot —</option>
+                        {% for d in active_drivers | default([]) %}
+                        <option value="{{ d.id }}"
+                            data-name="{{ d.driver_name }}"
+                            data-phone="{{ d.phone_number }}"
+                            data-vtype="{{ d.vehicle_type_name }}"
+                            data-vnum="{{ d.vehicle_number }}"
+                            {% if first_cons and first_cons.driver_id == d.id %}selected{% endif %}>
+                            {{ d.driver_name }} | {{ d.phone_number }} | {{ d.vehicle_type_name }}{% if d.vehicle_number %} | {{ d.vehicle_number }}{% endif %}
+                        </option>
+                        {% endfor %}
+                    </select>
+                </div>
                 <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
                     <div class="oms-fg">
                         <label>Vehicle Number / Type</label>
-                        <input type="text" name="vehicle_number" value="{{ (first_cons and first_cons.vehicle_number) or 'Dedicated A-Frame Truck (MH-04-AZ-8812)' }}" placeholder="e.g. MH-04-AZ-8812">
+                        <input type="text" name="vehicle_number" id="det_vehicle_number" value="{{ (first_cons and first_cons.vehicle_number) or 'Dedicated A-Frame Truck (MH-04-AZ-8812)' }}" placeholder="e.g. MH-04-AZ-8812">
                     </div>
                     <div class="oms-fg">
                         <label>Freight Cost (₹)</label>
@@ -2476,11 +2496,11 @@
                 <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
                     <div class="oms-fg">
                         <label>Driver Name</label>
-                        <input type="text" name="driver_name" value="{{ (first_cons and first_cons.driver_name) or 'Kailash Singh' }}" placeholder="Driver name">
+                        <input type="text" name="driver_name" id="det_driver_name" value="{{ (first_cons and first_cons.driver_name) or 'Kailash Singh' }}" placeholder="Driver name">
                     </div>
                     <div class="oms-fg">
                         <label>Driver Contact</label>
-                        <input type="text" name="driver_contact" value="{{ (first_cons and first_cons.driver_contact) or '+91 98211 44556' }}" placeholder="Phone number">
+                        <input type="text" name="driver_contact" id="det_driver_contact" value="{{ (first_cons and first_cons.driver_contact) or '+91 98211 44556' }}" placeholder="Phone number">
                     </div>
                 </div>
                 <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
@@ -2728,9 +2748,51 @@
                     <input type="text" name="tracking_number" id="c_tracking" placeholder="LR or Consignment tracking #">
                 </div>
                 <div class="oms-fg">
-                    <label for="c_vehicle">Vehicle Number</label>
-                    <input type="text" name="vehicle_number" id="c_vehicle" placeholder="e.g. Dedicated A-Frame (MH-04-AZ-8812)">
+                    <label for="c_driver_id">Assigned Driver (Active Registered Drivers)</label>
+                    <input type="text" id="c_driver_search" placeholder="Search registered driver..."
+                        oninput="filterDetailDriverSelect('c_driver_search', 'c_driver_id')" style="margin-bottom:6px;">
+                    <select name="driver_id" id="c_driver_id" onchange="syncConsignmentDriverFields()">
+                        <option value="">— Optional / Unassigned —</option>
+                        {% for d in active_drivers | default([]) %}
+                        <option value="{{ d.id }}" data-vnum="{{ d.vehicle_number }}" data-phone="{{ d.phone_number }}">
+                            {{ d.driver_name }} | {{ d.phone_number }} | {{ d.vehicle_type_name }}{% if d.vehicle_number %} | {{ d.vehicle_number }}{% endif %}
+                        </option>
+                        {% endfor %}
+                    </select>
                 </div>
+                <div class="oms-fg">
+                    <label for="c_vehicle">Vehicle Number</label>
+                    <input type="text" name="vehicle_number" id="c_vehicle" placeholder="Auto-filled from selected driver or enter manually">
+                </div>
+                <script>
+                    function filterDetailDriverSelect(inputId, selectId) {
+                        const q = (document.getElementById(inputId)?.value || '').trim().toLowerCase();
+                        const sel = document.getElementById(selectId);
+                        if (!sel) return;
+                        Array.from(sel.options).forEach((opt, idx) => {
+                            if (idx === 0) { opt.hidden = false; return; }
+                            opt.hidden = q ? !opt.textContent.toLowerCase().includes(q) : false;
+                        });
+                    }
+                    function syncDetailDriverPreview() {
+                        const sel = document.getElementById('detTransportDriverSelect');
+                        const opt = sel ? sel.options[sel.selectedIndex] : null;
+                        if (!opt || !opt.value) return;
+                        const dName = document.getElementById('det_driver_name');
+                        const dPhone = document.getElementById('det_driver_contact');
+                        const dVnum = document.getElementById('det_vehicle_number');
+                        if (dName) dName.value = opt.getAttribute('data-name') || '';
+                        if (dPhone) dPhone.value = opt.getAttribute('data-phone') || '';
+                        if (dVnum) dVnum.value = opt.getAttribute('data-vnum') || '';
+                    }
+                    function syncConsignmentDriverFields() {
+                        const sel = document.getElementById('c_driver_id');
+                        const opt = sel ? sel.options[sel.selectedIndex] : null;
+                        if (opt && opt.value && document.getElementById('c_vehicle')) {
+                            document.getElementById('c_vehicle').value = opt.getAttribute('data-vnum') || '';
+                        }
+                    }
+                </script>
                 <div class="modal-footer">
                     <button type="button" class="btn-action outline" onclick="closeModal('consignmentModal')">Cancel</button>
                     <button type="submit" class="btn-action gold">Record Consignment</button>

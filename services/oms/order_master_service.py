@@ -1231,6 +1231,12 @@ class OrderMasterService:
                     "consignment_number": c.consignment_number,
                     "transporter_name": c.transporter_name,
                     "vehicle_number": c.vehicle_number,
+                    "driver_id": getattr(c, 'driver_id', None),
+                    "vehicle_type_id": getattr(c, 'vehicle_type_id', None),
+                    "vehicle_type_name": (
+                        getattr(c, 'vehicle_type_name', None)
+                        or (c.vehicle_type.display_name if getattr(c, 'vehicle_type', None) else None)
+                    ),
                     "lr_number": c.lr_number,
                     "tracking_number": c.lr_number or getattr(c, 'tracking_reference', None) or '',
                     "status": c.status,
@@ -1369,6 +1375,23 @@ class OrderMasterService:
                 for doc in order.documents if not doc.is_deleted
             ],
             "initial_snapshot": initial_snapshot,
+            "driver_assignments": [
+                {
+                    "id": da.id,
+                    "driver_id": da.driver_id,
+                    "previous_driver_id": da.previous_driver_id,
+                    "driver_code": da.driver_code,
+                    "driver_name": da.driver_name,
+                    "driver_phone": da.driver_phone,
+                    "vehicle_type_name": da.vehicle_type_name,
+                    "vehicle_number": da.vehicle_number,
+                    "assignment_action": da.assignment_action,
+                    "remarks": da.remarks or "—",
+                    "assigned_by": da.assigned_by.name if da.assigned_by else "System",
+                    "assigned_at": da.assigned_at.strftime("%d %b %Y, %I:%M %p") if da.assigned_at else "—",
+                }
+                for da in (order.driver_assignments or [])
+            ],
             "selected_vendors": initial_snapshot.get("selected_vendors", []),
             "customer_snapshot": initial_snapshot.get("customer_snapshot", {}),
             "commercial_details": initial_snapshot.get("commercial_details", {}),
