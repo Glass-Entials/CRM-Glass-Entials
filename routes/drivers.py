@@ -92,6 +92,18 @@ def drivers_dashboard():
 
 # ── Driver Master APIs ────────────────────────────────────────────────────────
 
+@drivers_bp.route("/api/drivers/cities", methods=["GET"])
+@login_required
+@_require_api_roles("admin", "manager", "employee")
+def api_suggest_driver_cities():
+    """Autosuggest Indian cities merged with existing organization cities (case-insensitively deduplicated)."""
+    org_id = _get_org_id()
+    q = (request.args.get("q") or "").strip() or None
+    limit = request.args.get("limit", 25, type=int)
+    results = DriverService.suggest_cities(org_id=org_id, q=q, limit=limit)
+    return jsonify({"success": True, "cities": results})
+
+
 @drivers_bp.route("/api/drivers", methods=["GET"])
 @login_required
 @_require_api_roles("admin", "manager", "employee")

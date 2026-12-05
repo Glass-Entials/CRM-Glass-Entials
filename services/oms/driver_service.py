@@ -29,6 +29,11 @@ from .exceptions import (
     OMSTenantIsolationError,
 )
 from .order_master_service import OrderMasterService
+from utils.india_cities import (
+    canonicalize_city_name,
+    deduplicate_city_list,
+    search_india_cities,
+)
 
 
 class DriverService:
@@ -80,13 +85,14 @@ class DriverService:
         return val
 
     @classmethod
-    def clean_city(cls, value: Optional[str]) -> Optional[str]:
-        clean = cls.clean_display_text(value)
-        if not clean:
+    def clean_city(cls, value: Optional[str], org_id: Optional[int] = None) -> Optional[str]:
+        raw = cls.clean_display_text(value)
+        if not raw:
             return None
-        if len(clean) > 100:
+        if len(raw) > 100:
             raise OMSValidationError("City name must be 100 characters or fewer.")
-        return clean
+        existing = cls.list_driver_cities(org_id) if org_id else None
+        return canonicalize_city_name(raw, existing_cities=existing)
 
     # ── Serializers ───────────────────────────────────────────────────────────
 
@@ -154,9 +160,11 @@ class DriverService:
         vtype_status = primary_v["vehicle_type_status"] if primary_v else (vt.status if vt else DriverRecordStatus.INACTIVE.value)
         vnum_val = primary_v["vehicle_number"] if primary_v else (drv.vehicle_number or "")
 
+        city_display = canonicalize_city_name(drv.city) or "" if drv.city else ""
+
         label_parts = [drv.driver_name]
-        if drv.city:
-            label_parts.append(drv.city)
+        if city_display:
+            label_parts.append(city_display)
         label_parts.append(drv.phone_number)
         label_parts.append(vtype_label)
         if vnum_val:
@@ -170,7 +178,7 @@ class DriverService:
             "driver_code": drv.driver_code,
             "driver_name": drv.driver_name,
             "phone_number": drv.phone_number,
-            "city": drv.city or "",
+            "city": city_display,
             "vehicle_type_id": vtype_id,
             "vehicle_type_name": vtype_label,
             "vehicle_type_status": vtype_status,
@@ -418,8 +426,17 @@ class DriverService:
             .distinct()
             .all()
         )
-        cities = {cls.clean_display_text(r[0]) for r in rows if r and r[0] and cls.clean_display_text(r[0])}
-        return sorted(cities, key=lambda c: c.lower())
+        return deduplicate_city_list([r[0] for r in rows if r and r[0]])
+
+    @classmethod
+    def suggest_cities(
+        cls,
+        org_id: int,
+        q: Optional[str] = None,
+        limit: int = 25,
+    ) -> List[Dict[str, Any]]:
+        org_cities = cls.list_driver_cities(org_id)
+        return search_india_cities(q=q, extra_cities=org_cities, limit=limit)
 
     @classmethod
     def list_drivers(
@@ -448,8 +465,14 @@ class DriverService:
             query = query.filter(DriverMaster.status == cls._validate_status(status))
 
         if city and cls.clean_display_text(city):
-            clean_c = cls.clean_display_text(city)
-            query = query.filter(db.func.lower(DriverMaster.city) == clean_c.lower())
+            raw_c = cls.clean_display_text(city)
+            canon_c = canonicalize_city_name(raw_c) or raw_c
+            query = query.filter(
+                or_(
+                    db.func.lower(DriverMaster.city) == raw_c.lower(),
+                    db.func.lower(DriverMaster.city) == canon_c.lower(),
+                )
+            )
 
         if vehicle_type_id:
             vt_id_int = int(vehicle_type_id)
@@ -688,7 +711,7 @@ class DriverService:
             raise OMSValidationError("Driver name must be 120 characters or fewer.")
 
         display_phone, canonical_phone = cls.validate_and_normalize_phone(phone_number)
-        clean_city_val = cls.clean_city(city)
+        clean_city_val = cls.clean_city(city, org_id=org_id)
         st = cls._validate_status(status)
         prepared_vehicles = cls._validate_and_prepare_vehicles(
             org_id=org_id,
@@ -751,7 +774,7 @@ class DriverService:
             drv.normalized_phone = canonical_phone
 
         if city is not None:
-            drv.city = cls.clean_city(city)
+            drv.city = cls.clean_city(city, org_id=org_id)
 
         if vehicles is not None:
             prepared_vehicles = cls._validate_and_prepare_vehicles(

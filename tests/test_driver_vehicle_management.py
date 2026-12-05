@@ -591,18 +591,19 @@ class DriverVehicleManagementTestCase(unittest.TestCase):
         self.assertEqual(create_resp.status_code, 201)
         cdata = create_resp.get_json()
         drv = cdata["driver"]
-        self.assertEqual(drv["city"], "ahmedabad")
+        # Lowercase '  ahmedabad  ' is canonicalized to 'Ahmedabad' to prevent case duplicates
+        self.assertEqual(drv["city"], "Ahmedabad")
         self.assertEqual(drv["vehicle_count"], 3)
         self.assertEqual(len(drv["vehicles"]), 3)
         # Primary vehicle synced onto DriverMaster
         self.assertEqual(drv["vehicle_type_id"], tempo["id"])
         self.assertEqual(drv["vehicle_number"], "GJ01KP9988")
-        self.assertIn("ahmedabad", [c.lower() for c in cdata["cities"]])
+        self.assertIn("Ahmedabad", cdata["cities"])
 
         # Filter by City (case-insensitive) & secondary vehicle number search & secondary vehicle type filter
-        by_city = admin_client.get("/api/drivers?city=Ahmedabad").get_json()
+        by_city = admin_client.get("/api/drivers?city=ahmedabad").get_json()
         self.assertEqual([d["driver_name"] for d in by_city["drivers"]], ["Kiran Patel"])
-        self.assertIn("ahmedabad", by_city["cities"])
+        self.assertIn("Ahmedabad", by_city["cities"])
 
         by_sec_vnum = admin_client.get("/api/drivers?q=GJ01KP4455").get_json()
         self.assertEqual([d["driver_name"] for d in by_sec_vnum["drivers"]], ["Kiran Patel"])
@@ -653,6 +654,96 @@ class DriverVehicleManagementTestCase(unittest.TestCase):
         self.assertEqual(cons["vehicle_type_id"], tempo["id"])
         self.assertEqual(cons["vehicle_type_name"], tempo["display_name"])
         self.assertEqual(cons["vehicle_number"], "GJ01KP9988")
+
+    def test_09_india_cities_autosuggest_and_deduplication(self):
+        admin_client = self._login(self.admin1_id)
+
+        # Dashboard renders custom city autosuggest UI
+        dash_html = admin_client.get("/drivers").get_data(as_text=True)
+        self.assertIn('id="dfCityDropdown"', dash_html)
+        self.assertIn("fetchCitySuggestions", dash_html)
+
+        # Search Indian cities via autosuggest API
+        ahm_res = admin_client.get("/api/drivers/cities?q=ahm").get_json()
+        self.assertTrue(ahm_res["success"])
+        ahm_names = [c["city"] for c in ahm_res["cities"]]
+        self.assertIn("Ahmedabad", ahm_names)
+        # Strictly no case duplicates like 'ahmedabad' & 'Ahmedabad'
+        self.assertEqual(len(ahm_names), len({c.lower() for c in ahm_names}))
+
+        # Alias matching (e.g. baroda -> Vadodara) and State matching
+        baroda_res = admin_client.get("/api/drivers/cities?q=baroda").get_json()
+        self.assertIn("Vadodara", [c["city"] for c in baroda_res["cities"]])
+
+        mh_res = admin_client.get("/api/drivers/cities?q=Maharashtra&limit=50").get_json()
+        self.assertTrue(any(c["city"] == "Mumbai" for c in mh_res["cities"]))
+
+        # Create drivers with mixed-case duplicates and custom towns
+        vts = admin_client.get("/api/vehicle-types?active_only=1").get_json()["vehicle_types"]
+        pickup = next(v for v in vts if v["display_name"] == "Pickup")
+
+        r1 = admin_client.post(
+            "/api/drivers",
+            json={
+                "driver_name": "Nitin Shah",
+                "phone_number": "9822233344",
+                "city": "ahmedabad",
+                "vehicle_type_id": pickup["id"],
+            },
+        )
+        r2 = admin_client.post(
+            "/api/drivers",
+            json={
+                "driver_name": "Rohan Desai",
+                "phone_number": "9822233355",
+                "city": "AHMEDABAD",
+                "vehicle_type_id": pickup["id"],
+            },
+        )
+        r3 = admin_client.post(
+            "/api/drivers",
+            json={
+                "driver_name": "Harish Joshi",
+                "phone_number": "9822233366",
+                "city": "custom industrial hub",
+                "vehicle_type_id": pickup["id"],
+            },
+        )
+        r4 = admin_client.post(
+            "/api/drivers",
+            json={
+                "driver_name": "Dipak Solanki",
+                "phone_number": "9822233377",
+                "city": "Custom Industrial Hub",
+                "vehicle_type_id": pickup["id"],
+            },
+        )
+        self.assertEqual(r1.status_code, 201)
+        self.assertEqual(r2.status_code, 201)
+        self.assertEqual(r3.status_code, 201)
+        self.assertEqual(r4.status_code, 201)
+
+        self.assertEqual(r1.get_json()["driver"]["city"], "Ahmedabad")
+        self.assertEqual(r2.get_json()["driver"]["city"], "Ahmedabad")
+        self.assertEqual(r3.get_json()["driver"]["city"], "Custom Industrial Hub")
+        self.assertEqual(r4.get_json()["driver"]["city"], "Custom Industrial Hub")
+
+        # Cities filter list must contain strictly 1 'Ahmedabad' and 1 'Custom Industrial Hub'
+        drv_list = admin_client.get("/api/drivers").get_json()
+        cities_list = drv_list["cities"]
+        self.assertEqual(cities_list.count("Ahmedabad"), 1)
+        self.assertEqual(cities_list.count("Custom Industrial Hub"), 1)
+        self.assertEqual(len(cities_list), len({c.lower() for c in cities_list}))
+
+        # Filtering by city=ahmedabad returns both Ahmedabad drivers cleanly
+        ahm_drivers = admin_client.get("/api/drivers?city=ahmedabad").get_json()["drivers"]
+        self.assertEqual({d["driver_name"] for d in ahm_drivers}, {"Nitin Shah", "Rohan Desai"})
+
+        # Autosuggest merges org custom cities first cleanly without duplication
+        cust_ac = admin_client.get("/api/drivers/cities?q=custom industrial").get_json()["cities"]
+        self.assertEqual(len(cust_ac), 1)
+        self.assertEqual(cust_ac[0]["city"], "Custom Industrial Hub")
+        self.assertTrue(cust_ac[0]["in_org"])
 
 
 if __name__ == "__main__":

@@ -634,6 +634,55 @@
         font-size: 0.78rem;
     }
 
+    .dm-city-ac-wrap {
+        position: relative;
+    }
+
+    .dm-city-ac-menu {
+        display: none;
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: calc(100% + 4px);
+        z-index: 60;
+        max-height: 230px;
+        overflow-y: auto;
+        background: #ffffff;
+        border: 1px solid #cbd5e1;
+        border-radius: 9px;
+        box-shadow: 0 12px 28px rgba(15, 23, 42, 0.14);
+    }
+
+    .dm-city-ac-item {
+        width: 100%;
+        text-align: left;
+        background: #ffffff;
+        border: none;
+        border-bottom: 1px solid #f1f5f9;
+        padding: 0.52rem 0.78rem;
+        cursor: pointer;
+        font-family: var(--font-body);
+        font-size: 0.81rem;
+        color: var(--dm-ink);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+    }
+
+    .dm-city-ac-item:last-child { border-bottom: none; }
+
+    .dm-city-ac-item:hover,
+    .dm-city-ac-item.active {
+        background: #eef2ff;
+    }
+
+    .dm-city-state {
+        font-size: 0.72rem;
+        color: var(--dm-muted);
+        white-space: nowrap;
+    }
+
     .dm-kv-k {
         font-size: 0.7rem;
         font-weight: 600;
@@ -849,14 +898,14 @@
                     </div>
                 </div>
                 <div class="dm-form-row-2">
-                    <div class="dm-fg">
+                    <div class="dm-fg dm-city-ac-wrap">
                         <label for="df_city">City</label>
-                        <input type="text" id="df_city" maxlength="100" placeholder="e.g. Ahmedabad, Surat" list="dfCitySuggestions">
-                        <datalist id="dfCitySuggestions">
-                            {% for c in cities %}
-                            <option value="{{ c }}">
-                            {% endfor %}
-                        </datalist>
+                        <input type="text" id="df_city" maxlength="100" autocomplete="off"
+                            placeholder="Search Indian city (e.g. Ahmedabad, Surat, Mumbai)..."
+                            onfocus="openCityAutosuggest()"
+                            oninput="onCityAutosuggestInput()"
+                            onkeydown="onCityAutosuggestKeydown(event)">
+                        <div id="dfCityDropdown" class="dm-city-ac-menu"></div>
                     </div>
                     <div class="dm-fg">
                         <label for="df_status">Status</label>
@@ -1045,11 +1094,106 @@
             const match = cities.find(c => c.toLowerCase() === current.toLowerCase());
             if (match) sel.value = match;
         }
-        const dl = document.getElementById('dfCitySuggestions');
-        if (dl) {
-            dl.innerHTML = cities.map(c => `<option value="${escDm(c)}">`).join('');
+    }
+
+    // ── Indian Cities Autosuggestion ────────────────────────────────────────
+    let _cityAcTimer = null;
+    let _cityAcResults = [];
+    let _cityAcIndex = -1;
+
+    function openCityAutosuggest() {
+        fetchCitySuggestions(document.getElementById('df_city')?.value || '');
+    }
+
+    function onCityAutosuggestInput() {
+        _cityAcIndex = -1;
+        clearTimeout(_cityAcTimer);
+        const val = document.getElementById('df_city')?.value || '';
+        _cityAcTimer = setTimeout(() => fetchCitySuggestions(val), 130);
+    }
+
+    function fetchCitySuggestions(qText) {
+        const dd = document.getElementById('dfCityDropdown');
+        if (!dd) return;
+        const params = new URLSearchParams({ limit: '30' });
+        const cleanQ = String(qText || '').trim();
+        if (cleanQ) params.set('q', cleanQ);
+
+        fetch(`/api/drivers/cities?${params.toString()}`, { headers: { 'Accept': 'application/json' } })
+            .then(r => r.json())
+            .then(res => {
+                if (!res || !res.success) return;
+                _cityAcResults = res.cities || [];
+                _cityAcIndex = -1;
+                renderCitySuggestionsDropdown(cleanQ);
+            })
+            .catch(() => {});
+    }
+
+    function renderCitySuggestionsDropdown(cleanQ) {
+        const dd = document.getElementById('dfCityDropdown');
+        if (!dd) return;
+        if (!_cityAcResults.length) {
+            dd.innerHTML = cleanQ
+                ? `<div style="padding:0.6rem 0.8rem; font-size:0.78rem; color:var(--dm-muted);">No listed match — "<strong>${escDm(cleanQ)}</strong>" will be saved cleanly as custom city.</div>`
+                : `<div style="padding:0.6rem 0.8rem; font-size:0.78rem; color:var(--dm-muted);">Type to search any Indian city...</div>`;
+            dd.style.display = 'block';
+            return;
+        }
+        dd.innerHTML = _cityAcResults.map((item, idx) => `
+            <button type="button"
+                class="dm-city-ac-item ${idx === _cityAcIndex ? 'active' : ''}"
+                onmousedown="event.preventDefault(); selectCitySuggestion('${escDm(item.city)}')">
+                <span>
+                    <strong>${escDm(item.city)}</strong>
+                    ${item.in_org ? '<span class="dm-tag is-active" style="font-size:0.64rem; padding:1px 6px; margin-left:6px;">In Fleet</span>' : ''}
+                </span>
+                <span class="dm-city-state">${escDm(item.state || '')}</span>
+            </button>
+        `).join('');
+        dd.style.display = 'block';
+    }
+
+    function selectCitySuggestion(cityName) {
+        const inp = document.getElementById('df_city');
+        if (inp) inp.value = cityName;
+        closeCityAutosuggest();
+    }
+
+    function closeCityAutosuggest() {
+        const dd = document.getElementById('dfCityDropdown');
+        if (dd) dd.style.display = 'none';
+        _cityAcIndex = -1;
+    }
+
+    function onCityAutosuggestKeydown(evt) {
+        const dd = document.getElementById('dfCityDropdown');
+        if (!dd || dd.style.display !== 'block' || !_cityAcResults.length) return;
+        if (evt.key === 'ArrowDown') {
+            evt.preventDefault();
+            _cityAcIndex = Math.min(_cityAcIndex + 1, _cityAcResults.length - 1);
+            renderCitySuggestionsDropdown((document.getElementById('df_city')?.value || '').trim());
+            dd.querySelectorAll('.dm-city-ac-item')[_cityAcIndex]?.scrollIntoView({ block: 'nearest' });
+        } else if (evt.key === 'ArrowUp') {
+            evt.preventDefault();
+            _cityAcIndex = Math.max(_cityAcIndex - 1, 0);
+            renderCitySuggestionsDropdown((document.getElementById('df_city')?.value || '').trim());
+            dd.querySelectorAll('.dm-city-ac-item')[_cityAcIndex]?.scrollIntoView({ block: 'nearest' });
+        } else if (evt.key === 'Enter' && _cityAcIndex >= 0 && _cityAcResults[_cityAcIndex]) {
+            evt.preventDefault();
+            selectCitySuggestion(_cityAcResults[_cityAcIndex].city);
+        } else if (evt.key === 'Escape') {
+            closeCityAutosuggest();
         }
     }
+
+    document.addEventListener('click', function (evt) {
+        const dd = document.getElementById('dfCityDropdown');
+        const inp = document.getElementById('df_city');
+        if (dd && inp && !dd.contains(evt.target) && evt.target !== inp) {
+            closeCityAutosuggest();
+        }
+    });
 
     function loadDrivers(page = 1) {
         const q = (document.getElementById('drvSearchInput').value || '').trim();
@@ -1240,6 +1384,7 @@
         document.getElementById('df_phone').value = d ? d.phone_number : '';
         document.getElementById('df_city').value = d ? (d.city || '') : '';
         document.getElementById('df_status').value = d ? d.status : 'ACTIVE';
+        closeCityAutosuggest();
 
         const list = document.getElementById('df_vehicles_list');
         list.innerHTML = '';
