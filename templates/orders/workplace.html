@@ -1319,6 +1319,162 @@
         color: #b45309;
     }
 
+    /* ── Professional Multi-Stream Chronological Timeline ── */
+    .ow-tl-toolbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem;
+        padding: 0.75rem 1.25rem;
+        background: #f8fafc;
+        border-bottom: 1px solid #e2e8f0;
+        flex-wrap: wrap;
+    }
+
+    .ow-tl-pills {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+    }
+
+    .ow-tl-pill {
+        border: 1px solid #cbd5e1;
+        background: #ffffff;
+        color: #475569;
+        border-radius: 6px;
+        padding: 0.3rem 0.7rem;
+        font-size: 0.74rem;
+        font-weight: 600;
+        cursor: pointer;
+        transition: all 0.12s ease;
+    }
+
+    .ow-tl-pill:hover {
+        border-color: #94a3b8;
+        color: #0f172a;
+    }
+
+    .ow-tl-pill.active {
+        background: #0f172a;
+        border-color: #0f172a;
+        color: #ffffff;
+    }
+
+    .ow-tl-feed {
+        padding: 1rem 1.35rem 1.25rem;
+        max-height: 620px;
+        overflow-y: auto;
+    }
+
+    .ow-tl-date-hdr {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 0.71rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: #475569;
+        background: #f1f5f9;
+        border: 1px solid #e2e8f0;
+        padding: 3px 10px;
+        border-radius: 999px;
+        margin: 0.55rem 0 0.75rem;
+    }
+
+    .ow-tl-date-hdr:first-child {
+        margin-top: 0;
+    }
+
+    .ow-tl-rail {
+        position: relative;
+        padding-left: 24px;
+        border-left: 2px solid #e2e8f0;
+        margin-left: 8px;
+        display: flex;
+        flex-direction: column;
+        gap: 0.7rem;
+        margin-bottom: 0.85rem;
+    }
+
+    .ow-tl-item {
+        position: relative;
+    }
+
+    .ow-tl-dot {
+        position: absolute;
+        left: -31px;
+        top: 13px;
+        width: 12px;
+        height: 12px;
+        border-radius: 50%;
+        background: #64748b;
+        border: 2px solid #ffffff;
+        box-shadow: 0 0 0 1px #cbd5e1;
+    }
+
+    .ow-tl-dot.tone-ok { background: #16a34a; box-shadow: 0 0 0 1px #bbf7d0; }
+    .ow-tl-dot.tone-info { background: #2563eb; box-shadow: 0 0 0 1px #bfdbfe; }
+    .ow-tl-dot.tone-warn { background: #d97706; box-shadow: 0 0 0 1px #fde68a; }
+    .ow-tl-dot.tone-err { background: #dc2626; box-shadow: 0 0 0 1px #fecdd3; }
+    .ow-tl-dot.tone-neutral { background: #475569; box-shadow: 0 0 0 1px #cbd5e1; }
+
+    .ow-tl-card {
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 10px;
+        padding: 0.75rem 1rem;
+        transition: border-color 0.12s ease, box-shadow 0.12s ease;
+    }
+
+    .ow-tl-card:hover {
+        border-color: #cbd5e1;
+        box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+    }
+
+    .ow-tl-top {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 0.75rem;
+        flex-wrap: wrap;
+    }
+
+    .ow-tl-badges {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+    }
+
+    .ow-tl-title {
+        font-size: 0.86rem;
+        font-weight: 700;
+        color: #0f172a;
+        margin-top: 5px;
+    }
+
+    .ow-tl-detail {
+        font-size: 0.79rem;
+        color: #475569;
+        margin-top: 3px;
+        line-height: 1.45;
+    }
+
+    .ow-tl-meta {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem;
+        margin-top: 8px;
+        padding-top: 6px;
+        border-top: 1px solid #f1f5f9;
+        font-size: 0.73rem;
+        color: #64748b;
+        flex-wrap: wrap;
+    }
+
     .ow-alloc-line {
         display: flex;
         align-items: center;
@@ -1801,12 +1957,18 @@
                                 <input type="hidden" id="wpSelectedDriverId" value="">
                                 <input type="text" id="wpDriverSearch" class="ow-input" style="width:100%;"
                                     autocomplete="off"
-                                    placeholder="Search by Driver Name, Phone, Vehicle Type, or Vehicle No..."
+                                    placeholder="Search by Driver Name, City, Phone, Vehicle Type, or Vehicle No..."
                                     onfocus="openWpDriverDropdown()"
                                     oninput="filterWpDriverOptions()">
                                 <div id="wpDriverDropdown"
                                     style="display:none; position:absolute; left:0; right:0; top:100%; z-index:40; max-height:230px; overflow-y:auto; background:#ffffff; border:1px solid #cbd5e1; border-radius:8px; margin-top:4px; box-shadow:0 12px 28px rgba(15,23,42,0.12);">
                                 </div>
+                            </div>
+                            <div id="wpDriverVehicleWrap" style="display:none;">
+                                <label for="wpDriverVehicleSelect" style="display:block; font-size:0.74rem; font-weight:600; color:#0f172a; margin-bottom:4px;">
+                                    Select Vehicle for Driver
+                                </label>
+                                <select id="wpDriverVehicleSelect" class="ow-input" style="width:100%;"></select>
                             </div>
                             <div style="display:flex; gap:0.6rem; align-items:center; flex-wrap:wrap;">
                                 <input type="text" id="wpDriverRemarks" class="ow-input" style="flex:1; min-width:180px;"
@@ -2212,10 +2374,30 @@
 
             <div id="panel-timeline" class="ow-tab-pane">
                 <div class="ow-card">
-                    <div class="ow-card-header hdr-aqua">
-                        <h3>Audit &amp; Status Timeline — <span class="js-sel-num"></span></h3>
+                    <div class="ow-card-head">
+                        <div>
+                            <h2>Execution Audit &amp; Activity Timeline — <span class="js-sel-num"></span></h2>
+                            <p class="ow-card-sub">Chronological trail across lifecycle transitions, procurement, logistics, fitting, finance &amp; compliance</p>
+                        </div>
+                        <div class="register-controls">
+                            <input type="text" id="secTlSearch" class="ow-input"
+                                placeholder="Search event, actor, remark..." oninput="renderSelectedOrderTimeline()">
+                        </div>
                     </div>
-                    <div style="overflow-x:auto;" id="secTimelineBody"></div>
+                    <div class="ow-metric-strip" id="secTimelineKpis"></div>
+                    <div class="ow-tl-toolbar">
+                        <div class="ow-tl-pills" id="secTlStreamPills">
+                            <button type="button" class="ow-tl-pill active" data-stream="ALL" onclick="setSelectedTlStream('ALL', this)">All Activity</button>
+                            <button type="button" class="ow-tl-pill" data-stream="LIFECYCLE" onclick="setSelectedTlStream('LIFECYCLE', this)">Lifecycle</button>
+                            <button type="button" class="ow-tl-pill" data-stream="PROCUREMENT" onclick="setSelectedTlStream('PROCUREMENT', this)">Procurement</button>
+                            <button type="button" class="ow-tl-pill" data-stream="LOGISTICS" onclick="setSelectedTlStream('LOGISTICS', this)">Logistics</button>
+                            <button type="button" class="ow-tl-pill" data-stream="FITTING" onclick="setSelectedTlStream('FITTING', this)">Fitting</button>
+                            <button type="button" class="ow-tl-pill" data-stream="FINANCE" onclick="setSelectedTlStream('FINANCE', this)">Finance</button>
+                            <button type="button" class="ow-tl-pill" data-stream="COMPLIANCE" onclick="setSelectedTlStream('COMPLIANCE', this)">Compliance</button>
+                        </div>
+                        <span id="secTlCountLabel" style="font-size:0.75rem; color:#64748b; font-weight:600;">0 events</span>
+                    </div>
+                    <div class="ow-tl-feed" id="secTimelineBody"></div>
                 </div>
             </div>
 
@@ -3598,52 +3780,209 @@
             </section>
         </div>
 
-        <!-- ══ OVERALL SECTION 7: TIMELINE ══ -->
+        <!-- ══ OVERALL SECTION 7: TIMELINE (Live Activity Stream <-> Orderwise Execution Timeline) ══ -->
         <div id="overall-timeline" class="ow-overall-pane">
+            {% set tkpi = timeline_portfolio_kpis if timeline_portfolio_kpis is defined else {} %}
             <section class="ow-card">
-                <div class="ow-card-head">
-                    <div>
-                        <h2>Overall Order Execution Timeline</h2>
-                        <p class="ow-card-sub">Recent status transitions across all orders</p>
+                <div class="ow-metric-strip">
+                    <div class="ow-metric-cell">
+                        <div class="ow-metric-label">Total Tracked Events</div>
+                        <div class="ow-metric-val">{{ tkpi.total_events if tkpi else (overall_timeline|length) }}</div>
+                        <div style="font-size:0.72rem; color:#64748b; margin-top:2px;">Across all operational streams</div>
+                    </div>
+                    <div class="ow-metric-cell">
+                        <div class="ow-metric-label">Activity Logged Today</div>
+                        <div class="ow-metric-val" style="color:#2563eb;">{{ tkpi.events_today if tkpi else 0 }}</div>
+                        <div style="font-size:0.72rem; color:#64748b; margin-top:2px;">Real-time operational updates</div>
+                    </div>
+                    <div class="ow-metric-cell">
+                        <div class="ow-metric-label">Lifecycle Transitions</div>
+                        <div class="ow-metric-val">{{ tkpi.status_transitions if tkpi else 0 }}</div>
+                        <div style="font-size:0.72rem; color:#64748b; margin-top:2px;">Immutable status audit records</div>
+                    </div>
+                    <div class="ow-metric-cell">
+                        <div class="ow-metric-label">Orders Monitored</div>
+                        <div class="ow-metric-val">{{ tkpi.active_orders if tkpi else 0 }}</div>
+                        <div style="font-size:0.72rem; color:{{ '#be123c' if (tkpi and tkpi.overdue_orders > 0) else '#15803d' }}; margin-top:2px;">
+                            {{ tkpi.overdue_orders if tkpi else 0 }} past expected target
+                        </div>
                     </div>
                 </div>
-                {% if overall_timeline %}
-                <div class="ow-table-wrap">
-                    <table class="ow-table">
-                        <thead>
-                            <tr>
-                                <th>Order #</th>
-                                <th>Customer</th>
-                                <th>Domain</th>
-                                <th>Transition</th>
-                                <th>Remarks</th>
-                                <th>Actor</th>
-                                <th>Timestamp</th>
-                                <th style="text-align:right;">Open Order</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {% for th in overall_timeline %}
-                            <tr>
-                                <td><span class="order-num-link">{{ th.order_num }}</span></td>
-                                <td>{{ th.client }}</td>
-                                <td><strong>{{ th.status_type }}</strong></td>
-                                <td>{{ th.from_status }} &rarr; <strong>{{ th.to_status }}</strong></td>
-                                <td>{{ th.remarks }}</td>
-                                <td>{{ th.actor }}</td>
-                                <td style="white-space:nowrap;">{{ th.created_at }}</td>
-                                <td style="text-align:right;">
-                                    <button type="button" class="ow-btn-select"
-                                        onclick="openOrderFromOverall({{ th.order_id }}, 'timeline')">Inspect Order &rarr;</button>
-                                </td>
-                            </tr>
-                            {% endfor %}
-                        </tbody>
-                    </table>
+            </section>
+
+            <div class="ow-vw-toggle-bar">
+                <div class="ow-vw-group">
+                    <button type="button" id="owBtnTlStream" class="ow-vw-btn active"
+                        onclick="switchWorkplaceTimelineMode('stream')">
+                        Live Activity Stream <span class="ow-vw-cnt">{{ (overall_timeline | default([]))|length }}</span>
+                    </button>
+                    <button type="button" id="owBtnTlOrderwise" class="ow-vw-btn"
+                        onclick="switchWorkplaceTimelineMode('orderwise')">
+                        Orderwise Timeline <span class="ow-vw-cnt">{{ (overall_timeline_orders_rows | default([]))|length }}</span>
+                    </button>
                 </div>
-                {% else %}
-                <div class="detail-empty">No timeline transitions recorded yet.</div>
-                {% endif %}
+                <span id="owTlHint" style="font-size:0.77rem; color:#64748b;">
+                    Chronological audit feed across orders — filter by stream, actor, or order number
+                </span>
+            </div>
+
+            <!-- Mode 1: Org-Wide Live Activity Stream -->
+            <section id="owPaneTlStream" class="ow-vw-mode active">
+                <section class="ow-card">
+                    <div class="ow-card-head">
+                        <div>
+                            <h2>Organization Execution &amp; Audit Stream</h2>
+                            <p class="ow-card-sub">Multi-stream chronological feed covering status changes, POs, dispatch, fitting, payments &amp; compliance</p>
+                        </div>
+                        <div class="register-controls">
+                            <input type="text" id="owTlStreamSearch" class="ow-input"
+                                placeholder="Search order #, client, actor, event..." oninput="renderOverallTlStream()">
+                        </div>
+                    </div>
+                    <div class="ow-tl-toolbar">
+                        <div class="ow-tl-pills" id="owTlStreamPills">
+                            <button type="button" class="ow-tl-pill active" data-stream="ALL" onclick="setOverallTlStreamFilter('ALL', this)">All Streams</button>
+                            <button type="button" class="ow-tl-pill" data-stream="LIFECYCLE" onclick="setOverallTlStreamFilter('LIFECYCLE', this)">Lifecycle</button>
+                            <button type="button" class="ow-tl-pill" data-stream="PROCUREMENT" onclick="setOverallTlStreamFilter('PROCUREMENT', this)">Procurement</button>
+                            <button type="button" class="ow-tl-pill" data-stream="LOGISTICS" onclick="setOverallTlStreamFilter('LOGISTICS', this)">Logistics</button>
+                            <button type="button" class="ow-tl-pill" data-stream="FITTING" onclick="setOverallTlStreamFilter('FITTING', this)">Fitting</button>
+                            <button type="button" class="ow-tl-pill" data-stream="FINANCE" onclick="setOverallTlStreamFilter('FINANCE', this)">Finance</button>
+                            <button type="button" class="ow-tl-pill" data-stream="COMPLIANCE" onclick="setOverallTlStreamFilter('COMPLIANCE', this)">Compliance</button>
+                        </div>
+                        <span id="owTlStreamCountLabel" style="font-size:0.75rem; color:#64748b; font-weight:600;">{{ (overall_timeline | default([]))|length }} events</span>
+                    </div>
+                    <div class="ow-tl-feed" id="owTlStreamFeedWrap">
+                        {% if not overall_timeline %}
+                        <div class="detail-empty">No timeline activity recorded across orders yet.</div>
+                        {% endif %}
+                    </div>
+                </section>
+            </section>
+
+            <!-- Mode 2: Orderwise Execution Timeline -->
+            <section id="owPaneTlOrderwise" class="ow-vw-mode">
+                <section class="ow-card">
+                    <div class="ow-card-head">
+                        <div>
+                            <h2>Orders — Execution Velocity &amp; Last Activity</h2>
+                            <p class="ow-card-sub">Select any order to inspect its full multi-stream chronological audit trail below.</p>
+                        </div>
+                        <div class="register-controls">
+                            <input type="text" id="owTlOrderSearch" class="ow-input"
+                                placeholder="Filter order #, client, event..." oninput="filterOwTlOrders()">
+                            <select id="owTlOrderSlaFilter" class="ow-select" onchange="filterOwTlOrders()">
+                                <option value="">All Timelines</option>
+                                <option value="OVERDUE">Overdue Only</option>
+                                <option value="ON_TRACK">On Track</option>
+                            </select>
+                        </div>
+                    </div>
+                    {% if overall_timeline_orders_rows %}
+                    <div class="ow-table-wrap">
+                        <table class="ow-table" id="owTlOrderTable">
+                            <thead>
+                                <tr>
+                                    <th>Order #</th>
+                                    <th>Client / Project</th>
+                                    <th>Stage</th>
+                                    <th>Age / Target</th>
+                                    <th>Events</th>
+                                    <th>Latest Activity</th>
+                                    <th>Last Updated</th>
+                                    <th style="text-align:right;">Action</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for tr in overall_timeline_orders_rows %}
+                                <tr data-order-id="{{ tr.order_id }}" data-sla="{{ 'OVERDUE' if tr.is_overdue else 'ON_TRACK' }}"
+                                    class="{% if initial_ow_timeline_order_breakdown and initial_ow_timeline_order_breakdown.order.id == tr.order_id %}selected-row{% endif %}"
+                                    onclick="selectOwTimelineOrder({{ tr.order_id }})">
+                                    <td>
+                                        <span class="order-num-link">{{ tr.order_num }}</span>
+                                        <div style="font-size:0.71rem; color:#64748b;">{{ tr.order_date }}</div>
+                                    </td>
+                                    <td>
+                                        <div style="font-weight:600; color:#0f172a;">{{ tr.client }}</div>
+                                        <div style="font-size:0.73rem; color:#64748b;">{{ tr.title }}</div>
+                                    </td>
+                                    <td><span class="ow-tag is-info">{{ tr.status|replace('_', ' ')|title }}</span></td>
+                                    <td>
+                                        <strong>{{ tr.age_days }}d</strong>
+                                        <div style="font-size:0.71rem; color:{{ '#be123c' if tr.is_overdue else '#64748b' }};">
+                                            {{ 'Overdue · ' if tr.is_overdue else 'Due: ' }}{{ tr.expected_delivery }}
+                                        </div>
+                                    </td>
+                                    <td>
+                                        <span class="ow-tag">{{ tr.total_events }} evt</span>
+                                        <span class="ow-tag is-info">{{ tr.status_changes }} trn</span>
+                                    </td>
+                                    <td style="max-width:250px;">
+                                        <div style="font-weight:600; color:#0f172a; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">{{ tr.last_event_title }}</div>
+                                        <div style="font-size:0.71rem; color:#64748b;">{{ tr.last_event_stream|title }} · {{ tr.last_event_actor }}</div>
+                                    </td>
+                                    <td style="white-space:nowrap; font-size:0.76rem; color:#475569;">{{ tr.last_event_at }}</td>
+                                    <td style="text-align:right;" onclick="event.stopPropagation()">
+                                        <button type="button" class="ow-btn ow-btn-select" onclick="selectOwTimelineOrder({{ tr.order_id }})">
+                                            {% if initial_ow_timeline_order_breakdown and initial_ow_timeline_order_breakdown.order.id == tr.order_id %}Selected{% else %}View{% endif %}
+                                        </button>
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                    {% else %}
+                    <div class="detail-empty">No orders available for timeline review yet.</div>
+                    {% endif %}
+                </section>
+
+                <!-- Orderwise Bottom Timeline Breakdown Box -->
+                <section class="ow-card" id="owTimelineOrderBox">
+                    <div class="ow-card-head">
+                        <div>
+                            <h2 id="owTlbTitle">Select an order above</h2>
+                            <p class="ow-card-sub" id="owTlbMeta">Full chronological timeline for this order will display here.</p>
+                        </div>
+                        <div class="ow-actions">
+                            <button type="button" class="ow-btn ow-btn-gold" style="padding:0.42rem 0.85rem; font-size:0.78rem;"
+                                onclick="openOrderFromOverall(CURRENT_OW_TL_ORDER_ID, 'timeline')">Open Order Timeline &rarr;</button>
+                            <a id="owTlbCockpitLink" href="/orders" class="ow-btn ow-btn-outline" style="padding:0.42rem 0.85rem; font-size:0.78rem;">360° Cockpit &rarr;</a>
+                        </div>
+                    </div>
+                    <div class="ow-metric-strip">
+                        <div class="ow-metric-cell">
+                            <div class="ow-metric-label">Order Age</div>
+                            <div class="ow-metric-val" id="owTlbKpiAge">0d</div>
+                        </div>
+                        <div class="ow-metric-cell">
+                            <div class="ow-metric-label">Total Audit Events</div>
+                            <div class="ow-metric-val" id="owTlbKpiEvents">0</div>
+                        </div>
+                        <div class="ow-metric-cell">
+                            <div class="ow-metric-label">Status Transitions</div>
+                            <div class="ow-metric-val" id="owTlbKpiTrans">0</div>
+                        </div>
+                        <div class="ow-metric-cell">
+                            <div class="ow-metric-label">Latest Activity</div>
+                            <div class="ow-metric-val" id="owTlbKpiLast" style="font-size:0.86rem;">—</div>
+                        </div>
+                    </div>
+                    <div class="ow-tl-toolbar">
+                        <div class="ow-tl-pills" id="owTlbStreamPills">
+                            <button type="button" class="ow-tl-pill active" data-stream="ALL" onclick="setOwTlbStreamFilter('ALL', this)">All</button>
+                            <button type="button" class="ow-tl-pill" data-stream="LIFECYCLE" onclick="setOwTlbStreamFilter('LIFECYCLE', this)">Lifecycle</button>
+                            <button type="button" class="ow-tl-pill" data-stream="PROCUREMENT" onclick="setOwTlbStreamFilter('PROCUREMENT', this)">Procurement</button>
+                            <button type="button" class="ow-tl-pill" data-stream="LOGISTICS" onclick="setOwTlbStreamFilter('LOGISTICS', this)">Logistics</button>
+                            <button type="button" class="ow-tl-pill" data-stream="FITTING" onclick="setOwTlbStreamFilter('FITTING', this)">Fitting</button>
+                            <button type="button" class="ow-tl-pill" data-stream="FINANCE" onclick="setOwTlbStreamFilter('FINANCE', this)">Finance</button>
+                            <button type="button" class="ow-tl-pill" data-stream="COMPLIANCE" onclick="setOwTlbStreamFilter('COMPLIANCE', this)">Compliance</button>
+                        </div>
+                        <span id="owTlbCountLabel" style="font-size:0.75rem; color:#64748b; font-weight:600;">0 events</span>
+                    </div>
+                    <div class="ow-tl-feed" id="owTlbFeedWrap">
+                        <div class="detail-empty">Select an order above to view its chronological timeline.</div>
+                    </div>
+                </section>
             </section>
         </div>
 
@@ -3774,6 +4113,8 @@
     const INITIAL_OW_PAY_CLIENT_BREAKDOWN = {{ (initial_ow_payment_client_breakdown | default(none)) | tojson }};
     const INITIAL_OW_PAY_VENDOR_BREAKDOWN = {{ (initial_ow_payment_vendor_breakdown | default(none)) | tojson }};
     const INITIAL_OW_FB_ORDER_BREAKDOWN = {{ (initial_ow_compliance_order_breakdown | default(none)) | tojson }};
+    const OVERALL_TIMELINE_EVENTS = {{ (overall_timeline | default([])) | tojson }};
+    const INITIAL_OW_TL_ORDER_BREAKDOWN = {{ (initial_ow_timeline_order_breakdown | default(none)) | tojson }};
     let CURRENT_OW_ORDER_ID = INITIAL_OW_ORDER_BREAKDOWN && INITIAL_OW_ORDER_BREAKDOWN.order ? INITIAL_OW_ORDER_BREAKDOWN.order.id : null;
     let CURRENT_OW_VENDOR_ID = INITIAL_OW_VENDOR_BREAKDOWN && INITIAL_OW_VENDOR_BREAKDOWN.vendor ? INITIAL_OW_VENDOR_BREAKDOWN.vendor.id : null;
     let CURRENT_OW_TRANS_ORDER_ID = INITIAL_OW_TRANS_ORDER_BREAKDOWN && INITIAL_OW_TRANS_ORDER_BREAKDOWN.order ? INITIAL_OW_TRANS_ORDER_BREAKDOWN.order.id : null;
@@ -3782,6 +4123,11 @@
     let CURRENT_OW_PAY_CLIENT_KEY = INITIAL_OW_PAY_CLIENT_BREAKDOWN && INITIAL_OW_PAY_CLIENT_BREAKDOWN.client ? INITIAL_OW_PAY_CLIENT_BREAKDOWN.client.client_key : null;
     let CURRENT_OW_PAY_VENDOR_ID = INITIAL_OW_PAY_VENDOR_BREAKDOWN && INITIAL_OW_PAY_VENDOR_BREAKDOWN.vendor ? INITIAL_OW_PAY_VENDOR_BREAKDOWN.vendor.id : null;
     let CURRENT_OW_FB_ORDER_ID = INITIAL_OW_FB_ORDER_BREAKDOWN && INITIAL_OW_FB_ORDER_BREAKDOWN.order ? INITIAL_OW_FB_ORDER_BREAKDOWN.order.id : null;
+    let CURRENT_OW_TL_ORDER_ID = INITIAL_OW_TL_ORDER_BREAKDOWN && INITIAL_OW_TL_ORDER_BREAKDOWN.order ? INITIAL_OW_TL_ORDER_BREAKDOWN.order.id : null;
+    let CURRENT_OW_TL_ORDER_DATA = INITIAL_OW_TL_ORDER_BREAKDOWN || null;
+    let SELECTED_TL_STREAM = 'ALL';
+    let OVERALL_TL_STREAM = 'ALL';
+    let OW_TOB_TL_STREAM = 'ALL';
 
     function fmtQty(num) {
         const n = Number(num || 0);
@@ -4108,6 +4454,12 @@
         if (document.getElementById('wpDriverSearch')) {
             document.getElementById('wpDriverSearch').value = '';
         }
+        if (document.getElementById('wpDriverVehicleWrap')) {
+            document.getElementById('wpDriverVehicleWrap').style.display = 'none';
+        }
+        if (document.getElementById('wpDriverVehicleSelect')) {
+            document.getElementById('wpDriverVehicleSelect').innerHTML = '';
+        }
         if (document.getElementById('wpDriverRemarks')) {
             document.getElementById('wpDriverRemarks').value = '';
         }
@@ -4422,19 +4774,30 @@
             <tbody>${issues.map(i => `<tr><td><strong>${escOw(i.source)}</strong></td><td>${escOw(i.detail)}</td><td style="white-space:nowrap;">${escOw(i.date)}</td></tr>`).join('')}</tbody>
         </table>` : `<div class="detail-empty">No operational exceptions or status remarks logged for this order.</div>`;
 
-        // Section 8: Timeline
-        const hist = (p.status_history || []).slice().reverse();
-        document.getElementById('secTimelineBody').innerHTML = hist.length ? `
-        <table class="detail-table">
-            <thead><tr><th>Domain</th><th>Transition</th><th>Remarks</th><th>Actor</th><th>Timestamp</th></tr></thead>
-            <tbody>${hist.map(h => `<tr>
-                <td><strong>${escOw(h.status_type)}</strong></td>
-                <td>${escOw(h.from_status || 'INIT')} → <strong>${escOw(h.to_status)}</strong></td>
-                <td>${escOw(h.remarks || '—')}</td>
-                <td>${escOw((h.changed_by && h.changed_by.name) || 'System')}</td>
-                <td style="white-space:nowrap;">${escOw(h.created_at)}</td>
-            </tr>`).join('')}</tbody>
-        </table>` : `<div class="detail-empty">No timeline events recorded yet.</div>`;
+        // Section 8: Multi-Stream Timeline
+        const tlSumm = p.timeline_summary || {};
+        const tlKpisEl = document.getElementById('secTimelineKpis');
+        if (tlKpisEl) {
+            tlKpisEl.innerHTML = `
+                <div class="ow-metric-cell">
+                    <div class="ow-metric-label">Total Audit Events</div>
+                    <div class="ow-metric-val">${tlSumm.total_events ?? (p.timeline_events || []).length}</div>
+                </div>
+                <div class="ow-metric-cell">
+                    <div class="ow-metric-label">Status Transitions</div>
+                    <div class="ow-metric-val">${tlSumm.status_changes ?? (p.status_history || []).length}</div>
+                </div>
+                <div class="ow-metric-cell">
+                    <div class="ow-metric-label">Order Age</div>
+                    <div class="ow-metric-val">${tlSumm.age_days ?? 0}d <span class="ow-tag ${tlSumm.is_overdue ? 'is-err' : 'is-ok'}" style="font-size:0.7rem; vertical-align:middle;">${tlSumm.is_overdue ? 'Overdue' : 'On Track'}</span></div>
+                </div>
+                <div class="ow-metric-cell">
+                    <div class="ow-metric-label">Latest Activity</div>
+                    <div class="ow-metric-val" style="font-size:0.86rem;">${escOw(tlSumm.last_event_at || '—')}</div>
+                </div>
+            `;
+        }
+        renderSelectedOrderTimeline();
 
         // Section 9: Order Closure
         const exc = p.exceptional_closure;
@@ -4792,21 +5155,25 @@
         const q = String(queryText || '').trim().toLowerCase();
         const matches = (ACTIVE_OMS_DRIVERS || []).filter(d => {
             if (!q) return true;
-            const hay = `${d.driver_name} ${d.phone_number} ${d.vehicle_type_name} ${d.vehicle_number} ${d.driver_code}`.toLowerCase();
+            const vehHay = (d.vehicles || []).map(v => `${v.vehicle_type_name} ${v.vehicle_number || ''}`).join(' ');
+            const hay = `${d.driver_name} ${d.city || ''} ${d.phone_number} ${d.vehicle_type_name} ${d.vehicle_number} ${vehHay} ${d.driver_code}`.toLowerCase();
             return hay.includes(q);
         });
         if (!matches.length) {
             dd.innerHTML = `<div style="padding:0.75rem 0.9rem; font-size:0.8rem; color:#64748b;">No active drivers match "${escOw(queryText)}". <a href="/drivers" style="color:#4f46e5; font-weight:600;">Add Driver &rarr;</a></div>`;
             return;
         }
-        dd.innerHTML = matches.map(d => `
+        dd.innerHTML = matches.map(d => {
+            const cityTag = d.city ? ` | <span style="color:#0f766e; font-weight:600;">${escOw(d.city)}</span>` : '';
+            const multiTag = (d.vehicle_count || 1) > 1 ? ` <span style="font-size:0.72rem; color:#4f46e5;">(+${(d.vehicle_count || 1) - 1} more)</span>` : '';
+            return `
             <button type="button"
                 onclick="selectWpDriverOption(${d.id})"
                 style="width:100%; text-align:left; background:#ffffff; border:none; border-bottom:1px solid #f1f5f9; padding:0.58rem 0.85rem; cursor:pointer; font-family:var(--font-body); font-size:0.81rem; color:#0f172a; display:flex; justify-content:space-between; align-items:center; gap:8px;"
                 onmouseover="this.style.background='#f8fafc'" onmouseout="this.style.background='#ffffff'">
-                <span><strong>${escOw(d.driver_name)}</strong> | ${escOw(d.phone_number)} | <span class="ow-tag is-info">${escOw(d.vehicle_type_name)}</span>${d.vehicle_number ? ` | <span style="font-family:monospace; font-weight:700;">${escOw(d.vehicle_number)}</span>` : ''}</span>
-            </button>
-        `).join('');
+                <span><strong>${escOw(d.driver_name)}</strong>${cityTag} | ${escOw(d.phone_number)} | <span class="ow-tag is-info">${escOw(d.vehicle_type_name)}</span>${d.vehicle_number ? ` | <span style="font-family:monospace; font-weight:700;">${escOw(d.vehicle_number)}</span>` : ''}${multiTag}</span>
+            </button>`;
+        }).join('');
     }
 
     function selectWpDriverOption(driverId) {
@@ -4814,6 +5181,19 @@
         if (!d) return;
         document.getElementById('wpSelectedDriverId').value = String(d.id);
         document.getElementById('wpDriverSearch').value = d.display_label || `${d.driver_name} | ${d.phone_number} | ${d.vehicle_type_name}${d.vehicle_number ? ' | ' + d.vehicle_number : ''}`;
+        const vWrap = document.getElementById('wpDriverVehicleWrap');
+        const vSel = document.getElementById('wpDriverVehicleSelect');
+        const activeVehs = (d.vehicles || []).filter(v => v.status !== 'INACTIVE');
+        if (vWrap && vSel && activeVehs.length > 1) {
+            vSel.innerHTML = activeVehs.map(v => {
+                const label = `${v.vehicle_type_name}${v.vehicle_number ? ' — ' + v.vehicle_number : ' (No Reg #)'}${v.is_primary ? ' [Primary]' : ''}`;
+                return `<option value="${v.id || ''}" ${v.is_primary ? 'selected' : ''}>${escOw(label)}</option>`;
+            }).join('');
+            vWrap.style.display = 'block';
+        } else if (vWrap && vSel) {
+            vSel.innerHTML = '';
+            vWrap.style.display = 'none';
+        }
         const dd = document.getElementById('wpDriverDropdown');
         if (dd) dd.style.display = 'none';
     }
@@ -4830,6 +5210,7 @@
         const p = CURRENT_WORKPLACE_PAYLOAD;
         if (!p || !p.order) return;
         const driverId = document.getElementById('wpSelectedDriverId')?.value;
+        const driverVehicleId = document.getElementById('wpDriverVehicleSelect')?.value || null;
         const remarks = document.getElementById('wpDriverRemarks')?.value || '';
         const msgBox = document.getElementById('wpDriverAssignMsg');
         const btn = document.getElementById('wpAssignDriverBtn');
@@ -4859,7 +5240,11 @@
                 'Accept': 'application/json',
                 'X-CSRFToken': WORKPLACE_CSRF_TOKEN,
             },
-            body: JSON.stringify({ driver_id: Number(driverId), remarks }),
+            body: JSON.stringify({
+                driver_id: Number(driverId),
+                driver_vehicle_id: driverVehicleId ? Number(driverVehicleId) : null,
+                remarks,
+            }),
         })
             .then(r => r.json())
             .then(res => {
@@ -5089,8 +5474,10 @@
         CURRENT_OW_TRANS_DRIVER_ID = d.id;
 
         document.getElementById('owTdbTitle').textContent = `${d.driver_name} (${d.driver_code})`;
+        const cityMeta = d.city ? ` · City: <strong>${escOw(d.city)}</strong>` : '';
+        const vehCount = (d.vehicles && d.vehicles.length > 1) ? ` · Vehicles: <strong>${d.vehicles.length}</strong>` : '';
         document.getElementById('owTdbMeta').innerHTML =
-            `Phone: <strong>${escOw(d.phone_number)}</strong> · Vehicle: <strong>${escOw(d.vehicle_type_name)}</strong>${d.vehicle_number ? ` (<span style="font-family:monospace; font-weight:700;">${escOw(d.vehicle_number)}</span>)` : ''} · Status: <strong>${escOw(fmtStatus(d.status))}</strong>`;
+            `Phone: <strong>${escOw(d.phone_number)}</strong>${cityMeta} · Primary Vehicle: <strong>${escOw(d.vehicle_type_name)}</strong>${d.vehicle_number ? ` (<span style="font-family:monospace; font-weight:700;">${escOw(d.vehicle_number)}</span>)` : ''}${vehCount} · Status: <strong>${escOw(fmtStatus(d.status))}</strong>`;
         document.getElementById('owTdbKpiOrders').textContent = orders.length;
         document.getElementById('owTdbKpiCons').textContent = consignments.length;
         document.getElementById('owTdbKpiLogs').textContent = assignments.length;
@@ -5998,6 +6385,195 @@
             .catch(() => alert('Network error updating feedback status.'));
     }
 
+    function tlStreamTagClass(stream) {
+        const s = String(stream || '').toUpperCase();
+        if (s === 'FINANCE') return 'is-ok';
+        if (s === 'COMPLIANCE') return 'is-warn';
+        if (s === 'LOGISTICS' || s === 'PROCUREMENT' || s === 'LIFECYCLE') return 'is-info';
+        return '';
+    }
+
+    function renderChronologicalFeedHtml(events, includeOrderHeader) {
+        if (!events || !events.length) {
+            return `<div class="detail-empty">No timeline events match the current filters.</div>`;
+        }
+        const groups = [];
+        const groupMap = {};
+        events.forEach(ev => {
+            const dg = ev.date_group || 'Undated';
+            if (!groupMap[dg]) {
+                groupMap[dg] = [];
+                groups.push({ date: dg, items: groupMap[dg] });
+            }
+            groupMap[dg].push(ev);
+        });
+
+        return groups.map(grp => `
+            <div class="ow-tl-date-hdr">${escOw(grp.date)} · ${grp.items.length} event${grp.items.length !== 1 ? 's' : ''}</div>
+            <div class="ow-tl-rail">
+                ${grp.items.map(ev => {
+                    const toneCls = `tone-${escOw(ev.tone || 'info')}`;
+                    const streamCls = tlStreamTagClass(ev.stream);
+                    const transitionDiff = (ev.from_badge && ev.to_badge)
+                        ? `<span class="ow-tag">${escOw(fmtStatus(ev.from_badge))}</span><span style="color:#64748b; font-size:0.75rem;">&rarr;</span><span class="ow-tag is-info">${escOw(fmtStatus(ev.to_badge))}</span>`
+                        : (ev.to_badge ? `<span class="ow-tag">${escOw(fmtStatus(ev.to_badge))}</span>` : '');
+                    const orderLinkHtml = includeOrderHeader
+                        ? `<span class="order-num-link" style="font-size:0.78rem;">${escOw(ev.order_num)}</span><span style="font-size:0.75rem; color:#64748b;">${escOw(ev.client)}</span>`
+                        : '';
+                    const inspectBtnHtml = includeOrderHeader
+                        ? `<button type="button" class="ow-btn ow-btn-outline" style="padding:2px 9px; font-size:0.72rem;" onclick="openOrderFromOverall(${Number(ev.order_id)}, 'timeline')">Inspect Order &rarr;</button>`
+                        : '';
+                    return `
+                    <div class="ow-tl-item">
+                        <span class="ow-tl-dot ${toneCls}"></span>
+                        <div class="ow-tl-card">
+                            <div class="ow-tl-top">
+                                <div class="ow-tl-badges">
+                                    <span class="ow-tag ${streamCls}">${escOw(fmtStatus(ev.stream))}</span>
+                                    <span class="ow-tag">${escOw(ev.event_type)}</span>
+                                    ${orderLinkHtml}
+                                    ${transitionDiff}
+                                </div>
+                                <div style="display:flex; align-items:center; gap:8px;">
+                                    <span style="font-size:0.74rem; color:#64748b; font-variant-numeric:tabular-nums;">${escOw(ev.time_only || ev.created_at)}</span>
+                                    ${inspectBtnHtml}
+                                </div>
+                            </div>
+                            <div class="ow-tl-title">${escOw(ev.title)}</div>
+                            <div class="ow-tl-detail">${escOw(ev.detail)}</div>
+                            <div class="ow-tl-meta">
+                                <span>Actor: <strong style="color:#0f172a;">${escOw(ev.actor)}</strong></span>
+                                <span style="font-variant-numeric:tabular-nums;">${escOw(ev.created_at)}</span>
+                            </div>
+                        </div>
+                    </div>`;
+                }).join('')}
+            </div>
+        `).join('');
+    }
+
+    function filterTlEvents(events, streamFilter, searchVal) {
+        const st = String(streamFilter || 'ALL').toUpperCase();
+        const q = String(searchVal || '').trim().toLowerCase();
+        return (events || []).filter(ev => {
+            if (st !== 'ALL' && String(ev.stream || '').toUpperCase() !== st) return false;
+            if (!q) return true;
+            const hay = `${ev.order_num || ''} ${ev.client || ''} ${ev.title || ''} ${ev.detail || ''} ${ev.actor || ''} ${ev.event_type || ''}`.toLowerCase();
+            return hay.includes(q);
+        });
+    }
+
+    function setSelectedTlStream(stream, btnEl) {
+        SELECTED_TL_STREAM = stream || 'ALL';
+        document.querySelectorAll('#secTlStreamPills .ow-tl-pill').forEach(b => b.classList.toggle('active', b.getAttribute('data-stream') === SELECTED_TL_STREAM));
+        renderSelectedOrderTimeline();
+    }
+
+    function renderSelectedOrderTimeline() {
+        const wrap = document.getElementById('secTimelineBody');
+        if (!wrap || !CURRENT_WORKPLACE_PAYLOAD) return;
+        const raw = CURRENT_WORKPLACE_PAYLOAD.timeline_events || [];
+        const q = document.getElementById('secTlSearch')?.value || '';
+        const filtered = filterTlEvents(raw, SELECTED_TL_STREAM, q);
+        const cntEl = document.getElementById('secTlCountLabel');
+        if (cntEl) cntEl.textContent = `${filtered.length} event${filtered.length !== 1 ? 's' : ''}`;
+        wrap.innerHTML = renderChronologicalFeedHtml(filtered, false);
+    }
+
+    // ── Overall Timeline Section Controllers ──
+    function switchWorkplaceTimelineMode(mode) {
+        const isStream = (mode !== 'orderwise');
+        document.getElementById('owPaneTlStream')?.classList.toggle('active', isStream);
+        document.getElementById('owPaneTlOrderwise')?.classList.toggle('active', !isStream);
+        document.getElementById('owBtnTlStream')?.classList.toggle('active', isStream);
+        document.getElementById('owBtnTlOrderwise')?.classList.toggle('active', !isStream);
+        const hint = document.getElementById('owTlHint');
+        if (hint) {
+            hint.textContent = isStream
+                ? 'Chronological audit feed across orders — filter by stream, actor, or order number'
+                : 'Click any order row to inspect its multi-stream execution timeline below';
+        }
+    }
+
+    function setOverallTlStreamFilter(stream) {
+        OVERALL_TL_STREAM = stream || 'ALL';
+        document.querySelectorAll('#owTlStreamPills .ow-tl-pill').forEach(b => b.classList.toggle('active', b.getAttribute('data-stream') === OVERALL_TL_STREAM));
+        renderOverallTlStream();
+    }
+
+    function renderOverallTlStream() {
+        const wrap = document.getElementById('owTlStreamFeedWrap');
+        if (!wrap) return;
+        const q = document.getElementById('owTlStreamSearch')?.value || '';
+        const filtered = filterTlEvents(OVERALL_TIMELINE_EVENTS, OVERALL_TL_STREAM, q);
+        const cntEl = document.getElementById('owTlStreamCountLabel');
+        if (cntEl) cntEl.textContent = `${filtered.length} event${filtered.length !== 1 ? 's' : ''}`;
+        wrap.innerHTML = renderChronologicalFeedHtml(filtered, true);
+    }
+
+    function filterOwTlOrders() {
+        const q = (document.getElementById('owTlOrderSearch')?.value || '').trim().toLowerCase();
+        const sla = (document.getElementById('owTlOrderSlaFilter')?.value || '').trim().toUpperCase();
+        document.querySelectorAll('#owTlOrderTable tbody tr').forEach(tr => {
+            const matchQ = !q || tr.innerText.toLowerCase().includes(q);
+            const matchS = !sla || (tr.getAttribute('data-sla') || '').toUpperCase() === sla;
+            tr.style.display = (matchQ && matchS) ? '' : 'none';
+        });
+    }
+
+    function selectOwTimelineOrder(orderId, shouldScroll = true) {
+        if (!orderId) return;
+        CURRENT_OW_TL_ORDER_ID = orderId;
+        document.querySelectorAll('#owTlOrderTable tbody tr').forEach(tr => {
+            const isSel = Number(tr.getAttribute('data-order-id')) === Number(orderId);
+            tr.classList.toggle('selected-row', isSel);
+            const btn = tr.querySelector('.ow-btn-select');
+            if (btn) btn.textContent = isSel ? 'Selected' : 'View';
+        });
+        fetch(`/orders/api/workplace/timeline-order/${encodeURIComponent(orderId)}`, { headers: { 'Accept': 'application/json' } })
+            .then(r => r.json())
+            .then(res => {
+                if (res && res.success && res.payload) {
+                    renderOwTimelineOrderBreakdown(res.payload);
+                    if (shouldScroll) document.getElementById('owTimelineOrderBox')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                }
+            })
+            .catch(err => console.error('Failed loading order timeline breakdown:', err));
+    }
+
+    function setOwTlbStreamFilter(stream) {
+        OW_TOB_TL_STREAM = stream || 'ALL';
+        document.querySelectorAll('#owTlbStreamPills .ow-tl-pill').forEach(b => b.classList.toggle('active', b.getAttribute('data-stream') === OW_TOB_TL_STREAM));
+        renderOwTlbEventsFeed();
+    }
+
+    function renderOwTlbEventsFeed() {
+        const wrap = document.getElementById('owTlbFeedWrap');
+        if (!wrap || !CURRENT_OW_TL_ORDER_DATA) return;
+        const filtered = filterTlEvents(CURRENT_OW_TL_ORDER_DATA.events || [], OW_TOB_TL_STREAM, '');
+        const cntEl = document.getElementById('owTlbCountLabel');
+        if (cntEl) cntEl.textContent = `${filtered.length} event${filtered.length !== 1 ? 's' : ''}`;
+        wrap.innerHTML = renderChronologicalFeedHtml(filtered, false);
+    }
+
+    function renderOwTimelineOrderBreakdown(data) {
+        if (!data || !data.order) return;
+        CURRENT_OW_TL_ORDER_DATA = data;
+        const ord = data.order;
+        const summ = data.summary || {};
+        CURRENT_OW_TL_ORDER_ID = ord.id;
+        document.getElementById('owTlbTitle').textContent = `${ord.master_order_number} — ${ord.order_title || 'Order'}`;
+        document.getElementById('owTlbMeta').textContent = `Client: ${ord.client_name} · Stage: ${fmtStatus(ord.status)} · Order Date: ${ord.order_date} · Target: ${ord.expected_delivery}`;
+        const linkEl = document.getElementById('owTlbCockpitLink');
+        if (linkEl) linkEl.href = ord.cockpit_url || `/orders/${ord.id}`;
+
+        document.getElementById('owTlbKpiAge').textContent = `${summ.age_days ?? 0}d${summ.is_overdue ? ' (Overdue)' : ''}`;
+        document.getElementById('owTlbKpiEvents').textContent = String(summ.total_events ?? 0);
+        document.getElementById('owTlbKpiTrans').textContent = String(summ.status_changes ?? 0);
+        document.getElementById('owTlbKpiLast').textContent = summ.last_event_at || '—';
+        renderOwTlbEventsFeed();
+    }
+
     if (CURRENT_WORKPLACE_PAYLOAD) {
         renderWorkplacePayload(CURRENT_WORKPLACE_PAYLOAD);
     }
@@ -6024,6 +6600,10 @@
     }
     if (INITIAL_OW_FB_ORDER_BREAKDOWN) {
         renderOwComplianceOrderBreakdown(INITIAL_OW_FB_ORDER_BREAKDOWN);
+    }
+    renderOverallTlStream();
+    if (INITIAL_OW_TL_ORDER_BREAKDOWN) {
+        renderOwTimelineOrderBreakdown(INITIAL_OW_TL_ORDER_BREAKDOWN);
     }
 </script>
 {% endblock %}

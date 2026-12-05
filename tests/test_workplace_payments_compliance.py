@@ -507,6 +507,47 @@ class WorkplacePaymentsAndComplianceTestCase(unittest.TestCase):
             404,
         )
 
+    def test_04_workplace_timeline_multi_stream_and_orderwise_api(self):
+        client = self._login(self.u1_id)
+
+        resp_wp = client.get(f"/orders/workplace?order_id={self.ord1_id}")
+        self.assertEqual(resp_wp.status_code, 200)
+        html = resp_wp.get_data(as_text=True)
+
+        for marker in (
+            'id="overall-timeline"',
+            'id="owBtnTlStream"',
+            'id="owBtnTlOrderwise"',
+            'id="owPaneTlStream"',
+            'id="owPaneTlOrderwise"',
+            'id="owTlStreamFeedWrap"',
+            'id="owTimelineOrderBox"',
+            'id="secTimelineKpis"',
+            'id="secTlStreamPills"',
+            'id="secTimelineBody"',
+        ):
+            self.assertIn(marker, html)
+
+        # Preview API includes timeline_events & timeline_summary
+        prev_r = client.get(f"/orders/api/{self.ord1_id}/workplace-preview")
+        self.assertEqual(prev_r.status_code, 200)
+        prev_p = prev_r.get_json()["payload"]
+        streams = {ev["stream"] for ev in prev_p["timeline_events"]}
+        self.assertIn("LIFECYCLE", streams)
+        self.assertIn("PROCUREMENT", streams)
+        self.assertIn("LOGISTICS", streams)
+        self.assertIn("FITTING", streams)
+        self.assertIn("COMPLIANCE", streams)
+        self.assertGreaterEqual(prev_p["timeline_summary"]["total_events"], 5)
+
+        # Orderwise Timeline Breakdown API + tenant isolation
+        tl_r = client.get(f"/orders/api/workplace/timeline-order/{self.ord1_id}")
+        self.assertEqual(tl_r.status_code, 200)
+        tl_p = tl_r.get_json()["payload"]
+        self.assertEqual(tl_p["order"]["master_order_number"], "GLS-PC-001")
+        self.assertEqual(tl_p["summary"]["total_events"], len(tl_p["events"]))
+        self.assertEqual(client.get(f"/orders/api/workplace/timeline-order/{self.ord2_id}").status_code, 404)
+
 
 if __name__ == "__main__":
     unittest.main()

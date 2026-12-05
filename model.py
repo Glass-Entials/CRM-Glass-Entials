@@ -5034,6 +5034,7 @@ class DriverMaster(db.Model):
     driver_name = db.Column(db.String(120), nullable=False, index=True)
     phone_number = db.Column(db.String(20), nullable=False, index=True)
     normalized_phone = db.Column(db.String(20), nullable=False, index=True)
+    city = db.Column(db.String(100), nullable=True, index=True)
     vehicle_type_id = db.Column(db.Integer, nullable=False, index=True)
     vehicle_number = db.Column(db.String(50), nullable=True, index=True)
     status = db.Column(db.String(20), nullable=False, default=DriverRecordStatus.ACTIVE.value, index=True)
@@ -5053,6 +5054,7 @@ class DriverMaster(db.Model):
         UniqueConstraint("organization_id", "driver_code", name="uq_driver_org_code"),
         UniqueConstraint("id", "organization_id", name="uq_driver_id_org"),
         Index("ix_driver_org_status", "organization_id", "status"),
+        Index("ix_driver_org_city", "organization_id", "city"),
         Index("ix_driver_org_phone_status", "organization_id", "normalized_phone", "status"),
     )
 
@@ -5061,6 +5063,14 @@ class DriverMaster(db.Model):
         back_populates="drivers",
         foreign_keys=[vehicle_type_id, organization_id],
         overlaps="drivers",
+    )
+    vehicles = db.relationship(
+        "DriverVehicle",
+        back_populates="driver",
+        foreign_keys="DriverVehicle.driver_id",
+        order_by="DriverVehicle.is_primary.desc(), DriverVehicle.id.asc()",
+        cascade="all, delete-orphan",
+        overlaps="vehicle_type",
     )
     creator = db.relationship("Employee", foreign_keys=[created_by])
     updater = db.relationship("Employee", foreign_keys=[updated_by])
@@ -5077,6 +5087,58 @@ class DriverMaster(db.Model):
 
     def __repr__(self):
         return f"<DriverMaster {self.driver_code} '{self.driver_name}' ({self.status})>"
+
+
+class DriverVehicle(db.Model):
+    """Vehicles assigned to a driver (supports multiple vehicles per driver)."""
+    __tablename__ = "driver_vehicle"
+
+    id = db.Column(db.Integer, primary_key=True)
+    organization_id = db.Column(
+        db.Integer, db.ForeignKey("organization.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    driver_id = db.Column(db.Integer, nullable=False, index=True)
+    vehicle_type_id = db.Column(db.Integer, nullable=False, index=True)
+    vehicle_number = db.Column(db.String(50), nullable=True, index=True)
+    is_primary = db.Column(db.Boolean, nullable=False, default=False)
+    status = db.Column(db.String(20), nullable=False, default=DriverRecordStatus.ACTIVE.value, index=True)
+
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+    created_by = db.Column(db.Integer, db.ForeignKey("employee.id", ondelete="RESTRICT"), nullable=True)
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["driver_id", "organization_id"],
+            ["driver_master.id", "driver_master.organization_id"],
+            name="fk_driver_vehicle_driver_org",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["vehicle_type_id", "organization_id"],
+            ["vehicle_type_master.id", "vehicle_type_master.organization_id"],
+            name="fk_driver_vehicle_vtype_org",
+            ondelete="RESTRICT",
+        ),
+        Index("ix_driver_vehicle_org_driver", "organization_id", "driver_id"),
+        Index("ix_driver_vehicle_org_vtype", "organization_id", "vehicle_type_id"),
+    )
+
+    driver = db.relationship(
+        "DriverMaster",
+        back_populates="vehicles",
+        foreign_keys=[driver_id, organization_id],
+        overlaps="vehicles,vehicle_type",
+    )
+    vehicle_type = db.relationship(
+        "VehicleTypeMaster",
+        foreign_keys=[vehicle_type_id, organization_id],
+        overlaps="drivers,driver,vehicles",
+    )
+    creator = db.relationship("Employee", foreign_keys=[created_by])
+
+    def __repr__(self):
+        return f"<DriverVehicle driver={self.driver_id} type={self.vehicle_type_id} num={self.vehicle_number}>"
 
 
 class OrderDriverAssignmentHistory(db.Model):

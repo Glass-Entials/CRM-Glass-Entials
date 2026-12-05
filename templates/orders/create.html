@@ -1760,7 +1760,7 @@
                         <input type="hidden" name="driver_id" id="createSelectedDriverId" value="">
                         <div style="display:flex; gap:8px; align-items:center;">
                             <input type="text" id="createDriverSearch" class="form-control-custom" autocomplete="off"
-                                placeholder="Search by Driver Name, Phone, Vehicle Type, or Vehicle No..."
+                                placeholder="Search by Driver Name, City, Phone, Vehicle Type, or Vehicle No..."
                                 onfocus="openCreateDriverDropdown()"
                                 oninput="filterCreateDriverOptions()">
                             <button type="button" id="createDriverClearBtn"
@@ -1771,6 +1771,10 @@
                         </div>
                         <div id="createDriverDropdown"
                             style="display:none; position:absolute; left:0; right:0; top:100%; z-index:45; max-height:220px; overflow-y:auto; background:#ffffff; border:1px solid #cbd5e1; border-radius:8px; margin-top:4px; box-shadow:0 12px 28px rgba(15,23,42,0.12);">
+                        </div>
+                        <div id="createDriverVehicleWrap" style="display:none; margin-top:8px;">
+                            <label for="createDriverVehicleSelect" style="font-size:0.76rem; font-weight:600; color:#0f172a;">Select Vehicle for Driver</label>
+                            <select name="driver_vehicle_id" id="createDriverVehicleSelect" class="form-control-custom" style="margin-top:4px;" onchange="updateCreateDriverPreview()"></select>
                         </div>
                         <div id="createDriverPreview" style="display:none; margin-top:6px; padding:0.5rem 0.75rem; background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; font-size:0.79rem; color:#0f172a;"></div>
                     </div>
@@ -3650,9 +3654,16 @@
                 .catch(() => {});
         }
 
+        let CREATE_SELECTED_DRIVER = null;
+
         function filterCreateDriverOptions() {
             const hidden = document.getElementById('createSelectedDriverId');
             if (hidden) hidden.value = '';
+            CREATE_SELECTED_DRIVER = null;
+            const vWrap = document.getElementById('createDriverVehicleWrap');
+            if (vWrap) vWrap.style.display = 'none';
+            const vSel = document.getElementById('createDriverVehicleSelect');
+            if (vSel) vSel.innerHTML = '';
             const preview = document.getElementById('createDriverPreview');
             if (preview) preview.style.display = 'none';
             const dd = document.getElementById('createDriverDropdown');
@@ -3666,41 +3677,75 @@
             const q = String(qText || '').trim().toLowerCase();
             const matches = (CREATE_ACTIVE_DRIVERS || []).filter(d => {
                 if (!q) return true;
-                const hay = `${d.driver_name} ${d.phone_number} ${d.vehicle_type_name} ${d.vehicle_number || ''} ${d.driver_code}`.toLowerCase();
+                const vehHay = (d.vehicles || []).map(v => `${v.vehicle_type_name} ${v.vehicle_number || ''}`).join(' ');
+                const hay = `${d.driver_name} ${d.city || ''} ${d.phone_number} ${d.vehicle_type_name} ${d.vehicle_number || ''} ${vehHay} ${d.driver_code}`.toLowerCase();
                 return hay.includes(q);
             });
             if (!matches.length) {
                 dd.innerHTML = `<div style="padding:0.7rem 0.9rem; font-size:0.8rem; color:#64748b;">No active drivers match "${escapeHtml(qText)}".</div>`;
                 return;
             }
-            dd.innerHTML = matches.map(d => `
+            dd.innerHTML = matches.map(d => {
+                const cityTag = d.city ? ` | <span style="color:#0f766e; font-weight:600;">${escapeHtml(d.city)}</span>` : '';
+                const multiTag = (d.vehicle_count || 1) > 1 ? ` <span style="font-size:0.72rem; color:#4f46e5;">(+${(d.vehicle_count || 1) - 1} more)</span>` : '';
+                return `
                 <button type="button" onclick="selectCreateDriver(${d.id})"
                     style="width:100%; text-align:left; background:#ffffff; border:none; border-bottom:1px solid #f1f5f9; padding:0.58rem 0.85rem; cursor:pointer; font-size:0.81rem; color:#0f172a; display:flex; align-items:center; justify-content:space-between; gap:8px;"
                     onmouseover="this.style.background='#f8fafc'" onmouseout="this.style.background='#ffffff'">
-                    <span><strong>${escapeHtml(d.driver_name)}</strong> | ${escapeHtml(d.phone_number)} | <span style="color:#1d4ed8; font-weight:600;">${escapeHtml(d.vehicle_type_name)}</span>${d.vehicle_number ? ` | <span style="font-family:monospace; font-weight:700;">${escapeHtml(d.vehicle_number)}</span>` : ''}</span>
-                </button>
-            `).join('');
+                    <span><strong>${escapeHtml(d.driver_name)}</strong>${cityTag} | ${escapeHtml(d.phone_number)} | <span style="color:#1d4ed8; font-weight:600;">${escapeHtml(d.vehicle_type_name)}</span>${d.vehicle_number ? ` | <span style="font-family:monospace; font-weight:700;">${escapeHtml(d.vehicle_number)}</span>` : ''}${multiTag}</span>
+                </button>`;
+            }).join('');
+        }
+
+        function updateCreateDriverPreview() {
+            const d = CREATE_SELECTED_DRIVER;
+            const preview = document.getElementById('createDriverPreview');
+            if (!d || !preview) return;
+            const vSel = document.getElementById('createDriverVehicleSelect');
+            const chosenId = vSel && vSel.value ? Number(vSel.value) : null;
+            const veh = chosenId
+                ? (d.vehicles || []).find(v => Number(v.id) === chosenId)
+                : ((d.vehicles || []).find(v => v.is_primary) || (d.vehicles || [])[0] || { vehicle_type_name: d.vehicle_type_name, vehicle_number: d.vehicle_number });
+            const cityPart = d.city ? ` · City: <strong>${escapeHtml(d.city)}</strong>` : '';
+            preview.innerHTML = `Selected Driver: <strong>${escapeHtml(d.driver_name)}</strong> (${escapeHtml(d.phone_number)})${cityPart} · Vehicle Type: <strong>${escapeHtml(veh?.vehicle_type_name || d.vehicle_type_name)}</strong>${veh?.vehicle_number ? ` · Reg: <strong style="font-family:monospace;">${escapeHtml(veh.vehicle_number)}</strong>` : ''}`;
+            preview.style.display = 'block';
         }
 
         function selectCreateDriver(driverId) {
             const d = (CREATE_ACTIVE_DRIVERS || []).find(item => Number(item.id) === Number(driverId));
             if (!d) return;
+            CREATE_SELECTED_DRIVER = d;
             document.getElementById('createSelectedDriverId').value = String(d.id);
             document.getElementById('createDriverSearch').value = d.display_label || `${d.driver_name} | ${d.phone_number} | ${d.vehicle_type_name}`;
             const dd = document.getElementById('createDriverDropdown');
             if (dd) dd.style.display = 'none';
             const clearBtn = document.getElementById('createDriverClearBtn');
             if (clearBtn) clearBtn.style.display = 'inline-block';
-            const preview = document.getElementById('createDriverPreview');
-            if (preview) {
-                preview.innerHTML = `Selected Driver: <strong>${escapeHtml(d.driver_name)}</strong> (${escapeHtml(d.phone_number)}) · Vehicle Type: <strong>${escapeHtml(d.vehicle_type_name)}</strong>${d.vehicle_number ? ` · Reg: <strong style="font-family:monospace;">${escapeHtml(d.vehicle_number)}</strong>` : ''}`;
-                preview.style.display = 'block';
+
+            const vWrap = document.getElementById('createDriverVehicleWrap');
+            const vSel = document.getElementById('createDriverVehicleSelect');
+            const activeVehs = (d.vehicles || []).filter(v => v.status !== 'INACTIVE');
+            if (vWrap && vSel && activeVehs.length > 1) {
+                vSel.innerHTML = activeVehs.map(v => {
+                    const label = `${v.vehicle_type_name}${v.vehicle_number ? ' — ' + v.vehicle_number : ' (No Reg #)'}${v.is_primary ? ' [Primary]' : ''}`;
+                    return `<option value="${v.id || ''}" ${v.is_primary ? 'selected' : ''}>${escapeHtml(label)}</option>`;
+                }).join('');
+                vWrap.style.display = 'block';
+            } else if (vWrap && vSel) {
+                vSel.innerHTML = '';
+                vWrap.style.display = 'none';
             }
+            updateCreateDriverPreview();
         }
 
         function clearCreateDriverSelection() {
+            CREATE_SELECTED_DRIVER = null;
             document.getElementById('createSelectedDriverId').value = '';
             document.getElementById('createDriverSearch').value = '';
+            const vWrap = document.getElementById('createDriverVehicleWrap');
+            if (vWrap) vWrap.style.display = 'none';
+            const vSel = document.getElementById('createDriverVehicleSelect');
+            if (vSel) vSel.innerHTML = '';
             const preview = document.getElementById('createDriverPreview');
             if (preview) preview.style.display = 'none';
             const clearBtn = document.getElementById('createDriverClearBtn');

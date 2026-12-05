@@ -14,6 +14,7 @@ from model import (
     db,
     VehicleTypeMaster,
     DriverMaster,
+    DriverVehicle,
     DriverRecordStatus,
     OrderMaster,
     OrderConsignment,
@@ -78,14 +79,33 @@ class DriverService:
             raise OMSValidationError(f"Invalid status '{status}'. Allowed values: ACTIVE, INACTIVE.")
         return val
 
+    @classmethod
+    def clean_city(cls, value: Optional[str]) -> Optional[str]:
+        clean = cls.clean_display_text(value)
+        if not clean:
+            return None
+        if len(clean) > 100:
+            raise OMSValidationError("City name must be 100 characters or fewer.")
+        return clean
+
     # ── Serializers ───────────────────────────────────────────────────────────
 
     @staticmethod
     def serialize_vehicle_type(vt: VehicleTypeMaster, driver_count: Optional[int] = None) -> Dict[str, Any]:
         if driver_count is None:
-            driver_count = DriverMaster.query.filter_by(
-                organization_id=vt.organization_id, vehicle_type_id=vt.id
-            ).count()
+            drv_ids = {
+                r[0]
+                for r in db.session.query(DriverMaster.id)
+                .filter_by(organization_id=vt.organization_id, vehicle_type_id=vt.id)
+                .all()
+            }
+            dv_ids = {
+                r[0]
+                for r in db.session.query(DriverVehicle.driver_id)
+                .filter_by(organization_id=vt.organization_id, vehicle_type_id=vt.id)
+                .all()
+            }
+            driver_count = len(drv_ids | dv_ids)
         return {
             "id": vt.id,
             "display_name": vt.display_name,
@@ -100,20 +120,63 @@ class DriverService:
 
     @staticmethod
     def serialize_driver(drv: DriverMaster) -> Dict[str, Any]:
+        veh_rows = list(drv.vehicles or [])
+        vehicles_list: List[Dict[str, Any]] = []
+        for v in veh_rows:
+            cvt = v.vehicle_type
+            vehicles_list.append({
+                "id": v.id,
+                "vehicle_type_id": v.vehicle_type_id,
+                "vehicle_type_name": cvt.display_name if cvt else "—",
+                "vehicle_type_status": cvt.status if cvt else DriverRecordStatus.INACTIVE.value,
+                "vehicle_number": v.vehicle_number or "",
+                "is_primary": bool(v.is_primary),
+                "status": v.status,
+                "is_active": v.status == DriverRecordStatus.ACTIVE.value,
+            })
+
         vt = drv.vehicle_type
-        vtype_label = vt.display_name if vt else "—"
-        label_parts = [drv.driver_name, drv.phone_number, vtype_label]
-        if drv.vehicle_number:
-            label_parts.append(drv.vehicle_number)
+        if not vehicles_list and drv.vehicle_type_id:
+            vehicles_list.append({
+                "id": None,
+                "vehicle_type_id": drv.vehicle_type_id,
+                "vehicle_type_name": vt.display_name if vt else "—",
+                "vehicle_type_status": vt.status if vt else DriverRecordStatus.INACTIVE.value,
+                "vehicle_number": drv.vehicle_number or "",
+                "is_primary": True,
+                "status": drv.status,
+                "is_active": drv.status == DriverRecordStatus.ACTIVE.value,
+            })
+
+        primary_v = next((v for v in vehicles_list if v["is_primary"]), vehicles_list[0] if vehicles_list else None)
+        vtype_id = primary_v["vehicle_type_id"] if primary_v else drv.vehicle_type_id
+        vtype_label = primary_v["vehicle_type_name"] if primary_v else (vt.display_name if vt else "—")
+        vtype_status = primary_v["vehicle_type_status"] if primary_v else (vt.status if vt else DriverRecordStatus.INACTIVE.value)
+        vnum_val = primary_v["vehicle_number"] if primary_v else (drv.vehicle_number or "")
+
+        label_parts = [drv.driver_name]
+        if drv.city:
+            label_parts.append(drv.city)
+        label_parts.append(drv.phone_number)
+        label_parts.append(vtype_label)
+        if vnum_val:
+            label_parts.append(vnum_val)
+        if len(vehicles_list) > 1:
+            extra = len(vehicles_list) - 1
+            label_parts.append(f"+{extra} more")
+
         return {
             "id": drv.id,
             "driver_code": drv.driver_code,
             "driver_name": drv.driver_name,
             "phone_number": drv.phone_number,
-            "vehicle_type_id": drv.vehicle_type_id,
+            "city": drv.city or "",
+            "vehicle_type_id": vtype_id,
             "vehicle_type_name": vtype_label,
-            "vehicle_type_status": vt.status if vt else DriverRecordStatus.INACTIVE.value,
-            "vehicle_number": drv.vehicle_number or "",
+            "vehicle_type_status": vtype_status,
+            "vehicle_number": vnum_val,
+            "vehicles": vehicles_list,
+            "vehicle_count": len(vehicles_list),
             "status": drv.status,
             "is_active": drv.status == DriverRecordStatus.ACTIVE.value,
             "display_label": " | ".join(label_parts),
@@ -151,18 +214,22 @@ class DriverService:
         if not vtypes:
             return []
 
-        counts = {}
+        counts_map: Dict[int, set] = {}
         vt_ids = [vt.id for vt in vtypes]
-        rows = (
-            db.session.query(DriverMaster.vehicle_type_id, db.func.count(DriverMaster.id))
+        for vt_id, drv_id in (
+            db.session.query(DriverMaster.vehicle_type_id, DriverMaster.id)
             .filter(DriverMaster.organization_id == org_id, DriverMaster.vehicle_type_id.in_(vt_ids))
-            .group_by(DriverMaster.vehicle_type_id)
             .all()
-        )
-        for vt_id, cnt in rows:
-            counts[vt_id] = cnt
+        ):
+            counts_map.setdefault(vt_id, set()).add(drv_id)
+        for vt_id, drv_id in (
+            db.session.query(DriverVehicle.vehicle_type_id, DriverVehicle.driver_id)
+            .filter(DriverVehicle.organization_id == org_id, DriverVehicle.vehicle_type_id.in_(vt_ids))
+            .all()
+        ):
+            counts_map.setdefault(vt_id, set()).add(drv_id)
 
-        return [cls.serialize_vehicle_type(vt, driver_count=counts.get(vt.id, 0)) for vt in vtypes]
+        return [cls.serialize_vehicle_type(vt, driver_count=len(counts_map.get(vt.id, set()))) for vt in vtypes]
 
     @classmethod
     def create_vehicle_type(
@@ -278,8 +345,9 @@ class DriverService:
         if not vt:
             raise OMSTenantIsolationError("Vehicle type not found.")
         drv_cnt = DriverMaster.query.filter_by(organization_id=org_id, vehicle_type_id=vt.id).count()
+        dv_cnt = DriverVehicle.query.filter_by(organization_id=org_id, vehicle_type_id=vt.id).count()
         cons_cnt = OrderConsignment.query.filter_by(organization_id=org_id, vehicle_type_id=vt.id).count()
-        if drv_cnt > 0 or cons_cnt > 0:
+        if drv_cnt > 0 or dv_cnt > 0 or cons_cnt > 0:
             raise OMSInvariantError(
                 f"Cannot delete vehicle type '{vt.display_name}' because it is referenced by existing driver or logistics records. Deactivate it instead."
             )
@@ -339,12 +407,28 @@ class DriverService:
         }
 
     @classmethod
+    def list_driver_cities(cls, org_id: int) -> List[str]:
+        rows = (
+            db.session.query(DriverMaster.city)
+            .filter(
+                DriverMaster.organization_id == org_id,
+                DriverMaster.city.isnot(None),
+                DriverMaster.city != "",
+            )
+            .distinct()
+            .all()
+        )
+        cities = {cls.clean_display_text(r[0]) for r in rows if r and r[0] and cls.clean_display_text(r[0])}
+        return sorted(cities, key=lambda c: c.lower())
+
+    @classmethod
     def list_drivers(
         cls,
         org_id: int,
         q: Optional[str] = None,
         vehicle_type_id: Optional[int] = None,
         status: Optional[str] = None,
+        city: Optional[str] = None,
         active_only: bool = False,
         page: int = 1,
         per_page: int = 15,
@@ -363,8 +447,21 @@ class DriverService:
         elif status:
             query = query.filter(DriverMaster.status == cls._validate_status(status))
 
+        if city and cls.clean_display_text(city):
+            clean_c = cls.clean_display_text(city)
+            query = query.filter(db.func.lower(DriverMaster.city) == clean_c.lower())
+
         if vehicle_type_id:
-            query = query.filter(DriverMaster.vehicle_type_id == int(vehicle_type_id))
+            vt_id_int = int(vehicle_type_id)
+            query = query.filter(
+                or_(
+                    DriverMaster.vehicle_type_id == vt_id_int,
+                    DriverMaster.vehicles.any(
+                        (DriverVehicle.organization_id == org_id)
+                        & (DriverVehicle.vehicle_type_id == vt_id_int)
+                    ),
+                )
+            )
 
         if q and q.strip():
             like = f"%{q.strip()}%"
@@ -373,8 +470,16 @@ class DriverService:
                     DriverMaster.driver_name.ilike(like),
                     DriverMaster.driver_code.ilike(like),
                     DriverMaster.phone_number.ilike(like),
+                    DriverMaster.city.ilike(like),
                     DriverMaster.vehicle_number.ilike(like),
                     VehicleTypeMaster.display_name.ilike(like),
+                    DriverMaster.vehicles.any(
+                        (DriverVehicle.organization_id == org_id)
+                        & (
+                            DriverVehicle.vehicle_number.ilike(like)
+                            | DriverVehicle.vehicle_type.has(VehicleTypeMaster.display_name.ilike(like))
+                        )
+                    ),
                 )
             )
 
@@ -392,6 +497,7 @@ class DriverService:
 
         return {
             "drivers": [cls.serialize_driver(d) for d in rows],
+            "cities": cls.list_driver_cities(org_id),
             "total": total,
             "page": page,
             "per_page": per_page,
@@ -442,15 +548,138 @@ class DriverService:
         return data
 
     @classmethod
+    def _validate_and_prepare_vehicles(
+        cls,
+        org_id: int,
+        vehicles: Optional[List[Dict[str, Any]]] = None,
+        vehicle_type_id: Any = None,
+        vehicle_number: Optional[str] = None,
+        existing_driver: Optional[DriverMaster] = None,
+    ) -> List[Dict[str, Any]]:
+        allowed_inactive_vt_ids = set()
+        if existing_driver:
+            if existing_driver.vehicle_type_id:
+                allowed_inactive_vt_ids.add(int(existing_driver.vehicle_type_id))
+            for ev in (existing_driver.vehicles or []):
+                if ev.vehicle_type_id:
+                    allowed_inactive_vt_ids.add(int(ev.vehicle_type_id))
+
+        prepared: List[Dict[str, Any]] = []
+        if vehicles is not None:
+            if not isinstance(vehicles, list) or len(vehicles) == 0:
+                raise OMSValidationError("At least one vehicle is required for a driver.")
+            seen_vnums = set()
+            for idx, item in enumerate(vehicles):
+                if not isinstance(item, dict):
+                    raise OMSValidationError(f"Vehicle row #{idx + 1} is invalid.")
+                raw_vt_id = item.get("vehicle_type_id")
+                try:
+                    vt_id_int = int(raw_vt_id)
+                except (TypeError, ValueError) as exc:
+                    raise OMSValidationError(
+                        f"Valid vehicle type selection is required for vehicle #{idx + 1}."
+                    ) from exc
+
+                vt = VehicleTypeMaster.query.filter_by(id=vt_id_int, organization_id=org_id).first()
+                if not vt:
+                    raise OMSValidationError(f"Selected vehicle type on row #{idx + 1} does not exist.")
+                if vt_id_int not in allowed_inactive_vt_ids and vt.status != DriverRecordStatus.ACTIVE.value:
+                    raise OMSValidationError(
+                        f"Vehicle type '{vt.display_name}' is inactive and cannot be newly selected."
+                    )
+
+                norm_vnum = cls.validate_and_normalize_vehicle_number(item.get("vehicle_number"))
+                if norm_vnum:
+                    if norm_vnum in seen_vnums:
+                        raise OMSValidationError(
+                            f"Duplicate vehicle number '{norm_vnum}' on the same driver."
+                        )
+                    seen_vnums.add(norm_vnum)
+
+                v_status = cls._validate_status(item.get("status"), default=DriverRecordStatus.ACTIVE.value)
+                prepared.append({
+                    "vehicle_type": vt,
+                    "vehicle_type_id": vt.id,
+                    "vehicle_number": norm_vnum,
+                    "is_primary": bool(item.get("is_primary")),
+                    "status": v_status,
+                })
+
+            # Ensure primary vehicle is active if possible, and strictly 1 primary
+            active_idxs = [i for i, v in enumerate(prepared) if v["status"] == DriverRecordStatus.ACTIVE.value]
+            if not active_idxs:
+                raise OMSValidationError("Driver must have at least one active vehicle.")
+            primary_idx = next(
+                (i for i, v in enumerate(prepared) if v["is_primary"] and v["status"] == DriverRecordStatus.ACTIVE.value),
+                None,
+            )
+            if primary_idx is None:
+                primary_idx = active_idxs[0]
+            for i, v in enumerate(prepared):
+                v["is_primary"] = (i == primary_idx)
+            return prepared
+
+        # Single-vehicle fallback payload (backwards compatibility)
+        try:
+            vt_id_int = int(vehicle_type_id)
+        except (TypeError, ValueError) as exc:
+            raise OMSValidationError("Valid vehicle type selection is required.") from exc
+        vt = VehicleTypeMaster.query.filter_by(id=vt_id_int, organization_id=org_id).first()
+        if not vt:
+            raise OMSValidationError("Selected vehicle type does not exist.")
+        if vt_id_int not in allowed_inactive_vt_ids and vt.status != DriverRecordStatus.ACTIVE.value:
+            raise OMSValidationError(
+                f"Vehicle type '{vt.display_name}' is inactive and cannot be selected."
+            )
+        norm_vnum = cls.validate_and_normalize_vehicle_number(vehicle_number)
+        return [{
+            "vehicle_type": vt,
+            "vehicle_type_id": vt.id,
+            "vehicle_number": norm_vnum,
+            "is_primary": True,
+            "status": DriverRecordStatus.ACTIVE.value,
+        }]
+
+    @classmethod
+    def _sync_driver_vehicles(
+        cls,
+        org_id: int,
+        drv: DriverMaster,
+        prepared_vehicles: List[Dict[str, Any]],
+        actor_id: Optional[int] = None,
+    ) -> None:
+        primary = next((v for v in prepared_vehicles if v["is_primary"]), prepared_vehicles[0])
+        drv.vehicle_type_id = primary["vehicle_type_id"]
+        drv.vehicle_number = primary["vehicle_number"]
+
+        drv.vehicles.clear()
+        db.session.flush()
+        for v in prepared_vehicles:
+            drv.vehicles.append(
+                DriverVehicle(
+                    organization_id=org_id,
+                    driver_id=drv.id,
+                    vehicle_type_id=v["vehicle_type_id"],
+                    vehicle_number=v["vehicle_number"],
+                    is_primary=bool(v["is_primary"]),
+                    status=v["status"],
+                    created_by=actor_id,
+                )
+            )
+        db.session.flush()
+
+    @classmethod
     def create_driver(
         cls,
         org_id: int,
         driver_name: Optional[str],
         phone_number: Optional[str],
-        vehicle_type_id: Any,
+        vehicle_type_id: Any = None,
         vehicle_number: Optional[str] = None,
         status: Optional[str] = DriverRecordStatus.ACTIVE.value,
         actor_id: Optional[int] = None,
+        city: Optional[str] = None,
+        vehicles: Optional[List[Dict[str, Any]]] = None,
     ) -> DriverMaster:
         clean_name = cls.clean_display_text(driver_name)
         if not clean_name:
@@ -459,19 +688,15 @@ class DriverService:
             raise OMSValidationError("Driver name must be 120 characters or fewer.")
 
         display_phone, canonical_phone = cls.validate_and_normalize_phone(phone_number)
-        norm_vehicle_no = cls.validate_and_normalize_vehicle_number(vehicle_number)
+        clean_city_val = cls.clean_city(city)
         st = cls._validate_status(status)
-
-        try:
-            vt_id_int = int(vehicle_type_id)
-        except (TypeError, ValueError) as exc:
-            raise OMSValidationError("Valid vehicle type selection is required.") from exc
-
-        vt = VehicleTypeMaster.query.filter_by(id=vt_id_int, organization_id=org_id).first()
-        if not vt:
-            raise OMSValidationError("Selected vehicle type does not exist.")
-        if vt.status != DriverRecordStatus.ACTIVE.value:
-            raise OMSValidationError(f"Vehicle type '{vt.display_name}' is inactive and cannot be assigned to new drivers.")
+        prepared_vehicles = cls._validate_and_prepare_vehicles(
+            org_id=org_id,
+            vehicles=vehicles,
+            vehicle_type_id=vehicle_type_id,
+            vehicle_number=vehicle_number,
+        )
+        primary = next((v for v in prepared_vehicles if v["is_primary"]), prepared_vehicles[0])
 
         if st == DriverRecordStatus.ACTIVE.value:
             cls._ensure_no_active_phone_duplicate(org_id, canonical_phone)
@@ -482,14 +707,16 @@ class DriverService:
             driver_name=clean_name,
             phone_number=display_phone,
             normalized_phone=canonical_phone,
-            vehicle_type_id=vt.id,
-            vehicle_number=norm_vehicle_no,
+            city=clean_city_val,
+            vehicle_type_id=primary["vehicle_type_id"],
+            vehicle_number=primary["vehicle_number"],
             status=st,
             created_by=actor_id,
             updated_by=actor_id,
         )
         db.session.add(drv)
         db.session.flush()
+        cls._sync_driver_vehicles(org_id, drv, prepared_vehicles, actor_id=actor_id)
         return drv
 
     @classmethod
@@ -503,6 +730,8 @@ class DriverService:
         vehicle_number: Optional[str] = None,
         status: Optional[str] = None,
         actor_id: Optional[int] = None,
+        city: Optional[str] = None,
+        vehicles: Optional[List[Dict[str, Any]]] = None,
     ) -> DriverMaster:
         drv = DriverMaster.query.filter_by(id=driver_id, organization_id=org_id).first()
         if not drv:
@@ -521,22 +750,54 @@ class DriverService:
             drv.phone_number = display_phone
             drv.normalized_phone = canonical_phone
 
-        if vehicle_type_id is not None and str(vehicle_type_id).strip() != "":
-            try:
-                vt_id_int = int(vehicle_type_id)
-            except (TypeError, ValueError) as exc:
-                raise OMSValidationError("Valid vehicle type selection is required.") from exc
-            vt = VehicleTypeMaster.query.filter_by(id=vt_id_int, organization_id=org_id).first()
-            if not vt:
-                raise OMSValidationError("Selected vehicle type does not exist.")
-            if vt_id_int != drv.vehicle_type_id and vt.status != DriverRecordStatus.ACTIVE.value:
-                raise OMSValidationError(
-                    f"Vehicle type '{vt.display_name}' is inactive and cannot be selected."
-                )
-            drv.vehicle_type_id = vt.id
+        if city is not None:
+            drv.city = cls.clean_city(city)
 
-        if vehicle_number is not None:
-            drv.vehicle_number = cls.validate_and_normalize_vehicle_number(vehicle_number)
+        if vehicles is not None:
+            prepared_vehicles = cls._validate_and_prepare_vehicles(
+                org_id=org_id,
+                vehicles=vehicles,
+                existing_driver=drv,
+            )
+            cls._sync_driver_vehicles(org_id, drv, prepared_vehicles, actor_id=actor_id)
+        else:
+            changed_legacy_vehicle = False
+            if vehicle_type_id is not None and str(vehicle_type_id).strip() != "":
+                try:
+                    vt_id_int = int(vehicle_type_id)
+                except (TypeError, ValueError) as exc:
+                    raise OMSValidationError("Valid vehicle type selection is required.") from exc
+                vt = VehicleTypeMaster.query.filter_by(id=vt_id_int, organization_id=org_id).first()
+                if not vt:
+                    raise OMSValidationError("Selected vehicle type does not exist.")
+                if vt_id_int != drv.vehicle_type_id and vt.status != DriverRecordStatus.ACTIVE.value:
+                    raise OMSValidationError(
+                        f"Vehicle type '{vt.display_name}' is inactive and cannot be selected."
+                    )
+                drv.vehicle_type_id = vt.id
+                changed_legacy_vehicle = True
+
+            if vehicle_number is not None:
+                drv.vehicle_number = cls.validate_and_normalize_vehicle_number(vehicle_number)
+                changed_legacy_vehicle = True
+
+            if changed_legacy_vehicle or not drv.vehicles:
+                primary_row = next((v for v in (drv.vehicles or []) if v.is_primary), None)
+                if primary_row:
+                    primary_row.vehicle_type_id = drv.vehicle_type_id
+                    primary_row.vehicle_number = drv.vehicle_number
+                elif drv.vehicle_type_id:
+                    drv.vehicles.append(
+                        DriverVehicle(
+                            organization_id=org_id,
+                            driver_id=drv.id,
+                            vehicle_type_id=drv.vehicle_type_id,
+                            vehicle_number=drv.vehicle_number,
+                            is_primary=True,
+                            status=DriverRecordStatus.ACTIVE.value,
+                            created_by=actor_id,
+                        )
+                    )
 
         if status is not None:
             drv.status = cls._validate_status(status)
@@ -582,6 +843,7 @@ class DriverService:
         transporter_name: Optional[str] = None,
         pickup_location: Optional[str] = None,
         actor_id: Optional[int] = None,
+        driver_vehicle_id: Optional[Any] = None,
     ) -> Dict[str, Any]:
         """
         Assign or reassign a registered active driver to an OMS Order's transport/consignment
@@ -603,7 +865,24 @@ class DriverService:
             raise OMSValidationError(
                 f"Driver '{driver.driver_name}' is inactive and cannot be newly assigned."
             )
+
+        selected_vnum = driver.vehicle_number or None
         vt = driver.vehicle_type
+        if driver_vehicle_id is not None and str(driver_vehicle_id).strip() != "":
+            try:
+                dv_id_int = int(driver_vehicle_id)
+            except (TypeError, ValueError) as exc:
+                raise OMSValidationError("Invalid driver vehicle selection.") from exc
+            dv = DriverVehicle.query.filter_by(
+                id=dv_id_int, driver_id=driver.id, organization_id=org_id
+            ).first()
+            if not dv:
+                raise OMSValidationError("Selected vehicle does not belong to this driver.")
+            if dv.status != DriverRecordStatus.ACTIVE.value:
+                raise OMSValidationError("Selected vehicle is inactive and cannot be assigned.")
+            vt = dv.vehicle_type
+            selected_vnum = dv.vehicle_number or None
+
         if not vt or vt.status != DriverRecordStatus.ACTIVE.value:
             raise OMSValidationError(
                 f"Driver '{driver.driver_name}' has an inactive vehicle type and cannot be newly assigned."
@@ -648,7 +927,7 @@ class DriverService:
         cons.vehicle_type_name = vt.display_name
         cons.driver_name = driver.driver_name
         cons.driver_contact = driver.phone_number
-        cons.vehicle_number = driver.vehicle_number or None
+        cons.vehicle_number = selected_vnum
 
         clean_remarks = cls.clean_display_text(remarks) or None
         hist = OrderDriverAssignmentHistory(
@@ -661,7 +940,7 @@ class DriverService:
             driver_name=driver.driver_name,
             driver_phone=driver.phone_number,
             vehicle_type_name=vt.display_name,
-            vehicle_number=driver.vehicle_number or None,
+            vehicle_number=selected_vnum,
             assignment_action=action,
             remarks=clean_remarks,
             assigned_by_id=actor_id,
@@ -669,7 +948,7 @@ class DriverService:
         )
         db.session.add(hist)
 
-        veh_suffix = f" · {driver.vehicle_number}" if driver.vehicle_number else ""
+        veh_suffix = f" · {selected_vnum}" if selected_vnum else ""
         timeline_msg = (
             f"Driver {action.lower()}: {driver.driver_name} ({driver.phone_number}) · "
             f"{vt.display_name}{veh_suffix}"

@@ -545,6 +545,115 @@ class DriverVehicleManagementTestCase(unittest.TestCase):
             404,
         )
 
+    def test_08_driver_city_filter_and_multiple_vehicles(self):
+        admin_client = self._login(self.admin1_id)
+
+        # Ensure dashboard renders City filter & multi-vehicle builder markers
+        dash_html = admin_client.get("/drivers").get_data(as_text=True)
+        for marker in ('id="drvCityFilter"', 'id="df_city"', 'id="df_vehicles_list"', '+ Add Vehicle'):
+            self.assertIn(marker, dash_html)
+
+        # Fetch active vehicle types (Pickup and Tempo should exist from earlier tests)
+        vts = admin_client.get("/api/vehicle-types?active_only=1").get_json()["vehicle_types"]
+        pickup = next(v for v in vts if v["display_name"] == "Pickup")
+        tempo = next((v for v in vts if v["display_name"] == "Tempo"), pickup)
+
+        # Duplicate vehicle number in the same driver should be rejected
+        dup_resp = admin_client.post(
+            "/api/drivers",
+            json={
+                "driver_name": "Kiran Patel",
+                "phone_number": "9811122233",
+                "city": "Surat",
+                "vehicles": [
+                    {"vehicle_type_id": pickup["id"], "vehicle_number": "GJ05AB1111", "is_primary": True},
+                    {"vehicle_type_id": tempo["id"], "vehicle_number": "gj 05 ab 1111", "is_primary": False},
+                ],
+            },
+        )
+        self.assertEqual(dup_resp.status_code, 400)
+        self.assertIn("Duplicate vehicle number", dup_resp.get_json()["error"])
+
+        # Create multi-vehicle driver with City and mixed optional/numbered vehicles
+        create_resp = admin_client.post(
+            "/api/drivers",
+            json={
+                "driver_name": "Kiran Patel",
+                "phone_number": "9811122233",
+                "city": "  ahmedabad  ",
+                "vehicles": [
+                    {"vehicle_type_id": pickup["id"], "vehicle_number": "GJ01KP4455", "is_primary": False},
+                    {"vehicle_type_id": tempo["id"], "vehicle_number": "GJ01KP9988", "is_primary": True},
+                    {"vehicle_type_id": pickup["id"], "vehicle_number": "", "is_primary": False},
+                ],
+            },
+        )
+        self.assertEqual(create_resp.status_code, 201)
+        cdata = create_resp.get_json()
+        drv = cdata["driver"]
+        self.assertEqual(drv["city"], "ahmedabad")
+        self.assertEqual(drv["vehicle_count"], 3)
+        self.assertEqual(len(drv["vehicles"]), 3)
+        # Primary vehicle synced onto DriverMaster
+        self.assertEqual(drv["vehicle_type_id"], tempo["id"])
+        self.assertEqual(drv["vehicle_number"], "GJ01KP9988")
+        self.assertIn("ahmedabad", [c.lower() for c in cdata["cities"]])
+
+        # Filter by City (case-insensitive) & secondary vehicle number search & secondary vehicle type filter
+        by_city = admin_client.get("/api/drivers?city=Ahmedabad").get_json()
+        self.assertEqual([d["driver_name"] for d in by_city["drivers"]], ["Kiran Patel"])
+        self.assertIn("ahmedabad", by_city["cities"])
+
+        by_sec_vnum = admin_client.get("/api/drivers?q=GJ01KP4455").get_json()
+        self.assertEqual([d["driver_name"] for d in by_sec_vnum["drivers"]], ["Kiran Patel"])
+
+        by_sec_vtype = admin_client.get(f"/api/drivers?vehicle_type_id={pickup['id']}&city=ahmedabad").get_json()
+        self.assertEqual([d["driver_name"] for d in by_sec_vtype["drivers"]], ["Kiran Patel"])
+
+        # Update city & switch primary vehicle + edit vehicles list
+        upd_resp = admin_client.put(
+            f"/api/drivers/{drv['id']}",
+            json={
+                "city": "Vadodara",
+                "vehicles": [
+                    {"vehicle_type_id": pickup["id"], "vehicle_number": "GJ06VP2233", "is_primary": True},
+                    {"vehicle_type_id": tempo["id"], "vehicle_number": "GJ01KP9988", "is_primary": False},
+                ],
+            },
+        )
+        self.assertEqual(upd_resp.status_code, 200)
+        u_drv = upd_resp.get_json()["driver"]
+        self.assertEqual(u_drv["city"], "Vadodara")
+        self.assertEqual(u_drv["vehicle_count"], 2)
+        self.assertEqual(u_drv["vehicle_type_id"], pickup["id"])
+        self.assertEqual(u_drv["vehicle_number"], "GJ06VP2233")
+
+        # Old city without other drivers disappears from cities list, new city present
+        vad_list = admin_client.get("/api/drivers?city=Vadodara").get_json()
+        self.assertEqual(len(vad_list["drivers"]), 1)
+        self.assertIn("Vadodara", vad_list["cities"])
+        self.assertNotIn("ahmedabad", [c.lower() for c in vad_list["cities"]])
+
+        # Assign the secondary vehicle (GJ01KP9988 / Tempo) specifically to an OMS order
+        secondary_veh = next(v for v in u_drv["vehicles"] if not v["is_primary"])
+        assign_resp = admin_client.post(
+            f"/orders/{self.ord1_id}/assign-driver",
+            json={
+                "driver_id": u_drv["id"],
+                "driver_vehicle_id": secondary_veh["id"],
+                "remarks": "Dispatched using secondary Tempo vehicle",
+            },
+            headers={"Accept": "application/json"},
+        )
+        self.assertEqual(assign_resp.status_code, 200)
+        a_data = assign_resp.get_json()
+        self.assertTrue(a_data["success"])
+        cons = a_data["payload"]["consignments"][0]
+        self.assertEqual(cons["driver_id"], u_drv["id"])
+        self.assertEqual(cons["vehicle_type_id"], tempo["id"])
+        self.assertEqual(cons["vehicle_type_name"], tempo["display_name"])
+        self.assertEqual(cons["vehicle_number"], "GJ01KP9988")
+
 
 if __name__ == "__main__":
     unittest.main()

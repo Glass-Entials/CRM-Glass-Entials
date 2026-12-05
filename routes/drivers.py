@@ -58,6 +58,7 @@ def drivers_dashboard():
     q = (request.args.get("q") or "").strip()
     vehicle_type_id = request.args.get("vehicle_type_id", type=int)
     status_filter = (request.args.get("status") or "").strip().upper() or None
+    city_filter = (request.args.get("city") or "").strip() or None
     page = request.args.get("page", 1, type=int)
 
     initial_data = DriverService.list_drivers(
@@ -65,6 +66,7 @@ def drivers_dashboard():
         q=q or None,
         vehicle_type_id=vehicle_type_id,
         status=status_filter,
+        city=city_filter,
         page=page,
         per_page=15,
     )
@@ -79,10 +81,12 @@ def drivers_dashboard():
         initial_data=initial_data,
         vehicle_types=vehicle_types,
         active_vehicle_types=active_vehicle_types,
+        cities=initial_data.get("cities", []),
         can_manage=can_manage,
         search_query=q,
         vehicle_type_filter=vehicle_type_id or "",
         status_filter=status_filter or "",
+        city_filter=city_filter or "",
     )
 
 
@@ -97,6 +101,7 @@ def api_list_drivers():
     q = (request.args.get("q") or "").strip() or None
     vehicle_type_id = request.args.get("vehicle_type_id", type=int)
     status_filter = (request.args.get("status") or "").strip().upper() or None
+    city_filter = (request.args.get("city") or "").strip() or None
     active_only = (request.args.get("active_only") or "").strip().lower() in ("1", "true", "yes")
     page = request.args.get("page", 1, type=int)
     per_page = request.args.get("per_page", 100 if active_only else 15, type=int)
@@ -107,6 +112,7 @@ def api_list_drivers():
             q=q,
             vehicle_type_id=vehicle_type_id,
             status=status_filter,
+            city=city_filter,
             active_only=active_only,
             page=page,
             per_page=per_page,
@@ -130,8 +136,10 @@ def api_create_driver():
             org_id=org_id,
             driver_name=data.get("driver_name"),
             phone_number=data.get("phone_number"),
+            city=data.get("city"),
             vehicle_type_id=data.get("vehicle_type_id"),
             vehicle_number=data.get("vehicle_number"),
+            vehicles=data.get("vehicles") if request.is_json else None,
             status=data.get("status") or "ACTIVE",
             actor_id=actor_id,
         )
@@ -140,6 +148,7 @@ def api_create_driver():
             "success": True,
             "message": f"Driver '{drv.driver_name}' ({drv.driver_code}) registered successfully.",
             "driver": DriverService.serialize_driver(drv),
+            "cities": DriverService.list_driver_cities(org_id),
             "summary": DriverService.get_summary_counts(org_id),
         }), 201
     except OMSValidationError as e:
@@ -182,8 +191,10 @@ def api_update_driver(driver_id: int):
             driver_id=driver_id,
             driver_name=data.get("driver_name"),
             phone_number=data.get("phone_number"),
+            city=data.get("city"),
             vehicle_type_id=data.get("vehicle_type_id"),
             vehicle_number=data.get("vehicle_number"),
+            vehicles=data.get("vehicles"),
             status=data.get("status"),
             actor_id=actor_id,
         )
@@ -192,6 +203,7 @@ def api_update_driver(driver_id: int):
             "success": True,
             "message": f"Driver '{drv.driver_name}' updated successfully.",
             "driver": DriverService.serialize_driver(drv),
+            "cities": DriverService.list_driver_cities(org_id),
             "summary": DriverService.get_summary_counts(org_id),
         })
     except OMSTenantIsolationError as e:

@@ -587,6 +587,10 @@ def _build_workplace_order_payload(org_id: int, order_id: int) -> dict:
         FeedbackComplianceService.compute_order_compliance(order_obj, feedback_entries)
         if order_obj else {}
     )
+    timeline_events, timeline_summary = (
+        _build_order_timeline_events(order_obj, feedback_entries)
+        if order_obj else ([], {})
+    )
 
     cockpit["card"] = card
     cockpit["city"] = city
@@ -599,6 +603,8 @@ def _build_workplace_order_payload(org_id: int, order_id: int) -> dict:
     cockpit["unbilled_pos"] = unbilled_pos
     cockpit["feedback_entries"] = feedback_entries
     cockpit["compliance_summary"] = compliance_summary
+    cockpit["timeline_events"] = timeline_events
+    cockpit["timeline_summary"] = timeline_summary
     cockpit["detail_url"] = url_for("orders.detail_order", order_id=order_id)
     cockpit["pdf_url"] = url_for("orders.export_order_pdf", order_id=order_id)
     cockpit["update_box_url"] = url_for("orders.update_order_box", order_id=order_id)
@@ -1387,9 +1393,11 @@ def _build_driver_transport_rows(org_id: int):
             "driver_code": d.driver_code,
             "driver_name": d.driver_name,
             "phone_number": d.phone_number,
+            "city": d.city or "",
             "vehicle_type_name": vt.display_name if vt else "—",
             "vehicle_type_status": vt.status if vt else "INACTIVE",
             "vehicle_number": d.vehicle_number or "",
+            "vehicle_count": len(d.vehicles) if getattr(d, "vehicles", None) else (1 if d.vehicle_type_id else 0),
             "status": d.status,
             "orders_count": len(ord_sets[d.id]),
             "consignments_count": cons_counts[d.id],
@@ -2268,6 +2276,383 @@ def _build_order_compliance_breakdown(org_id: int, order_id: int):
     }
 
 
+def _tl_stream_for_status_type(status_type: str) -> str:
+    st = (status_type or "MASTER").upper()
+    if st in ("PROCUREMENT", "VENDOR"):
+        return "PROCUREMENT"
+    if st in ("DELIVERY", "DISPATCH", "LOGISTICS", "DRIVER"):
+        return "LOGISTICS"
+    if st in ("FITTING", "INSTALLATION"):
+        return "FITTING"
+    if "PAYMENT" in st or "BILL" in st:
+        return "FINANCE"
+    if st in ("FEEDBACK_COMPLIANCE", "COMPLIANCE", "CLOSURE"):
+        return "COMPLIANCE"
+    return "LIFECYCLE"
+
+
+def _make_tl_event(
+    event_id: str,
+    order_obj: OrderMaster,
+    stream: str,
+    event_type: str,
+    title: str,
+    detail: str,
+    actor: str,
+    dt_val: Optional[datetime],
+    tone: str = "info",
+    from_badge: Optional[str] = None,
+    to_badge: Optional[str] = None,
+    seq_tie: int = 0,
+):
+    sort_dt = dt_val or order_obj.created_at or datetime.min
+    return {
+        "event_id": event_id,
+        "order_id": order_obj.id,
+        "order_num": order_obj.master_order_number,
+        "client": order_obj.client_name,
+        "order_title": order_obj.order_title,
+        "stream": stream,
+        "event_type": event_type,
+        "title": title,
+        "from_badge": from_badge or "",
+        "to_badge": to_badge or "",
+        "detail": detail or "—",
+        "actor": actor or "System",
+        "date_group": sort_dt.strftime("%d %b %Y") if dt_val else (order_obj.order_date.strftime("%d %b %Y") if order_obj.order_date else "—"),
+        "created_at": sort_dt.strftime("%d %b %Y, %I:%M %p") if dt_val else "—",
+        "time_only": sort_dt.strftime("%I:%M %p") if dt_val else "—",
+        "iso_ts": sort_dt.isoformat() if dt_val else "",
+        "tone": tone,
+        "_sort_key": (sort_dt, seq_tie),
+    }
+
+
+def _build_order_timeline_events(order: OrderMaster, feedback_entries: Optional[list] = None):
+    """Aggregate chronological multi-stream events for a single Master Order."""
+    events = []
+    created_dt = order.created_at or order.order_date
+    events.append(_make_tl_event(
+        event_id=f"init-{order.id}",
+        order_obj=order,
+        stream="LIFECYCLE",
+        event_type="Order Created",
+        title=f"Master Order {order.master_order_number} Initialized",
+        detail=f"{order.order_title} · Net Value ₹{float(order.net_order_amount or 0):,.0f}",
+        actor=order.created_by.name if order.created_by else "System",
+        dt_val=created_dt,
+        tone="info",
+        to_badge=order.status if not order.status_history else None,
+        seq_tie=1,
+    ))
+
+    status_changes_cnt = 0
+    for h in (order.status_history or []):
+        status_changes_cnt += 1
+        st_stream = _tl_stream_for_status_type(h.status_type)
+        to_u = (h.to_status or "").upper()
+        tone = "ok" if to_u in ("COMPLETED", "CLOSED", "DELIVERED", "PAID", "RESOLVED", "VERIFIED") else (
+            "err" if to_u in ("CANCELLED", "ON_HOLD", "DAMAGED", "FAILED") else "info"
+        )
+        events.append(_make_tl_event(
+            event_id=f"hist-{h.id}",
+            order_obj=order,
+            stream=st_stream,
+            event_type=f"{h.status_type.replace('_', ' ').title()}",
+            title=f"{(h.from_status or 'INIT').replace('_', ' ')} → {h.to_status.replace('_', ' ')}",
+            from_badge=h.from_status or "INIT",
+            to_badge=h.to_status,
+            detail=h.remarks or "State transition recorded",
+            actor=h.changed_by.name if h.changed_by else "System",
+            dt_val=h.created_at,
+            tone=tone,
+            seq_tie=100 + h.id,
+        ))
+
+    for po in (order.procurements or []):
+        if getattr(po, "is_deleted", False):
+            continue
+        v_name = po.vendor.company_name if po.vendor else "Vendor"
+        events.append(_make_tl_event(
+            event_id=f"po-{po.id}",
+            order_obj=order,
+            stream="PROCUREMENT",
+            event_type="Purchase Order",
+            title=f"PO {po.po_number} — {v_name}",
+            to_badge=po.status,
+            detail=f"Net PO Value ₹{float(po.net_procurement_amount or 0):,.0f}",
+            actor=po.created_by.name if po.created_by else "System",
+            dt_val=po.po_date or po.created_at,
+            tone="info",
+            seq_tie=200 + po.id,
+        ))
+
+    for da in (order.driver_assignments or []):
+        veh = f"{da.vehicle_type_name}" + (f" ({da.vehicle_number})" if da.vehicle_number else "")
+        events.append(_make_tl_event(
+            event_id=f"drv-{da.id}",
+            order_obj=order,
+            stream="LOGISTICS",
+            event_type=f"Driver {da.assignment_action.title()}",
+            title=f"{da.driver_name} — {veh}",
+            to_badge=da.assignment_action,
+            detail=da.remarks or f"Contact: {da.driver_phone}",
+            actor=da.assigned_by.name if da.assigned_by else "System",
+            dt_val=da.assigned_at,
+            tone="info",
+            seq_tie=300 + da.id,
+        ))
+
+    for c in (order.consignments or []):
+        if getattr(c, "is_deleted", False):
+            continue
+        events.append(_make_tl_event(
+            event_id=f"cons-{c.id}",
+            order_obj=order,
+            stream="LOGISTICS",
+            event_type="Consignment",
+            title=f"Consignment {c.consignment_number} ({c.transporter_name or 'Transit'})",
+            to_badge=c.status,
+            detail=f"POD: {'Signed' if c.pod_signed else 'Pending'}" + (f" · LR: {c.lr_number}" if c.lr_number else ""),
+            actor=c.driver_name or "Logistics",
+            dt_val=c.dispatch_date or c.created_at,
+            tone="ok" if c.pod_signed or c.status == "DELIVERED" else ("err" if c.failure_reason else "info"),
+            seq_tie=350 + c.id,
+        ))
+
+    for d in (order.deliveries or []):
+        if getattr(d, "is_deleted", False):
+            continue
+        events.append(_make_tl_event(
+            event_id=f"delv-{d.id}",
+            order_obj=order,
+            stream="LOGISTICS",
+            event_type="Delivery Challan",
+            title=f"Delivery {d.delivery_number}" + (f" · Challan {d.challan_number}" if d.challan_number else ""),
+            to_badge=d.status,
+            detail=f"Recipient: {d.recipient_name or order.client_name}",
+            actor=d.delivered_by.name if getattr(d, "delivered_by", None) else "Dispatch",
+            dt_val=d.delivery_date or d.created_at,
+            tone="ok" if d.status == "DELIVERED" else "info",
+            seq_tie=380 + d.id,
+        ))
+
+    for fv in (order.fitting_visits or []):
+        if getattr(fv, "is_deleted", False):
+            continue
+        events.append(_make_tl_event(
+            event_id=f"fit-{fv.id}",
+            order_obj=order,
+            stream="FITTING",
+            event_type="Site Fitting Visit",
+            title=f"Visit {fv.visit_number} — {fv.technician.name if fv.technician else 'Unassigned'}",
+            to_badge=fv.status,
+            detail=f"Client Sign-off: {'Signed Off' if fv.client_signoff else 'Pending'}",
+            actor=fv.technician.name if fv.technician else "Site Team",
+            dt_val=fv.completed_at or fv.scheduled_date or fv.created_at,
+            tone="ok" if fv.client_signoff or fv.status == "COMPLETED" else "warn",
+            seq_tie=400 + fv.id,
+        ))
+
+    for pa in (order.payment_allocations or []):
+        pnum = pa.payment.payment_number if pa.payment else f"PAY-{pa.payment_id}"
+        events.append(_make_tl_event(
+            event_id=f"pay-{pa.id}",
+            order_obj=order,
+            stream="FINANCE",
+            event_type="Customer Receipt",
+            title=f"Allocated {pnum} · ₹{float(pa.allocated_amount or 0):,.0f}",
+            to_badge=pa.allocation_type,
+            detail=pa.notes or "Customer payment allocation",
+            actor=pa.allocated_by.name if pa.allocated_by else "Accounts",
+            dt_val=pa.allocation_date or pa.created_at,
+            tone="ok" if float(pa.allocated_amount or 0) > 0 else "warn",
+            seq_tie=500 + pa.id,
+        ))
+
+    for vb in (order.vendor_bills or []):
+        if getattr(vb, "is_deleted", False):
+            continue
+        events.append(_make_tl_event(
+            event_id=f"vbill-{vb.id}",
+            order_obj=order,
+            stream="FINANCE",
+            event_type="Vendor Bill",
+            title=f"Bill {vb.bill_number} — {vb.vendor.company_name if vb.vendor else 'Vendor'}",
+            to_badge=vb.status,
+            detail=f"Total ₹{float(vb.total_amount or 0):,.0f} · Paid ₹{float(vb.paid_amount or 0):,.0f}",
+            actor=vb.approved_by.name if vb.approved_by else "Accounts",
+            dt_val=vb.bill_date or vb.created_at,
+            tone="ok" if vb.status == "PAID" else "warn",
+            seq_tie=550 + vb.id,
+        ))
+
+    for vp in (order.vendor_payments or []):
+        if getattr(vp, "is_deleted", False):
+            continue
+        events.append(_make_tl_event(
+            event_id=f"vpay-{vp.id}",
+            order_obj=order,
+            stream="FINANCE",
+            event_type="Vendor Payout",
+            title=f"Disbursed {vp.payment_reference} · ₹{float(vp.amount or 0):,.0f}",
+            to_badge=vp.payment_mode,
+            detail=f"Vendor: {vp.vendor.company_name if vp.vendor else 'Vendor'}" + (f" · Ref: {vp.transaction_reference}" if vp.transaction_reference else ""),
+            actor=vp.created_by.name if vp.created_by else "Accounts",
+            dt_val=vp.payment_date or vp.created_at,
+            tone="ok",
+            seq_tie=580 + vp.id,
+        ))
+
+    for rev in (order.revisions or []):
+        events.append(_make_tl_event(
+            event_id=f"rev-{rev.id}",
+            order_obj=order,
+            stream="COMPLIANCE",
+            event_type=f"Revision #{rev.revision_number}",
+            title=f"Order Snapshot Revision #{rev.revision_number}",
+            detail=rev.change_reason or "Snapshot captured",
+            actor=rev.created_by.name if rev.created_by else "System",
+            dt_val=rev.created_at,
+            tone="neutral",
+            seq_tie=600 + rev.id,
+        ))
+
+    for doc in (order.documents or []):
+        if getattr(doc, "is_deleted", False):
+            continue
+        events.append(_make_tl_event(
+            event_id=f"doc-{doc.id}",
+            order_obj=order,
+            stream="COMPLIANCE",
+            event_type="Document Upload",
+            title=doc.title,
+            to_badge=doc.document_type,
+            detail=f"Compliance artifact ({doc.document_type.replace('_', ' ').title()})",
+            actor=doc.uploaded_by.name if doc.uploaded_by else "System",
+            dt_val=doc.created_at,
+            tone="neutral",
+            seq_tie=640 + doc.id,
+        ))
+
+    if order.exceptional_closure:
+        ec = order.exceptional_closure
+        events.append(_make_tl_event(
+            event_id=f"exc-{ec.id}",
+            order_obj=order,
+            stream="COMPLIANCE",
+            event_type="Exceptional Closure",
+            title=f"{ec.closure_type.replace('_', ' ').title()}",
+            to_badge=ec.closure_type,
+            detail=ec.closure_reason,
+            actor=ec.approved_by.name if ec.approved_by else "Admin",
+            dt_val=ec.created_at,
+            tone="err",
+            seq_tie=700 + ec.id,
+        ))
+
+    events.sort(key=lambda e: e["_sort_key"], reverse=True)
+    for e in events:
+        e.pop("_sort_key", None)
+
+    now_dt = datetime.utcnow()
+    ref_start = order.created_at or order.order_date or now_dt
+    age_days = max(0, (now_dt - ref_start).days)
+    is_overdue = bool(
+        order.expected_delivery_date
+        and order.expected_delivery_date < now_dt
+        and order.status not in (MasterOrderStatus.COMPLETED.value, MasterOrderStatus.CLOSED.value, MasterOrderStatus.CANCELLED.value)
+    )
+    summary = {
+        "total_events": len(events),
+        "status_changes": status_changes_cnt,
+        "logistics_events": sum(1 for e in events if e["stream"] in ("LOGISTICS", "PROCUREMENT", "FITTING")),
+        "finance_events": sum(1 for e in events if e["stream"] == "FINANCE"),
+        "compliance_events": sum(1 for e in events if e["stream"] == "COMPLIANCE"),
+        "age_days": age_days,
+        "is_overdue": is_overdue,
+        "last_event_title": events[0]["title"] if events else "No activity",
+        "last_event_stream": events[0]["stream"] if events else "LIFECYCLE",
+        "last_event_actor": events[0]["actor"] if events else "System",
+        "last_event_at": events[0]["created_at"] if events else "—",
+    }
+    return events, summary
+
+
+def _build_overall_timeline_data(org_id: int, all_orders: list):
+    """Build org-wide live timeline activity stream and orderwise execution summary."""
+    all_events = []
+    order_rows = []
+    today_str = datetime.utcnow().strftime("%d %b %Y")
+    total_transitions = 0
+    overdue_orders = 0
+
+    for o in all_orders:
+        evts, summ = _build_order_timeline_events(o)
+        total_transitions += summ["status_changes"]
+        if summ["is_overdue"]:
+            overdue_orders += 1
+        all_events.extend(evts)
+        order_rows.append({
+            "order_id": o.id,
+            "order_num": o.master_order_number,
+            "client": o.client_name,
+            "title": o.order_title,
+            "status": o.status,
+            "order_date": o.order_date.strftime("%d %b %Y") if o.order_date else "—",
+            "expected_delivery": o.expected_delivery_date.strftime("%d %b %Y") if o.expected_delivery_date else "Not Set",
+            "age_days": summ["age_days"],
+            "is_overdue": summ["is_overdue"],
+            "total_events": summ["total_events"],
+            "status_changes": summ["status_changes"],
+            "last_event_title": summ["last_event_title"],
+            "last_event_stream": summ["last_event_stream"],
+            "last_event_actor": summ["last_event_actor"],
+            "last_event_at": summ["last_event_at"],
+        })
+
+    all_events.sort(key=lambda e: e.get("iso_ts") or "", reverse=True)
+    overall_timeline = all_events[:150]
+    events_today = sum(1 for e in all_events if e.get("date_group") == today_str)
+
+    kpis = {
+        "total_events": len(all_events),
+        "events_today": events_today,
+        "status_transitions": total_transitions,
+        "active_orders": len(all_orders),
+        "overdue_orders": overdue_orders,
+    }
+    return overall_timeline, order_rows, kpis
+
+
+def _build_order_timeline_breakdown(org_id: int, order_id: int):
+    """Orderwise timeline breakdown for one Master Order inside Order Workplace."""
+    order = (
+        OrderMaster.query
+        .filter(OrderMaster.id == order_id, OrderMaster.organization_id == org_id, OrderMaster.is_deleted.isnot(True))
+        .first()
+    )
+    if not order:
+        return None
+    events, summary = _build_order_timeline_events(order)
+    workplace_url, cockpit_url = _ow_safe_order_urls(order.id)
+    return {
+        "order": {
+            "id": order.id,
+            "master_order_number": order.master_order_number,
+            "order_title": order.order_title,
+            "client_name": order.client_name,
+            "status": order.status,
+            "order_date": order.order_date.strftime("%d %b %Y") if order.order_date else "—",
+            "expected_delivery": order.expected_delivery_date.strftime("%d %b %Y") if order.expected_delivery_date else "Not Set",
+            "workplace_url": workplace_url,
+            "cockpit_url": cockpit_url,
+        },
+        "summary": summary,
+        "events": events,
+    }
+
+
 def _build_overall_workplace_data(org_id: int, all_orders: list):
     """Build organization-wide datasets for Order Workplace's Overall Left Sidebar."""
     order_map = {o.id: o for o in all_orders}
@@ -2448,29 +2833,16 @@ def _build_overall_workplace_data(org_id: int, all_orders: list):
         if overall_compliance_orders_rows else None
     )
 
-    overall_timeline = []
-    if order_ids:
-        hist_rows = (
-            OrderStatusHistory.query
-            .filter(OrderStatusHistory.organization_id == org_id, OrderStatusHistory.order_id.in_(order_ids))
-            .order_by(OrderStatusHistory.created_at.desc(), OrderStatusHistory.id.desc())
-            .limit(80)
-            .all()
-        )
-        for h in hist_rows:
-            o = order_map.get(h.order_id)
-            ts = h.created_at.strftime("%d %b %Y, %I:%M %p") if h.created_at else "—"
-            overall_timeline.append({
-                "order_id": h.order_id,
-                "order_num": o.master_order_number if o else f"ORD-{h.order_id}",
-                "client": o.client_name if o else "—",
-                "status_type": h.status_type,
-                "from_status": h.from_status or "INIT",
-                "to_status": h.to_status,
-                "remarks": h.remarks or "—",
-                "actor": h.changed_by.name if h.changed_by else "System",
-                "created_at": ts,
-            })
+    (
+        overall_timeline,
+        overall_timeline_orders_rows,
+        timeline_portfolio_kpis,
+    ) = _build_overall_timeline_data(org_id, all_orders)
+
+    initial_ow_timeline_order_breakdown = (
+        _build_order_timeline_breakdown(org_id, overall_timeline_orders_rows[0]["order_id"])
+        if overall_timeline_orders_rows else None
+    )
 
     return {
         "overall_orders_vendorwise": overall_orders_vendorwise,
@@ -2496,6 +2868,9 @@ def _build_overall_workplace_data(org_id: int, all_orders: list):
         "initial_ow_compliance_order_breakdown": initial_ow_compliance_order_breakdown,
         "overall_feedback": overall_feedback,
         "overall_timeline": overall_timeline,
+        "overall_timeline_orders_rows": overall_timeline_orders_rows,
+        "timeline_portfolio_kpis": timeline_portfolio_kpis,
+        "initial_ow_timeline_order_breakdown": initial_ow_timeline_order_breakdown,
         "overall_closure": overall_closure,
         "overall_counts": {
             "orders": len(all_orders),
@@ -2612,6 +2987,7 @@ def assign_order_driver(order_id: int):
             org_id=org_id,
             order_id=order_id,
             driver_id=data.get("driver_id"),
+            driver_vehicle_id=data.get("driver_vehicle_id"),
             consignment_id=data.get("consignment_id") or None,
             remarks=data.get("remarks"),
             transporter_name=data.get("transporter_name"),
@@ -2944,6 +3320,18 @@ def update_order_feedback_status(entry_id: int):
         db.session.rollback()
         current_app.logger.exception("Failed updating feedback/compliance entry status")
         return jsonify({"success": False, "error": "Failed to update compliance status."}), 500
+
+
+@orders_bp.route("/api/workplace/timeline-order/<int:order_id>", methods=["GET"])
+@login_required
+@require_roles("admin", "manager", "employee")
+def api_workplace_timeline_order_breakdown(order_id: int):
+    """Orderwise multi-stream timeline & audit breakdown for a Master Order."""
+    org_id = _get_org_id()
+    payload = _build_order_timeline_breakdown(org_id, order_id)
+    if not payload:
+        return jsonify({"success": False, "error": "Order not found."}), 404
+    return jsonify({"success": True, "payload": payload})
 
 
 @orders_bp.route("/api/leads/<int:lead_id>/confirm-to-order", methods=["POST"])
@@ -3668,6 +4056,7 @@ def create_order():
                 "transporter_name": request.form.get("transporter_name", "").strip() or None,
                 "pickup_location": request.form.get("pickup_location", "").strip() or None,
                 "driver_id": request.form.get("driver_id", type=int) or request.form.get("assigned_driver_id", type=int) or None,
+                "driver_vehicle_id": request.form.get("driver_vehicle_id", type=int) or None,
             },
             "installation_details": {
                 "installation_required": request.form.get("installation_required") in ["true", "True", "1", True, "on", "yes"],
@@ -3892,6 +4281,7 @@ def create_order():
         # Handle separate Transport & Registered Driver Assignment in Section 06
         deliv_info = data.get("delivery_details") or {}
         create_driver_id = data.get("driver_id") or data.get("assigned_driver_id") or deliv_info.get("driver_id")
+        create_driver_vehicle_id = data.get("driver_vehicle_id") or deliv_info.get("driver_vehicle_id")
         create_transporter = (data.get("transporter_name") or deliv_info.get("transporter_name") or "").strip() or None
         create_pickup = (data.get("pickup_location") or deliv_info.get("pickup_location") or "").strip() or None
 
@@ -3900,6 +4290,7 @@ def create_order():
                 org_id=org_id,
                 order_id=order.id,
                 driver_id=create_driver_id,
+                driver_vehicle_id=create_driver_vehicle_id,
                 transporter_name=create_transporter,
                 pickup_location=create_pickup,
                 remarks="Assigned during order creation",
@@ -4333,6 +4724,7 @@ def update_order_box(order_id: int):
                     org_id=org_id,
                     order_id=order.id,
                     driver_id=data.get("driver_id"),
+                    driver_vehicle_id=data.get("driver_vehicle_id"),
                     consignment_id=cons.id,
                     transporter_name=data.get("transporter_name"),
                     pickup_location=data.get("pickup_location"),
@@ -4831,11 +5223,13 @@ def record_consignment(order_id: int):
             actor_id=actor_id,
         )
         driver_id_val = data.get("driver_id", type=int) if not request.is_json else data.get("driver_id")
+        driver_vehicle_id_val = data.get("driver_vehicle_id", type=int) if not request.is_json else data.get("driver_vehicle_id")
         if driver_id_val:
             DriverService.assign_driver_to_order(
                 org_id=org_id,
                 order_id=order_id,
                 driver_id=driver_id_val,
+                driver_vehicle_id=driver_vehicle_id_val,
                 consignment_id=cons.id,
                 transporter_name=data.get("transporter_name"),
                 remarks="Assigned while recording consignment",

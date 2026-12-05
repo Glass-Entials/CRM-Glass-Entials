@@ -532,6 +532,108 @@
         padding: 0.9rem 1rem;
     }
 
+    .dm-form-row-2 {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 0.85rem;
+    }
+
+    @media (max-width: 600px) {
+        .dm-form-row-2 { grid-template-columns: 1fr; }
+    }
+
+    .dm-veh-section {
+        border: 1px solid var(--dm-border);
+        border-radius: 10px;
+        background: #f8fafc;
+        padding: 0.85rem;
+        display: flex;
+        flex-direction: column;
+        gap: 0.65rem;
+    }
+
+    .dm-veh-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 8px;
+    }
+
+    .dm-veh-list {
+        display: flex;
+        flex-direction: column;
+        gap: 0.55rem;
+    }
+
+    .dm-veh-row {
+        display: grid;
+        grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) auto;
+        gap: 0.55rem;
+        align-items: center;
+        background: #ffffff;
+        border: 1px solid #cbd5e1;
+        border-radius: 8px;
+        padding: 0.55rem 0.65rem;
+    }
+
+    @media (max-width: 640px) {
+        .dm-veh-row { grid-template-columns: 1fr; }
+    }
+
+    .dm-veh-row select,
+    .dm-veh-row input[type="text"] {
+        width: 100%;
+        padding: 0.45rem 0.65rem;
+        border: 1px solid #cbd5e1;
+        border-radius: 7px;
+        font-family: var(--font-body);
+        font-size: 0.81rem;
+        color: var(--dm-ink);
+        background: #ffffff;
+        box-sizing: border-box;
+    }
+
+    .dm-veh-row-actions {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        white-space: nowrap;
+    }
+
+    .dm-primary-lbl {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        font-size: 0.72rem;
+        font-weight: 600;
+        color: var(--dm-sub);
+        cursor: pointer;
+        padding: 4px 8px;
+        border-radius: 999px;
+        border: 1px solid #cbd5e1;
+        background: #f8fafc;
+    }
+
+    .dm-primary-lbl.is-primary {
+        background: #e0f2fe;
+        border-color: #38bdf8;
+        color: #0369a1;
+    }
+
+    .dm-veh-stack {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+    }
+
+    .dm-veh-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+        font-size: 0.78rem;
+    }
+
     .dm-kv-k {
         font-size: 0.7rem;
         font-weight: 600;
@@ -629,7 +731,13 @@
                 <h2>Registered Drivers</h2>
                 <div class="dm-filters">
                     <input type="text" id="drvSearchInput" class="dm-input" value="{{ search_query }}"
-                        placeholder="Search name, phone, vehicle number..." oninput="debouncedLoadDrivers()">
+                        placeholder="Search name, phone, city, vehicle number..." oninput="debouncedLoadDrivers()">
+                    <select id="drvCityFilter" class="dm-select" onchange="loadDrivers(1)">
+                        <option value="">All Cities</option>
+                        {% for c in cities %}
+                        <option value="{{ c }}" {% if city_filter|lower == c|lower %}selected{% endif %}>{{ c }}</option>
+                        {% endfor %}
+                    </select>
                     <select id="drvVtypeFilter" class="dm-select" onchange="loadDrivers(1)">
                         <option value="">All Vehicle Types</option>
                         {% for vt in vehicle_types %}
@@ -653,8 +761,8 @@
                         <tr>
                             <th>Driver</th>
                             <th>Phone Number</th>
-                            <th>Vehicle Type</th>
-                            <th>Vehicle Number</th>
+                            <th>City</th>
+                            <th>Assigned Vehicles</th>
                             <th>Status</th>
                             <th style="text-align:right;">Actions</th>
                         </tr>
@@ -721,7 +829,7 @@
 
 <!-- ══ MODAL 1: ADD / EDIT DRIVER ══ -->
 <div id="driverFormModal" class="dm-modal-overlay" onclick="if(event.target===this) closeModal('driverFormModal')">
-    <div class="dm-modal-box">
+    <div class="dm-modal-box wide">
         <div class="dm-modal-head">
             <h3 id="driverModalTitle">Add Driver</h3>
             <button type="button" class="dm-modal-close" onclick="closeModal('driverFormModal')">&times;</button>
@@ -730,29 +838,50 @@
             <input type="hidden" id="df_id" value="">
             <div class="dm-modal-body">
                 <div id="df_error" class="dm-form-err"></div>
-                <div class="dm-fg">
-                    <label for="df_name">Driver Name <span style="color:#dc2626;">*</span></label>
-                    <input type="text" id="df_name" required maxlength="120" placeholder="e.g. Rajesh Kumar">
+                <div class="dm-form-row-2">
+                    <div class="dm-fg">
+                        <label for="df_name">Driver Name <span style="color:#dc2626;">*</span></label>
+                        <input type="text" id="df_name" required maxlength="120" placeholder="e.g. Rajesh Kumar">
+                    </div>
+                    <div class="dm-fg">
+                        <label for="df_phone">Phone Number <span style="color:#dc2626;">*</span></label>
+                        <input type="text" id="df_phone" required maxlength="20" placeholder="e.g. 9876543210">
+                    </div>
                 </div>
-                <div class="dm-fg">
-                    <label for="df_phone">Phone Number <span style="color:#dc2626;">*</span></label>
-                    <input type="text" id="df_phone" required maxlength="20" placeholder="e.g. 9876543210">
+                <div class="dm-form-row-2">
+                    <div class="dm-fg">
+                        <label for="df_city">City</label>
+                        <input type="text" id="df_city" maxlength="100" placeholder="e.g. Ahmedabad, Surat" list="dfCitySuggestions">
+                        <datalist id="dfCitySuggestions">
+                            {% for c in cities %}
+                            <option value="{{ c }}">
+                            {% endfor %}
+                        </datalist>
+                    </div>
+                    <div class="dm-fg">
+                        <label for="df_status">Status</label>
+                        <select id="df_status">
+                            <option value="ACTIVE">Active</option>
+                            <option value="INACTIVE">Inactive</option>
+                        </select>
+                    </div>
                 </div>
-                <div class="dm-fg">
-                    <label for="df_vtype">Vehicle Type <span style="color:#dc2626;">*</span></label>
-                    <select id="df_vtype" required></select>
-                </div>
-                <div class="dm-fg">
-                    <label for="df_vnum">Vehicle Number</label>
-                    <input type="text" id="df_vnum" maxlength="50" placeholder="Optional — e.g. GJ01AB1234"
-                        style="text-transform:uppercase;">
-                </div>
-                <div class="dm-fg">
-                    <label for="df_status">Status</label>
-                    <select id="df_status">
-                        <option value="ACTIVE">Active</option>
-                        <option value="INACTIVE">Inactive</option>
-                    </select>
+
+                <div class="dm-veh-section">
+                    <div class="dm-veh-header">
+                        <div>
+                            <div style="font-size:0.8rem; font-weight:700; color:var(--dm-ink);">
+                                Assigned Vehicles <span style="color:#dc2626;">*</span>
+                            </div>
+                            <div style="font-size:0.71rem; color:var(--dm-muted);">
+                                Add one or more vehicles operated by this driver. Vehicle number is optional.
+                            </div>
+                        </div>
+                        <button type="button" class="dm-btn dm-btn-outline dm-btn-sm" onclick="addDriverVehicleRow()">
+                            + Add Vehicle
+                        </button>
+                    </div>
+                    <div id="df_vehicles_list" class="dm-veh-list"></div>
                 </div>
             </div>
             <div class="dm-modal-foot">
@@ -897,17 +1026,39 @@
 
     function resetDriverFilters() {
         document.getElementById('drvSearchInput').value = '';
+        document.getElementById('drvCityFilter').value = '';
         document.getElementById('drvVtypeFilter').value = '';
         document.getElementById('drvStatusFilter').value = '';
         loadDrivers(1);
     }
 
+    function refreshCityFilterDropdown(cities) {
+        if (!Array.isArray(cities)) return;
+        const sel = document.getElementById('drvCityFilter');
+        const current = sel.value || '';
+        let html = `<option value="">All Cities</option>`;
+        cities.forEach(c => {
+            html += `<option value="${escDm(c)}">${escDm(c)}</option>`;
+        });
+        sel.innerHTML = html;
+        if (current) {
+            const match = cities.find(c => c.toLowerCase() === current.toLowerCase());
+            if (match) sel.value = match;
+        }
+        const dl = document.getElementById('dfCitySuggestions');
+        if (dl) {
+            dl.innerHTML = cities.map(c => `<option value="${escDm(c)}">`).join('');
+        }
+    }
+
     function loadDrivers(page = 1) {
         const q = (document.getElementById('drvSearchInput').value || '').trim();
+        const city = (document.getElementById('drvCityFilter').value || '').trim();
         const vt = document.getElementById('drvVtypeFilter').value || '';
         const st = document.getElementById('drvStatusFilter').value || '';
         const params = new URLSearchParams({ page: String(page), per_page: '15' });
         if (q) params.set('q', q);
+        if (city) params.set('city', city);
         if (vt) params.set('vehicle_type_id', vt);
         if (st) params.set('status', st);
 
@@ -934,6 +1085,7 @@
         CURRENT_DRIVERS_MAP = {};
         rows.forEach(d => { CURRENT_DRIVERS_MAP[d.id] = d; });
         updateSummary(data.summary);
+        if (Array.isArray(data.cities)) refreshCityFilterDropdown(data.cities);
 
         const tbody = document.getElementById('driversTableBody');
         if (!rows.length) {
@@ -943,7 +1095,26 @@
                 const isAct = d.status === 'ACTIVE';
                 const nextStatus = isAct ? 'INACTIVE' : 'ACTIVE';
                 const toggleLabel = isAct ? 'Deactivate' : 'Activate';
-                const vtWarn = d.vehicle_type_status !== 'ACTIVE' ? ' <span class="dm-tag is-inactive" title="Vehicle type inactive">Type Inactive</span>' : '';
+                const vehicles = (d.vehicles && d.vehicles.length)
+                    ? d.vehicles
+                    : [{
+                        vehicle_type_name: d.vehicle_type_name,
+                        vehicle_type_status: d.vehicle_type_status,
+                        vehicle_number: d.vehicle_number,
+                        is_primary: true,
+                    }];
+                const vehHtml = `<div class="dm-veh-stack">${vehicles.map(v => {
+                    const vtWarn = v.vehicle_type_status !== 'ACTIVE'
+                        ? ' <span class="dm-tag is-inactive" title="Vehicle type inactive">Inactive Type</span>'
+                        : '';
+                    const numHtml = v.vehicle_number
+                        ? `<span class="dm-mono">${escDm(v.vehicle_number)}</span>`
+                        : '<span style="color:var(--dm-muted); font-size:0.74rem;">No Reg #</span>';
+                    const priHtml = (vehicles.length > 1 && v.is_primary)
+                        ? '<span class="dm-tag is-active" style="font-size:0.65rem; padding:1px 6px;">Primary</span>'
+                        : '';
+                    return `<div class="dm-veh-chip"><span class="dm-tag is-info">${escDm(v.vehicle_type_name)}</span>${numHtml}${priHtml}${vtWarn}</div>`;
+                }).join('')}</div>`;
                 return `
                 <tr>
                     <td>
@@ -951,10 +1122,8 @@
                         <div class="dm-driver-code">${escDm(d.driver_code)}</div>
                     </td>
                     <td>${escDm(d.phone_number)}</td>
-                    <td>
-                        <span class="dm-tag is-info">${escDm(d.vehicle_type_name)}</span>${vtWarn}
-                    </td>
-                    <td>${d.vehicle_number ? `<span class="dm-mono">${escDm(d.vehicle_number)}</span>` : '<span style="color:var(--dm-muted);">—</span>'}</td>
+                    <td>${d.city ? `<span class="dm-tag">${escDm(d.city)}</span>` : '<span style="color:var(--dm-muted);">—</span>'}</td>
+                    <td>${vehHtml}</td>
                     <td>
                         <span class="dm-tag ${isAct ? 'is-active' : 'is-inactive'}">${isAct ? 'Active' : 'Inactive'}</span>
                     </td>
@@ -978,21 +1147,84 @@
         document.getElementById('drvNextBtn').disabled = DRV_PAGE >= pages;
     }
 
-    // ── Add / Edit Driver Modal ─────────────────────────────────────────────
-    function populateDriverVehicleSelect(currentVtId = null) {
-        const sel = document.getElementById('df_vtype');
+    // ── Add / Edit Driver Modal (City + Multiple Vehicles) ─────────────────
+    function buildVehicleTypeOptionsHtml(currentVtId = null) {
         const activeTypes = (ALL_VEHICLE_TYPES || []).filter(vt => vt.is_active);
         const curType = currentVtId ? (ALL_VEHICLE_TYPES || []).find(vt => Number(vt.id) === Number(currentVtId)) : null;
-
         let html = `<option value="">— Select Vehicle Type —</option>`;
         activeTypes.forEach(vt => {
-            html += `<option value="${vt.id}">${escDm(vt.display_name)}</option>`;
+            const selAttr = Number(vt.id) === Number(currentVtId) ? 'selected' : '';
+            html += `<option value="${vt.id}" ${selAttr}>${escDm(vt.display_name)}</option>`;
         });
         if (curType && !curType.is_active) {
-            html += `<option value="${curType.id}">${escDm(curType.display_name)} (Inactive - current)</option>`;
+            html += `<option value="${curType.id}" selected>${escDm(curType.display_name)} (Inactive - current)</option>`;
         }
-        sel.innerHTML = html;
-        if (currentVtId) sel.value = String(currentVtId);
+        return html;
+    }
+
+    function updateVehicleRowsUiState() {
+        const rows = document.querySelectorAll('#df_vehicles_list .dm-veh-row');
+        const hasMultiple = rows.length > 1;
+        rows.forEach((row, idx) => {
+            const radio = row.querySelector('.js-veh-primary');
+            const lbl = row.querySelector('.dm-primary-lbl');
+            const rmBtn = row.querySelector('.js-veh-remove');
+            if (radio && lbl) {
+                lbl.classList.toggle('is-primary', radio.checked);
+            }
+            if (rmBtn) {
+                rmBtn.style.display = hasMultiple ? 'inline-flex' : 'none';
+            }
+            if (idx === 0 && !Array.from(rows).some(r => r.querySelector('.js-veh-primary')?.checked)) {
+                if (radio) radio.checked = true;
+                if (lbl) lbl.classList.add('is-primary');
+            }
+        });
+    }
+
+    function addDriverVehicleRow(vehicle = null) {
+        const list = document.getElementById('df_vehicles_list');
+        if (!list) return;
+        const vtId = vehicle?.vehicle_type_id || '';
+        const vNum = vehicle?.vehicle_number || '';
+        const isPrimary = vehicle ? Boolean(vehicle.is_primary) : (list.children.length === 0);
+
+        const row = document.createElement('div');
+        row.className = 'dm-veh-row';
+        row.innerHTML = `
+            <div>
+                <select class="js-veh-type" required>
+                    ${buildVehicleTypeOptionsHtml(vtId)}
+                </select>
+            </div>
+            <div>
+                <input type="text" class="js-veh-num" maxlength="50"
+                    value="${escDm(vNum)}" placeholder="Vehicle No. (Optional)"
+                    style="text-transform:uppercase;">
+            </div>
+            <div class="dm-veh-row-actions">
+                <label class="dm-primary-lbl ${isPrimary ? 'is-primary' : ''}" title="Set as default vehicle">
+                    <input type="radio" name="df_primary_vehicle" class="js-veh-primary"
+                        ${isPrimary ? 'checked' : ''} onchange="updateVehicleRowsUiState()">
+                    Primary
+                </label>
+                <button type="button" class="dm-btn dm-btn-outline dm-btn-sm js-veh-remove"
+                    onclick="removeDriverVehicleRow(this)" title="Remove vehicle"
+                    style="padding:0.32rem 0.52rem; color:#b91c1c; border-color:#fecaca;">
+                    &times;
+                </button>
+            </div>
+        `;
+        list.appendChild(row);
+        updateVehicleRowsUiState();
+    }
+
+    function removeDriverVehicleRow(btn) {
+        const list = document.getElementById('df_vehicles_list');
+        const rows = list.querySelectorAll('.dm-veh-row');
+        if (rows.length <= 1) return;
+        btn.closest('.dm-veh-row')?.remove();
+        updateVehicleRowsUiState();
     }
 
     function openDriverModal(driverId = null) {
@@ -1006,9 +1238,15 @@
         document.getElementById('df_id').value = d ? String(d.id) : '';
         document.getElementById('df_name').value = d ? d.driver_name : '';
         document.getElementById('df_phone').value = d ? d.phone_number : '';
-        document.getElementById('df_vnum').value = d ? d.vehicle_number : '';
+        document.getElementById('df_city').value = d ? (d.city || '') : '';
         document.getElementById('df_status').value = d ? d.status : 'ACTIVE';
-        populateDriverVehicleSelect(d ? d.vehicle_type_id : null);
+
+        const list = document.getElementById('df_vehicles_list');
+        list.innerHTML = '';
+        const vehicles = (d && Array.isArray(d.vehicles) && d.vehicles.length)
+            ? d.vehicles
+            : (d ? [{ vehicle_type_id: d.vehicle_type_id, vehicle_number: d.vehicle_number, is_primary: true }] : [null]);
+        vehicles.forEach(v => addDriverVehicleRow(v));
         openModal('driverFormModal');
     }
 
@@ -1019,16 +1257,32 @@
         errEl.style.display = 'none';
 
         const drvId = document.getElementById('df_id').value;
+        const rows = Array.from(document.querySelectorAll('#df_vehicles_list .dm-veh-row'));
+        const vehicles = rows.map(row => ({
+            vehicle_type_id: row.querySelector('.js-veh-type')?.value || '',
+            vehicle_number: (row.querySelector('.js-veh-num')?.value || '').trim().toUpperCase(),
+            is_primary: Boolean(row.querySelector('.js-veh-primary')?.checked),
+        }));
+
+        if (!vehicles.length || vehicles.some(v => !v.vehicle_type_id)) {
+            errEl.textContent = 'Every vehicle row must have a vehicle type selected.';
+            errEl.style.display = 'block';
+            return;
+        }
+        const primaryVeh = vehicles.find(v => v.is_primary) || vehicles[0];
+
         const payload = {
             driver_name: document.getElementById('df_name').value.trim(),
             phone_number: document.getElementById('df_phone').value.trim(),
-            vehicle_type_id: document.getElementById('df_vtype').value,
-            vehicle_number: document.getElementById('df_vnum').value.trim().toUpperCase(),
+            city: document.getElementById('df_city').value.trim(),
+            vehicle_type_id: primaryVeh.vehicle_type_id,
+            vehicle_number: primaryVeh.vehicle_number,
+            vehicles,
             status: document.getElementById('df_status').value,
         };
 
-        if (!payload.driver_name || !payload.phone_number || !payload.vehicle_type_id) {
-            errEl.textContent = 'Driver name, phone number, and vehicle type are required.';
+        if (!payload.driver_name || !payload.phone_number) {
+            errEl.textContent = 'Driver name and phone number are required.';
             errEl.style.display = 'block';
             return;
         }
@@ -1055,6 +1309,7 @@
                     errEl.style.display = 'block';
                     return;
                 }
+                if (Array.isArray(res.cities)) refreshCityFilterDropdown(res.cities);
                 closeModal('driverFormModal');
                 showToast(res.message || 'Driver saved.');
                 loadDrivers(drvId ? DRV_PAGE : 1);
@@ -1124,15 +1379,40 @@
                 }
                 const d = res.driver;
                 const hist = d.assignment_history || [];
+                const vehicles = d.vehicles || [];
                 document.getElementById('ddTitle').textContent = `${d.driver_name} (${d.driver_code})`;
                 body.innerHTML = `
                     <div class="dm-detail-grid">
                         <div><div class="dm-kv-k">Driver ID</div><div class="dm-kv-v">${escDm(d.driver_code)}</div></div>
                         <div><div class="dm-kv-k">Phone Number</div><div class="dm-kv-v">${escDm(d.phone_number)}</div></div>
+                        <div><div class="dm-kv-k">City</div><div class="dm-kv-v">${escDm(d.city || '—')}</div></div>
                         <div><div class="dm-kv-k">Status</div><div class="dm-kv-v">${escDm(d.status)}</div></div>
-                        <div><div class="dm-kv-k">Vehicle Type</div><div class="dm-kv-v">${escDm(d.vehicle_type_name)}</div></div>
-                        <div><div class="dm-kv-k">Vehicle Number</div><div class="dm-kv-v">${d.vehicle_number ? `<span class="dm-mono">${escDm(d.vehicle_number)}</span>` : '—'}</div></div>
+                        <div><div class="dm-kv-k">Primary Vehicle</div><div class="dm-kv-v">${escDm(d.vehicle_type_name)}${d.vehicle_number ? ` · <span class="dm-mono">${escDm(d.vehicle_number)}</span>` : ''}</div></div>
                         <div><div class="dm-kv-k">Updated</div><div class="dm-kv-v" style="font-size:0.78rem;">${escDm(d.updated_at || '—')}</div></div>
+                    </div>
+                    <div style="font-size:0.84rem; font-weight:700; color:var(--dm-ink); margin-top:4px;">
+                        Registered Vehicles (${vehicles.length})
+                    </div>
+                    <div class="dm-table-wrap" style="border:1px solid var(--dm-border); border-radius:8px;">
+                        <table class="dm-table">
+                            <thead>
+                                <tr>
+                                    <th>Vehicle Type</th>
+                                    <th>Vehicle Number</th>
+                                    <th>Role</th>
+                                    <th>Status</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                ${vehicles.map(v => `
+                                    <tr>
+                                        <td><span class="dm-tag is-info">${escDm(v.vehicle_type_name)}</span></td>
+                                        <td>${v.vehicle_number ? `<span class="dm-mono">${escDm(v.vehicle_number)}</span>` : '<span style="color:var(--dm-muted);">Not specified</span>'}</td>
+                                        <td>${v.is_primary ? '<span class="dm-tag is-active">Primary</span>' : '<span class="dm-tag">Secondary</span>'}</td>
+                                        <td><span class="dm-tag ${v.status === 'ACTIVE' ? 'is-active' : 'is-inactive'}">${escDm(v.status)}</span></td>
+                                    </tr>`).join('')}
+                            </tbody>
+                        </table>
                     </div>
                     <div style="font-size:0.84rem; font-weight:700; color:var(--dm-ink); margin-top:4px;">
                         OMS Assignment History (${hist.length})
