@@ -19,6 +19,7 @@ from model import (
 )
 from utils.activity import log_activity, build_changes
 from utils.security import require_roles
+from utils.india_cities import canonicalize_city_name
 
 org_customers_bp = Blueprint("org_customers", __name__)
 
@@ -40,29 +41,39 @@ def _generate_code(org_id: int) -> str:
 
 
 def _sync_cities(org_customer: OrgCustomer, city_list: list[str]) -> None:
-    """Replace city coverage with the provided list (deduped)."""
+    """Replace city coverage with the provided list (canonicalized & deduped case-insensitively)."""
     seen = set()
     unique = []
-    for c in city_list:
-        c = c.strip()
+    for raw_c in city_list:
+        c = canonicalize_city_name(raw_c)
         if c and c.lower() not in seen:
             seen.add(c.lower())
             unique.append(c)
 
-    # Remove cities not in new list
-    existing = {c.city.lower(): c for c in org_customer.cities.all()}
+    # Remove cities not in new list, and update existing casing to canonical
+    existing = {}
+    for obj in org_customer.cities.all():
+        low = (obj.city or "").strip().lower()
+        if low in existing:
+            db.session.delete(obj)
+        else:
+            existing[low] = obj
+
     keep = {u.lower() for u in unique}
     for city_lower, obj in existing.items():
         if city_lower not in keep:
             db.session.delete(obj)
 
-    # Add new cities
+    # Add or canonicalize cities
     for city_name in unique:
-        if city_name.lower() not in existing:
+        low = city_name.lower()
+        if low not in existing:
             db.session.add(OrgCustomerCity(
                 org_customer_id=org_customer.id,
                 city=city_name,
             ))
+        elif existing[low].city != city_name:
+            existing[low].city = city_name
 
 
 def _clear_primary(org_customer_id: int, exclude_member_id: int = None) -> None:
@@ -217,7 +228,7 @@ def add_org_customer():
             gstin=request.form.get("gstin", "").strip().upper() or None,
             pan=request.form.get("pan", "").strip().upper() or None,
             address=(request.form.get("address") or request.form.get("address_line1", "")).strip() or None,
-            city=request.form.get("city", "").strip() or None,
+            city=canonicalize_city_name(request.form.get("city", "")),
             state=request.form.get("state", "").strip() or None,
             pincode=request.form.get("pincode", "").strip() or None,
             country=request.form.get("country", "India").strip() or "India",
@@ -294,7 +305,7 @@ def edit_org_customer(oc_id):
         oc.gstin = request.form.get("gstin", "").strip().upper() or None
         oc.pan = request.form.get("pan", "").strip().upper() or None
         oc.address = (request.form.get("address") or request.form.get("address_line1", "")).strip() or None
-        oc.city = request.form.get("city", "").strip() or None
+        oc.city = canonicalize_city_name(request.form.get("city", ""))
         oc.state = request.form.get("state", "").strip() or None
         oc.pincode = request.form.get("pincode", "").strip() or None
         oc.country = request.form.get("country", "India").strip() or "India"

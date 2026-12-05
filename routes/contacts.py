@@ -12,6 +12,7 @@ from flask import (
     abort,
 )
 from flask_login import login_required, current_user
+from utils.india_cities import canonicalize_city_name
 from model import (
     db,
     Contact,
@@ -175,7 +176,7 @@ def add_contact():
             company=request.form.get("company"),
             designation=request.form.get("designation"),
             address=request.form.get("address"),
-            city=request.form.get("city"),
+            city=canonicalize_city_name(request.form.get("city")),
             state=request.form.get("state"),
             country=request.form.get("country"),
             pincode=request.form.get("pincode"),
@@ -292,7 +293,7 @@ def edit_contact(contact_id):
             contact.status = new_status
             contact.company = request.form.get("company", "").strip()
             contact.address = request.form.get("address", "").strip()
-            contact.city = request.form.get("city", "").strip()
+            contact.city = canonicalize_city_name(request.form.get("city", "")) or ""
             contact.notes = request.form.get("notes", "").strip()
 
             contact.updated_by = current_user.employee.id
@@ -647,7 +648,7 @@ def bulk_upload_contacts():
                 designation = str(row.get(designation_col, "")).strip() if designation_col else ""
                 designation = designation or None
                 city = str(row.get(city_col, "")).strip() if city_col else ""
-                city = city or None
+                city = canonicalize_city_name(city) if city else None
                 state = str(row.get(state_col, "")).strip() if state_col else ""
                 state = state or None
                 country = str(row.get(country_col, "")).strip() if country_col else ""

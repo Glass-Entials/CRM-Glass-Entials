@@ -24,6 +24,7 @@ from model import (
     VendorPaymentTerms, Employee,
 )
 from utils.security import require_roles, validate_upload
+from utils.india_cities import canonicalize_city_name
 
 vendors_bp = Blueprint("vendors", __name__)
 
@@ -304,7 +305,7 @@ def add_vendor():
             pan=request.form.get("pan", "").strip().upper() or None,
             business_type=btype_map.get(btype_val),
             address=request.form.get("address", "").strip() or None,
-            city=request.form.get("city", "").strip() or None,
+            city=canonicalize_city_name(request.form.get("city", "")),
             state=request.form.get("state", "").strip() or None,
             pincode=request.form.get("pincode", "").strip() or None,
             country=request.form.get("country", "India").strip() or "India",
@@ -463,7 +464,7 @@ def edit_vendor(vendor_id):
         vendor.pan = (request.form.get("pan", "").strip().upper() or None)
         vendor.business_type = btype_map.get(request.form.get("business_type", ""))
         vendor.address = request.form.get("address", "").strip() or None
-        vendor.city = request.form.get("city", "").strip() or None
+        vendor.city = canonicalize_city_name(request.form.get("city", ""))
         vendor.state = request.form.get("state", "").strip() or None
         vendor.pincode = request.form.get("pincode", "").strip() or None
         vendor.country = request.form.get("country", "India").strip() or "India"
@@ -877,7 +878,7 @@ def import_vendors():
             pan=((row.get("pan") or "").strip().upper()) or None,
             business_type=btype_map.get((row.get("business_type") or "").strip()),
             address=(row.get("address") or "").strip() or None,
-            city=(row.get("city") or "").strip() or None,
+            city=canonicalize_city_name(row.get("city") or ""),
             state=(row.get("state") or "").strip() or None,
             pincode=(row.get("pincode") or "").strip() or None,
             country=(row.get("country") or "India").strip() or "India",

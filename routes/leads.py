@@ -12,6 +12,7 @@ from flask import (
     abort,
 )
 from flask_login import login_required, current_user
+from utils.india_cities import canonicalize_city_name
 from model import (
     db,
     Lead,
@@ -280,7 +281,7 @@ def add_lead():
             phone_number=phone_number,
             company=request.form.get("company"),
             address=request.form.get("address"),
-            city=request.form.get("city"),
+            city=canonicalize_city_name(request.form.get("city")),
             notes=request.form.get("notes", ""),
             source=source_map.get(request.form.get("source"), LeadSource.OTHER),
             status=status_map.get(request.form.get("status"), LeadStatus.NEW),
@@ -428,7 +429,7 @@ def edit_lead(lead_id):
             lead.status = new_status
             lead.company = request.form.get("company", "").strip()
             lead.address = request.form.get("address", "").strip()
-            lead.city = request.form.get("city", "").strip()
+            lead.city = canonicalize_city_name(request.form.get("city", "")) or ""
             lead.notes = request.form.get("notes", "").strip()
 
             # GST Fields
@@ -789,7 +790,7 @@ def bulk_upload_leads():
                         phone_number=phone_number,
                         company=str(row.get(c_comp, "")).strip() if c_comp else None,
                         address=str(row.get(c_addr, "")).strip() if c_addr else None,
-                        city=str(row.get(c_city, "")).strip() if c_city else None,
+                        city=canonicalize_city_name(str(row.get(c_city, ""))) if c_city else None,
                         source=source_map.get(s_val, LeadSource.OTHER),
                         status=status_map.get(st_val, LeadStatus.NEW),
                         organization_id=current_user.organization_id,

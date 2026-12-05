@@ -745,6 +745,87 @@ class DriverVehicleManagementTestCase(unittest.TestCase):
         self.assertEqual(cust_ac[0]["city"], "Custom Industrial Hub")
         self.assertTrue(cust_ac[0]["in_org"])
 
+    def test_10_global_crm_city_autosuggest_and_deduplication(self):
+        admin_client = self._login(self.admin1_id)
+
+        # Global endpoint /api/cities/suggest works for all authenticated CRM modules
+        res = admin_client.get("/api/cities/suggest?q=ahm")
+        self.assertEqual(res.status_code, 200)
+        data = res.get_json()
+        self.assertTrue(data["success"])
+        names = [c["city"] for c in data["cities"]]
+        self.assertIn("Ahmedabad", names)
+        self.assertEqual(len(names), len({n.lower() for n in names}))
+
+        # Inline Customer / Lead / Vendor creation canonicalizes cities
+        c_resp = admin_client.post(
+            "/orders/api/customers/inline",
+            json={
+                "name": "City Test Customer",
+                "phone_number": "9812340001",
+                "email": "citycust1@drv.test",
+                "city": "  ahmedabad  ",
+            },
+        )
+        self.assertEqual(c_resp.status_code, 201)
+        self.assertEqual(c_resp.get_json()["customer"]["city"], "Ahmedabad")
+
+        l_resp = admin_client.post(
+            "/orders/api/leads/inline",
+            json={
+                "name": "City Test Lead",
+                "phone_number": "9812340002",
+                "email": "citylead1@drv.test",
+                "city": "custom ghatlodia",
+            },
+        )
+        self.assertEqual(l_resp.status_code, 201)
+
+        v_resp = admin_client.post(
+            "/orders/api/vendors/inline",
+            json={
+                "company_name": "City Test Glass Vendor",
+                "city": "BARODA",
+            },
+        )
+        self.assertEqual(v_resp.status_code, 201)
+        self.assertEqual(v_resp.get_json()["vendor"]["city"], "Vadodara")
+
+        # Global suggest includes custom org cities from Leads/Customers/Vendors without duplicates
+        custom_suggest = admin_client.get("/api/cities/suggest?q=custom ghatlodia").get_json()
+        self.assertEqual(len(custom_suggest["cities"]), 1)
+        self.assertEqual(custom_suggest["cities"][0]["city"], "Custom Ghatlodia")
+        self.assertTrue(custom_suggest["cities"][0]["in_org"])
+
+        # Key CRM forms include city_autosuggest.js
+        for route_url in (
+            "/add-customer",
+            "/add-lead",
+            "/contacts/add",
+            "/vendors/add",
+            "/org-customers/add",
+            "/orders/new",
+            "/quotations/new",
+        ):
+            html = admin_client.get(route_url).get_data(as_text=True)
+            self.assertIn("city_autosuggest.js", html, f"Missing city_autosuggest.js on {route_url}")
+
+        # Customer list filter dropdown deduplicates case variants (legacy lowercase + canonical)
+        legacy_cust = Customer(
+            name="Legacy Lowercase City",
+            email="legacycity@drv.test",
+            phone_number="9812340099",
+            city="ahmedabad",
+            organization_id=self.org1_id,
+            created_by=self.emp1_id,
+        )
+        db.session.add(legacy_cust)
+        db.session.commit()
+        cust_list_html = admin_client.get("/customers").get_data(as_text=True)
+        # Option value should contain canonical Ahmedabad once, not raw lowercase duplicate
+        self.assertEqual(cust_list_html.count('value="ahmedabad"'), 0)
+        self.assertEqual(cust_list_html.count('value="Ahmedabad"'), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

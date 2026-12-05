@@ -22,6 +22,7 @@ from flask import (
 )
 from flask_login import login_required, current_user
 from sqlalchemy import or_, desc, func
+from utils.india_cities import canonicalize_city_name
 from model import (
     db,
     OrderMaster,
@@ -3629,7 +3630,7 @@ def api_create_customer_inline():
         phone_number=phone_number,
         email=email,
         address=billing_addr,
-        city=data.get("city", "").strip() or None,
+        city=canonicalize_city_name(data.get("city", "")),
         state=data.get("state", "").strip() or None,
         pincode=data.get("pincode", "").strip() or None,
         business_type=data.get("business_type", "").strip() or None,
@@ -3726,7 +3727,7 @@ def api_create_lead_inline():
         phone_number=phone_number,
         email=email,
         address=addr,
-        city=data.get("city", "").strip() or None,
+        city=canonicalize_city_name(data.get("city", "")),
         state=data.get("state", "").strip() or None,
         pincode=data.get("pincode", "").strip() or None,
         gst_number=gst_num,
@@ -3932,7 +3933,7 @@ def api_create_vendor_inline():
         pan=data.get("pan", "").strip().upper() or None,
         business_type=btype_map.get(btype_val),
         address=data.get("address", "").strip() or None,
-        city=data.get("city", "").strip() or None,
+        city=canonicalize_city_name(data.get("city", "")),
         state=data.get("state", "").strip() or None,
         pincode=data.get("pincode", "").strip() or None,
         country=data.get("country", "India").strip() or "India",

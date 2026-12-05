@@ -10,6 +10,7 @@ from flask import (
     current_app,
 )
 from flask_login import login_required, current_user
+from utils.india_cities import canonicalize_city_name
 from model import (
     db,
     Customer,
@@ -1257,7 +1258,7 @@ def api_create_customer():
         phone_number=phone_number,
         company=data.get("company", "").strip(),
         address=data.get("address", "").strip(),
-        city=data.get("city", "").strip(),
+        city=canonicalize_city_name(data.get("city", "")) or "",
         state=data.get("state", "").strip(),
         gst_number=data.get("gst_number", "").strip(),
         source=LeadSource.OTHER,
@@ -1341,7 +1342,7 @@ def api_create_lead():
         phone_number=phone_number,
         company=data.get("company", "").strip(),
         address=data.get("address", "").strip(),
-        city=data.get("city", "").strip(),
+        city=canonicalize_city_name(data.get("city", "")) or "",
         source=LeadSource.OTHER,
         status=LeadStatus.NEW,
         created_by=current_user.employee.id if current_user.employee else None,

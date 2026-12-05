@@ -2,6 +2,7 @@ from flask import Blueprint, jsonify, request
 from flask_login import login_required, current_user
 from model import Lead, Customer, db
 from utils.gst import validate_gst
+from utils.india_cities import search_india_cities
 import os
 import requests
 
@@ -343,3 +344,54 @@ def get_gst_details(gst_number):
         )
     except Exception as e:
         return jsonify({"error": f"System Error: {str(e)}"}), 500
+
+
+@api_bp.route("/cities/suggest", methods=["GET"])
+@login_required
+def suggest_crm_cities():
+    """
+    Global CRM city autosuggestion endpoint: searches all curated Indian cities
+    merged with existing organization cities across CRM entities, deduplicated
+    strictly case-insensitively.
+    """
+    from model import Contact, Vendor, OrgCustomer, OrgCustomerCity, DriverMaster
+
+    org_id = getattr(current_user, "organization_id", None)
+    q = (request.args.get("q") or "").strip() or None
+    limit = request.args.get("limit", 25, type=int)
+
+    org_cities = []
+    if org_id:
+        for mdl, col_attr, has_deleted in (
+            (DriverMaster, DriverMaster.city, False),
+            (Customer, Customer.city, True),
+            (Lead, Lead.city, True),
+            (Contact, Contact.city, True),
+            (Vendor, Vendor.city, True),
+            (OrgCustomer, OrgCustomer.city, True),
+        ):
+            qry = db.session.query(col_attr).filter(
+                mdl.organization_id == org_id,
+                col_attr.isnot(None),
+                col_attr != "",
+            )
+            if has_deleted and hasattr(mdl, "is_deleted"):
+                qry = qry.filter(mdl.is_deleted.isnot(True))
+            org_cities.extend(r[0] for r in qry.distinct().all() if r and r[0])
+
+        oc_city_rows = (
+            db.session.query(OrgCustomerCity.city)
+            .join(OrgCustomer, OrgCustomerCity.org_customer_id == OrgCustomer.id)
+            .filter(
+                OrgCustomer.organization_id == org_id,
+                OrgCustomer.is_deleted.isnot(True),
+                OrgCustomerCity.city.isnot(None),
+                OrgCustomerCity.city != "",
+            )
+            .distinct()
+            .all()
+        )
+        org_cities.extend(r[0] for r in oc_city_rows if r and r[0])
+
+    results = search_india_cities(q=q, extra_cities=org_cities, limit=limit)
+    return jsonify({"success": True, "cities": results})

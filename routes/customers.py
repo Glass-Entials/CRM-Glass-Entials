@@ -22,6 +22,7 @@ from datetime import datetime
 from utils.activity import log_activity, build_changes
 from utils.notifications import create_notification
 from utils.security import tenant_record_id, validate_upload
+from utils.india_cities import canonicalize_city_name, deduplicate_city_list
 
 customers_bp = Blueprint("customers", __name__)
 DOCUMENT_EXTENSIONS = {
@@ -61,7 +62,7 @@ def customers_list():
     ).all()
     
     cities_query = db.session.query(Customer.city).filter_by(organization_id=org_id, is_deleted=False).distinct().all()
-    unique_cities = sorted([c[0] for c in cities_query if c[0]])
+    unique_cities = deduplicate_city_list([c[0] for c in cities_query if c[0]])
 
     return render_template(
         "customer/customer.html",
@@ -190,7 +191,7 @@ def add_customer():
         email = request.form.get("email", "").strip()
         phone_number = re.sub(r"\D", "", request.form.get("phone_number", ""))
         address = request.form.get("address", "").strip()
-        city = request.form.get("city", "").strip()
+        city = canonicalize_city_name(request.form.get("city", "")) or ""
         company = request.form.get("company", "").strip()
         source = request.form.get("source", "").strip()
         status = request.form.get("status", "New")
@@ -331,7 +332,7 @@ def edit_customer(customer_id):
         customer.email = request.form.get("email", "").strip()
         customer.phone_number = re.sub(r"\D", "", request.form.get("phone_number", ""))
         customer.address = request.form.get("address", "").strip()
-        customer.city = request.form.get("city", "").strip()
+        customer.city = canonicalize_city_name(request.form.get("city", "")) or ""
         customer.company = request.form.get("company", "").strip()
 
         assigned_to_id = request.form.get("assigned_to")
@@ -555,7 +556,7 @@ def bulk_upload():
                 address = address if address else None
                 
                 city = str(row.get(c_city, "")).strip() if c_city else ""
-                city = city if city else None
+                city = canonicalize_city_name(city) if city else None
 
                 s_val = str(row.get(c_src, "")).strip().lower() if c_src else ""
                 st_val = str(row.get(c_stat, "")).strip().lower() if c_stat else ""
