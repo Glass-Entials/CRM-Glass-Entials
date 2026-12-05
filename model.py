@@ -3967,6 +3967,11 @@ class OrderMaster(db.Model):
         back_populates="order",
         order_by="OrderDriverAssignmentHistory.assigned_at.desc(), OrderDriverAssignmentHistory.id.desc()",
     )
+    feedback_entries = db.relationship(
+        "OrderFeedbackCompliance",
+        back_populates="order",
+        order_by="OrderFeedbackCompliance.created_at.desc(), OrderFeedbackCompliance.id.desc()",
+    )
 
     @property
     def order_title(self):
@@ -5147,4 +5152,52 @@ def _prevent_driver_assignment_history_update(mapper, connection, target):
 @event.listens_for(OrderDriverAssignmentHistory, "before_delete")
 def _prevent_driver_assignment_history_delete(mapper, connection, target):
     raise ImmutableModelError("OrderDriverAssignmentHistory records are immutable and cannot be deleted.")
+
+
+class OrderFeedbackCompliance(db.Model):
+    """Structured customer feedback, complaints, escalations, and compliance checks per order."""
+    __tablename__ = "order_feedback_compliance"
+
+    id = db.Column(db.Integer, primary_key=True)
+    organization_id = db.Column(
+        db.Integer, db.ForeignKey("organization.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    order_id = db.Column(db.Integer, nullable=False, index=True)
+
+    entry_type = db.Column(db.String(40), nullable=False, default="CUSTOMER_FEEDBACK", index=True)
+    category = db.Column(db.String(50), nullable=False, default="GENERAL", index=True)
+    rating = db.Column(db.Integer, nullable=True)
+    severity = db.Column(db.String(20), nullable=False, default="MEDIUM", index=True)
+    compliance_status = db.Column(db.String(30), nullable=False, default="OPEN", index=True)
+
+    subject = db.Column(db.String(200), nullable=False)
+    details = db.Column(db.Text, nullable=False)
+    resolution_notes = db.Column(db.Text, nullable=True)
+    reported_by_name = db.Column(db.String(120), nullable=True)
+
+    created_by_id = db.Column(db.Integer, db.ForeignKey("employee.id", ondelete="RESTRICT"), nullable=True, index=True)
+    resolved_by_id = db.Column(db.Integer, db.ForeignKey("employee.id", ondelete="RESTRICT"), nullable=True, index=True)
+    resolved_at = db.Column(db.DateTime, nullable=True)
+
+    is_deleted = db.Column(db.Boolean, default=False, nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False, index=True)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["order_id", "organization_id"],
+            ["order_master.id", "order_master.organization_id"],
+            name="fk_feedback_comp_order_org",
+            ondelete="RESTRICT",
+        ),
+        Index("ix_feedback_comp_org_order_status", "organization_id", "order_id", "compliance_status"),
+    )
+
+    order = db.relationship("OrderMaster", back_populates="feedback_entries")
+    created_by = db.relationship("Employee", foreign_keys=[created_by_id])
+    resolved_by = db.relationship("Employee", foreign_keys=[resolved_by_id])
+
+    def __repr__(self):
+        return f"<OrderFeedbackCompliance id={self.id} order={self.order_id} type={self.entry_type} status={self.compliance_status}>"
+
 

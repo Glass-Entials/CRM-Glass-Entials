@@ -62,8 +62,40 @@ def _get_or_create_settings(org_id):
     return settings
 
 
+def _next_available_quotation_seq(org_id, settings):
+    """Find next unused sequence number >= settings.number_counter for prefix/year."""
+    prefix = (settings.number_prefix or "GL").strip() or "GL"
+    year = datetime.datetime.now().strftime("%y")
+    base_prefix = f"{prefix}/{year}/"
+
+    seq = max(1, int(settings.number_counter or 1))
+    existing_nums = (
+        db.session.query(Quotation.quotation_number)
+        .filter(Quotation.quotation_number.like(f"{base_prefix}%"))
+        .all()
+    )
+    existing_set = set()
+    max_existing_seq = 0
+    for (qnum,) in existing_nums:
+        if not qnum:
+            continue
+        existing_set.add(qnum)
+        tail = qnum[len(base_prefix):]
+        if tail.isdigit():
+            max_existing_seq = max(max_existing_seq, int(tail))
+
+    if max_existing_seq >= seq:
+        seq = max_existing_seq + 1
+
+    while True:
+        candidate = f"{base_prefix}{seq:04d}"
+        if candidate not in existing_set and not Quotation.query.filter_by(quotation_number=candidate).first():
+            return prefix, year, seq, candidate
+        seq += 1
+
+
 def generate_quotation_number(org_id):
-    """Generate next GL quotation number atomically using row-level lock."""
+    """Generate next unique quotation number atomically using row-level lock."""
     # SELECT ... FOR UPDATE prevents duplicate numbers under concurrent requests
     settings = (
         QuotationSettings.query.filter_by(organization_id=org_id)
@@ -74,14 +106,32 @@ def generate_quotation_number(org_id):
         settings = QuotationSettings(organization_id=org_id, number_counter=1)
         db.session.add(settings)
         db.session.flush()
-        seq = 1
-    else:
-        seq = settings.number_counter or 1
-        settings.number_counter = seq + 1
-        db.session.flush()
-    prefix = settings.number_prefix or "GL"
+
+    _, _, seq, candidate = _next_available_quotation_seq(org_id, settings)
+    settings.number_counter = seq + 1
+    db.session.flush()
+    return candidate
+
+
+def _advance_counter_if_matching(org_id, quotation_number):
+    """Advance QuotationSettings.number_counter if quotation_number matches or exceeds current seq."""
+    settings = (
+        QuotationSettings.query.filter_by(organization_id=org_id)
+        .with_for_update()
+        .first()
+    )
+    if not settings:
+        return
+    prefix = (settings.number_prefix or "GL").strip() or "GL"
     year = datetime.datetime.now().strftime("%y")
-    return f"{prefix}/{year}/{seq:04d}"
+    base_prefix = f"{prefix}/{year}/"
+    if quotation_number and quotation_number.startswith(base_prefix):
+        tail = quotation_number[len(base_prefix):]
+        if tail.isdigit():
+            used_seq = int(tail)
+            if used_seq >= (settings.number_counter or 1):
+                settings.number_counter = used_seq + 1
+                db.session.flush()
 
 
 def _calc_totals(
@@ -208,20 +258,18 @@ def _calc_totals(
     }
 
 
-def _save_quotation_from_form(quotation, form, files, org_id, employee_id):
+def _save_quotation_from_form(quotation, form, files, org_id, employee_id, allow_number_change=True):
     """
     Populate a Quotation (new or existing) from POST form data.
     Also creates/replaces items, tax summary, signature, attachments.
     """
     # ── Quotation Number (user-editable) ─────────────────────
     custom_number = form.get("quotation_number", "").strip()
-    if custom_number and custom_number != quotation.quotation_number:
-        # Check uniqueness within org
+    if allow_number_change and custom_number and custom_number != quotation.quotation_number:
+        # Check global uniqueness (Quotation.quotation_number is globally unique)
         conflict = Quotation.query.filter(
             Quotation.quotation_number == custom_number,
-            Quotation.organization_id == org_id,
             Quotation.id != quotation.id,
-            Quotation.is_deleted == False,
         ).first()
         if conflict:
             raise ValueError(f"Quotation number '{custom_number}' is already used by another quotation.")
@@ -591,23 +639,29 @@ def quotation_list():
 @login_required
 def add_quotation():
     org_id = current_user.organization_id
-    emp = current_user.employee
+    emp = current_user.employee or Employee.query.filter_by(organization_id=org_id, is_deleted=False).first()
 
     if request.method == "POST":
+        if not emp:
+            flash("No employee profile linked to your user account.", "error")
+            return redirect(url_for("quotations.add_quotation"))
         try:
-            # Use submitted number or preview the next auto-number (without incrementing yet)
             submitted_number = request.form.get("quotation_number", "").strip()
+            auto_preview_number = request.form.get("auto_preview_number", "").strip()
 
             if submitted_number:
-                # Check uniqueness of user-supplied number
-                if Quotation.query.filter_by(
-                    quotation_number=submitted_number,
-                    organization_id=org_id,
-                    is_deleted=False
-                ).first():
-                    flash(f"Quotation number '{submitted_number}' is already in use. Please choose another.", "error")
-                    return redirect(url_for("quotations.add_quotation"))
-                initial_number = submitted_number
+                conflict = Quotation.query.filter_by(quotation_number=submitted_number).first()
+                if conflict:
+                    # If the user submitted the auto-generated preview (stale tab / concurrent user),
+                    # automatically allocate the next free sequential number instead of losing form data.
+                    if auto_preview_number and submitted_number == auto_preview_number:
+                        initial_number = generate_quotation_number(org_id)
+                    else:
+                        flash(f"Quotation number '{submitted_number}' is already in use. Please choose another.", "error")
+                        return redirect(url_for("quotations.add_quotation"))
+                else:
+                    initial_number = submitted_number
+                    _advance_counter_if_matching(org_id, initial_number)
             else:
                 # Auto-generate — increments counter atomically
                 initial_number = generate_quotation_number(org_id)
@@ -621,7 +675,7 @@ def add_quotation():
             db.session.flush()  # Get ID
 
             _save_quotation_from_form(
-                quotation, request.form, request.files, org_id, emp.id
+                quotation, request.form, request.files, org_id, emp.id, allow_number_change=False
             )
 
             log = ActivityLog(
@@ -679,7 +733,7 @@ def add_quotation():
             for t in tg.terms:
                 default_term_ids.append(t.id)
 
-    next_number = f"{settings.number_prefix}/{datetime.datetime.now().strftime('%y')}/{settings.number_counter:04d}"
+    _, _, _, next_number = _next_available_quotation_seq(org_id, settings)
 
     return render_template(
         "accounts/quotation_form.html",
@@ -707,7 +761,7 @@ def add_quotation():
 @login_required
 def edit_quotation(quotation_id):
     org_id = current_user.organization_id
-    emp = current_user.employee
+    emp = current_user.employee or Employee.query.filter_by(organization_id=org_id, is_deleted=False).first()
     quotation = Quotation.query.filter_by(
         id=quotation_id, organization_id=org_id, is_deleted=False
     ).first_or_404()
@@ -715,7 +769,7 @@ def edit_quotation(quotation_id):
     if request.method == "POST":
         try:
             _save_quotation_from_form(
-                quotation, request.form, request.files, org_id, emp.id
+                quotation, request.form, request.files, org_id, emp.id if emp else quotation.created_by
             )
 
             log = ActivityLog(
@@ -724,7 +778,7 @@ def edit_quotation(quotation_id):
                 entity_id=quotation.id,
                 entity_name=quotation.quotation_number,
                 description=f"Updated {quotation.doc_type_display} {quotation.quotation_number}",
-                actor_id=emp.id,
+                actor_id=emp.id if emp else quotation.created_by,
                 organization_id=org_id,
             )
             db.session.add(log)

@@ -1247,6 +1247,78 @@
         color: #b45309;
     }
 
+    .ow-tag.is-err {
+        background: #fff1f2;
+        border-color: #fecdd3;
+        color: #be123c;
+    }
+
+    .ow-meter-wrap {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+    }
+
+    .ow-meter-bar {
+        width: 58px;
+        height: 6px;
+        border-radius: 999px;
+        background: #e2e8f0;
+        overflow: hidden;
+        display: inline-block;
+    }
+
+    .ow-meter-fill {
+        height: 100%;
+        border-radius: 999px;
+        background: #0f172a;
+    }
+
+    .ow-meter-fill.is-ok { background: #16a34a; }
+    .ow-meter-fill.is-warn { background: #d97706; }
+    .ow-meter-fill.is-err { background: #e11d48; }
+
+    .ow-inline-drawer {
+        display: none;
+        background: #f8fafc;
+        border-top: 1px solid #e2e8f0;
+        border-bottom: 1px solid #e2e8f0;
+        padding: 1rem 1.25rem;
+    }
+
+    .ow-inline-drawer.open {
+        display: block;
+    }
+
+    .ow-drawer-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+        gap: 0.75rem;
+        align-items: end;
+    }
+
+    .ow-star-group {
+        display: inline-flex;
+        gap: 4px;
+    }
+
+    .ow-star-btn {
+        border: 1px solid #cbd5e1;
+        background: #ffffff;
+        color: #64748b;
+        border-radius: 6px;
+        padding: 0.36rem 0.6rem;
+        font-size: 0.78rem;
+        font-weight: 700;
+        cursor: pointer;
+    }
+
+    .ow-star-btn.active {
+        background: #fffbeb;
+        border-color: #f59e0b;
+        color: #b45309;
+    }
+
     .ow-alloc-line {
         display: flex;
         align-items: center;
@@ -1398,9 +1470,9 @@
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                         <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
                     </svg>
-                    Feedback &amp; Complaints
+                    Feedback &amp; Compliance
                 </span>
-                <span class="rail-count-pill">{{ overall_counts.feedback if overall_counts else 0 }}</span>
+                <span class="rail-count-pill" id="railFeedbackCount">{{ overall_counts.feedback if overall_counts else 0 }}</span>
             </button>
             <button type="button" class="rail-nav-btn" data-overall="timeline"
                 onclick="switchOverallSection('timeline', this)">
@@ -1630,7 +1702,7 @@
                 <button type="button" class="inline-tab-btn" data-section="payments"
                     onclick="switchOrderTab('payments', this)">Payments</button>
                 <button type="button" class="inline-tab-btn" data-section="feedback"
-                    onclick="switchOrderTab('feedback', this)">Feedback &amp; Complaints</button>
+                    onclick="switchOrderTab('feedback', this)">Feedback &amp; Compliance</button>
                 <button type="button" class="inline-tab-btn" data-section="timeline"
                     onclick="switchOrderTab('timeline', this)">Timeline</button>
                 <button type="button" class="inline-tab-btn" data-section="closure"
@@ -1780,34 +1852,361 @@
 
             <div id="panel-payments" class="ow-tab-pane">
                 <div class="ow-card">
-                    <div class="ow-card-header hdr-mint">
-                        <h3>Financial &amp; Margin Summary — <span class="js-sel-num"></span></h3>
-                        <a class="ow-btn ow-btn-outline js-sel-cockpit" href="#">Allocate Payments / Bills →</a>
+                    <div class="ow-card-head">
+                        <div>
+                            <h2>Financial Ledger &amp; Settlement — <span class="js-sel-num"></span></h2>
+                            <p class="ow-card-sub" id="secPayHeaderSub">Customer receipts, vendor payables, and margin reconciliation</p>
+                        </div>
+                        <div class="ow-actions">
+                            <button type="button" class="ow-btn ow-btn-gold" style="padding:0.42rem 0.85rem; font-size:0.78rem;"
+                                onclick="toggleWorkplacePayDrawer('quick')">+ Quick Receive &amp; Allocate</button>
+                            <button type="button" class="ow-btn ow-btn-outline" style="padding:0.42rem 0.85rem; font-size:0.78rem;"
+                                onclick="toggleWorkplacePayDrawer('alloc')">Allocate Existing Receipt</button>
+                            <button type="button" class="ow-btn ow-btn-outline" id="btnWpVendorBillToggle" style="padding:0.42rem 0.85rem; font-size:0.78rem;"
+                                onclick="toggleWorkplacePayDrawer('bill')">+ Record Vendor Bill</button>
+                            <a class="ow-btn ow-btn-outline js-sel-cockpit" style="padding:0.42rem 0.85rem; font-size:0.78rem;" href="#">360° Cockpit &rarr;</a>
+                        </div>
                     </div>
-                    <div class="kv-list" id="secPaymentsSummary"></div>
+
+                    <div class="ow-metric-strip" id="secPaymentsSummary"></div>
+
+                    <!-- Inline Drawer 1: Quick Receive & Allocate Customer Payment -->
+                    <div id="wpPayQuickDrawer" class="ow-inline-drawer">
+                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.7rem;">
+                            <strong style="font-size:0.84rem; color:#0f172a;">Record &amp; Allocate Customer Payment</strong>
+                            <button type="button" class="ow-btn ow-btn-outline" style="padding:2px 8px; font-size:0.72rem;" onclick="toggleWorkplacePayDrawer(null)">Close</button>
+                        </div>
+                        <div class="ow-drawer-grid">
+                            <div class="ow-fg" style="margin:0;">
+                                <label for="wpQuickPayAmount">Amount (₹)</label>
+                                <input type="number" step="0.01" min="0.01" id="wpQuickPayAmount" placeholder="0.00">
+                            </div>
+                            <div class="ow-fg" style="margin:0;">
+                                <label for="wpQuickPayMode">Payment Mode</label>
+                                <select id="wpQuickPayMode">
+                                    <option value="Bank Transfer">Bank Transfer / NEFT / RTGS</option>
+                                    <option value="UPI">UPI</option>
+                                    <option value="Cheque">Cheque</option>
+                                    <option value="Cash">Cash</option>
+                                    <option value="Card">Card</option>
+                                </select>
+                            </div>
+                            <div class="ow-fg" style="margin:0;">
+                                <label for="wpQuickPayAllocType">Allocation Type</label>
+                                <select id="wpQuickPayAllocType">
+                                    <option value="DIRECT_PAYMENT">Direct Payment</option>
+                                    <option value="INVOICE_SETTLEMENT">Invoice Settlement</option>
+                                </select>
+                            </div>
+                            <div class="ow-fg" style="margin:0;">
+                                <label for="wpQuickPayRef">UTR / Transaction Ref</label>
+                                <input type="text" id="wpQuickPayRef" placeholder="e.g. UTR / UPI Ref">
+                            </div>
+                            <div class="ow-fg" style="margin:0;">
+                                <label for="wpQuickPayNotes">Notes</label>
+                                <input type="text" id="wpQuickPayNotes" placeholder="Advance / milestone note">
+                            </div>
+                            <div>
+                                <button type="button" class="ow-btn ow-btn-gold" style="width:100%;" onclick="submitWpQuickReceivePayment()">Save &amp; Allocate</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Inline Drawer 2: Allocate Existing Org Payment -->
+                    <div id="wpPayAllocDrawer" class="ow-inline-drawer">
+                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.7rem;">
+                            <strong style="font-size:0.84rem; color:#0f172a;">Allocate Existing CRM Payment Receipt</strong>
+                            <button type="button" class="ow-btn ow-btn-outline" style="padding:2px 8px; font-size:0.72rem;" onclick="toggleWorkplacePayDrawer(null)">Close</button>
+                        </div>
+                        <div class="ow-drawer-grid">
+                            <div class="ow-fg" style="margin:0; grid-column:span 2;">
+                                <label for="wpAllocPaymentSelect">Available Payment Receipt (with unallocated balance)</label>
+                                <select id="wpAllocPaymentSelect" onchange="onWpAllocPaymentChange()"></select>
+                            </div>
+                            <div class="ow-fg" style="margin:0;">
+                                <label for="wpAllocAmount">Allocate Amount (₹)</label>
+                                <input type="number" step="0.01" min="0.01" id="wpAllocAmount" placeholder="0.00">
+                            </div>
+                            <div class="ow-fg" style="margin:0;">
+                                <label for="wpAllocType">Allocation Type</label>
+                                <select id="wpAllocType">
+                                    <option value="DIRECT_PAYMENT">Direct Payment</option>
+                                    <option value="INVOICE_SETTLEMENT">Invoice Settlement</option>
+                                    <option value="ADVANCE_UNLINK">Advance Unlink (-)</option>
+                                </select>
+                            </div>
+                            <div class="ow-fg" style="margin:0;">
+                                <label for="wpAllocNotes">Notes</label>
+                                <input type="text" id="wpAllocNotes" placeholder="Optional allocation remarks">
+                            </div>
+                            <div>
+                                <button type="button" class="ow-btn ow-btn-gold" style="width:100%;" onclick="submitWpAllocateExistingPayment()">Allocate to Order</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Inline Drawer 3: Record 3-Way Matched Vendor Bill -->
+                    <div id="wpVendorBillDrawer" class="ow-inline-drawer">
+                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.7rem;">
+                            <strong style="font-size:0.84rem; color:#0f172a;">Record Vendor Tax Bill (3-Way PO Match)</strong>
+                            <button type="button" class="ow-btn ow-btn-outline" style="padding:2px 8px; font-size:0.72rem;" onclick="toggleWorkplacePayDrawer(null)">Close</button>
+                        </div>
+                        <div class="ow-drawer-grid" style="margin-bottom:0.75rem;">
+                            <div class="ow-fg" style="margin:0;">
+                                <label for="wpVbPoSelect">Purchase Order</label>
+                                <select id="wpVbPoSelect" onchange="renderWpVbPoLines()"></select>
+                            </div>
+                            <div class="ow-fg" style="margin:0;">
+                                <label for="wpVbBillNumber">Vendor Bill / Invoice #</label>
+                                <input type="text" id="wpVbBillNumber" placeholder="e.g. INV-2026-089">
+                            </div>
+                            <div class="ow-fg" style="margin:0;">
+                                <label for="wpVbBillDate">Bill Date</label>
+                                <input type="date" id="wpVbBillDate">
+                            </div>
+                            <div class="ow-fg" style="margin:0;">
+                                <label for="wpVbNotes">Bill Notes</label>
+                                <input type="text" id="wpVbNotes" placeholder="Optional supplier invoice notes">
+                            </div>
+                        </div>
+                        <div id="wpVbLinesWrap" style="overflow-x:auto; background:#fff; border:1px solid #e2e8f0; border-radius:8px; margin-bottom:0.75rem;"></div>
+                        <div style="display:flex; justify-content:flex-end;">
+                            <button type="button" class="ow-btn ow-btn-gold" onclick="submitWpCreateVendorBill()">Create Vendor Bill</button>
+                        </div>
+                    </div>
+
+                    <!-- Inline Drawer 4: Pay Vendor Bill -->
+                    <div id="wpVendorPayDrawer" class="ow-inline-drawer">
+                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.7rem;">
+                            <strong style="font-size:0.84rem; color:#0f172a;" id="wpVpDrawerTitle">Record Vendor Bill Disbursement</strong>
+                            <button type="button" class="ow-btn ow-btn-outline" style="padding:2px 8px; font-size:0.72rem;" onclick="toggleWorkplacePayDrawer(null)">Close</button>
+                        </div>
+                        <input type="hidden" id="wpVpBillId">
+                        <div class="ow-drawer-grid">
+                            <div class="ow-fg" style="margin:0;">
+                                <label for="wpVpAmount">Payout Amount (₹)</label>
+                                <input type="number" step="0.01" min="0.01" id="wpVpAmount">
+                            </div>
+                            <div class="ow-fg" style="margin:0;">
+                                <label for="wpVpMode">Payment Mode</label>
+                                <select id="wpVpMode">
+                                    <option value="NEFT/RTGS">NEFT / RTGS</option>
+                                    <option value="UPI">UPI</option>
+                                    <option value="Bank Transfer">Bank Transfer</option>
+                                    <option value="Cheque">Cheque</option>
+                                    <option value="Cash">Cash</option>
+                                </select>
+                            </div>
+                            <div class="ow-fg" style="margin:0;">
+                                <label for="wpVpTxnRef">Transaction Ref / UTR</label>
+                                <input type="text" id="wpVpTxnRef" placeholder="Bank UTR / Cheque #">
+                            </div>
+                            <div class="ow-fg" style="margin:0;">
+                                <label for="wpVpNotes">Remarks</label>
+                                <input type="text" id="wpVpNotes" placeholder="Settlement note">
+                            </div>
+                            <div>
+                                <button type="button" class="ow-btn ow-btn-gold" style="width:100%;" onclick="submitWpVendorPayment()">Record Payout</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="wpPayMsg" style="display:none; margin:0.65rem 1.25rem; font-size:0.82rem; font-weight:600;"></div>
                 </div>
+
                 <div class="two-col-grid">
                     <div class="ow-card">
-                        <div class="ow-card-header hdr-sky">
-                            <h3>Customer Payment Allocations</h3>
+                        <div class="ow-card-head">
+                            <div>
+                                <h2>Customer Payment Allocations (<span id="secCustPayCount">0</span>)</h2>
+                                <p class="ow-card-sub">Linked receipts &amp; invoice settlements</p>
+                            </div>
                         </div>
                         <div style="overflow-x:auto;" id="secCustPayments"></div>
                     </div>
                     <div class="ow-card">
-                        <div class="ow-card-header hdr-rose">
-                            <h3>Vendor Bills</h3>
+                        <div class="ow-card-head">
+                            <div>
+                                <h2>Vendor Bills &amp; Payables (<span id="secVendorBillsCount">0</span>)</h2>
+                                <p class="ow-card-sub">3-way matched supplier invoices &amp; balances</p>
+                            </div>
                         </div>
                         <div style="overflow-x:auto;" id="secVendorBills"></div>
                     </div>
+                </div>
+
+                <div class="ow-card">
+                    <div class="ow-card-head">
+                        <div>
+                            <h2>Vendor Disbursement History (<span id="secVendorPayCount">0</span>)</h2>
+                            <p class="ow-card-sub">Recorded payouts against supplier bills</p>
+                        </div>
+                    </div>
+                    <div style="overflow-x:auto;" id="secVendorPayments"></div>
                 </div>
             </div>
 
             <div id="panel-feedback" class="ow-tab-pane">
                 <div class="ow-card">
-                    <div class="ow-card-header hdr-rose">
-                        <h3>Feedback, Issues &amp; Operational Remarks — <span class="js-sel-num"></span></h3>
+                    <div class="ow-card-head">
+                        <div>
+                            <h2>Compliance Readiness &amp; Feedback — <span class="js-sel-num"></span></h2>
+                            <p class="ow-card-sub">6-gate OMS compliance scorecard, customer feedback, complaints &amp; audit artifacts</p>
+                        </div>
+                        <div class="ow-actions">
+                            <button type="button" class="ow-btn ow-btn-gold" style="padding:0.42rem 0.85rem; font-size:0.78rem;"
+                                onclick="toggleWorkplaceFbDrawer('log')">+ Log Feedback / Issue</button>
+                            <button type="button" class="ow-btn ow-btn-outline" style="padding:0.42rem 0.85rem; font-size:0.78rem;"
+                                onclick="toggleWorkplaceFbDrawer('doc')">+ Upload Compliance Doc</button>
+                        </div>
                     </div>
-                    <div style="overflow-x:auto;" id="secFeedbackBody"></div>
+                    <div class="ow-metric-strip" id="secComplianceKpis"></div>
+
+                    <!-- Inline Drawer: Log Feedback / Complaint / Compliance Check -->
+                    <div id="wpFbLogDrawer" class="ow-inline-drawer">
+                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.7rem;">
+                            <strong style="font-size:0.84rem; color:#0f172a;">Log Customer Feedback, Complaint or Compliance Check</strong>
+                            <button type="button" class="ow-btn ow-btn-outline" style="padding:2px 8px; font-size:0.72rem;" onclick="toggleWorkplaceFbDrawer(null)">Close</button>
+                        </div>
+                        <div class="ow-drawer-grid" style="margin-bottom:0.65rem;">
+                            <div class="ow-fg" style="margin:0;">
+                                <label for="wpFbEntryType">Entry Type</label>
+                                <select id="wpFbEntryType" onchange="onWpFbTypeChange()">
+                                    <option value="CUSTOMER_FEEDBACK">Customer Feedback</option>
+                                    <option value="COMPLAINT">Customer / Site Complaint</option>
+                                    <option value="COMPLIANCE_CHECK">Compliance Check / Audit</option>
+                                    <option value="INTERNAL_REMARK">Internal Operational Remark</option>
+                                </select>
+                            </div>
+                            <div class="ow-fg" style="margin:0;">
+                                <label for="wpFbCategory">Category</label>
+                                <select id="wpFbCategory">
+                                    <option value="QUALITY">Glass / Material Quality</option>
+                                    <option value="DELIVERY">Transit &amp; Delivery</option>
+                                    <option value="INSTALLATION">Site Unloading &amp; Fitting</option>
+                                    <option value="DOCUMENTATION">POD / Docs / Billing</option>
+                                    <option value="BILLING">Commercial &amp; GST</option>
+                                    <option value="SAFETY">Site Safety</option>
+                                    <option value="SERVICE">Service &amp; Coordination</option>
+                                    <option value="GENERAL">General</option>
+                                </select>
+                            </div>
+                            <div class="ow-fg" style="margin:0;" id="wpFbRatingWrap">
+                                <label>Rating (1–5★)</label>
+                                <div class="ow-star-group" id="wpFbStarGroup">
+                                    <button type="button" class="ow-star-btn" data-star="1" onclick="setWpFbRating(1)">1★</button>
+                                    <button type="button" class="ow-star-btn" data-star="2" onclick="setWpFbRating(2)">2★</button>
+                                    <button type="button" class="ow-star-btn" data-star="3" onclick="setWpFbRating(3)">3★</button>
+                                    <button type="button" class="ow-star-btn" data-star="4" onclick="setWpFbRating(4)">4★</button>
+                                    <button type="button" class="ow-star-btn active" data-star="5" onclick="setWpFbRating(5)">5★</button>
+                                </div>
+                                <input type="hidden" id="wpFbRatingVal" value="5">
+                            </div>
+                            <div class="ow-fg" style="margin:0; display:none;" id="wpFbSeverityWrap">
+                                <label for="wpFbSeverity">Severity</label>
+                                <select id="wpFbSeverity">
+                                    <option value="LOW">Low</option>
+                                    <option value="MEDIUM" selected>Medium</option>
+                                    <option value="HIGH">High</option>
+                                    <option value="CRITICAL">Critical</option>
+                                </select>
+                            </div>
+                            <div class="ow-fg" style="margin:0;">
+                                <label for="wpFbReporter">Reported By</label>
+                                <input type="text" id="wpFbReporter" placeholder="Client / Site Supervisor">
+                            </div>
+                        </div>
+                        <div class="ow-drawer-grid">
+                            <div class="ow-fg" style="margin:0;">
+                                <label for="wpFbSubject">Subject / Summary</label>
+                                <input type="text" id="wpFbSubject" placeholder="e.g. Clean installation & timely delivery">
+                            </div>
+                            <div class="ow-fg" style="margin:0; grid-column:span 2;">
+                                <label for="wpFbDetails">Detailed Notes</label>
+                                <input type="text" id="wpFbDetails" placeholder="Full feedback, issue description, or compliance observation">
+                            </div>
+                            <div>
+                                <button type="button" class="ow-btn ow-btn-gold" style="width:100%;" onclick="submitWpFeedbackEntry()">Save Entry</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Inline Drawer: Upload Compliance Document -->
+                    <div id="wpFbDocDrawer" class="ow-inline-drawer">
+                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.7rem;">
+                            <strong style="font-size:0.84rem; color:#0f172a;">Upload Compliance / Audit Document</strong>
+                            <button type="button" class="ow-btn ow-btn-outline" style="padding:2px 8px; font-size:0.72rem;" onclick="toggleWorkplaceFbDrawer(null)">Close</button>
+                        </div>
+                        <div class="ow-drawer-grid">
+                            <div class="ow-fg" style="margin:0;">
+                                <label for="wpDocType">Document Type</label>
+                                <select id="wpDocType">
+                                    <option value="DELIVERY_CHALLAN">Signed Delivery Challan (POD)</option>
+                                    <option value="FITTING_REPORT">Site Fitting / Sign-off Report</option>
+                                    <option value="VENDOR_BILL">Vendor Tax Invoice / Bill</option>
+                                    <option value="CUSTOMER_INVOICE">Customer Tax Invoice</option>
+                                    <option value="PAYMENT_RECEIPT">Payment Receipt</option>
+                                    <option value="SITE_PHOTO">Site / QC Inspection Photo</option>
+                                    <option value="QUOTATION">Signed Quotation / PO</option>
+                                    <option value="OTHER">Other Compliance Doc</option>
+                                </select>
+                            </div>
+                            <div class="ow-fg" style="margin:0;">
+                                <label for="wpDocTitle">Document Title</label>
+                                <input type="text" id="wpDocTitle" placeholder="e.g. Signed POD Challan #04">
+                            </div>
+                            <div class="ow-fg" style="margin:0;">
+                                <label for="wpDocFile">File (PDF / Image / Office)</label>
+                                <input type="file" id="wpDocFile" style="padding:0.42rem;">
+                            </div>
+                            <div>
+                                <button type="button" class="ow-btn ow-btn-gold" style="width:100%;" onclick="submitWpComplianceDoc()">Upload Document</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="wpFbMsg" style="display:none; margin:0.65rem 1.25rem; font-size:0.82rem; font-weight:600;"></div>
+                </div>
+
+                <div class="ow-card">
+                    <div class="ow-card-head">
+                        <div>
+                            <h2>Compliance Gates Checklist</h2>
+                            <p class="ow-card-sub">Automated verification across commercial docs, QC, POD, site sign-off &amp; settlement</p>
+                        </div>
+                    </div>
+                    <div style="overflow-x:auto;" id="secComplianceGates"></div>
+                </div>
+
+                <div class="ow-card">
+                    <div class="ow-card-head">
+                        <div>
+                            <h2>Feedback, Complaints &amp; Resolution Log (<span id="secFbEntriesCount">0</span>)</h2>
+                            <p class="ow-card-sub">Track customer ratings, open issues, and compliance resolutions</p>
+                        </div>
+                    </div>
+                    <div style="overflow-x:auto;" id="secFeedbackEntries"></div>
+                </div>
+
+                <div class="two-col-grid">
+                    <div class="ow-card">
+                        <div class="ow-card-head">
+                            <div>
+                                <h2>Compliance Documents (<span id="secFbDocsCount">0</span>)</h2>
+                                <p class="ow-card-sub">Uploaded challans, reports, bills &amp; site evidence</p>
+                            </div>
+                        </div>
+                        <div style="overflow-x:auto;" id="secComplianceDocs"></div>
+                    </div>
+                    <div class="ow-card">
+                        <div class="ow-card-head">
+                            <div>
+                                <h2>Operational Remarks &amp; Exceptions</h2>
+                                <p class="ow-card-sub">Consignment issues, QC remarks &amp; status audit notes</p>
+                            </div>
+                        </div>
+                        <div style="overflow-x:auto;" id="secFeedbackBody"></div>
+                    </div>
                 </div>
             </div>
 
@@ -2438,95 +2837,764 @@
             </section>
         </div>
 
-        <!-- ══ OVERALL SECTION 5: PAYMENTS ══ -->
+        <!-- ══ OVERALL SECTION 5: PAYMENTS (Orderwise <-> Customer Receivables <-> Vendor Payables) ══ -->
         <div id="overall-payments" class="ow-overall-pane">
+            {% set ppk = payments_portfolio_kpis if payments_portfolio_kpis is defined else {} %}
             <section class="ow-card">
-                <div class="ow-card-head">
-                    <div>
-                        <h2>Overall Order Financials &amp; Payments</h2>
-                        <p class="ow-card-sub">Customer receivables vs vendor procurement payables across every order</p>
+                <div class="ow-metric-strip">
+                    <div class="ow-metric-cell">
+                        <div class="ow-metric-label">Portfolio Order Value</div>
+                        <div class="ow-metric-val">₹{{ '{:,.0f}'.format(ppk.total_net or 0) }}</div>
+                    </div>
+                    <div class="ow-metric-cell">
+                        <div class="ow-metric-label">Customer Collected ({{ ppk.collection_pct or 0 }}%)</div>
+                        <div class="ow-metric-val" style="color:#15803d;">₹{{ '{:,.0f}'.format(ppk.total_cust_paid or 0) }}</div>
+                    </div>
+                    <div class="ow-metric-cell">
+                        <div class="ow-metric-label">Receivables Balance Due</div>
+                        <div class="ow-metric-val" style="color:#be123c;">₹{{ '{:,.0f}'.format(ppk.total_cust_due or 0) }}</div>
+                    </div>
+                    <div class="ow-metric-cell">
+                        <div class="ow-metric-label">Vendor Payables Due · Cash Margin</div>
+                        <div class="ow-metric-val">₹{{ '{:,.0f}'.format(ppk.total_vendor_due or 0) }} <span style="font-size:0.75rem; color:#64748b; font-weight:600;">· Net ₹{{ '{:,.0f}'.format(ppk.operating_cash_margin or 0) }}</span></div>
                     </div>
                 </div>
-                {% if overall_payments %}
-                <div class="ow-table-wrap">
-                    <table class="ow-table">
-                        <thead>
-                            <tr>
-                                <th>Order #</th>
-                                <th>Customer</th>
-                                <th>Net Value</th>
-                                <th>Customer Paid / Due</th>
-                                <th>Vendor Billed / Paid</th>
-                                <th>Cust. Status</th>
-                                <th>Vendor Status</th>
-                                <th style="text-align:right;">Open Order</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {% for pm in overall_payments %}
-                            <tr>
-                                <td><span class="order-num-link">{{ pm.order_num }}</span></td>
-                                <td>{{ pm.client }}</td>
-                                <td style="font-weight:700;">₹{{ '{:,.0f}'.format(pm.net_amount or 0) }}</td>
-                                <td>₹{{ '{:,.0f}'.format(pm.customer_paid or 0) }} / <strong style="color:#be123c;">₹{{ '{:,.0f}'.format(pm.customer_due or 0) }}</strong></td>
-                                <td>₹{{ '{:,.0f}'.format(pm.vendor_billed or 0) }} / ₹{{ '{:,.0f}'.format(pm.vendor_paid or 0) }}</td>
-                                <td><span class="kpi-pill {{ 'green' if pm.cust_status == 'PAID' else 'amber' }}">{{ pm.cust_status|replace('_', ' ') }}</span></td>
-                                <td><span class="stage-pill st-proc">{{ pm.vend_status|replace('_', ' ') }}</span></td>
-                                <td style="text-align:right;">
-                                    <button type="button" class="ow-btn-select"
-                                        onclick="openOrderFromOverall({{ pm.order_id }}, 'payments')">Inspect Order &rarr;</button>
-                                </td>
-                            </tr>
-                            {% endfor %}
-                        </tbody>
-                    </table>
+            </section>
+
+            <div class="ow-vw-toggle-bar">
+                <div class="ow-vw-group">
+                    <button type="button" id="owBtnPayOrderwise" class="ow-vw-btn active"
+                        onclick="switchWorkplacePaymentMode('orderwise')">
+                        Orderwise <span class="ow-vw-cnt">{{ (overall_payments | default([]))|length }}</span>
+                    </button>
+                    <button type="button" id="owBtnPayCustomerwise" class="ow-vw-btn"
+                        onclick="switchWorkplacePaymentMode('customerwise')">
+                        Customer Receivables <span class="ow-vw-cnt">{{ (overall_payment_customers_rows | default([]))|length }}</span>
+                    </button>
+                    <button type="button" id="owBtnPayVendorwise" class="ow-vw-btn"
+                        onclick="switchWorkplacePaymentMode('vendorwise')">
+                        Vendor Payables <span class="ow-vw-cnt">{{ (overall_payment_vendors_rows | default([]))|length }}</span>
+                    </button>
                 </div>
-                {% else %}
-                <div class="detail-empty">No order payment summaries available yet.</div>
-                {% endif %}
+                <div style="display:flex; align-items:center; gap:0.75rem; flex-wrap:wrap;">
+                    <span id="owPayHint" style="font-size:0.77rem; color:#64748b;">
+                        Select any order to inspect allocations, vendor bills &amp; cash margin
+                    </span>
+                    <a href="/payments/due" class="ow-btn ow-btn-outline" style="padding:0.4rem 0.85rem; font-size:0.78rem;">CRM Payment Register &rarr;</a>
+                </div>
+            </div>
+
+            <!-- Mode 1: Orderwise Financials -->
+            <section id="owPanePayOrderwise" class="ow-vw-mode active">
+                <section class="ow-card">
+                    <div class="ow-card-head">
+                        <div>
+                            <h2>Orders — Receivables, Payables &amp; Margin Ledger</h2>
+                            <p class="ow-card-sub">Click any order to inspect allocated customer receipts, supplier bills, and payouts below.</p>
+                        </div>
+                        <div class="register-controls">
+                            <input type="text" id="owPayOrderSearch" class="ow-input"
+                                placeholder="Filter order #, customer..." oninput="filterOwPayOrders()">
+                            <select id="owPayCustStatusFilter" class="ow-select" onchange="filterOwPayOrders()">
+                                <option value="">All Cust. Status</option>
+                                <option value="UNPAID">Unpaid</option>
+                                <option value="PARTIALLY_PAID">Partially Paid</option>
+                                <option value="PAID">Paid</option>
+                                <option value="OVERPAID">Overpaid</option>
+                            </select>
+                            <select id="owPayVendStatusFilter" class="ow-select" onchange="filterOwPayOrders()">
+                                <option value="">All Vend. Status</option>
+                                <option value="UNPAID">Unpaid</option>
+                                <option value="PARTIALLY_PAID">Partially Paid</option>
+                                <option value="PAID">Paid</option>
+                            </select>
+                        </div>
+                    </div>
+                    {% if overall_payments %}
+                    <div class="ow-table-wrap">
+                        <table class="ow-table" id="owPayOrderTable">
+                            <thead>
+                                <tr>
+                                    <th>Order #</th>
+                                    <th>Client / Project</th>
+                                    <th class="ow-num">Order Value</th>
+                                    <th>Customer Paid / Due</th>
+                                    <th>Vendor Billed / Paid</th>
+                                    <th class="ow-num">Margin</th>
+                                    <th>Cust. Status</th>
+                                    <th>Vend. Status</th>
+                                    <th style="text-align:right;">Action</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for pm in overall_payments %}
+                                <tr data-order-id="{{ pm.order_id }}"
+                                    data-cust-status="{{ pm.cust_status }}"
+                                    data-vend-status="{{ pm.vend_status }}"
+                                    class="{% if initial_ow_payment_order_breakdown and initial_ow_payment_order_breakdown.order.id == pm.order_id %}selected-row{% endif %}"
+                                    onclick="selectOwPaymentOrder({{ pm.order_id }})">
+                                    <td>
+                                        <span class="order-num-link">{{ pm.order_num }}</span>
+                                        <div style="font-size:0.72rem; color:#64748b;">{{ pm.order_date }}</div>
+                                    </td>
+                                    <td>
+                                        <div style="font-weight:600; color:#0f172a;">{{ pm.client }}</div>
+                                        <div style="font-size:0.74rem; color:#64748b;">{{ pm.title }}</div>
+                                    </td>
+                                    <td class="ow-num" style="font-weight:700;">₹{{ '{:,.0f}'.format(pm.net_amount or 0) }}</td>
+                                    <td>
+                                        <div>₹{{ '{:,.0f}'.format(pm.customer_paid or 0) }} / <strong style="color:{{ '#be123c' if pm.customer_due > 0 else '#15803d' }};">₹{{ '{:,.0f}'.format(pm.customer_due or 0) }}</strong></div>
+                                        <div class="ow-meter-wrap" style="margin-top:3px;">
+                                            <span class="ow-meter-bar"><span class="ow-meter-fill {{ 'is-ok' if pm.collection_pct >= 100 else ('is-warn' if pm.collection_pct > 0 else 'is-err') }}" style="width:{{ pm.collection_pct }}%;"></span></span>
+                                            <span style="font-size:0.7rem; color:#64748b;">{{ pm.collection_pct }}%</span>
+                                        </div>
+                                    </td>
+                                    <td>
+                                        <div>₹{{ '{:,.0f}'.format(pm.vendor_billed or 0) }} / ₹{{ '{:,.0f}'.format(pm.vendor_paid or 0) }}</div>
+                                        <div style="font-size:0.71rem; color:#64748b;">{{ pm.bill_count }} bill(s)</div>
+                                    </td>
+                                    <td class="ow-num">
+                                        <div style="font-weight:600;">₹{{ '{:,.0f}'.format(pm.gross_profit or 0) }}</div>
+                                        <div style="font-size:0.71rem; color:#64748b;">{{ pm.gross_margin_pct }}%</div>
+                                    </td>
+                                    <td><span class="ow-tag {{ 'is-ok' if pm.cust_status in ('PAID', 'OVERPAID') else ('is-err' if pm.is_overdue else 'is-warn') }}">{{ pm.cust_status|replace('_', ' ')|title }}</span></td>
+                                    <td><span class="ow-tag {{ 'is-ok' if pm.vend_status == 'PAID' else 'is-info' }}">{{ pm.vend_status|replace('_', ' ')|title }}</span></td>
+                                    <td style="text-align:right;" onclick="event.stopPropagation()">
+                                        <button type="button" class="ow-btn ow-btn-select" onclick="selectOwPaymentOrder({{ pm.order_id }})">
+                                            {% if initial_ow_payment_order_breakdown and initial_ow_payment_order_breakdown.order.id == pm.order_id %}Selected{% else %}View{% endif %}
+                                        </button>
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                    {% else %}
+                    <div class="detail-empty">No order payment summaries available yet.</div>
+                    {% endif %}
+                </section>
+
+                <!-- Orderwise Payment Bottom Detail Box -->
+                <section class="ow-card" id="owPayOrderBox">
+                    <div class="ow-card-head">
+                        <div>
+                            <h2 id="owPobTitle">Select an order above</h2>
+                            <p class="ow-card-sub" id="owPobMeta">Customer payment allocations, vendor bills, and payouts will display here.</p>
+                        </div>
+                        <div class="ow-actions">
+                            <button type="button" class="ow-btn ow-btn-gold" style="padding:0.42rem 0.85rem; font-size:0.78rem;"
+                                onclick="openOrderFromOverall(CURRENT_OW_PAY_ORDER_ID, 'payments')">Record Payment / Pay Bill &rarr;</button>
+                            <a id="owPobCockpitLink" href="/orders" class="ow-btn ow-btn-outline" style="padding:0.42rem 0.85rem; font-size:0.78rem;">360° Cockpit &rarr;</a>
+                        </div>
+                    </div>
+                    <div class="ow-metric-strip">
+                        <div class="ow-metric-cell">
+                            <div class="ow-metric-label">Net Order Value</div>
+                            <div class="ow-metric-val" id="owPobKpiNet">₹0</div>
+                        </div>
+                        <div class="ow-metric-cell">
+                            <div class="ow-metric-label">Collected / Due</div>
+                            <div class="ow-metric-val" id="owPobKpiCust">₹0 / ₹0</div>
+                        </div>
+                        <div class="ow-metric-cell">
+                            <div class="ow-metric-label">Vendor Billed / Paid</div>
+                            <div class="ow-metric-val" id="owPobKpiVend">₹0 / ₹0</div>
+                        </div>
+                        <div class="ow-metric-cell">
+                            <div class="ow-metric-label">Gross &amp; Cash Margin</div>
+                            <div class="ow-metric-val" id="owPobKpiMargin">₹0</div>
+                        </div>
+                    </div>
+                    <div class="ow-section-block">
+                        <div class="ow-section-head">
+                            <h3>Customer Payment Allocations (<span id="owPobAllocCount">0</span>)</h3>
+                        </div>
+                        <div class="ow-section-body" id="owPobAllocWrap">
+                            <div class="detail-empty">Select an order above to inspect customer payment receipts.</div>
+                        </div>
+                    </div>
+                    <div class="ow-section-block">
+                        <div class="ow-section-head">
+                            <h3>Vendor Bills &amp; Payables (<span id="owPobBillsCount">0</span>)</h3>
+                        </div>
+                        <div class="ow-section-body" id="owPobBillsWrap">
+                            <div class="detail-empty">Select an order above to inspect vendor bills.</div>
+                        </div>
+                    </div>
+                </section>
+            </section>
+
+            <!-- Mode 2: Customer Receivables -->
+            <section id="owPanePayCustomerwise" class="ow-vw-mode">
+                <section class="ow-card">
+                    <div class="ow-card-head">
+                        <div>
+                            <h2>Customer Receivables Ledger</h2>
+                            <p class="ow-card-sub">Select any client account to review linked orders, balances due, and payment receipts.</p>
+                        </div>
+                        <div class="register-controls">
+                            <input type="text" id="owPayClientSearch" class="ow-input"
+                                placeholder="Filter client, phone, city..." oninput="filterOwPayClients()">
+                            <select id="owPayClientStatus" class="ow-select" onchange="filterOwPayClients()">
+                                <option value="">All Accounts</option>
+                                <option value="UNPAID">Unpaid</option>
+                                <option value="PARTIALLY_PAID">Partially Paid</option>
+                                <option value="PAID">Settled</option>
+                            </select>
+                        </div>
+                    </div>
+                    {% if overall_payment_customers_rows %}
+                    <div class="ow-table-wrap">
+                        <table class="ow-table" id="owPayClientTable">
+                            <thead>
+                                <tr>
+                                    <th>Customer / Lead</th>
+                                    <th>Contact / City</th>
+                                    <th>Orders</th>
+                                    <th class="ow-num">Total Value</th>
+                                    <th class="ow-num">Collected</th>
+                                    <th class="ow-num">Receivable Due</th>
+                                    <th>Progress</th>
+                                    <th>Status</th>
+                                    <th style="text-align:right;">Action</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for cr in overall_payment_customers_rows %}
+                                <tr data-client-key="{{ cr.client_key }}"
+                                    data-pay-status="{{ cr.payment_status }}"
+                                    class="{% if initial_ow_payment_client_breakdown and initial_ow_payment_client_breakdown.client.client_key == cr.client_key %}selected-row{% endif %}"
+                                    onclick="selectOwPaymentClient('{{ cr.client_key }}')">
+                                    <td>
+                                        <span class="order-num-link">{{ cr.client_name }}</span>
+                                        <div style="font-size:0.71rem; color:#64748b;">{{ cr.client_type|replace('_', ' ') }}</div>
+                                    </td>
+                                    <td>
+                                        <div>{{ cr.phone }}</div>
+                                        <div style="font-size:0.72rem; color:#64748b;">{{ cr.city }}</div>
+                                    </td>
+                                    <td><span class="ow-tag is-info">{{ cr.orders_count }} order{% if cr.orders_count != 1 %}s{% endif %}</span></td>
+                                    <td class="ow-num" style="font-weight:600;">₹{{ '{:,.0f}'.format(cr.total_value or 0) }}</td>
+                                    <td class="ow-num" style="color:#15803d; font-weight:600;">₹{{ '{:,.0f}'.format(cr.total_paid or 0) }}</td>
+                                    <td class="ow-num" style="color:{{ '#be123c' if cr.total_due > 0 else '#15803d' }}; font-weight:700;">₹{{ '{:,.0f}'.format(cr.total_due or 0) }}</td>
+                                    <td>
+                                        <div class="ow-meter-wrap">
+                                            <span class="ow-meter-bar"><span class="ow-meter-fill {{ 'is-ok' if cr.collection_pct >= 100 else ('is-warn' if cr.collection_pct > 0 else 'is-err') }}" style="width:{{ cr.collection_pct }}%;"></span></span>
+                                            <span style="font-size:0.71rem; color:#64748b;">{{ cr.collection_pct }}%</span>
+                                        </div>
+                                    </td>
+                                    <td><span class="ow-tag {{ 'is-ok' if cr.payment_status == 'PAID' else ('is-err' if cr.overdue_count > 0 else 'is-warn') }}">{{ cr.payment_status|replace('_', ' ')|title }}</span></td>
+                                    <td style="text-align:right;" onclick="event.stopPropagation()">
+                                        <button type="button" class="ow-btn ow-btn-select" onclick="selectOwPaymentClient('{{ cr.client_key }}')">
+                                            {% if initial_ow_payment_client_breakdown and initial_ow_payment_client_breakdown.client.client_key == cr.client_key %}Selected{% else %}View{% endif %}
+                                        </button>
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                    {% else %}
+                    <div class="detail-empty">No customer receivable accounts available yet.</div>
+                    {% endif %}
+                </section>
+
+                <section class="ow-card" id="owPayClientBox">
+                    <div class="ow-card-head">
+                        <div>
+                            <h2 id="owPcbTitle">Select a customer account above</h2>
+                            <p class="ow-card-sub" id="owPcbMeta">Linked orders and payment receipts for this client will display here.</p>
+                        </div>
+                    </div>
+                    <div class="ow-metric-strip">
+                        <div class="ow-metric-cell">
+                            <div class="ow-metric-label">Total Order Value</div>
+                            <div class="ow-metric-val" id="owPcbKpiVal">₹0</div>
+                        </div>
+                        <div class="ow-metric-cell">
+                            <div class="ow-metric-label">Total Collected</div>
+                            <div class="ow-metric-val" id="owPcbKpiPaid" style="color:#15803d;">₹0</div>
+                        </div>
+                        <div class="ow-metric-cell">
+                            <div class="ow-metric-label">Balance Receivable</div>
+                            <div class="ow-metric-val" id="owPcbKpiDue" style="color:#be123c;">₹0</div>
+                        </div>
+                        <div class="ow-metric-cell">
+                            <div class="ow-metric-label">Collection Rate</div>
+                            <div class="ow-metric-val" id="owPcbKpiPct">0%</div>
+                        </div>
+                    </div>
+                    <div class="ow-section-block">
+                        <div class="ow-section-head">
+                            <h3>Orders &amp; Balances (<span id="owPcbOrdersCount">0</span>)</h3>
+                        </div>
+                        <div class="ow-section-body" id="owPcbOrdersWrap">
+                            <div class="detail-empty">Select a client above to view order receivables.</div>
+                        </div>
+                    </div>
+                    <div class="ow-section-block">
+                        <div class="ow-section-head">
+                            <h3>Allocated Customer Receipts (<span id="owPcbAllocsCount">0</span>)</h3>
+                        </div>
+                        <div class="ow-section-body" id="owPcbAllocsWrap">
+                            <div class="detail-empty">Select a client above to view payment receipts.</div>
+                        </div>
+                    </div>
+                </section>
+            </section>
+
+            <!-- Mode 3: Vendor Payables -->
+            <section id="owPanePayVendorwise" class="ow-vw-mode">
+                <section class="ow-card">
+                    <div class="ow-card-head">
+                        <div>
+                            <h2>Vendor Payables &amp; Disbursements</h2>
+                            <p class="ow-card-sub">Select any vendor to review PO commitments, approved tax bills, and payouts.</p>
+                        </div>
+                        <div class="register-controls">
+                            <input type="text" id="owPayVendorSearch" class="ow-input"
+                                placeholder="Filter vendor name, code..." oninput="filterOwPayVendors()">
+                            <select id="owPayVendorStatus" class="ow-select" onchange="filterOwPayVendors()">
+                                <option value="">All AP Status</option>
+                                <option value="UNPAID">Unpaid</option>
+                                <option value="PARTIALLY_PAID">Partially Paid</option>
+                                <option value="PAID">Paid</option>
+                            </select>
+                        </div>
+                    </div>
+                    {% if overall_payment_vendors_rows %}
+                    <div class="ow-table-wrap">
+                        <table class="ow-table" id="owPayVendorTable">
+                            <thead>
+                                <tr>
+                                    <th>Vendor</th>
+                                    <th>Terms</th>
+                                    <th>POs</th>
+                                    <th class="ow-num">PO Commitment</th>
+                                    <th class="ow-num">Billed</th>
+                                    <th class="ow-num">Paid</th>
+                                    <th class="ow-num">AP Balance Due</th>
+                                    <th>AP Status</th>
+                                    <th style="text-align:right;">Action</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for vr in overall_payment_vendors_rows %}
+                                <tr data-vendor-id="{{ vr.vendor_id }}"
+                                    data-ap-status="{{ vr.ap_status }}"
+                                    class="{% if initial_ow_payment_vendor_breakdown and initial_ow_payment_vendor_breakdown.vendor.id == vr.vendor_id %}selected-row{% endif %}"
+                                    onclick="selectOwPaymentVendor({{ vr.vendor_id }})">
+                                    <td>
+                                        <span class="order-num-link">{{ vr.company_name }}</span>
+                                        <div style="font-size:0.71rem; color:#64748b;">{{ vr.code }}</div>
+                                    </td>
+                                    <td><span class="ow-tag">{{ vr.payment_terms }}</span></td>
+                                    <td>{{ vr.po_count }} PO · {{ vr.bills_count }} bill(s)</td>
+                                    <td class="ow-num">₹{{ '{:,.0f}'.format(vr.po_value or 0) }}</td>
+                                    <td class="ow-num" style="font-weight:600;">₹{{ '{:,.0f}'.format(vr.total_billed or 0) }}</td>
+                                    <td class="ow-num" style="color:#15803d; font-weight:600;">₹{{ '{:,.0f}'.format(vr.total_paid or 0) }}</td>
+                                    <td class="ow-num" style="color:{{ '#be123c' if vr.total_due > 0 else '#15803d' }}; font-weight:700;">₹{{ '{:,.0f}'.format(vr.total_due or 0) }}</td>
+                                    <td><span class="ow-tag {{ 'is-ok' if vr.ap_status == 'PAID' else ('is-warn' if vr.ap_status in ('UNPAID', 'PARTIALLY_PAID') else '') }}">{{ vr.ap_status|replace('_', ' ')|title }}</span></td>
+                                    <td style="text-align:right;" onclick="event.stopPropagation()">
+                                        <button type="button" class="ow-btn ow-btn-select" onclick="selectOwPaymentVendor({{ vr.vendor_id }})">
+                                            {% if initial_ow_payment_vendor_breakdown and initial_ow_payment_vendor_breakdown.vendor.id == vr.vendor_id %}Selected{% else %}View{% endif %}
+                                        </button>
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                    {% else %}
+                    <div class="detail-empty">No vendors registered in your organization yet.</div>
+                    {% endif %}
+                </section>
+
+                <section class="ow-card" id="owPayVendorBox">
+                    <div class="ow-card-head">
+                        <div>
+                            <h2 id="owPvbTitle">Select a vendor above</h2>
+                            <p class="ow-card-sub" id="owPvbMeta">Approved vendor bills and disbursement history will display here.</p>
+                        </div>
+                        <div class="ow-actions">
+                            <a id="owPvbProfileLink" href="/vendors" class="ow-btn ow-btn-outline" style="padding:0.42rem 0.85rem; font-size:0.78rem;">Vendor Profile &rarr;</a>
+                        </div>
+                    </div>
+                    <div class="ow-metric-strip">
+                        <div class="ow-metric-cell">
+                            <div class="ow-metric-label">PO Value</div>
+                            <div class="ow-metric-val" id="owPvbKpiPo">₹0</div>
+                        </div>
+                        <div class="ow-metric-cell">
+                            <div class="ow-metric-label">Total Billed</div>
+                            <div class="ow-metric-val" id="owPvbKpiBilled">₹0</div>
+                        </div>
+                        <div class="ow-metric-cell">
+                            <div class="ow-metric-label">Disbursed</div>
+                            <div class="ow-metric-val" id="owPvbKpiPaid" style="color:#15803d;">₹0</div>
+                        </div>
+                        <div class="ow-metric-cell">
+                            <div class="ow-metric-label">AP Balance Due</div>
+                            <div class="ow-metric-val" id="owPvbKpiDue" style="color:#be123c;">₹0</div>
+                        </div>
+                    </div>
+                    <div class="ow-section-block">
+                        <div class="ow-section-head">
+                            <h3>Vendor Bills Across Orders (<span id="owPvbBillsCount">0</span>)</h3>
+                        </div>
+                        <div class="ow-section-body" id="owPvbBillsWrap">
+                            <div class="detail-empty">Select a vendor above to inspect supplier bills.</div>
+                        </div>
+                    </div>
+                    <div class="ow-section-block">
+                        <div class="ow-section-head">
+                            <h3>Disbursements / Payouts (<span id="owPvbPayoutsCount">0</span>)</h3>
+                        </div>
+                        <div class="ow-section-body" id="owPvbPayoutsWrap">
+                            <div class="detail-empty">Select a vendor above to inspect disbursement records.</div>
+                        </div>
+                    </div>
+                </section>
             </section>
         </div>
 
-        <!-- ══ OVERALL SECTION 6: FEEDBACK & COMPLAINTS ══ -->
+        <!-- ══ OVERALL SECTION 6: FEEDBACK & COMPLIANCE ══ -->
         <div id="overall-feedback" class="ow-overall-pane">
+            {% set cpk = compliance_portfolio_kpis if compliance_portfolio_kpis is defined else {} %}
             <section class="ow-card">
-                <div class="ow-card-head">
-                    <div>
-                        <h2>Overall Feedback, Remarks &amp; Exceptions</h2>
-                        <p class="ow-card-sub">Consolidated notes, consignment exceptions, and operational remarks across all orders</p>
+                <div class="ow-metric-strip">
+                    <div class="ow-metric-cell">
+                        <div class="ow-metric-label">Avg Compliance Readiness</div>
+                        <div class="ow-metric-val">{{ cpk.avg_score_pct if cpk else 100 }}% <span style="font-size:0.75rem; color:#64748b; font-weight:600;">({{ cpk.compliant_orders or 0 }} compliant)</span></div>
+                    </div>
+                    <div class="ow-metric-cell">
+                        <div class="ow-metric-label">Open Complaints &amp; Issues</div>
+                        <div class="ow-metric-val" style="color:{{ '#be123c' if (cpk.open_issues_total or 0) > 0 else '#15803d' }};">{{ cpk.open_issues_total or 0 }}</div>
+                    </div>
+                    <div class="ow-metric-cell">
+                        <div class="ow-metric-label">Pending POD / Site Sign-offs</div>
+                        <div class="ow-metric-val" style="color:{{ '#b45309' if (cpk.pending_signoffs or 0) > 0 else '#15803d' }};">{{ cpk.pending_signoffs or 0 }}</div>
+                    </div>
+                    <div class="ow-metric-cell">
+                        <div class="ow-metric-label">Customer Satisfaction</div>
+                        <div class="ow-metric-val">{% if cpk.avg_rating %}{{ cpk.avg_rating }} / 5★ <span style="font-size:0.75rem; color:#64748b; font-weight:600;">({{ cpk.reviews_count }} reviews)</span>{% else %}No Ratings Yet{% endif %}</div>
                     </div>
                 </div>
-                {% if overall_feedback %}
-                <div class="ow-table-wrap">
-                    <table class="ow-table">
-                        <thead>
-                            <tr>
-                                <th>Order #</th>
-                                <th>Source</th>
-                                <th>Feedback / Remark</th>
-                                <th>Date</th>
-                                <th style="text-align:right;">Open Order</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {% for fb in overall_feedback %}
-                            <tr>
-                                <td><span class="order-num-link">{{ fb.order_num }}</span></td>
-                                <td><strong>{{ fb.source }}</strong></td>
-                                <td>{{ fb.detail }}</td>
-                                <td style="white-space:nowrap;">{{ fb.date }}</td>
-                                <td style="text-align:right;">
-                                    <button type="button" class="ow-btn-select"
-                                        onclick="openOrderFromOverall({{ fb.order_id }}, 'feedback')">Inspect Order &rarr;</button>
-                                </td>
-                            </tr>
-                            {% endfor %}
-                        </tbody>
-                    </table>
+            </section>
+
+            <div class="ow-vw-toggle-bar">
+                <div class="ow-vw-group">
+                    <button type="button" id="owBtnFbOrderwise" class="ow-vw-btn active"
+                        onclick="switchWorkplaceFeedbackMode('orderwise')">
+                        Orderwise Compliance <span class="ow-vw-cnt">{{ (overall_compliance_orders_rows | default([]))|length }}</span>
+                    </button>
+                    <button type="button" id="owBtnFbIssues" class="ow-vw-btn"
+                        onclick="switchWorkplaceFeedbackMode('issues')">
+                        Feedback &amp; Issues Log <span class="ow-vw-cnt">{{ (overall_feedback | default([]))|length }}</span>
+                    </button>
+                    <button type="button" id="owBtnFbAudit" class="ow-vw-btn"
+                        onclick="switchWorkplaceFeedbackMode('audit')">
+                        Sign-off &amp; Doc Audit <span class="ow-vw-cnt">{{ (overall_compliance_audit_rows | default([]))|length }}</span>
+                    </button>
                 </div>
-                {% else %}
-                <div class="detail-empty">No operational feedback or remarks logged across orders yet.</div>
-                {% endif %}
+                <div style="display:flex; align-items:center; gap:0.75rem; flex-wrap:wrap;">
+                    <span id="owFbHint" style="font-size:0.77rem; color:#64748b;">
+                        Select any order to inspect 6-gate compliance, documents &amp; feedback
+                    </span>
+                    <button type="button" class="ow-btn ow-btn-gold" style="padding:0.4rem 0.85rem; font-size:0.78rem;"
+                        onclick="openQuickLogFeedbackFromOverall()">+ Log Feedback / Issue</button>
+                </div>
+            </div>
+
+            <!-- Mode 1: Orderwise Compliance & Feedback -->
+            <section id="owPaneFbOrderwise" class="ow-vw-mode active">
+                <section class="ow-card">
+                    <div class="ow-card-head">
+                        <div>
+                            <h2>Orders — Compliance Readiness &amp; Quality Gates</h2>
+                            <p class="ow-card-sub">Click any order to audit compliance gates, uploaded artifacts, and customer feedback below.</p>
+                        </div>
+                        <div class="register-controls">
+                            <input type="text" id="owFbOrderSearch" class="ow-input"
+                                placeholder="Filter order #, client..." oninput="filterOwFbOrders()">
+                            <select id="owFbCompFilter" class="ow-select" onchange="filterOwFbOrders()">
+                                <option value="">All Compliance States</option>
+                                <option value="COMPLIANT">Compliant</option>
+                                <option value="NEEDS_ATTENTION">Needs Attention</option>
+                                <option value="NON_COMPLIANT">Non-Compliant</option>
+                            </select>
+                        </div>
+                    </div>
+                    {% if overall_compliance_orders_rows %}
+                    <div class="ow-table-wrap">
+                        <table class="ow-table" id="owFbOrderTable">
+                            <thead>
+                                <tr>
+                                    <th>Order #</th>
+                                    <th>Client / Project</th>
+                                    <th>Compliance Score</th>
+                                    <th>POD Sign-offs</th>
+                                    <th>Fitting Sign-offs</th>
+                                    <th>Docs / Issues</th>
+                                    <th>State</th>
+                                    <th style="text-align:right;">Action</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for cr in overall_compliance_orders_rows %}
+                                <tr data-order-id="{{ cr.order_id }}"
+                                    data-comp-state="{{ cr.compliance_label }}"
+                                    class="{% if initial_ow_compliance_order_breakdown and initial_ow_compliance_order_breakdown.order.id == cr.order_id %}selected-row{% endif %}"
+                                    onclick="selectOwComplianceOrder({{ cr.order_id }})">
+                                    <td>
+                                        <span class="order-num-link">{{ cr.order_num }}</span>
+                                        <div style="font-size:0.71rem; color:#64748b;">{{ cr.status|replace('_', ' ')|title }}</div>
+                                    </td>
+                                    <td>
+                                        <div style="font-weight:600; color:#0f172a;">{{ cr.client }}</div>
+                                        <div style="font-size:0.73rem; color:#64748b;">{{ cr.title }}</div>
+                                    </td>
+                                    <td>
+                                        <div class="ow-meter-wrap">
+                                            <span class="ow-meter-bar"><span class="ow-meter-fill {{ 'is-ok' if cr.score_pct >= 80 else ('is-warn' if cr.score_pct >= 50 else 'is-err') }}" style="width:{{ cr.score_pct }}%;"></span></span>
+                                            <strong>{{ cr.score_pct }}%</strong>
+                                            <span style="font-size:0.71rem; color:#64748b;">({{ cr.passed_gates }}/{{ cr.applicable_gates }})</span>
+                                        </div>
+                                    </td>
+                                    <td>{{ cr.pod_signed_count }}/{{ cr.consignment_count }} signed</td>
+                                    <td>{{ cr.fitting_signed_count }}/{{ cr.fitting_visit_count }} signed</td>
+                                    <td>
+                                        <span class="ow-tag">{{ cr.docs_count }} doc(s)</span>
+                                        {% if cr.open_issues_count > 0 %}
+                                        <span class="ow-tag is-err">{{ cr.open_issues_count }} open</span>
+                                        {% endif %}
+                                        {% if cr.avg_rating %}
+                                        <span class="ow-tag is-ok">{{ cr.avg_rating }}★</span>
+                                        {% endif %}
+                                    </td>
+                                    <td>
+                                        <span class="ow-tag {{ 'is-ok' if cr.compliance_label == 'COMPLIANT' else ('is-err' if cr.compliance_label == 'NON_COMPLIANT' else 'is-warn') }}">
+                                            {{ cr.compliance_label|replace('_', ' ')|title }}
+                                        </span>
+                                    </td>
+                                    <td style="text-align:right;" onclick="event.stopPropagation()">
+                                        <button type="button" class="ow-btn ow-btn-select" onclick="selectOwComplianceOrder({{ cr.order_id }})">
+                                            {% if initial_ow_compliance_order_breakdown and initial_ow_compliance_order_breakdown.order.id == cr.order_id %}Selected{% else %}View{% endif %}
+                                        </button>
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                    {% else %}
+                    <div class="detail-empty">No orders available for compliance tracking yet.</div>
+                    {% endif %}
+                </section>
+
+                <!-- Orderwise Compliance Bottom Detail Box -->
+                <section class="ow-card" id="owFbOrderBox">
+                    <div class="ow-card-head">
+                        <div>
+                            <h2 id="owFobTitle">Select an order above</h2>
+                            <p class="ow-card-sub" id="owFobMeta">Compliance gates, documents, customer feedback &amp; remarks will display here.</p>
+                        </div>
+                        <div class="ow-actions">
+                            <button type="button" class="ow-btn ow-btn-gold" style="padding:0.42rem 0.85rem; font-size:0.78rem;"
+                                onclick="openOrderFromOverall(CURRENT_OW_FB_ORDER_ID, 'feedback')">Log Feedback / Manage &rarr;</button>
+                            <a id="owFobCockpitLink" href="/orders" class="ow-btn ow-btn-outline" style="padding:0.42rem 0.85rem; font-size:0.78rem;">360° Cockpit &rarr;</a>
+                        </div>
+                    </div>
+                    <div class="ow-metric-strip">
+                        <div class="ow-metric-cell">
+                            <div class="ow-metric-label">Compliance Score</div>
+                            <div class="ow-metric-val" id="owFobKpiScore">0%</div>
+                        </div>
+                        <div class="ow-metric-cell">
+                            <div class="ow-metric-label">Gates Passed</div>
+                            <div class="ow-metric-val" id="owFobKpiGates">0 / 0</div>
+                        </div>
+                        <div class="ow-metric-cell">
+                            <div class="ow-metric-label">Open Issues</div>
+                            <div class="ow-metric-val" id="owFobKpiIssues">0</div>
+                        </div>
+                        <div class="ow-metric-cell">
+                            <div class="ow-metric-label">Documents / Rating</div>
+                            <div class="ow-metric-val" id="owFobKpiDocsRating">0 docs</div>
+                        </div>
+                    </div>
+                    <div class="ow-section-block">
+                        <div class="ow-section-head">
+                            <h3>6-Gate Compliance Verification Matrix</h3>
+                        </div>
+                        <div class="ow-section-body" id="owFobGatesWrap">
+                            <div class="detail-empty">Select an order above to inspect compliance gates.</div>
+                        </div>
+                    </div>
+                    <div class="ow-section-block">
+                        <div class="ow-section-head">
+                            <h3>Feedback, Complaints &amp; Compliance Log (<span id="owFobEntriesCount">0</span>)</h3>
+                        </div>
+                        <div class="ow-section-body" id="owFobEntriesWrap">
+                            <div class="detail-empty">Select an order above to view structured feedback &amp; complaints.</div>
+                        </div>
+                    </div>
+                    <div class="ow-section-block">
+                        <div class="ow-section-head">
+                            <h3>Compliance Artifacts &amp; Documents (<span id="owFobDocsCount">0</span>)</h3>
+                        </div>
+                        <div class="ow-section-body" id="owFobDocsWrap">
+                            <div class="detail-empty">Select an order above to inspect uploaded documents.</div>
+                        </div>
+                    </div>
+                </section>
+            </section>
+
+            <!-- Mode 2: Feedback & Issues Log -->
+            <section id="owPaneFbIssues" class="ow-vw-mode">
+                <section class="ow-card">
+                    <div class="ow-card-head">
+                        <div>
+                            <h2>Consolidated Feedback, Complaints &amp; Exceptions</h2>
+                            <p class="ow-card-sub">Search, filter, and resolve customer complaints, QC rejections, transit exceptions &amp; remarks.</p>
+                        </div>
+                        <div class="register-controls">
+                            <input type="text" id="owFbIssueSearch" class="ow-input"
+                                placeholder="Search order #, subject, remarks..." oninput="filterOwFbIssues()">
+                            <select id="owFbIssueType" class="ow-select" onchange="filterOwFbIssues()">
+                                <option value="">All Types</option>
+                                <option value="CUSTOMER_FEEDBACK">Customer Feedback</option>
+                                <option value="COMPLAINT">Complaints</option>
+                                <option value="COMPLIANCE_CHECK">Compliance Checks</option>
+                                <option value="INTERNAL_REMARK">Operational Remarks</option>
+                            </select>
+                            <select id="owFbIssueStatus" class="ow-select" onchange="filterOwFbIssues()">
+                                <option value="">All Statuses</option>
+                                <option value="OPEN">Open</option>
+                                <option value="IN_REVIEW">In Review</option>
+                                <option value="RESOLVED">Resolved</option>
+                                <option value="VERIFIED">Verified</option>
+                            </select>
+                        </div>
+                    </div>
+                    {% if overall_feedback %}
+                    <div class="ow-table-wrap" style="max-height:520px;">
+                        <table class="ow-table" id="owFbIssuesTable">
+                            <thead>
+                                <tr>
+                                    <th>Order #</th>
+                                    <th>Type / Category</th>
+                                    <th>Subject &amp; Details</th>
+                                    <th>Rating / Severity</th>
+                                    <th>Status</th>
+                                    <th>Date</th>
+                                    <th style="text-align:right;">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for fb in overall_feedback %}
+                                <tr data-entry-type="{{ fb.entry_type }}" data-comp-status="{{ fb.compliance_status }}">
+                                    <td>
+                                        <span class="order-num-link">{{ fb.order_num }}</span>
+                                        <div style="font-size:0.71rem; color:#64748b;">{{ fb.client }}</div>
+                                    </td>
+                                    <td>
+                                        <span class="ow-tag {{ 'is-err' if fb.entry_type == 'COMPLAINT' else ('is-ok' if fb.entry_type == 'CUSTOMER_FEEDBACK' else 'is-info') }}">{{ fb.source }}</span>
+                                        <div style="font-size:0.71rem; color:#64748b; margin-top:2px;">{{ fb.category|title }}</div>
+                                    </td>
+                                    <td style="max-width:340px;">
+                                        <div style="font-weight:600; color:#0f172a;">{{ fb.subject }}</div>
+                                        <div style="font-size:0.76rem; color:#475569;">{{ fb.detail }}</div>
+                                        {% if fb.resolution_notes %}
+                                        <div style="font-size:0.72rem; color:#15803d; margin-top:2px;">Resolution: {{ fb.resolution_notes }}</div>
+                                        {% endif %}
+                                    </td>
+                                    <td>
+                                        {% if fb.rating %}
+                                        <span class="ow-tag is-warn">{{ fb.rating }}/5★</span>
+                                        {% else %}
+                                        <span class="ow-tag {{ 'is-err' if fb.severity in ('HIGH', 'CRITICAL') else '' }}">{{ fb.severity|title }}</span>
+                                        {% endif %}
+                                    </td>
+                                    <td>
+                                        <span class="ow-tag {{ 'is-ok' if fb.compliance_status in ('RESOLVED', 'VERIFIED') else ('is-err' if fb.compliance_status == 'OPEN' else 'is-warn') }}">
+                                            {{ fb.compliance_status|replace('_', ' ')|title }}
+                                        </span>
+                                    </td>
+                                    <td style="white-space:nowrap; font-size:0.76rem; color:#64748b;">{{ fb.date }}</td>
+                                    <td style="text-align:right; white-space:nowrap;">
+                                        {% if fb.can_resolve and fb.compliance_status in ('OPEN', 'IN_REVIEW') %}
+                                        <button type="button" class="ow-btn ow-btn-gold" style="padding:0.3rem 0.65rem; font-size:0.73rem;"
+                                            onclick="resolveOverallFeedbackEntry({{ fb.entry_id }}, 'RESOLVED')">Resolve</button>
+                                        {% endif %}
+                                        <button type="button" class="ow-btn-select"
+                                            onclick="openOrderFromOverall({{ fb.order_id }}, 'feedback')">Inspect &rarr;</button>
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                    {% else %}
+                    <div class="detail-empty">No operational feedback, complaints, or compliance logs recorded yet.</div>
+                    {% endif %}
+                </section>
+            </section>
+
+            <!-- Mode 3: Sign-off & Doc Audit Matrix -->
+            <section id="owPaneFbAudit" class="ow-vw-mode">
+                <section class="ow-card">
+                    <div class="ow-card-head">
+                        <div>
+                            <h2>Document &amp; Sign-off Compliance Matrix</h2>
+                            <p class="ow-card-sub">Cross-order audit of mandatory commercial docs, QC checks, PODs, fitting sign-offs &amp; settlements.</p>
+                        </div>
+                    </div>
+                    {% if overall_compliance_audit_rows %}
+                    <div class="ow-table-wrap" style="max-height:540px;">
+                        <table class="ow-table">
+                            <thead>
+                                <tr>
+                                    <th>Order #</th>
+                                    <th>Comm. Docs</th>
+                                    <th>Vendor Bills</th>
+                                    <th>Arrival QC</th>
+                                    <th>POD Sign-off</th>
+                                    <th>Fitting Sign-off</th>
+                                    <th>Settlement</th>
+                                    <th>Missing / Pending</th>
+                                    <th style="text-align:right;">Open</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {% for ar in overall_compliance_audit_rows %}
+                                <tr>
+                                    <td>
+                                        <span class="order-num-link">{{ ar.order_num }}</span>
+                                        <div style="font-size:0.71rem; color:#64748b;">{{ ar.client }}</div>
+                                    </td>
+                                    <td><span class="ow-tag {{ 'is-ok' if ar.comm_status == 'PASSED' else 'is-warn' }}">{{ ar.comm_status|title }}</span></td>
+                                    <td><span class="ow-tag {{ 'is-ok' if ar.bill_status == 'PASSED' else ('is-warn' if ar.bill_status == 'PENDING' else '') }}">{{ ar.bill_status|title }}</span></td>
+                                    <td><span class="ow-tag {{ 'is-ok' if ar.qc_status == 'PASSED' else ('is-err' if ar.qc_status == 'FAILED' else ('is-warn' if ar.qc_status == 'PENDING' else '')) }}">{{ ar.qc_status|title }}</span></td>
+                                    <td><span class="ow-tag {{ 'is-ok' if ar.pod_status == 'PASSED' else ('is-warn' if ar.pod_status == 'PENDING' else '') }}">{{ ar.pod_status|title }}</span></td>
+                                    <td><span class="ow-tag {{ 'is-ok' if ar.fitting_status == 'PASSED' else ('is-warn' if ar.fitting_status == 'PENDING' else '') }}">{{ ar.fitting_status|title }}</span></td>
+                                    <td><span class="ow-tag {{ 'is-ok' if ar.fin_status == 'PASSED' else ('is-warn' if ar.fin_status == 'PENDING' else '') }}">{{ ar.fin_status|title }}</span></td>
+                                    <td style="font-size:0.75rem; color:#64748b;">
+                                        {% if ar.missing_items %}{{ ar.missing_items|join(', ') }}{% else %}<span style="color:#15803d; font-weight:600;">All Gates Cleared</span>{% endif %}
+                                    </td>
+                                    <td style="text-align:right;">
+                                        <button type="button" class="ow-btn-select"
+                                            onclick="openOrderFromOverall({{ ar.order_id }}, 'feedback')">Audit &rarr;</button>
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    </div>
+                    {% else %}
+                    <div class="detail-empty">No orders found to audit.</div>
+                    {% endif %}
+                </section>
             </section>
         </div>
 
@@ -2702,10 +3770,18 @@
     const INITIAL_OW_VENDOR_BREAKDOWN = {{ initial_ow_vendor_breakdown | tojson if initial_ow_vendor_breakdown else 'null' }};
     const INITIAL_OW_TRANS_ORDER_BREAKDOWN = {{ (initial_ow_transport_order_breakdown | default(none)) | tojson }};
     const INITIAL_OW_TRANS_DRIVER_BREAKDOWN = {{ (initial_ow_transport_driver_breakdown | default(none)) | tojson }};
+    const INITIAL_OW_PAY_ORDER_BREAKDOWN = {{ (initial_ow_payment_order_breakdown | default(none)) | tojson }};
+    const INITIAL_OW_PAY_CLIENT_BREAKDOWN = {{ (initial_ow_payment_client_breakdown | default(none)) | tojson }};
+    const INITIAL_OW_PAY_VENDOR_BREAKDOWN = {{ (initial_ow_payment_vendor_breakdown | default(none)) | tojson }};
+    const INITIAL_OW_FB_ORDER_BREAKDOWN = {{ (initial_ow_compliance_order_breakdown | default(none)) | tojson }};
     let CURRENT_OW_ORDER_ID = INITIAL_OW_ORDER_BREAKDOWN && INITIAL_OW_ORDER_BREAKDOWN.order ? INITIAL_OW_ORDER_BREAKDOWN.order.id : null;
     let CURRENT_OW_VENDOR_ID = INITIAL_OW_VENDOR_BREAKDOWN && INITIAL_OW_VENDOR_BREAKDOWN.vendor ? INITIAL_OW_VENDOR_BREAKDOWN.vendor.id : null;
     let CURRENT_OW_TRANS_ORDER_ID = INITIAL_OW_TRANS_ORDER_BREAKDOWN && INITIAL_OW_TRANS_ORDER_BREAKDOWN.order ? INITIAL_OW_TRANS_ORDER_BREAKDOWN.order.id : null;
     let CURRENT_OW_TRANS_DRIVER_ID = INITIAL_OW_TRANS_DRIVER_BREAKDOWN && INITIAL_OW_TRANS_DRIVER_BREAKDOWN.driver ? INITIAL_OW_TRANS_DRIVER_BREAKDOWN.driver.id : null;
+    let CURRENT_OW_PAY_ORDER_ID = INITIAL_OW_PAY_ORDER_BREAKDOWN && INITIAL_OW_PAY_ORDER_BREAKDOWN.order ? INITIAL_OW_PAY_ORDER_BREAKDOWN.order.id : null;
+    let CURRENT_OW_PAY_CLIENT_KEY = INITIAL_OW_PAY_CLIENT_BREAKDOWN && INITIAL_OW_PAY_CLIENT_BREAKDOWN.client ? INITIAL_OW_PAY_CLIENT_BREAKDOWN.client.client_key : null;
+    let CURRENT_OW_PAY_VENDOR_ID = INITIAL_OW_PAY_VENDOR_BREAKDOWN && INITIAL_OW_PAY_VENDOR_BREAKDOWN.vendor ? INITIAL_OW_PAY_VENDOR_BREAKDOWN.vendor.id : null;
+    let CURRENT_OW_FB_ORDER_ID = INITIAL_OW_FB_ORDER_BREAKDOWN && INITIAL_OW_FB_ORDER_BREAKDOWN.order ? INITIAL_OW_FB_ORDER_BREAKDOWN.order.id : null;
 
     function fmtQty(num) {
         const n = Number(num || 0);
@@ -3082,41 +4158,269 @@
             </tr>`).join('')}</tbody>
         </table>` : `<div class="detail-empty">Fitting status: <strong>${escOw(String(ord.fitting_status || '').replace(/_/g, ' '))}</strong>. No site fitting visits scheduled yet.</div>`;
 
-        // Section 6: Payments
+        // Section 6: Payments & Financial Workstation
+        const netAmt = Number(fin.net_order_amount || 0);
+        const custPaidAmt = Number(fin.total_customer_paid || 0);
+        const custDueAmt = Number(fin.customer_outstanding || 0);
+        const custPct = netAmt > 0 ? Math.min(100, Math.round((custPaidAmt / netAmt) * 100)) : (custPaidAmt > 0 ? 100 : 0);
+        const vendBilledAmt = Number(fin.total_vendor_billed || 0);
+        const vendPaidAmt = Number(fin.total_vendor_paid || 0);
+        const vendDueAmt = Number(fin.vendor_outstanding || 0);
+
+        const paySubEl = document.getElementById('secPayHeaderSub');
+        if (paySubEl) {
+            paySubEl.textContent = `Customer: ${fmtStatus(ord.customer_payment_status)} · Vendor AP: ${fmtStatus(ord.vendor_payment_status)}`;
+        }
+
         document.getElementById('secPaymentsSummary').innerHTML = `
-        <div class="kv-item"><span class="kv-k">Net Order Value</span><span class="kv-v">${fmtInr(fin.net_order_amount)}</span></div>
-        <div class="kv-item"><span class="kv-k">Customer Paid / Due</span><span class="kv-v">${fmtInr(fin.total_customer_paid)} / ${fmtInr(fin.customer_outstanding)}</span></div>
-        <div class="kv-item"><span class="kv-k">Vendor Billed / Paid</span><span class="kv-v">${fmtInr(fin.total_vendor_billed)} / ${fmtInr(fin.total_vendor_paid)}</span></div>
-        <div class="kv-item"><span class="kv-k">Gross Profit &amp; Margin</span><span class="kv-v">${fmtInr(fin.gross_profit)} (${fin.gross_margin_percentage || 0}%)</span></div>
-    `;
+            <div class="ow-metric-cell">
+                <div class="ow-metric-label">Net Order Value</div>
+                <div class="ow-metric-val">${fmtInr(netAmt)}</div>
+                <div style="font-size:0.71rem; color:#64748b; margin-top:2px;">Tax: ${fmtInr(fin.total_tax_amount || 0)} · Discount: ${fmtInr(fin.total_discount_amount || 0)}</div>
+            </div>
+            <div class="ow-metric-cell">
+                <div class="ow-metric-label">Customer Collected (${custPct}%)</div>
+                <div class="ow-metric-val" style="color:#15803d;">${fmtInr(custPaidAmt)}</div>
+                <div style="font-size:0.71rem; color:#64748b; margin-top:2px;">Due: <strong style="color:${custDueAmt > 0.01 ? '#be123c' : '#15803d'};">${fmtInr(custDueAmt)}</strong></div>
+            </div>
+            <div class="ow-metric-cell">
+                <div class="ow-metric-label">Vendor Billed / Paid</div>
+                <div class="ow-metric-val">${fmtInr(vendBilledAmt)} <span style="font-size:0.82rem; color:#15803d;">/ ${fmtInr(vendPaidAmt)}</span></div>
+                <div style="font-size:0.71rem; color:#64748b; margin-top:2px;">AP Balance Due: <strong>${fmtInr(vendDueAmt)}</strong></div>
+            </div>
+            <div class="ow-metric-cell">
+                <div class="ow-metric-label">Gross &amp; Cash Margin</div>
+                <div class="ow-metric-val">${fmtInr(fin.gross_profit || 0)} <span style="font-size:0.78rem; color:#64748b;">(${fin.gross_margin_percentage || 0}%)</span></div>
+                <div style="font-size:0.71rem; color:#64748b; margin-top:2px;">Operating Cash: <strong>${fmtInr(fin.operating_cash_margin || 0)}</strong></div>
+            </div>
+        `;
+
+        // Hydrate Payment Drawers (Quick amount default, Available receipts, Unbilled POs)
+        const quickAmtEl = document.getElementById('wpQuickPayAmount');
+        if (quickAmtEl) quickAmtEl.value = custDueAmt > 0 ? custDueAmt.toFixed(2) : '';
+
+        const availPays = p.available_customer_payments || [];
+        const allocSel = document.getElementById('wpAllocPaymentSelect');
+        if (allocSel) {
+            if (availPays.length) {
+                allocSel.innerHTML = availPays.map(ap =>
+                    `<option value="${ap.id}" data-rem="${ap.remaining_amount}">${escOw(ap.payment_number)} — ${escOw(ap.customer_name)} (Avail: ${fmtInr(ap.remaining_amount)} · ${escOw(ap.payment_mode)})</option>`
+                ).join('');
+                onWpAllocPaymentChange();
+            } else {
+                allocSel.innerHTML = `<option value="">No unallocated CRM payment receipts available — use Quick Receive</option>`;
+                if (document.getElementById('wpAllocAmount')) document.getElementById('wpAllocAmount').value = '';
+            }
+        }
+
+        const unbilledPos = p.unbilled_pos || [];
+        const vbToggleBtn = document.getElementById('btnWpVendorBillToggle');
+        if (vbToggleBtn) {
+            vbToggleBtn.disabled = !unbilledPos.length;
+            vbToggleBtn.title = unbilledPos.length ? 'Record 3-way matched supplier bill' : 'No unbilled PO line items remaining';
+        }
+        const vbPoSel = document.getElementById('wpVbPoSelect');
+        if (vbPoSel) {
+            if (unbilledPos.length) {
+                vbPoSel.innerHTML = unbilledPos.map(po =>
+                    `<option value="${po.id}">${escOw(po.po_number)} — ${escOw(po.vendor_name)} (${po.lines.length} line${po.lines.length !== 1 ? 's' : ''})</option>`
+                ).join('');
+            } else {
+                vbPoSel.innerHTML = `<option value="">No unbilled POs remaining</option>`;
+            }
+            renderWpVbPoLines();
+        }
+        const vbDateEl = document.getElementById('wpVbBillDate');
+        if (vbDateEl && !vbDateEl.value) {
+            vbDateEl.value = new Date().toISOString().slice(0, 10);
+        }
+
         const pays = p.payments || [];
+        const custPayCntEl = document.getElementById('secCustPayCount');
+        if (custPayCntEl) custPayCntEl.textContent = String(pays.length);
         document.getElementById('secCustPayments').innerHTML = pays.length ? `
         <table class="detail-table">
-            <thead><tr><th>Payment</th><th>Type</th><th>Amount</th><th>Date</th></tr></thead>
-            <tbody>${pays.map(pa => `<tr><td>${escOw((pa.payment && pa.payment.payment_number) || pa.payment_id)}</td><td>${escOw(pa.allocation_type)}</td><td><strong>${fmtInr(pa.amount)}</strong></td><td>${escOw(pa.allocation_date)}</td></tr>`).join('')}</tbody>
-        </table>` : `<div class="detail-empty">No customer payments allocated yet.</div>`;
+            <thead><tr><th>Payment #</th><th>Mode / Ref</th><th>Type</th><th>Amount</th><th>Date</th><th>By</th></tr></thead>
+            <tbody>${pays.map(pa => {
+                const pNum = (pa.payment && pa.payment.payment_number) || `PAY-${pa.payment_id}`;
+                const pMode = (pa.payment && pa.payment.payment_mode) || '—';
+                const pRef = (pa.payment && pa.payment.transaction_reference && pa.payment.transaction_reference !== '—') ? ` · ${escOw(pa.payment.transaction_reference)}` : '';
+                return `<tr>
+                    <td><strong>${escOw(pNum)}</strong>${pa.notes ? `<div style="font-size:0.71rem; color:#64748b;">${escOw(pa.notes)}</div>` : ''}</td>
+                    <td>${escOw(pMode)}${pRef}</td>
+                    <td><span class="ow-tag is-info">${escOw(fmtStatus(pa.allocation_type))}</span></td>
+                    <td><strong style="color:${Number(pa.amount) >= 0 ? '#15803d' : '#be123c'};">${fmtInr(pa.amount)}</strong></td>
+                    <td style="white-space:nowrap;">${escOw(pa.allocation_date)}</td>
+                    <td>${escOw((pa.allocated_by && pa.allocated_by.name) || 'System')}</td>
+                </tr>`;
+            }).join('')}</tbody>
+        </table>` : `<div class="detail-empty">No customer payments allocated yet. Use <strong>+ Quick Receive &amp; Allocate</strong> above.</div>`;
 
         const bills = p.vendor_bills || [];
+        const vbCntEl = document.getElementById('secVendorBillsCount');
+        if (vbCntEl) vbCntEl.textContent = String(bills.length);
         document.getElementById('secVendorBills').innerHTML = bills.length ? `
         <table class="detail-table">
-            <thead><tr><th>Bill #</th><th>Vendor</th><th>Total / Paid</th><th>Status</th></tr></thead>
-            <tbody>${bills.map(b => `<tr><td><strong>${escOw(b.bill_number)}</strong></td><td>${escOw(b.vendor_name)}</td><td>${fmtInr(b.total_amount)} / ${fmtInr(b.paid_amount)}</td><td>${escOw(b.status)}</td></tr>`).join('')}</tbody>
+            <thead><tr><th>Bill # / PO</th><th>Vendor</th><th>Total / Paid</th><th>Due</th><th>Status</th><th style="text-align:right;">Action</th></tr></thead>
+            <tbody>${bills.map(b => {
+                const outAmt = Math.max(0, Number(b.total_amount || 0) - Number(b.paid_amount || 0));
+                const stTag = b.status === 'PAID' ? 'is-ok' : (b.status === 'PARTIALLY_PAID' ? 'is-warn' : 'is-info');
+                return `<tr>
+                    <td><strong>${escOw(b.bill_number)}</strong>${b.po_number ? `<div style="font-size:0.71rem; color:#64748b;">PO: ${escOw(b.po_number)} · ${escOw(b.bill_date || '—')}</div>` : ''}</td>
+                    <td>${escOw(b.vendor_name)}</td>
+                    <td>${fmtInr(b.total_amount)} / <strong style="color:#15803d;">${fmtInr(b.paid_amount)}</strong></td>
+                    <td><strong style="color:${outAmt > 0.01 ? '#be123c' : '#15803d'};">${fmtInr(outAmt)}</strong></td>
+                    <td><span class="ow-tag ${stTag}">${escOw(fmtStatus(b.status))}</span></td>
+                    <td style="text-align:right;">${outAmt > 0.01
+                        ? `<button type="button" class="ow-btn ow-btn-gold" style="padding:3px 10px; font-size:0.74rem;" onclick="openWpVendorPayDrawer(${b.id}, '${escOw(b.bill_number)}', ${outAmt.toFixed(2)})">Pay Bill</button>`
+                        : `<span class="ow-tag is-ok">Settled</span>`
+                    }</td>
+                </tr>`;
+            }).join('')}</tbody>
         </table>` : `<div class="detail-empty">No vendor bills recorded yet.</div>`;
 
-        // Section 7: Feedback & Complaints
+        const vPays = p.vendor_payments || [];
+        const vpCntEl = document.getElementById('secVendorPayCount');
+        if (vpCntEl) vpCntEl.textContent = String(vPays.length);
+        const vpWrap = document.getElementById('secVendorPayments');
+        if (vpWrap) {
+            vpWrap.innerHTML = vPays.length ? `
+            <table class="detail-table">
+                <thead><tr><th>Payout Ref</th><th>Bill #</th><th>Vendor</th><th>Mode &amp; Txn Ref</th><th>Date</th><th>Recorded By</th><th>Amount</th></tr></thead>
+                <tbody>${vPays.map(vp => `<tr>
+                    <td><strong>${escOw(vp.payment_reference)}</strong></td>
+                    <td>${escOw(vp.bill_number)}</td>
+                    <td>${escOw(vp.vendor_name)}</td>
+                    <td>${escOw(vp.payment_mode)}${vp.transaction_reference && vp.transaction_reference !== '—' ? ` · <span style="font-family:monospace;">${escOw(vp.transaction_reference)}</span>` : ''}</td>
+                    <td style="white-space:nowrap;">${escOw(vp.payment_date)}</td>
+                    <td>${escOw(vp.created_by || 'System')}</td>
+                    <td><strong>${fmtInr(vp.amount)}</strong></td>
+                </tr>`).join('')}</tbody>
+            </table>` : `<div class="detail-empty">No vendor payouts disbursed for this order yet.</div>`;
+        }
+
+        // Section 7: Feedback & Compliance
+        const comp = p.compliance_summary || {};
+        const fbEntries = p.feedback_entries || [];
+        const docs = p.documents || [];
+        const scorePct = Number(comp.score_pct ?? 100);
+        const compLabel = comp.compliance_label || 'NEEDS_ATTENTION';
+        const compTagCls = compLabel === 'COMPLIANT' ? 'is-ok' : (compLabel === 'NON_COMPLIANT' ? 'is-err' : 'is-warn');
+
+        const compKpisEl = document.getElementById('secComplianceKpis');
+        if (compKpisEl) {
+            compKpisEl.innerHTML = `
+                <div class="ow-metric-cell">
+                    <div class="ow-metric-label">Compliance Score</div>
+                    <div class="ow-metric-val">${scorePct}% <span class="ow-tag ${compTagCls}" style="font-size:0.7rem; vertical-align:middle;">${escOw(fmtStatus(compLabel))}</span></div>
+                </div>
+                <div class="ow-metric-cell">
+                    <div class="ow-metric-label">Gates Passed</div>
+                    <div class="ow-metric-val">${comp.passed_gates ?? 0} / ${comp.applicable_gates ?? 0}</div>
+                </div>
+                <div class="ow-metric-cell">
+                    <div class="ow-metric-label">POD &amp; Fitting Sign-offs</div>
+                    <div class="ow-metric-val" style="font-size:0.95rem;">POD ${comp.pod_signed_count ?? 0}/${comp.consignment_count ?? 0} · Fit ${comp.fitting_signed_count ?? 0}/${comp.fitting_visit_count ?? 0}</div>
+                </div>
+                <div class="ow-metric-cell">
+                    <div class="ow-metric-label">Issues &amp; Customer Rating</div>
+                    <div class="ow-metric-val" style="font-size:0.95rem;">${comp.open_issues_count ?? 0} open · ${comp.avg_rating ? `${comp.avg_rating}/5★` : 'No ratings'}</div>
+                </div>
+            `;
+        }
+
+        const gates = comp.gates || [];
+        const gatesEl = document.getElementById('secComplianceGates');
+        if (gatesEl) {
+            gatesEl.innerHTML = gates.length ? `
+            <table class="detail-table">
+                <thead><tr><th>Compliance Gate</th><th>Requirement</th><th>Live Evidence</th><th>Status</th><th>Audit Notes</th></tr></thead>
+                <tbody>${gates.map(g => {
+                    const cls = g.status === 'PASSED' ? 'is-ok' : (g.status === 'FAILED' ? 'is-err' : (g.status === 'PENDING' ? 'is-warn' : ''));
+                    return `<tr>
+                        <td><strong>${escOw(g.label)}</strong></td>
+                        <td>${escOw(g.requirement)}</td>
+                        <td>${escOw(g.evidence)}</td>
+                        <td><span class="ow-tag ${cls}">${escOw(g.status === 'NA' ? 'N/A' : fmtStatus(g.status))}</span></td>
+                        <td style="color:#64748b;">${escOw(g.notes || '—')}</td>
+                    </tr>`;
+                }).join('')}</tbody>
+            </table>` : `<div class="detail-empty">Compliance gates unavailable.</div>`;
+        }
+
+        const fbCntEl = document.getElementById('secFbEntriesCount');
+        if (fbCntEl) fbCntEl.textContent = String(fbEntries.length);
+        const fbEntriesEl = document.getElementById('secFeedbackEntries');
+        if (fbEntriesEl) {
+            fbEntriesEl.innerHTML = fbEntries.length ? `
+            <table class="detail-table">
+                <thead><tr><th>Type / Category</th><th>Subject &amp; Details</th><th>Rating / Severity</th><th>Status</th><th>Reported / Date</th><th style="text-align:right;">Resolution</th></tr></thead>
+                <tbody>${fbEntries.map(e => {
+                    const tCls = e.entry_type === 'COMPLAINT' ? 'is-err' : (e.entry_type === 'CUSTOMER_FEEDBACK' ? 'is-ok' : 'is-info');
+                    const sCls = (e.compliance_status === 'RESOLVED' || e.compliance_status === 'VERIFIED') ? 'is-ok' : (e.compliance_status === 'OPEN' ? 'is-err' : 'is-warn');
+                    const rateBadge = e.rating
+                        ? `<span class="ow-tag is-warn">${e.rating}/5★</span>`
+                        : `<span class="ow-tag ${(e.severity === 'HIGH' || e.severity === 'CRITICAL') ? 'is-err' : ''}">${escOw(fmtStatus(e.severity))}</span>`;
+                    const canAct = (e.compliance_status === 'OPEN' || e.compliance_status === 'IN_REVIEW');
+                    return `<tr>
+                        <td>
+                            <span class="ow-tag ${tCls}">${escOw(fmtStatus(e.entry_type))}</span>
+                            <div style="font-size:0.71rem; color:#64748b; margin-top:2px;">${escOw(fmtStatus(e.category))}</div>
+                        </td>
+                        <td>
+                            <strong>${escOw(e.subject)}</strong>
+                            <div style="font-size:0.78rem; color:#475569; margin-top:2px;">${escOw(e.details)}</div>
+                            ${e.resolution_notes ? `<div style="font-size:0.73rem; color:#15803d; margin-top:3px;">Resolution: ${escOw(e.resolution_notes)}</div>` : ''}
+                        </td>
+                        <td>${rateBadge}</td>
+                        <td><span class="ow-tag ${sCls}">${escOw(fmtStatus(e.compliance_status))}</span></td>
+                        <td>
+                            <div style="font-weight:600;">${escOw(e.reported_by_name || 'Internal')}</div>
+                            <div style="font-size:0.71rem; color:#64748b;">${escOw(e.created_at)}</div>
+                        </td>
+                        <td style="text-align:right; white-space:nowrap;">
+                            ${canAct ? `
+                                <button type="button" class="ow-btn ow-btn-outline" style="padding:3px 8px; font-size:0.72rem;" onclick="updateWpFeedbackEntryStatus(${e.id}, 'IN_REVIEW')">Review</button>
+                                <button type="button" class="ow-btn ow-btn-gold" style="padding:3px 8px; font-size:0.72rem;" onclick="updateWpFeedbackEntryStatus(${e.id}, 'RESOLVED')">Resolve</button>
+                            ` : `<span class="ow-tag is-ok">${e.resolved_by ? 'By ' + escOw(e.resolved_by) : 'Closed'}</span>`}
+                        </td>
+                    </tr>`;
+                }).join('')}</tbody>
+            </table>` : `<div class="detail-empty">No structured feedback, complaints, or compliance checks logged yet. Use <strong>+ Log Feedback / Issue</strong> above.</div>`;
+        }
+
+        const fbDocsCntEl = document.getElementById('secFbDocsCount');
+        if (fbDocsCntEl) fbDocsCntEl.textContent = String(docs.length);
+        const fbDocsEl = document.getElementById('secComplianceDocs');
+        if (fbDocsEl) {
+            fbDocsEl.innerHTML = docs.length ? `
+            <table class="detail-table">
+                <thead><tr><th>Document</th><th>Type</th><th>Uploaded</th><th style="text-align:right;">File</th></tr></thead>
+                <tbody>${docs.map(d => `<tr>
+                    <td><strong>${escOw(d.title)}</strong><div style="font-size:0.71rem; color:#64748b;">${escOw(d.file_size_formatted || '')} · ${escOw(d.uploaded_by || 'System')}</div></td>
+                    <td><span class="ow-tag">${escOw(fmtStatus(d.document_type))}</span></td>
+                    <td style="white-space:nowrap;">${escOw(d.created_at || '—')}</td>
+                    <td style="text-align:right; white-space:nowrap;">
+                        <a class="ow-btn ow-btn-outline" style="padding:2px 8px; font-size:0.72rem;" href="/orders/${ord.id}/documents/${d.id}/preview" target="_blank">Preview</a>
+                        <a class="ow-btn ow-btn-outline" style="padding:2px 8px; font-size:0.72rem;" href="/orders/${ord.id}/documents/${d.id}/download">Download</a>
+                    </td>
+                </tr>`).join('')}</tbody>
+            </table>` : `<div class="detail-empty">No compliance documents uploaded yet.</div>`;
+        }
+
         const issues = [];
         if (ord.notes) issues.push({ source: 'Order Notes', detail: ord.notes, date: ord.order_date || '—' });
         (cons || []).forEach(c => {
             if (c.failure_reason) issues.push({ source: `Consignment ${c.consignment_number}`, detail: c.failure_reason, date: c.dispatch_date || '—' });
         });
         (p.status_history || []).forEach(h => {
-            if (h.remarks) issues.push({ source: `${h.status_type} (${h.to_status})`, detail: h.remarks, date: h.created_at });
+            if (h.remarks && h.status_type !== 'FEEDBACK_COMPLIANCE') issues.push({ source: `${h.status_type} (${h.to_status})`, detail: h.remarks, date: h.created_at });
         });
         document.getElementById('secFeedbackBody').innerHTML = issues.length ? `
         <table class="detail-table">
-            <thead><tr><th>Source</th><th>Remarks / Feedback</th><th>Timestamp</th></tr></thead>
-            <tbody>${issues.map(i => `<tr><td><strong>${escOw(i.source)}</strong></td><td>${escOw(i.detail)}</td><td>${escOw(i.date)}</td></tr>`).join('')}</tbody>
-        </table>` : `<div class="detail-empty">No complaints or operational remarks logged for this order.</div>`;
+            <thead><tr><th>Source</th><th>Remarks / Exception</th><th>Timestamp</th></tr></thead>
+            <tbody>${issues.map(i => `<tr><td><strong>${escOw(i.source)}</strong></td><td>${escOw(i.detail)}</td><td style="white-space:nowrap;">${escOw(i.date)}</td></tr>`).join('')}</tbody>
+        </table>` : `<div class="detail-empty">No operational exceptions or status remarks logged for this order.</div>`;
 
         // Section 8: Timeline
         const hist = (p.status_history || []).slice().reverse();
@@ -3879,6 +5183,821 @@
         selectOwTransportOrder(orderId, true);
     }
 
+    // ── Selected Order Payments Drawers & Actions ──
+    function showWpPayMsg(text, isError) {
+        const el = document.getElementById('wpPayMsg');
+        if (!el) return;
+        el.style.display = 'block';
+        el.style.color = isError ? '#be123c' : '#15803d';
+        el.textContent = text;
+    }
+
+    function toggleWorkplacePayDrawer(which) {
+        ['wpPayQuickDrawer', 'wpPayAllocDrawer', 'wpVendorBillDrawer', 'wpVendorPayDrawer'].forEach(id => {
+            const el = document.getElementById(id);
+            if (!el) return;
+            const targetId = which === 'quick' ? 'wpPayQuickDrawer'
+                : (which === 'alloc' ? 'wpPayAllocDrawer'
+                : (which === 'bill' ? 'wpVendorBillDrawer'
+                : (which === 'vpay' ? 'wpVendorPayDrawer' : '')));
+            el.classList.toggle('open', id === targetId && !el.classList.contains('open'));
+        });
+    }
+
+    function onWpAllocPaymentChange() {
+        const sel = document.getElementById('wpAllocPaymentSelect');
+        const amtEl = document.getElementById('wpAllocAmount');
+        if (!sel || !amtEl) return;
+        const opt = sel.options[sel.selectedIndex];
+        const rem = opt ? Number(opt.getAttribute('data-rem') || 0) : 0;
+        const orderDue = CURRENT_WORKPLACE_PAYLOAD && CURRENT_WORKPLACE_PAYLOAD.financials
+            ? Number(CURRENT_WORKPLACE_PAYLOAD.financials.customer_outstanding || 0) : 0;
+        const suggested = orderDue > 0 ? Math.min(rem, orderDue) : rem;
+        amtEl.value = suggested > 0 ? suggested.toFixed(2) : '';
+    }
+
+    function renderWpVbPoLines() {
+        const wrap = document.getElementById('wpVbLinesWrap');
+        const sel = document.getElementById('wpVbPoSelect');
+        if (!wrap || !sel) return;
+        const poId = Number(sel.value || 0);
+        const pos = (CURRENT_WORKPLACE_PAYLOAD && CURRENT_WORKPLACE_PAYLOAD.unbilled_pos) || [];
+        const po = pos.find(x => Number(x.id) === poId);
+        if (!po || !po.lines || !po.lines.length) {
+            wrap.innerHTML = `<div class="detail-empty" style="padding:1rem;">No unbilled lines available on selected PO.</div>`;
+            return;
+        }
+        wrap.innerHTML = `<table class="detail-table">
+            <thead><tr><th>PO Item</th><th>Max Qty</th><th>Bill Qty</th><th>Unit Rate (₹)</th><th>Tax (₹)</th></tr></thead>
+            <tbody>${po.lines.map(ln => {
+                const piId = ln.procurement_item_id || ln.id;
+                return `<tr>
+                <td><strong>${escOw(ln.description)}</strong></td>
+                <td>${fmtQty(ln.remaining_qty)}</td>
+                <td><input type="number" step="0.001" min="0" max="${ln.remaining_qty}" value="${ln.remaining_qty}" class="ow-input js-vb-qty" data-pi-id="${piId}" style="width:90px;"></td>
+                <td><input type="number" step="0.01" min="0" value="${Number(ln.unit_rate || 0).toFixed(2)}" class="ow-input js-vb-rate" data-pi-id="${piId}" style="width:105px;"></td>
+                <td><input type="number" step="0.01" min="0" value="0" class="ow-input js-vb-tax" data-pi-id="${piId}" style="width:90px;"></td>
+            </tr>`;
+            }).join('')}</tbody>
+        </table>`;
+    }
+
+    function openWpVendorPayDrawer(billId, billNum, outstandingAmt) {
+        document.getElementById('wpVpBillId').value = String(billId);
+        document.getElementById('wpVpDrawerTitle').textContent = `Pay Vendor Bill — ${billNum}`;
+        document.getElementById('wpVpAmount').value = Number(outstandingAmt || 0).toFixed(2);
+        document.getElementById('wpVpTxnRef').value = '';
+        document.getElementById('wpVpNotes').value = '';
+        ['wpPayQuickDrawer', 'wpPayAllocDrawer', 'wpVendorBillDrawer'].forEach(id => {
+            document.getElementById(id)?.classList.remove('open');
+        });
+        document.getElementById('wpVendorPayDrawer')?.classList.add('open');
+    }
+
+    function submitWpQuickReceivePayment() {
+        const ord = CURRENT_WORKPLACE_PAYLOAD && CURRENT_WORKPLACE_PAYLOAD.order;
+        if (!ord) return;
+        const amount = document.getElementById('wpQuickPayAmount')?.value;
+        if (!amount || Number(amount) <= 0) {
+            showWpPayMsg('Enter a payment amount greater than 0.', true);
+            return;
+        }
+        fetch(`/orders/${encodeURIComponent(ord.id)}/payments/quick-receive`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+                'X-CSRFToken': WORKPLACE_CSRF_TOKEN,
+            },
+            body: JSON.stringify({
+                amount,
+                payment_mode: document.getElementById('wpQuickPayMode')?.value || 'Bank Transfer',
+                allocation_type: document.getElementById('wpQuickPayAllocType')?.value || 'DIRECT_PAYMENT',
+                transaction_reference: document.getElementById('wpQuickPayRef')?.value || '',
+                notes: document.getElementById('wpQuickPayNotes')?.value || '',
+            }),
+        })
+            .then(r => r.json())
+            .then(res => {
+                if (!res || !res.success) {
+                    showWpPayMsg((res && res.error) || 'Failed to record payment.', true);
+                    return;
+                }
+                if (res.payload) {
+                    CURRENT_WORKPLACE_PAYLOAD = res.payload;
+                    renderWorkplacePayload(res.payload);
+                }
+                toggleWorkplacePayDrawer(null);
+                showWpPayMsg(res.message || 'Payment recorded and allocated.', false);
+            })
+            .catch(() => showWpPayMsg('Network error recording payment.', true));
+    }
+
+    function submitWpAllocateExistingPayment() {
+        const ord = CURRENT_WORKPLACE_PAYLOAD && CURRENT_WORKPLACE_PAYLOAD.order;
+        if (!ord) return;
+        const paymentId = Number(document.getElementById('wpAllocPaymentSelect')?.value || 0);
+        const amount = document.getElementById('wpAllocAmount')?.value;
+        if (!paymentId) {
+            showWpPayMsg('Select an existing payment receipt with available balance.', true);
+            return;
+        }
+        if (!amount || Number(amount) <= 0) {
+            showWpPayMsg('Enter a valid allocation amount.', true);
+            return;
+        }
+        fetch(`/orders/${encodeURIComponent(ord.id)}/payments/allocate`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+                'X-CSRFToken': WORKPLACE_CSRF_TOKEN,
+            },
+            body: JSON.stringify({
+                payment_id: paymentId,
+                allocated_amount: amount,
+                allocation_type: document.getElementById('wpAllocType')?.value || 'DIRECT_PAYMENT',
+                notes: document.getElementById('wpAllocNotes')?.value || '',
+            }),
+        })
+            .then(r => r.json())
+            .then(res => {
+                if (!res || !res.success) {
+                    showWpPayMsg((res && res.error) || 'Failed to allocate payment.', true);
+                    return;
+                }
+                if (res.payload) {
+                    CURRENT_WORKPLACE_PAYLOAD = res.payload;
+                    renderWorkplacePayload(res.payload);
+                }
+                toggleWorkplacePayDrawer(null);
+                showWpPayMsg(res.message || 'Payment allocated successfully.', false);
+            })
+            .catch(() => showWpPayMsg('Network error allocating payment.', true));
+    }
+
+    function submitWpCreateVendorBill() {
+        const ord = CURRENT_WORKPLACE_PAYLOAD && CURRENT_WORKPLACE_PAYLOAD.order;
+        if (!ord) return;
+        const poId = Number(document.getElementById('wpVbPoSelect')?.value || 0);
+        const billNumber = (document.getElementById('wpVbBillNumber')?.value || '').trim();
+        const billDate = document.getElementById('wpVbBillDate')?.value || '';
+        if (!poId || !billNumber) {
+            showWpPayMsg('Purchase Order and Vendor Bill Number are required.', true);
+            return;
+        }
+        const items = [];
+        document.querySelectorAll('#wpVbLinesWrap .js-vb-qty').forEach(qEl => {
+            const piId = Number(qEl.getAttribute('data-pi-id'));
+            const qty = Number(qEl.value || 0);
+            if (qty > 0) {
+                const rEl = document.querySelector(`#wpVbLinesWrap .js-vb-rate[data-pi-id="${piId}"]`);
+                const tEl = document.querySelector(`#wpVbLinesWrap .js-vb-tax[data-pi-id="${piId}"]`);
+                items.push({
+                    procurement_item_id: piId,
+                    billed_quantity: qty,
+                    unit_rate: Number(rEl?.value || 0),
+                    tax_amount: Number(tEl?.value || 0),
+                });
+            }
+        });
+        if (!items.length) {
+            showWpPayMsg('Enter a billed quantity > 0 for at least one PO item.', true);
+            return;
+        }
+        fetch(`/orders/${encodeURIComponent(ord.id)}/vendor-bills`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+                'X-CSRFToken': WORKPLACE_CSRF_TOKEN,
+            },
+            body: JSON.stringify({
+                procurement_id: poId,
+                bill_number: billNumber,
+                bill_date: billDate,
+                notes: document.getElementById('wpVbNotes')?.value || '',
+                items,
+            }),
+        })
+            .then(r => r.json())
+            .then(res => {
+                if (!res || !res.success) {
+                    showWpPayMsg((res && res.error) || 'Failed creating vendor bill.', true);
+                    return;
+                }
+                if (res.payload) {
+                    CURRENT_WORKPLACE_PAYLOAD = res.payload;
+                    renderWorkplacePayload(res.payload);
+                }
+                toggleWorkplacePayDrawer(null);
+                showWpPayMsg(res.message || 'Vendor bill recorded.', false);
+            })
+            .catch(() => showWpPayMsg('Network error creating vendor bill.', true));
+    }
+
+    function submitWpVendorPayment() {
+        const ord = CURRENT_WORKPLACE_PAYLOAD && CURRENT_WORKPLACE_PAYLOAD.order;
+        if (!ord) return;
+        const billId = Number(document.getElementById('wpVpBillId')?.value || 0);
+        const amount = document.getElementById('wpVpAmount')?.value;
+        if (!billId || !amount || Number(amount) <= 0) {
+            showWpPayMsg('Enter a valid payout amount.', true);
+            return;
+        }
+        fetch(`/orders/${encodeURIComponent(ord.id)}/vendor-payments`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+                'X-CSRFToken': WORKPLACE_CSRF_TOKEN,
+            },
+            body: JSON.stringify({
+                bill_id: billId,
+                amount,
+                payment_mode: document.getElementById('wpVpMode')?.value || 'NEFT/RTGS',
+                transaction_reference: document.getElementById('wpVpTxnRef')?.value || '',
+                notes: document.getElementById('wpVpNotes')?.value || '',
+            }),
+        })
+            .then(r => r.json())
+            .then(res => {
+                if (!res || !res.success) {
+                    showWpPayMsg((res && res.error) || 'Failed recording vendor payout.', true);
+                    return;
+                }
+                if (res.payload) {
+                    CURRENT_WORKPLACE_PAYLOAD = res.payload;
+                    renderWorkplacePayload(res.payload);
+                }
+                toggleWorkplacePayDrawer(null);
+                showWpPayMsg(res.message || 'Vendor payout recorded.', false);
+            })
+            .catch(() => showWpPayMsg('Network error recording vendor payout.', true));
+    }
+
+    // ── Selected Order Feedback & Compliance Drawers & Actions ──
+    function showWpFbMsg(text, isError) {
+        const el = document.getElementById('wpFbMsg');
+        if (!el) return;
+        el.style.display = 'block';
+        el.style.color = isError ? '#be123c' : '#15803d';
+        el.textContent = text;
+    }
+
+    function toggleWorkplaceFbDrawer(which) {
+        ['wpFbLogDrawer', 'wpFbDocDrawer'].forEach(id => {
+            const el = document.getElementById(id);
+            if (!el) return;
+            const targetId = which === 'log' ? 'wpFbLogDrawer' : (which === 'doc' ? 'wpFbDocDrawer' : '');
+            el.classList.toggle('open', id === targetId && !el.classList.contains('open'));
+        });
+    }
+
+    function onWpFbTypeChange() {
+        const t = document.getElementById('wpFbEntryType')?.value || 'CUSTOMER_FEEDBACK';
+        const isFb = t === 'CUSTOMER_FEEDBACK';
+        const rWrap = document.getElementById('wpFbRatingWrap');
+        const sWrap = document.getElementById('wpFbSeverityWrap');
+        if (rWrap) rWrap.style.display = isFb ? 'block' : 'none';
+        if (sWrap) sWrap.style.display = isFb ? 'none' : 'block';
+    }
+
+    function setWpFbRating(stars) {
+        document.getElementById('wpFbRatingVal').value = String(stars);
+        document.querySelectorAll('#wpFbStarGroup .ow-star-btn').forEach(btn => {
+            btn.classList.toggle('active', Number(btn.getAttribute('data-star')) === Number(stars));
+        });
+    }
+
+    function submitWpFeedbackEntry() {
+        const ord = CURRENT_WORKPLACE_PAYLOAD && CURRENT_WORKPLACE_PAYLOAD.order;
+        if (!ord) return;
+        const entryType = document.getElementById('wpFbEntryType')?.value || 'CUSTOMER_FEEDBACK';
+        const subject = (document.getElementById('wpFbSubject')?.value || '').trim();
+        const details = (document.getElementById('wpFbDetails')?.value || '').trim();
+        if (!subject || !details) {
+            showWpFbMsg('Subject and detailed notes are required.', true);
+            return;
+        }
+        fetch(`/orders/${encodeURIComponent(ord.id)}/feedback-compliance`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+                'X-CSRFToken': WORKPLACE_CSRF_TOKEN,
+            },
+            body: JSON.stringify({
+                entry_type: entryType,
+                category: document.getElementById('wpFbCategory')?.value || 'GENERAL',
+                rating: entryType === 'CUSTOMER_FEEDBACK' ? document.getElementById('wpFbRatingVal')?.value : null,
+                severity: document.getElementById('wpFbSeverity')?.value || 'MEDIUM',
+                subject,
+                details,
+                reported_by_name: document.getElementById('wpFbReporter')?.value || '',
+            }),
+        })
+            .then(r => r.json())
+            .then(res => {
+                if (!res || !res.success) {
+                    showWpFbMsg((res && res.error) || 'Failed to save entry.', true);
+                    return;
+                }
+                if (res.payload) {
+                    CURRENT_WORKPLACE_PAYLOAD = res.payload;
+                    renderWorkplacePayload(res.payload);
+                }
+                document.getElementById('wpFbSubject').value = '';
+                document.getElementById('wpFbDetails').value = '';
+                toggleWorkplaceFbDrawer(null);
+                showWpFbMsg(res.message || 'Feedback & compliance entry logged.', false);
+                if (CURRENT_OW_FB_ORDER_ID === ord.id) selectOwComplianceOrder(ord.id, false);
+            })
+            .catch(() => showWpFbMsg('Network error saving feedback entry.', true));
+    }
+
+    function updateWpFeedbackEntryStatus(entryId, newStatus) {
+        let notes = '';
+        if (newStatus === 'RESOLVED' || newStatus === 'VERIFIED') {
+            notes = window.prompt(`Enter resolution / verification notes for marking ${newStatus}:`, 'Verified and resolved') || '';
+        }
+        fetch(`/orders/api/workplace/feedback/${encodeURIComponent(entryId)}/status`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+                'X-CSRFToken': WORKPLACE_CSRF_TOKEN,
+            },
+            body: JSON.stringify({ compliance_status: newStatus, resolution_notes: notes }),
+        })
+            .then(r => r.json())
+            .then(res => {
+                if (!res || !res.success) {
+                    showWpFbMsg((res && res.error) || 'Failed updating status.', true);
+                    return;
+                }
+                if (res.payload && CURRENT_WORKPLACE_PAYLOAD && CURRENT_WORKPLACE_PAYLOAD.order && res.payload.order.id === CURRENT_WORKPLACE_PAYLOAD.order.id) {
+                    CURRENT_WORKPLACE_PAYLOAD = res.payload;
+                    renderWorkplacePayload(res.payload);
+                }
+                showWpFbMsg(res.message || 'Compliance status updated.', false);
+                if (CURRENT_OW_FB_ORDER_ID) selectOwComplianceOrder(CURRENT_OW_FB_ORDER_ID, false);
+            })
+            .catch(() => showWpFbMsg('Network error updating entry status.', true));
+    }
+
+    function submitWpComplianceDoc() {
+        const ord = CURRENT_WORKPLACE_PAYLOAD && CURRENT_WORKPLACE_PAYLOAD.order;
+        if (!ord) return;
+        const fileEl = document.getElementById('wpDocFile');
+        if (!fileEl || !fileEl.files || !fileEl.files.length) {
+            showWpFbMsg('Select a file to upload.', true);
+            return;
+        }
+        const fd = new FormData();
+        fd.append('file', fileEl.files[0]);
+        fd.append('document_type', document.getElementById('wpDocType')?.value || 'OTHER');
+        fd.append('title', (document.getElementById('wpDocTitle')?.value || '').trim());
+        fd.append('is_customer_visible', 'true');
+
+        fetch(`/orders/${encodeURIComponent(ord.id)}/documents/upload`, {
+            method: 'POST',
+            headers: {
+                'Accept': 'application/json',
+                'X-CSRFToken': WORKPLACE_CSRF_TOKEN,
+            },
+            body: fd,
+        })
+            .then(r => r.json())
+            .then(res => {
+                if (!res || !res.success) {
+                    showWpFbMsg((res && res.error) || 'Document upload failed.', true);
+                    return;
+                }
+                fileEl.value = '';
+                document.getElementById('wpDocTitle').value = '';
+                toggleWorkplaceFbDrawer(null);
+                showWpFbMsg(res.message || 'Document uploaded successfully.', false);
+                selectWorkplaceOrder(ord.id);
+                if (CURRENT_OW_FB_ORDER_ID === ord.id) selectOwComplianceOrder(ord.id, false);
+            })
+            .catch(() => showWpFbMsg('Network error uploading document.', true));
+    }
+
+    // ── Overall Payments: Orderwise <-> Customer Receivables <-> Vendor Payables ──
+    function switchWorkplacePaymentMode(mode) {
+        const m = ['orderwise', 'customerwise', 'vendorwise'].includes(mode) ? mode : 'orderwise';
+        document.getElementById('owPanePayOrderwise')?.classList.toggle('active', m === 'orderwise');
+        document.getElementById('owPanePayCustomerwise')?.classList.toggle('active', m === 'customerwise');
+        document.getElementById('owPanePayVendorwise')?.classList.toggle('active', m === 'vendorwise');
+        document.getElementById('owBtnPayOrderwise')?.classList.toggle('active', m === 'orderwise');
+        document.getElementById('owBtnPayCustomerwise')?.classList.toggle('active', m === 'customerwise');
+        document.getElementById('owBtnPayVendorwise')?.classList.toggle('active', m === 'vendorwise');
+        const hint = document.getElementById('owPayHint');
+        if (hint) {
+            hint.textContent = m === 'orderwise'
+                ? 'Select any order to inspect allocations, vendor bills & cash margin'
+                : (m === 'customerwise'
+                    ? 'Select any customer account to inspect linked orders & receivables'
+                    : 'Select any vendor to inspect AP bills & payouts');
+        }
+    }
+
+    function filterOwPayOrders() {
+        const q = (document.getElementById('owPayOrderSearch')?.value || '').trim().toLowerCase();
+        const cs = (document.getElementById('owPayCustStatusFilter')?.value || '').trim().toUpperCase();
+        const vs = (document.getElementById('owPayVendStatusFilter')?.value || '').trim().toUpperCase();
+        document.querySelectorAll('#owPayOrderTable tbody tr').forEach(tr => {
+            const matchQ = !q || tr.innerText.toLowerCase().includes(q);
+            const matchCs = !cs || (tr.getAttribute('data-cust-status') || '').toUpperCase() === cs;
+            const matchVs = !vs || (tr.getAttribute('data-vend-status') || '').toUpperCase() === vs;
+            tr.style.display = (matchQ && matchCs && matchVs) ? '' : 'none';
+        });
+    }
+
+    function filterOwPayClients() {
+        const q = (document.getElementById('owPayClientSearch')?.value || '').trim().toLowerCase();
+        const st = (document.getElementById('owPayClientStatus')?.value || '').trim().toUpperCase();
+        document.querySelectorAll('#owPayClientTable tbody tr').forEach(tr => {
+            const matchQ = !q || tr.innerText.toLowerCase().includes(q);
+            const matchS = !st || (tr.getAttribute('data-pay-status') || '').toUpperCase() === st;
+            tr.style.display = (matchQ && matchS) ? '' : 'none';
+        });
+    }
+
+    function filterOwPayVendors() {
+        const q = (document.getElementById('owPayVendorSearch')?.value || '').trim().toLowerCase();
+        const st = (document.getElementById('owPayVendorStatus')?.value || '').trim().toUpperCase();
+        document.querySelectorAll('#owPayVendorTable tbody tr').forEach(tr => {
+            const matchQ = !q || tr.innerText.toLowerCase().includes(q);
+            const matchS = !st || (tr.getAttribute('data-ap-status') || '').toUpperCase() === st;
+            tr.style.display = (matchQ && matchS) ? '' : 'none';
+        });
+    }
+
+    function selectOwPaymentOrder(orderId, shouldScroll = true) {
+        if (!orderId) return;
+        CURRENT_OW_PAY_ORDER_ID = orderId;
+        document.querySelectorAll('#owPayOrderTable tbody tr').forEach(tr => {
+            const isSel = Number(tr.getAttribute('data-order-id')) === Number(orderId);
+            tr.classList.toggle('selected-row', isSel);
+            const btn = tr.querySelector('.ow-btn-select');
+            if (btn) btn.textContent = isSel ? 'Selected' : 'View';
+        });
+        fetch(`/orders/api/workplace/payment-order/${encodeURIComponent(orderId)}`, { headers: { 'Accept': 'application/json' } })
+            .then(r => r.json())
+            .then(res => {
+                if (res && res.success && res.payload) {
+                    renderOwPaymentOrderBreakdown(res.payload);
+                    if (shouldScroll) document.getElementById('owPayOrderBox')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                }
+            })
+            .catch(err => console.error('Failed loading order payment breakdown:', err));
+    }
+
+    function renderOwPaymentOrderBreakdown(data) {
+        if (!data || !data.order) return;
+        const ord = data.order;
+        const fin = data.financials || {};
+        CURRENT_OW_PAY_ORDER_ID = ord.id;
+        document.getElementById('owPobTitle').textContent = `${ord.master_order_number} — ${ord.order_title || 'Order'}`;
+        document.getElementById('owPobMeta').textContent = `Client: ${ord.client_name} · Cust: ${fmtStatus(ord.customer_payment_status)} · Vend: ${fmtStatus(ord.vendor_payment_status)}`;
+        const linkEl = document.getElementById('owPobCockpitLink');
+        if (linkEl) linkEl.href = ord.cockpit_url || `/orders/${ord.id}`;
+
+        document.getElementById('owPobKpiNet').textContent = fmtInr(fin.net_order_amount || 0);
+        document.getElementById('owPobKpiCust').textContent = `${fmtInr(fin.total_customer_paid || 0)} / ${fmtInr(fin.customer_outstanding || 0)}`;
+        document.getElementById('owPobKpiVend').textContent = `${fmtInr(fin.total_vendor_billed || 0)} / ${fmtInr(fin.total_vendor_paid || 0)}`;
+        document.getElementById('owPobKpiMargin').textContent = `${fmtInr(fin.gross_profit || 0)} (${fin.gross_margin_percentage || 0}%)`;
+
+        const allocs = data.allocations || [];
+        document.getElementById('owPobAllocCount').textContent = String(allocs.length);
+        document.getElementById('owPobAllocWrap').innerHTML = allocs.length ? `
+        <table class="detail-table">
+            <thead><tr><th>Payment #</th><th>Mode / Ref</th><th>Type</th><th>Amount</th><th>Date</th><th>Allocated By</th></tr></thead>
+            <tbody>${allocs.map(a => `<tr>
+                <td><strong>${escOw((a.payment && a.payment.payment_number) || a.payment_id)}</strong></td>
+                <td>${escOw((a.payment && a.payment.payment_mode) || '—')}${a.payment && a.payment.transaction_reference && a.payment.transaction_reference !== '—' ? ' · ' + escOw(a.payment.transaction_reference) : ''}</td>
+                <td><span class="ow-tag is-info">${escOw(fmtStatus(a.allocation_type))}</span></td>
+                <td><strong>${fmtInr(a.amount)}</strong></td>
+                <td>${escOw(a.allocation_date)}</td>
+                <td>${escOw((a.allocated_by && a.allocated_by.name) || 'System')}</td>
+            </tr>`).join('')}</tbody>
+        </table>` : `<div class="detail-empty">No customer payment allocations recorded on this order yet.</div>`;
+
+        const bills = data.vendor_bills || [];
+        document.getElementById('owPobBillsCount').textContent = String(bills.length);
+        document.getElementById('owPobBillsWrap').innerHTML = bills.length ? `
+        <table class="detail-table">
+            <thead><tr><th>Bill #</th><th>Vendor</th><th>PO #</th><th>Date</th><th>Total</th><th>Paid</th><th>Due</th><th>Status</th></tr></thead>
+            <tbody>${bills.map(b => `<tr>
+                <td><strong>${escOw(b.bill_number)}</strong></td>
+                <td>${escOw(b.vendor_name)}</td>
+                <td>${escOw(b.po_number || '—')}</td>
+                <td>${escOw(b.bill_date || '—')}</td>
+                <td>${fmtInr(b.total_amount)}</td>
+                <td style="color:#15803d; font-weight:600;">${fmtInr(b.paid_amount)}</td>
+                <td style="color:${Number(b.outstanding_amount || 0) > 0.01 ? '#be123c' : '#15803d'}; font-weight:700;">${fmtInr(b.outstanding_amount || 0)}</td>
+                <td><span class="ow-tag ${b.status === 'PAID' ? 'is-ok' : 'is-warn'}">${escOw(fmtStatus(b.status))}</span></td>
+            </tr>`).join('')}</tbody>
+        </table>` : `<div class="detail-empty">No vendor bills recorded for this order yet.</div>`;
+    }
+
+    function selectOwPaymentClient(clientKey, shouldScroll = true) {
+        if (!clientKey) return;
+        CURRENT_OW_PAY_CLIENT_KEY = clientKey;
+        document.querySelectorAll('#owPayClientTable tbody tr').forEach(tr => {
+            const isSel = tr.getAttribute('data-client-key') === clientKey;
+            tr.classList.toggle('selected-row', isSel);
+            const btn = tr.querySelector('.ow-btn-select');
+            if (btn) btn.textContent = isSel ? 'Selected' : 'View';
+        });
+        fetch(`/orders/api/workplace/payment-client?key=${encodeURIComponent(clientKey)}`, { headers: { 'Accept': 'application/json' } })
+            .then(r => r.json())
+            .then(res => {
+                if (res && res.success && res.payload) {
+                    renderOwPaymentClientBreakdown(res.payload);
+                    if (shouldScroll) document.getElementById('owPayClientBox')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                }
+            })
+            .catch(err => console.error('Failed loading client ledger:', err));
+    }
+
+    function renderOwPaymentClientBreakdown(data) {
+        if (!data || !data.client) return;
+        const c = data.client;
+        CURRENT_OW_PAY_CLIENT_KEY = c.client_key;
+        document.getElementById('owPcbTitle').textContent = c.client_name || 'Customer';
+        document.getElementById('owPcbMeta').textContent = `${fmtStatus(c.client_type)} · Phone: ${c.phone || '—'} · City: ${c.city || '—'}`;
+        document.getElementById('owPcbKpiVal').textContent = fmtInr(c.total_value || 0);
+        document.getElementById('owPcbKpiPaid').textContent = fmtInr(c.total_paid || 0);
+        document.getElementById('owPcbKpiDue').textContent = fmtInr(c.total_due || 0);
+        document.getElementById('owPcbKpiPct').textContent = `${c.collection_pct || 0}%`;
+
+        const ords = data.orders || [];
+        document.getElementById('owPcbOrdersCount').textContent = String(ords.length);
+        document.getElementById('owPcbOrdersWrap').innerHTML = ords.length ? `
+        <table class="detail-table">
+            <thead><tr><th>Order #</th><th>Title</th><th>Date</th><th>Net Value</th><th>Paid</th><th>Due</th><th>Status</th><th style="text-align:right;">Open</th></tr></thead>
+            <tbody>${ords.map(o => `<tr>
+                <td><span class="order-num-link">${escOw(o.master_order_number)}</span></td>
+                <td>${escOw(o.order_title)}</td>
+                <td>${escOw(o.order_date)}</td>
+                <td>${fmtInr(o.net_amount)}</td>
+                <td style="color:#15803d; font-weight:600;">${fmtInr(o.paid_amount)}</td>
+                <td style="color:${Number(o.due_amount) > 0.01 ? '#be123c' : '#15803d'}; font-weight:700;">${fmtInr(o.due_amount)}</td>
+                <td><span class="ow-tag ${o.customer_payment_status === 'PAID' ? 'is-ok' : 'is-warn'}">${escOw(fmtStatus(o.customer_payment_status))}</span></td>
+                <td style="text-align:right;"><button type="button" class="ow-btn ow-btn-outline" style="padding:3px 10px; font-size:0.74rem;" onclick="openOrderFromOverall(${o.order_id}, 'payments')">Pay / Manage &rarr;</button></td>
+            </tr>`).join('')}</tbody>
+        </table>` : `<div class="detail-empty">No linked orders found.</div>`;
+
+        const allocs = data.allocations || [];
+        document.getElementById('owPcbAllocsCount').textContent = String(allocs.length);
+        document.getElementById('owPcbAllocsWrap').innerHTML = allocs.length ? `
+        <table class="detail-table">
+            <thead><tr><th>Payment #</th><th>Order #</th><th>Mode / Ref</th><th>Type</th><th>Amount</th><th>Date</th></tr></thead>
+            <tbody>${allocs.map(a => `<tr>
+                <td><strong>${escOw(a.payment_number)}</strong></td>
+                <td>${escOw(a.master_order_number)}</td>
+                <td>${escOw(a.payment_mode)}${a.transaction_reference && a.transaction_reference !== '—' ? ' · ' + escOw(a.transaction_reference) : ''}</td>
+                <td><span class="ow-tag is-info">${escOw(fmtStatus(a.allocation_type))}</span></td>
+                <td><strong>${fmtInr(a.amount)}</strong></td>
+                <td>${escOw(a.allocation_date)}</td>
+            </tr>`).join('')}</tbody>
+        </table>` : `<div class="detail-empty">No customer receipts allocated yet.</div>`;
+    }
+
+    function selectOwPaymentVendor(vendorId, shouldScroll = true) {
+        if (!vendorId) return;
+        CURRENT_OW_PAY_VENDOR_ID = vendorId;
+        document.querySelectorAll('#owPayVendorTable tbody tr').forEach(tr => {
+            const isSel = Number(tr.getAttribute('data-vendor-id')) === Number(vendorId);
+            tr.classList.toggle('selected-row', isSel);
+            const btn = tr.querySelector('.ow-btn-select');
+            if (btn) btn.textContent = isSel ? 'Selected' : 'View';
+        });
+        fetch(`/orders/api/workplace/payment-vendor/${encodeURIComponent(vendorId)}`, { headers: { 'Accept': 'application/json' } })
+            .then(r => r.json())
+            .then(res => {
+                if (res && res.success && res.payload) {
+                    renderOwPaymentVendorBreakdown(res.payload);
+                    if (shouldScroll) document.getElementById('owPayVendorBox')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                }
+            })
+            .catch(err => console.error('Failed loading vendor AP ledger:', err));
+    }
+
+    function renderOwPaymentVendorBreakdown(data) {
+        if (!data || !data.vendor) return;
+        const v = data.vendor;
+        CURRENT_OW_PAY_VENDOR_ID = v.id;
+        document.getElementById('owPvbTitle').textContent = `${v.company_name} (${v.code})`;
+        document.getElementById('owPvbMeta').textContent = `Contact: ${v.contact_person} · ${v.phone} · Terms: ${v.payment_terms} · GSTIN: ${v.gstin}`;
+        const pLink = document.getElementById('owPvbProfileLink');
+        if (pLink) pLink.href = v.profile_url || `/vendors/${v.id}`;
+
+        document.getElementById('owPvbKpiPo').textContent = fmtInr(v.po_total || 0);
+        document.getElementById('owPvbKpiBilled').textContent = fmtInr(v.total_billed || 0);
+        document.getElementById('owPvbKpiPaid').textContent = fmtInr(v.total_paid || 0);
+        document.getElementById('owPvbKpiDue').textContent = fmtInr(v.total_due || 0);
+
+        const bills = data.bills || [];
+        document.getElementById('owPvbBillsCount').textContent = String(bills.length);
+        document.getElementById('owPvbBillsWrap').innerHTML = bills.length ? `
+        <table class="detail-table">
+            <thead><tr><th>Bill #</th><th>Order #</th><th>PO #</th><th>Date</th><th>Total</th><th>Paid</th><th>Due</th><th>Status</th><th style="text-align:right;">Open</th></tr></thead>
+            <tbody>${bills.map(b => `<tr>
+                <td><strong>${escOw(b.bill_number)}</strong></td>
+                <td>${escOw(b.master_order_number)}</td>
+                <td>${escOw(b.po_number)}</td>
+                <td>${escOw(b.bill_date)}</td>
+                <td>${fmtInr(b.total_amount)}</td>
+                <td style="color:#15803d; font-weight:600;">${fmtInr(b.paid_amount)}</td>
+                <td style="color:${Number(b.outstanding_amount || 0) > 0.01 ? '#be123c' : '#15803d'}; font-weight:700;">${fmtInr(b.outstanding_amount || 0)}</td>
+                <td><span class="ow-tag ${b.status === 'PAID' ? 'is-ok' : 'is-warn'}">${escOw(fmtStatus(b.status))}</span></td>
+                <td style="text-align:right;"><button type="button" class="ow-btn ow-btn-outline" style="padding:3px 10px; font-size:0.74rem;" onclick="openOrderFromOverall(${b.order_id}, 'payments')">Pay / Manage &rarr;</button></td>
+            </tr>`).join('')}</tbody>
+        </table>` : `<div class="detail-empty">No vendor bills recorded for this vendor yet.</div>`;
+
+        const payouts = data.payouts || [];
+        document.getElementById('owPvbPayoutsCount').textContent = String(payouts.length);
+        document.getElementById('owPvbPayoutsWrap').innerHTML = payouts.length ? `
+        <table class="detail-table">
+            <thead><tr><th>Payout Ref</th><th>Bill #</th><th>Order #</th><th>Mode / Ref</th><th>Date</th><th>Amount</th></tr></thead>
+            <tbody>${payouts.map(vp => `<tr>
+                <td><strong>${escOw(vp.payment_reference)}</strong></td>
+                <td>${escOw(vp.bill_number)}</td>
+                <td>${escOw(vp.master_order_number)}</td>
+                <td>${escOw(vp.payment_mode)}${vp.transaction_reference && vp.transaction_reference !== '—' ? ' · ' + escOw(vp.transaction_reference) : ''}</td>
+                <td>${escOw(vp.payment_date)}</td>
+                <td><strong>${fmtInr(vp.amount)}</strong></td>
+            </tr>`).join('')}</tbody>
+        </table>` : `<div class="detail-empty">No disbursements recorded for this vendor yet.</div>`;
+    }
+
+    // ── Overall Feedback & Compliance: Orderwise <-> Issues Log <-> Audit Matrix ──
+    function switchWorkplaceFeedbackMode(mode) {
+        const m = ['orderwise', 'issues', 'audit'].includes(mode) ? mode : 'orderwise';
+        document.getElementById('owPaneFbOrderwise')?.classList.toggle('active', m === 'orderwise');
+        document.getElementById('owPaneFbIssues')?.classList.toggle('active', m === 'issues');
+        document.getElementById('owPaneFbAudit')?.classList.toggle('active', m === 'audit');
+        document.getElementById('owBtnFbOrderwise')?.classList.toggle('active', m === 'orderwise');
+        document.getElementById('owBtnFbIssues')?.classList.toggle('active', m === 'issues');
+        document.getElementById('owBtnFbAudit')?.classList.toggle('active', m === 'audit');
+        const hint = document.getElementById('owFbHint');
+        if (hint) {
+            hint.textContent = m === 'orderwise'
+                ? 'Select any order to inspect 6-gate compliance, documents & feedback'
+                : (m === 'issues'
+                    ? 'Filter & resolve customer complaints, QC issues, and compliance exceptions'
+                    : 'Cross-order audit of mandatory docs, QC checks, PODs & sign-offs');
+        }
+    }
+
+    function openQuickLogFeedbackFromOverall() {
+        const targetId = CURRENT_OW_FB_ORDER_ID || (CURRENT_WORKPLACE_PAYLOAD && CURRENT_WORKPLACE_PAYLOAD.order && CURRENT_WORKPLACE_PAYLOAD.order.id);
+        if (!targetId) return;
+        openOrderFromOverall(targetId, 'feedback');
+        setTimeout(() => {
+            const drawer = document.getElementById('wpFbLogDrawer');
+            if (drawer && !drawer.classList.contains('open')) drawer.classList.add('open');
+        }, 250);
+    }
+
+    function filterOwFbOrders() {
+        const q = (document.getElementById('owFbOrderSearch')?.value || '').trim().toLowerCase();
+        const cs = (document.getElementById('owFbCompFilter')?.value || '').trim().toUpperCase();
+        document.querySelectorAll('#owFbOrderTable tbody tr').forEach(tr => {
+            const matchQ = !q || tr.innerText.toLowerCase().includes(q);
+            const matchS = !cs || (tr.getAttribute('data-comp-state') || '').toUpperCase() === cs;
+            tr.style.display = (matchQ && matchS) ? '' : 'none';
+        });
+    }
+
+    function filterOwFbIssues() {
+        const q = (document.getElementById('owFbIssueSearch')?.value || '').trim().toLowerCase();
+        const et = (document.getElementById('owFbIssueType')?.value || '').trim().toUpperCase();
+        const st = (document.getElementById('owFbIssueStatus')?.value || '').trim().toUpperCase();
+        document.querySelectorAll('#owFbIssuesTable tbody tr').forEach(tr => {
+            const matchQ = !q || tr.innerText.toLowerCase().includes(q);
+            const matchEt = !et || (tr.getAttribute('data-entry-type') || '').toUpperCase() === et;
+            const matchSt = !st || (tr.getAttribute('data-comp-status') || '').toUpperCase() === st;
+            tr.style.display = (matchQ && matchEt && matchSt) ? '' : 'none';
+        });
+    }
+
+    function selectOwComplianceOrder(orderId, shouldScroll = true) {
+        if (!orderId) return;
+        CURRENT_OW_FB_ORDER_ID = orderId;
+        document.querySelectorAll('#owFbOrderTable tbody tr').forEach(tr => {
+            const isSel = Number(tr.getAttribute('data-order-id')) === Number(orderId);
+            tr.classList.toggle('selected-row', isSel);
+            const btn = tr.querySelector('.ow-btn-select');
+            if (btn) btn.textContent = isSel ? 'Selected' : 'View';
+        });
+        fetch(`/orders/api/workplace/compliance-order/${encodeURIComponent(orderId)}`, { headers: { 'Accept': 'application/json' } })
+            .then(r => r.json())
+            .then(res => {
+                if (res && res.success && res.payload) {
+                    renderOwComplianceOrderBreakdown(res.payload);
+                    if (shouldScroll) document.getElementById('owFbOrderBox')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                }
+            })
+            .catch(err => console.error('Failed loading order compliance breakdown:', err));
+    }
+
+    function renderOwComplianceOrderBreakdown(data) {
+        if (!data || !data.order) return;
+        const ord = data.order;
+        const comp = data.compliance || {};
+        CURRENT_OW_FB_ORDER_ID = ord.id;
+        document.getElementById('owFobTitle').textContent = `${ord.master_order_number} — ${ord.order_title || 'Order'}`;
+        document.getElementById('owFobMeta').textContent = `Client: ${ord.client_name} · Stage: ${fmtStatus(ord.status)} · Status: ${fmtStatus(comp.compliance_label || 'NEEDS_ATTENTION')}`;
+        const linkEl = document.getElementById('owFobCockpitLink');
+        if (linkEl) linkEl.href = ord.cockpit_url || `/orders/${ord.id}`;
+
+        document.getElementById('owFobKpiScore').textContent = `${comp.score_pct ?? 100}%`;
+        document.getElementById('owFobKpiGates').textContent = `${comp.passed_gates ?? 0} / ${comp.applicable_gates ?? 0}`;
+        document.getElementById('owFobKpiIssues').textContent = String(comp.open_issues_count ?? 0);
+        document.getElementById('owFobKpiDocsRating').textContent = `${comp.docs_count ?? 0} docs · ${comp.avg_rating ? `${comp.avg_rating}★` : 'No rating'}`;
+
+        const gates = comp.gates || [];
+        document.getElementById('owFobGatesWrap').innerHTML = gates.length ? `
+        <table class="detail-table">
+            <thead><tr><th>Compliance Gate</th><th>Requirement</th><th>Evidence</th><th>Status</th><th>Notes</th></tr></thead>
+            <tbody>${gates.map(g => {
+                const cls = g.status === 'PASSED' ? 'is-ok' : (g.status === 'FAILED' ? 'is-err' : (g.status === 'PENDING' ? 'is-warn' : ''));
+                return `<tr>
+                    <td><strong>${escOw(g.label)}</strong></td>
+                    <td>${escOw(g.requirement)}</td>
+                    <td>${escOw(g.evidence)}</td>
+                    <td><span class="ow-tag ${cls}">${escOw(g.status === 'NA' ? 'N/A' : fmtStatus(g.status))}</span></td>
+                    <td style="color:#64748b;">${escOw(g.notes || '—')}</td>
+                </tr>`;
+            }).join('')}</tbody>
+        </table>` : `<div class="detail-empty">No gates found.</div>`;
+
+        const entries = data.entries || [];
+        document.getElementById('owFobEntriesCount').textContent = String(entries.length);
+        document.getElementById('owFobEntriesWrap').innerHTML = entries.length ? `
+        <table class="detail-table">
+            <thead><tr><th>Type / Category</th><th>Subject &amp; Details</th><th>Rating / Severity</th><th>Status</th><th>Date</th><th style="text-align:right;">Action</th></tr></thead>
+            <tbody>${entries.map(e => {
+                const tCls = e.entry_type === 'COMPLAINT' ? 'is-err' : (e.entry_type === 'CUSTOMER_FEEDBACK' ? 'is-ok' : 'is-info');
+                const sCls = (e.compliance_status === 'RESOLVED' || e.compliance_status === 'VERIFIED') ? 'is-ok' : (e.compliance_status === 'OPEN' ? 'is-err' : 'is-warn');
+                const canAct = (e.compliance_status === 'OPEN' || e.compliance_status === 'IN_REVIEW');
+                return `<tr>
+                    <td><span class="ow-tag ${tCls}">${escOw(fmtStatus(e.entry_type))}</span><div style="font-size:0.71rem; color:#64748b;">${escOw(fmtStatus(e.category))}</div></td>
+                    <td><strong>${escOw(e.subject)}</strong><div style="font-size:0.76rem; color:#475569;">${escOw(e.details)}</div>${e.resolution_notes ? `<div style="font-size:0.72rem; color:#15803d;">Resolution: ${escOw(e.resolution_notes)}</div>` : ''}</td>
+                    <td>${e.rating ? `<span class="ow-tag is-warn">${e.rating}/5★</span>` : `<span class="ow-tag">${escOw(fmtStatus(e.severity))}</span>`}</td>
+                    <td><span class="ow-tag ${sCls}">${escOw(fmtStatus(e.compliance_status))}</span></td>
+                    <td style="white-space:nowrap;">${escOw(e.created_at)}</td>
+                    <td style="text-align:right;">${canAct ? `<button type="button" class="ow-btn ow-btn-gold" style="padding:3px 9px; font-size:0.72rem;" onclick="updateWpFeedbackEntryStatus(${e.id}, 'RESOLVED')">Resolve</button>` : `<span class="ow-tag is-ok">Closed</span>`}</td>
+                </tr>`;
+            }).join('')}</tbody>
+        </table>` : `<div class="detail-empty">No customer feedback or compliance entries logged for this order yet.</div>`;
+
+        const docs = data.documents || [];
+        document.getElementById('owFobDocsCount').textContent = String(docs.length);
+        document.getElementById('owFobDocsWrap').innerHTML = docs.length ? `
+        <table class="detail-table">
+            <thead><tr><th>Title</th><th>Type</th><th>Size</th><th>Uploaded By</th><th>Date</th><th style="text-align:right;">File</th></tr></thead>
+            <tbody>${docs.map(d => `<tr>
+                <td><strong>${escOw(d.title)}</strong></td>
+                <td><span class="ow-tag">${escOw(fmtStatus(d.document_type))}</span></td>
+                <td>${escOw(d.file_size_formatted || '—')}</td>
+                <td>${escOw(d.uploaded_by)}</td>
+                <td>${escOw(d.created_at)}</td>
+                <td style="text-align:right; white-space:nowrap;">
+                    <a class="ow-btn ow-btn-outline" style="padding:2px 8px; font-size:0.72rem;" href="${escOw(d.preview_url)}" target="_blank">Preview</a>
+                    <a class="ow-btn ow-btn-outline" style="padding:2px 8px; font-size:0.72rem;" href="${escOw(d.download_url)}">Download</a>
+                </td>
+            </tr>`).join('')}</tbody>
+        </table>` : `<div class="detail-empty">No compliance documents uploaded for this order yet.</div>`;
+    }
+
+    function resolveOverallFeedbackEntry(entryId, targetStatus) {
+        const notes = window.prompt('Enter resolution notes:', 'Resolved via Workplace') || '';
+        fetch(`/orders/api/workplace/feedback/${encodeURIComponent(entryId)}/status`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+                'X-CSRFToken': WORKPLACE_CSRF_TOKEN,
+            },
+            body: JSON.stringify({ compliance_status: targetStatus || 'RESOLVED', resolution_notes: notes }),
+        })
+            .then(r => r.json())
+            .then(res => {
+                if (res && res.success) {
+                    window.location.reload();
+                } else {
+                    alert((res && res.error) || 'Failed to update entry.');
+                }
+            })
+            .catch(() => alert('Network error updating feedback status.'));
+    }
+
     if (CURRENT_WORKPLACE_PAYLOAD) {
         renderWorkplacePayload(CURRENT_WORKPLACE_PAYLOAD);
     }
@@ -3893,6 +6012,18 @@
     }
     if (INITIAL_OW_TRANS_DRIVER_BREAKDOWN) {
         renderOwTransportDriverBreakdown(INITIAL_OW_TRANS_DRIVER_BREAKDOWN);
+    }
+    if (INITIAL_OW_PAY_ORDER_BREAKDOWN) {
+        renderOwPaymentOrderBreakdown(INITIAL_OW_PAY_ORDER_BREAKDOWN);
+    }
+    if (INITIAL_OW_PAY_CLIENT_BREAKDOWN) {
+        renderOwPaymentClientBreakdown(INITIAL_OW_PAY_CLIENT_BREAKDOWN);
+    }
+    if (INITIAL_OW_PAY_VENDOR_BREAKDOWN) {
+        renderOwPaymentVendorBreakdown(INITIAL_OW_PAY_VENDOR_BREAKDOWN);
+    }
+    if (INITIAL_OW_FB_ORDER_BREAKDOWN) {
+        renderOwComplianceOrderBreakdown(INITIAL_OW_FB_ORDER_BREAKDOWN);
     }
 </script>
 {% endblock %}

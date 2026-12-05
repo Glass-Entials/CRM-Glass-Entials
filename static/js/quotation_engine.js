@@ -613,44 +613,48 @@ document.querySelectorAll('.btn-remove-att').forEach(btn => {
 });
 
 // ─────────────────────────────────────────────────────────
-// Save Draft — FIX C: works in both create and edit mode
+// Save Draft — works in both create and edit mode
 // ─────────────────────────────────────────────────────────
 const btnDraft = document.getElementById('btn-save-draft');
 
-if (btnDraft) {
+if (btnDraft && form) {
   btnDraft.addEventListener('click', async () => {
-    
+    if (typeof form.reportValidity === 'function' && !form.reportValidity()) {
+      return;
+    }
+
     if (CONFIG.mode === 'edit' && CONFIG.saveDraftUrl) {
       // Edit mode: AJAX save
+      const origHtml = btnDraft.innerHTML;
       btnDraft.disabled = true;
       btnDraft.textContent = 'Saving...';
-      
+
       const formData = new FormData(form);
-      // Ensure status is Draft
       formData.set('status', 'Draft');
       try {
         const res = await fetch(CONFIG.saveDraftUrl, {
           method: 'POST', body: formData
         });
         const js = await res.json();
-        if(js.success) {
-          btnDraft.textContent = '✅ Saved';
-          setTimeout(() => { btnDraft.textContent = '💾 Save Draft'; btnDraft.disabled = false; }, 2500);
+        if (res.ok && js.success) {
+          btnDraft.textContent = 'Saved';
+          setTimeout(() => { btnDraft.innerHTML = origHtml; btnDraft.disabled = false; }, 2000);
         } else {
-          throw new Error('Server returned failure');
+          throw new Error((js && js.error) || 'Server returned failure');
         }
       } catch(e) {
         console.error(e);
-        alert("Error saving draft. Please try again.");
-        btnDraft.textContent = '💾 Save Draft';
+        alert(e.message || "Error saving draft. Please try again.");
+        btnDraft.innerHTML = origHtml;
         btnDraft.disabled = false;
       }
     } else {
       // Create mode — set status=Draft on the hidden field and submit the form
       const statusField = document.getElementById('form-status-field') || form.querySelector('[name="status"]');
       if (statusField) statusField.value = 'Draft';
-      
-      // Ensure we don't submit a duplicate
+      const saveNewInp = form.querySelector('input[name="save_and_new"]');
+      if (saveNewInp) saveNewInp.value = '';
+
       btnDraft.disabled = true;
       btnDraft.textContent = 'Saving Draft...';
       form.submit();
@@ -664,7 +668,9 @@ if (btnDraft) {
 const btnSaveNew = document.getElementById('btn-save-new');
 if (btnSaveNew && form) {
   btnSaveNew.addEventListener('click', () => {
-    // Add a hidden field so the backend can redirect to /new
+    if (typeof form.reportValidity === 'function' && !form.reportValidity()) {
+      return;
+    }
     let inp = form.querySelector('input[name="save_and_new"]');
     if (!inp) {
       inp = document.createElement('input');
@@ -673,6 +679,8 @@ if (btnSaveNew && form) {
       form.appendChild(inp);
     }
     inp.value = '1';
+    btnSaveNew.disabled = true;
+    btnSaveNew.textContent = 'Saving...';
     form.submit();
   });
 }

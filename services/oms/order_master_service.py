@@ -1287,8 +1287,16 @@ class OrderMasterService:
                     "allocation_type": pa.allocation_type,
                     "amount": float(pa.allocated_amount),
                     "allocated_amount": float(pa.allocated_amount),
-                    "allocation_date": pa.allocation_date.strftime("%Y-%m-%d %H:%M"),
-                    "payment": {"payment_number": f"PAY-{pa.payment_id}"},
+                    "allocation_date": pa.allocation_date.strftime("%d %b %Y, %I:%M %p") if pa.allocation_date else "—",
+                    "notes": pa.notes or "",
+                    "payment": {
+                        "id": pa.payment.id if pa.payment else pa.payment_id,
+                        "payment_number": pa.payment.payment_number if pa.payment else f"PAY-{pa.payment_id}",
+                        "payment_mode": (pa.payment.payment_mode.value if (pa.payment and pa.payment.payment_mode and hasattr(pa.payment.payment_mode, "value")) else (str(pa.payment.payment_mode) if (pa.payment and pa.payment.payment_mode) else "—")),
+                        "transaction_reference": (pa.payment.transaction_reference or "—") if pa.payment else "—",
+                        "customer_name": pa.payment.customer_name if pa.payment else "—",
+                        "total_amount": float(pa.payment.amount or 0) if pa.payment else 0.0,
+                    },
                     "allocated_by": {"name": pa.allocated_by.name if pa.allocated_by else "System"} if pa.allocated_by else None,
                 }
                 for pa in order.payment_allocations
@@ -1300,8 +1308,13 @@ class OrderMasterService:
                     "allocation_type": pa.allocation_type,
                     "amount": float(pa.allocated_amount),
                     "allocated_amount": float(pa.allocated_amount),
-                    "allocation_date": pa.allocation_date.strftime("%Y-%m-%d %H:%M"),
-                    "payment": {"payment_number": f"PAY-{pa.payment_id}"},
+                    "allocation_date": pa.allocation_date.strftime("%Y-%m-%d %H:%M") if pa.allocation_date else "—",
+                    "notes": pa.notes or "",
+                    "payment": {
+                        "payment_number": pa.payment.payment_number if pa.payment else f"PAY-{pa.payment_id}",
+                        "payment_mode": (pa.payment.payment_mode.value if (pa.payment and pa.payment.payment_mode and hasattr(pa.payment.payment_mode, "value")) else (str(pa.payment.payment_mode) if (pa.payment and pa.payment.payment_mode) else "—")),
+                        "transaction_reference": (pa.payment.transaction_reference or "—") if pa.payment else "—",
+                    },
                     "allocated_by": {"name": pa.allocated_by.name if pa.allocated_by else "System"} if pa.allocated_by else None,
                 }
                 for pa in order.payment_allocations
@@ -1310,14 +1323,39 @@ class OrderMasterService:
                 {
                     "id": vb.id,
                     "bill_number": vb.bill_number,
+                    "procurement_id": vb.procurement_id,
+                    "po_number": vb.procurement.po_number if vb.procurement else "—",
+                    "vendor_id": vb.vendor_id,
                     "vendor_name": vb.vendor.company_name if vb.vendor else "Unknown",
                     "vendor": {"name": vb.vendor.company_name if vb.vendor else "Unknown"},
                     "status": vb.status,
-                    "bill_date": vb.bill_date.strftime("%Y-%m-%d") if vb.bill_date else None,
+                    "bill_date": vb.bill_date.strftime("%d %b %Y") if vb.bill_date else None,
+                    "due_date": vb.due_date.strftime("%d %b %Y") if vb.due_date else None,
+                    "subtotal_amount": float(vb.subtotal_amount or 0),
+                    "tax_amount": float(vb.tax_amount or 0),
                     "total_amount": float(vb.total_amount),
                     "paid_amount": float(vb.paid_amount),
+                    "outstanding_amount": float(max(Decimal("0.00"), (vb.total_amount or Decimal("0.00")) - (vb.paid_amount or Decimal("0.00")))),
+                    "notes": vb.notes or "",
                 }
                 for vb in order.vendor_bills if not vb.is_deleted
+            ],
+            "vendor_payments": [
+                {
+                    "id": vp.id,
+                    "payment_reference": vp.payment_reference,
+                    "bill_id": vp.bill_id,
+                    "bill_number": vp.bill.bill_number if vp.bill else f"BILL-{vp.bill_id}",
+                    "vendor_id": vp.vendor_id,
+                    "vendor_name": vp.vendor.company_name if vp.vendor else "Unknown",
+                    "amount": float(vp.amount or 0),
+                    "payment_mode": vp.payment_mode or "—",
+                    "transaction_reference": vp.transaction_reference or "—",
+                    "payment_date": vp.payment_date.strftime("%d %b %Y") if vp.payment_date else "—",
+                    "notes": vp.notes or "",
+                    "created_by": vp.created_by.name if vp.created_by else "System",
+                }
+                for vp in (order.vendor_payments or []) if not vp.is_deleted
             ],
             "history": [
                 {

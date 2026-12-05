@@ -23,6 +23,7 @@ from .notification_service import OMSNotificationService
 from .reporting_service import OMSReportingService
 from .export_service import OMSExportService
 from .driver_service import DriverService
+from .feedback_compliance_service import FeedbackComplianceService
 
 __all__ = [
     "OMSError",
@@ -42,4 +43,5 @@ __all__ = [
     "OMSReportingService",
     "OMSExportService",
     "DriverService",
+    "FeedbackComplianceService",
 ]

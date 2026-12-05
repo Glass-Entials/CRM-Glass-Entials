@@ -5,7 +5,7 @@ Provides full dashboard, detail cockpit, multi-vendor allocation,
 procurement, deliveries, site fitting visits, and financial reconciliation endpoints.
 """
 from decimal import Decimal
-from datetime import datetime
+from datetime import datetime, date
 from typing import Optional
 import io
 import re
@@ -41,6 +41,8 @@ from model import (
     TaskStatus,
     Employee,
     Payment,
+    PaymentStatus,
+    PaymentMode,
     Invoice,
     OrderDelivery,
     OrderConsignment,
@@ -51,7 +53,10 @@ from model import (
     OrderStatusHistory,
     OrderVendorProcurement,
     OrderItemVendorAllocation,
+    OrderPaymentAllocation,
     VendorBill,
+    VendorPayment,
+    OrderFeedbackCompliance,
     OrderDocument,
     MasterOrderStatus,
     OrderProcurementStatus,
@@ -74,6 +79,7 @@ from services.oms import (
     OMSReportingService,
     OMSExportService,
     DriverService,
+    FeedbackComplianceService,
     OMSError,
     OMSValidationError,
     OMSTransitionError,
@@ -503,6 +509,85 @@ def _build_workplace_order_payload(org_id: int, order_id: int) -> dict:
     except Exception:
         tasks_url = "/tasks"
 
+    # Available org customer payments with remaining unallocated balance
+    available_customer_payments = []
+    org_payments = (
+        Payment.query
+        .filter_by(organization_id=org_id, is_deleted=False)
+        .order_by(Payment.id.desc())
+        .limit(60)
+        .all()
+    )
+    if org_payments:
+        pay_ids = [p.id for p in org_payments]
+        alloc_sums = {
+            pid: float(tot or 0)
+            for pid, tot in (
+                db.session.query(
+                    OrderPaymentAllocation.payment_id,
+                    func.coalesce(func.sum(OrderPaymentAllocation.allocated_amount), 0),
+                )
+                .filter(
+                    OrderPaymentAllocation.organization_id == org_id,
+                    OrderPaymentAllocation.payment_id.in_(pay_ids),
+                )
+                .group_by(OrderPaymentAllocation.payment_id)
+                .all()
+            )
+        }
+        for p in org_payments:
+            tot_amt = float(p.amount or 0)
+            used_amt = alloc_sums.get(p.id, 0.0)
+            rem_amt = max(0.0, round(tot_amt - used_amt, 2))
+            if rem_amt > 0.01:
+                available_customer_payments.append({
+                    "id": p.id,
+                    "payment_number": p.payment_number,
+                    "customer_name": p.customer_name,
+                    "total_amount": tot_amt,
+                    "remaining_amount": rem_amt,
+                    "payment_mode": p.payment_mode.value if (p.payment_mode and hasattr(p.payment_mode, "value")) else (str(p.payment_mode) if p.payment_mode else "—"),
+                    "status": p.status.value if (p.status and hasattr(p.status, "value")) else str(p.status or "Pending"),
+                })
+
+    # Unbilled PO items for quick Vendor Bill creation inside Workplace
+    unbilled_pos = []
+    if order_obj and order_obj.procurements:
+        for po in order_obj.procurements:
+            if getattr(po, "is_deleted", False):
+                continue
+            po_lines = []
+            for pi in (po.items or []):
+                if getattr(pi, "is_deleted", False):
+                    continue
+                cap = pi.accepted_quantity if (pi.accepted_quantity and pi.accepted_quantity > 0) else pi.quantity
+                rem_qty = float(max(Decimal("0.000"), (cap or Decimal("0.000")) - (pi.billed_quantity or Decimal("0.000"))))
+                if rem_qty > 0:
+                    po_lines.append({
+                        "id": pi.id,
+                        "procurement_item_id": pi.id,
+                        "description": (
+                            pi.allocation.order_item.item_description
+                            if (getattr(pi, "allocation", None) and getattr(pi.allocation, "order_item", None))
+                            else f"PO Line #{pi.id}"
+                        ),
+                        "remaining_qty": rem_qty,
+                        "unit_rate": float(pi.unit_rate or 0),
+                    })
+            if po_lines:
+                unbilled_pos.append({
+                    "id": po.id,
+                    "po_number": po.po_number,
+                    "vendor_name": po.vendor.company_name if po.vendor else "Vendor",
+                    "lines": po_lines,
+                })
+
+    feedback_entries = FeedbackComplianceService.list_entries(org_id, order_id=order_id)
+    compliance_summary = (
+        FeedbackComplianceService.compute_order_compliance(order_obj, feedback_entries)
+        if order_obj else {}
+    )
+
     cockpit["card"] = card
     cockpit["city"] = city
     cockpit["stages"] = stages
@@ -510,6 +595,10 @@ def _build_workplace_order_payload(org_id: int, order_id: int) -> dict:
     cockpit["progress_summary"] = progress_summary
     cockpit["open_tasks"] = open_tasks[:6]
     cockpit["tasks_url"] = tasks_url
+    cockpit["available_customer_payments"] = available_customer_payments
+    cockpit["unbilled_pos"] = unbilled_pos
+    cockpit["feedback_entries"] = feedback_entries
+    cockpit["compliance_summary"] = compliance_summary
     cockpit["detail_url"] = url_for("orders.detail_order", order_id=order_id)
     cockpit["pdf_url"] = url_for("orders.export_order_pdf", order_id=order_id)
     cockpit["update_box_url"] = url_for("orders.update_order_box", order_id=order_id)
@@ -1430,6 +1519,755 @@ def _build_driver_transport_breakdown(org_id: int, driver_id: int):
     }
 
 
+def _ow_client_key(order_obj: OrderMaster) -> str:
+    if order_obj.customer_id:
+        return f"cust_{order_obj.customer_id}"
+    if order_obj.lead_id:
+        return f"lead_{order_obj.lead_id}"
+    return f"order_{order_obj.id}"
+
+
+def _build_overall_payment_data(org_id: int, all_orders: list):
+    """Build Orderwise, Customer Receivables, and Vendor Payables datasets for Workplace Payments."""
+    order_ids = [o.id for o in all_orders]
+    alloc_counts = {}
+    bill_counts = {}
+    if order_ids:
+        alloc_counts = dict(
+            db.session.query(OrderPaymentAllocation.order_id, func.count(OrderPaymentAllocation.id))
+            .filter(OrderPaymentAllocation.organization_id == org_id, OrderPaymentAllocation.order_id.in_(order_ids))
+            .group_by(OrderPaymentAllocation.order_id)
+            .all()
+        )
+        bill_counts = dict(
+            db.session.query(VendorBill.order_id, func.count(VendorBill.id))
+            .filter(
+                VendorBill.organization_id == org_id,
+                VendorBill.is_deleted.isnot(True),
+                VendorBill.order_id.in_(order_ids),
+            )
+            .group_by(VendorBill.order_id)
+            .all()
+        )
+
+    overall_payments = []
+    client_buckets = {}
+    tot_net = 0.0
+    tot_cust_paid = 0.0
+    tot_cust_due = 0.0
+    tot_vend_billed = 0.0
+    tot_vend_paid = 0.0
+    settled_orders = 0
+    due_orders = 0
+    now_dt = datetime.utcnow()
+
+    for o in all_orders:
+        net_amt = float(o.net_order_amount or 0)
+        tax_amt = float(o.total_tax_amount or 0)
+        cust_paid = float(o.total_customer_paid or 0)
+        cust_due = max(0.0, net_amt - cust_paid)
+        proc_cost = float(o.total_procurement_cost or 0)
+        vend_billed = float(o.total_vendor_billed or 0)
+        vend_paid = float(o.total_vendor_paid or 0)
+        vend_due = max(0.0, vend_billed - vend_paid)
+        gross_profit = net_amt - proc_cost
+        gross_margin_pct = round((gross_profit / net_amt) * 100, 1) if net_amt > 0 else 0.0
+        collection_pct = min(100, round((cust_paid / net_amt) * 100)) if net_amt > 0 else (100 if cust_paid > 0 else 0)
+        cash_margin = cust_paid - vend_paid
+
+        tot_net += net_amt
+        tot_cust_paid += cust_paid
+        tot_cust_due += cust_due
+        tot_vend_billed += vend_billed
+        tot_vend_paid += vend_paid
+        if cust_due <= 0.01 and net_amt > 0:
+            settled_orders += 1
+        elif cust_due > 0.01:
+            due_orders += 1
+
+        is_overdue = bool(
+            cust_due > 0.01
+            and o.expected_delivery_date
+            and o.expected_delivery_date < now_dt
+            and o.status not in (MasterOrderStatus.COMPLETED.value, MasterOrderStatus.CLOSED.value, MasterOrderStatus.CANCELLED.value)
+        )
+
+        overall_payments.append({
+            "order_id": o.id,
+            "order_num": o.master_order_number,
+            "client": o.client_name,
+            "title": o.order_title,
+            "status": o.status,
+            "order_date": o.order_date.strftime("%d %b %Y") if o.order_date else "—",
+            "net_amount": net_amt,
+            "tax_amount": tax_amt,
+            "customer_paid": cust_paid,
+            "customer_due": cust_due,
+            "collection_pct": collection_pct,
+            "procurement_cost": proc_cost,
+            "vendor_billed": vend_billed,
+            "vendor_paid": vend_paid,
+            "vendor_due": vend_due,
+            "gross_profit": gross_profit,
+            "gross_margin_pct": gross_margin_pct,
+            "cash_margin": cash_margin,
+            "cust_status": o.customer_payment_status,
+            "vend_status": o.vendor_payment_status,
+            "alloc_count": int(alloc_counts.get(o.id, 0)),
+            "bill_count": int(bill_counts.get(o.id, 0)),
+            "is_overdue": is_overdue,
+        })
+
+        ckey = _ow_client_key(o)
+        if ckey not in client_buckets:
+            c_phone = (
+                (o.customer.phone_number if o.customer and getattr(o.customer, "phone_number", None) else None)
+                or (o.lead.phone_number if o.lead and getattr(o.lead, "phone_number", None) else None)
+                or "—"
+            )
+            c_city = (
+                (o.customer.city if o.customer and getattr(o.customer, "city", None) else None)
+                or (o.lead.city if o.lead and getattr(o.lead, "city", None) else None)
+                or "—"
+            )
+            client_buckets[ckey] = {
+                "client_key": ckey,
+                "client_name": o.client_name,
+                "client_type": o.client_type,
+                "phone": c_phone,
+                "city": c_city,
+                "orders_count": 0,
+                "total_value": 0.0,
+                "total_paid": 0.0,
+                "total_due": 0.0,
+                "overdue_count": 0,
+            }
+        cb = client_buckets[ckey]
+        cb["orders_count"] += 1
+        cb["total_value"] += net_amt
+        cb["total_paid"] += cust_paid
+        cb["total_due"] += cust_due
+        if is_overdue:
+            cb["overdue_count"] += 1
+
+    overall_payment_customers_rows = []
+    for cb in client_buckets.values():
+        tv = cb["total_value"]
+        tp = cb["total_paid"]
+        td = cb["total_due"]
+        pct = min(100, round((tp / tv) * 100)) if tv > 0 else (100 if tp > 0 else 0)
+        if td <= 0.01 and tp > 0:
+            p_st = "PAID"
+        elif tp > 0:
+            p_st = "PARTIALLY_PAID"
+        else:
+            p_st = "UNPAID"
+        cb["collection_pct"] = pct
+        cb["payment_status"] = p_st
+        overall_payment_customers_rows.append(cb)
+    overall_payment_customers_rows.sort(key=lambda r: (-r["total_due"], (r["client_name"] or "").lower()))
+
+    # Vendor Payables summary across active vendors
+    vendors = (
+        Vendor.query
+        .filter(Vendor.organization_id == org_id, Vendor.is_deleted.isnot(True))
+        .order_by(Vendor.company_name.asc())
+        .all()
+    )
+    po_stats = {}
+    bill_stats = {}
+    if vendors:
+        v_ids = [v.id for v in vendors]
+        for vid, cnt, amt in (
+            db.session.query(
+                OrderVendorProcurement.vendor_id,
+                func.count(OrderVendorProcurement.id),
+                func.coalesce(func.sum(OrderVendorProcurement.net_procurement_amount), 0),
+            )
+            .join(OrderMaster, (OrderVendorProcurement.order_id == OrderMaster.id) & (OrderVendorProcurement.organization_id == OrderMaster.organization_id))
+            .filter(
+                OrderVendorProcurement.organization_id == org_id,
+                OrderVendorProcurement.is_deleted.isnot(True),
+                OrderMaster.is_deleted.isnot(True),
+                OrderVendorProcurement.vendor_id.in_(v_ids),
+            )
+            .group_by(OrderVendorProcurement.vendor_id)
+            .all()
+        ):
+            po_stats[vid] = (int(cnt or 0), float(amt or 0))
+
+        for vid, cnt, btot, bpaid in (
+            db.session.query(
+                VendorBill.vendor_id,
+                func.count(VendorBill.id),
+                func.coalesce(func.sum(VendorBill.total_amount), 0),
+                func.coalesce(func.sum(VendorBill.paid_amount), 0),
+            )
+            .join(OrderMaster, (VendorBill.order_id == OrderMaster.id) & (VendorBill.organization_id == OrderMaster.organization_id))
+            .filter(
+                VendorBill.organization_id == org_id,
+                VendorBill.is_deleted.isnot(True),
+                OrderMaster.is_deleted.isnot(True),
+                VendorBill.vendor_id.in_(v_ids),
+            )
+            .group_by(VendorBill.vendor_id)
+            .all()
+        ):
+            bill_stats[vid] = (int(cnt or 0), float(btot or 0), float(bpaid or 0))
+
+    overall_payment_vendors_rows = []
+    for v in vendors:
+        po_cnt, po_val = po_stats.get(v.id, (0, 0.0))
+        b_cnt, b_tot, b_paid = bill_stats.get(v.id, (0, 0.0, 0.0))
+        b_due = max(0.0, b_tot - b_paid)
+        if b_cnt == 0 and po_cnt == 0:
+            ap_st = "NO_ACTIVITY"
+        elif b_cnt > 0 and b_due <= 0.01:
+            ap_st = "PAID"
+        elif b_paid > 0:
+            ap_st = "PARTIALLY_PAID"
+        else:
+            ap_st = "UNPAID"
+        overall_payment_vendors_rows.append({
+            "vendor_id": v.id,
+            "company_name": v.company_name,
+            "code": v.code,
+            "payment_terms": v.payment_terms.value if getattr(v, "payment_terms", None) else "Standard",
+            "po_count": po_cnt,
+            "po_value": po_val,
+            "bills_count": b_cnt,
+            "total_billed": b_tot,
+            "total_paid": b_paid,
+            "total_due": b_due,
+            "ap_status": ap_st,
+        })
+    overall_payment_vendors_rows.sort(key=lambda r: (-r["total_due"], -r["po_value"], (r["company_name"] or "").lower()))
+
+    portfolio_pct = min(100, round((tot_cust_paid / tot_net) * 100)) if tot_net > 0 else 0
+    payments_portfolio_kpis = {
+        "total_net": round(tot_net, 2),
+        "total_cust_paid": round(tot_cust_paid, 2),
+        "total_cust_due": round(tot_cust_due, 2),
+        "collection_pct": portfolio_pct,
+        "total_vendor_billed": round(tot_vend_billed, 2),
+        "total_vendor_paid": round(tot_vend_paid, 2),
+        "total_vendor_due": round(max(0.0, tot_vend_billed - tot_vend_paid), 2),
+        "operating_cash_margin": round(tot_cust_paid - tot_vend_paid, 2),
+        "settled_orders": settled_orders,
+        "due_orders": due_orders,
+    }
+    return (
+        overall_payments,
+        overall_payment_customers_rows,
+        overall_payment_vendors_rows,
+        payments_portfolio_kpis,
+    )
+
+
+def _build_order_payment_breakdown(org_id: int, order_id: int):
+    """Detailed payment & payable breakdown for one Master Order inside Order Workplace."""
+    order = (
+        OrderMaster.query
+        .filter(OrderMaster.id == order_id, OrderMaster.organization_id == org_id, OrderMaster.is_deleted.isnot(True))
+        .first()
+    )
+    if not order:
+        return None
+
+    cockpit = _build_workplace_order_payload(org_id, order_id)
+    fin = cockpit.get("financials", {})
+    workplace_url, cockpit_url = _ow_safe_order_urls(order.id)
+    return {
+        "order": {
+            "id": order.id,
+            "master_order_number": order.master_order_number,
+            "order_title": order.order_title,
+            "client_name": order.client_name,
+            "status": order.status,
+            "customer_payment_status": order.customer_payment_status,
+            "vendor_payment_status": order.vendor_payment_status,
+            "workplace_url": workplace_url,
+            "cockpit_url": cockpit_url,
+        },
+        "financials": fin,
+        "allocations": cockpit.get("payments", []),
+        "vendor_bills": cockpit.get("vendor_bills", []),
+        "vendor_payments": cockpit.get("vendor_payments", []),
+        "procurements": cockpit.get("procurements", []),
+    }
+
+
+def _build_client_payment_breakdown(org_id: int, client_key: str, all_orders: Optional[list] = None):
+    """Customer/Lead account receivable breakdown across linked orders and CRM Payment receipts."""
+    if not client_key:
+        return None
+    orders_pool = all_orders if all_orders is not None else (
+        OrderMaster.query
+        .filter(OrderMaster.organization_id == org_id, OrderMaster.is_deleted.isnot(True))
+        .order_by(OrderMaster.created_at.desc(), OrderMaster.id.desc())
+        .all()
+    )
+    matched_orders = [o for o in orders_pool if _ow_client_key(o) == client_key]
+    if not matched_orders:
+        return None
+
+    first_ord = matched_orders[0]
+    orders_out = []
+    tot_val = 0.0
+    tot_paid = 0.0
+    tot_due = 0.0
+    matched_order_ids = []
+    for o in matched_orders:
+        net_a = float(o.net_order_amount or 0)
+        paid_a = float(o.total_customer_paid or 0)
+        due_a = max(0.0, net_a - paid_a)
+        tot_val += net_a
+        tot_paid += paid_a
+        tot_due += due_a
+        matched_order_ids.append(o.id)
+        orders_out.append({
+            "order_id": o.id,
+            "master_order_number": o.master_order_number,
+            "order_title": o.order_title,
+            "status": o.status,
+            "order_date": o.order_date.strftime("%d %b %Y") if o.order_date else "—",
+            "net_amount": net_a,
+            "paid_amount": paid_a,
+            "due_amount": due_a,
+            "customer_payment_status": o.customer_payment_status,
+        })
+
+    allocs = (
+        OrderPaymentAllocation.query
+        .filter(
+            OrderPaymentAllocation.organization_id == org_id,
+            OrderPaymentAllocation.order_id.in_(matched_order_ids),
+        )
+        .order_by(OrderPaymentAllocation.allocation_date.desc(), OrderPaymentAllocation.id.desc())
+        .all()
+    )
+    allocs_out = []
+    for al in allocs:
+        p = al.payment
+        o_ref = al.order
+        allocs_out.append({
+            "id": al.id,
+            "order_id": al.order_id,
+            "master_order_number": o_ref.master_order_number if o_ref else f"ORD-{al.order_id}",
+            "payment_number": p.payment_number if p else f"PAY-{al.payment_id}",
+            "payment_mode": (p.payment_mode.value if (p and p.payment_mode and hasattr(p.payment_mode, "value")) else (str(p.payment_mode) if (p and p.payment_mode) else "—")),
+            "transaction_reference": (p.transaction_reference or "—") if p else "—",
+            "allocation_type": al.allocation_type,
+            "amount": float(al.allocated_amount or 0),
+            "allocation_date": al.allocation_date.strftime("%d %b %Y, %I:%M %p") if al.allocation_date else "—",
+            "notes": al.notes or "",
+        })
+
+    pct = min(100, round((tot_paid / tot_val) * 100)) if tot_val > 0 else (100 if tot_paid > 0 else 0)
+    return {
+        "client": {
+            "client_key": client_key,
+            "client_name": first_ord.client_name,
+            "client_type": first_ord.client_type,
+            "phone": (
+                (first_ord.customer.phone_number if first_ord.customer and getattr(first_ord.customer, "phone_number", None) else None)
+                or (first_ord.lead.phone_number if first_ord.lead and getattr(first_ord.lead, "phone_number", None) else None)
+                or "—"
+            ),
+            "city": (
+                (first_ord.customer.city if first_ord.customer and getattr(first_ord.customer, "city", None) else None)
+                or (first_ord.lead.city if first_ord.lead and getattr(first_ord.lead, "city", None) else None)
+                or "—"
+            ),
+            "total_value": round(tot_val, 2),
+            "total_paid": round(tot_paid, 2),
+            "total_due": round(tot_due, 2),
+            "collection_pct": pct,
+        },
+        "orders": orders_out,
+        "allocations": allocs_out,
+    }
+
+
+def _build_vendor_payment_breakdown(org_id: int, vendor_id: int):
+    """Vendor AP bills & disbursements breakdown across all OMS orders for a vendor."""
+    vendor = Vendor.query.filter_by(id=vendor_id, organization_id=org_id, is_deleted=False).first()
+    if not vendor:
+        return None
+
+    bills = (
+        VendorBill.query
+        .join(OrderMaster, (VendorBill.order_id == OrderMaster.id) & (VendorBill.organization_id == OrderMaster.organization_id))
+        .filter(
+            VendorBill.organization_id == org_id,
+            VendorBill.vendor_id == vendor_id,
+            VendorBill.is_deleted.isnot(True),
+            OrderMaster.is_deleted.isnot(True),
+        )
+        .order_by(VendorBill.bill_date.desc(), VendorBill.id.desc())
+        .all()
+    )
+    payouts = (
+        VendorPayment.query
+        .join(OrderMaster, (VendorPayment.order_id == OrderMaster.id) & (VendorPayment.organization_id == OrderMaster.organization_id))
+        .filter(
+            VendorPayment.organization_id == org_id,
+            VendorPayment.vendor_id == vendor_id,
+            VendorPayment.is_deleted.isnot(True),
+            OrderMaster.is_deleted.isnot(True),
+        )
+        .order_by(VendorPayment.payment_date.desc(), VendorPayment.id.desc())
+        .all()
+    )
+    pos = (
+        OrderVendorProcurement.query
+        .join(OrderMaster, (OrderVendorProcurement.order_id == OrderMaster.id) & (OrderVendorProcurement.organization_id == OrderMaster.organization_id))
+        .filter(
+            OrderVendorProcurement.organization_id == org_id,
+            OrderVendorProcurement.vendor_id == vendor_id,
+            OrderVendorProcurement.is_deleted.isnot(True),
+            OrderMaster.is_deleted.isnot(True),
+        )
+        .all()
+    )
+
+    po_total = sum(float(p.net_procurement_amount or 0) for p in pos)
+    tot_billed = sum(float(b.total_amount or 0) for b in bills)
+    tot_paid = sum(float(b.paid_amount or 0) for b in bills)
+    tot_due = max(0.0, tot_billed - tot_paid)
+
+    bills_out = [
+        {
+            "id": b.id,
+            "bill_number": b.bill_number,
+            "order_id": b.order_id,
+            "master_order_number": b.order.master_order_number if b.order else f"ORD-{b.order_id}",
+            "po_number": b.procurement.po_number if b.procurement else "—",
+            "bill_date": b.bill_date.strftime("%d %b %Y") if b.bill_date else "—",
+            "due_date": b.due_date.strftime("%d %b %Y") if b.due_date else "—",
+            "total_amount": float(b.total_amount or 0),
+            "paid_amount": float(b.paid_amount or 0),
+            "outstanding_amount": float(max(Decimal("0.00"), (b.total_amount or Decimal("0.00")) - (b.paid_amount or Decimal("0.00")))),
+            "status": b.status,
+        }
+        for b in bills
+    ]
+    payouts_out = [
+        {
+            "id": vp.id,
+            "payment_reference": vp.payment_reference,
+            "bill_number": vp.bill.bill_number if vp.bill else f"BILL-{vp.bill_id}",
+            "order_id": vp.order_id,
+            "master_order_number": vp.order.master_order_number if vp.order else f"ORD-{vp.order_id}",
+            "amount": float(vp.amount or 0),
+            "payment_mode": vp.payment_mode or "—",
+            "transaction_reference": vp.transaction_reference or "—",
+            "payment_date": vp.payment_date.strftime("%d %b %Y") if vp.payment_date else "—",
+            "created_by": vp.created_by.name if vp.created_by else "System",
+        }
+        for vp in payouts
+    ]
+
+    return {
+        "vendor": {
+            "id": vendor.id,
+            "company_name": vendor.company_name,
+            "code": vendor.code,
+            "contact_person": vendor.contact_person or "—",
+            "phone": vendor.phone or "—",
+            "gstin": vendor.gstin or "—",
+            "payment_terms": vendor.payment_terms.value if getattr(vendor, "payment_terms", None) else "Standard",
+            "po_total": round(po_total, 2),
+            "total_billed": round(tot_billed, 2),
+            "total_paid": round(tot_paid, 2),
+            "total_due": round(tot_due, 2),
+            "profile_url": f"/vendors/{vendor.id}",
+        },
+        "bills": bills_out,
+        "payouts": payouts_out,
+    }
+
+
+def _build_overall_compliance_data(org_id: int, all_orders: list, order_map: dict):
+    """Build Orderwise Compliance, Unified Feedback/Issues Feed, and Doc/Signoff Audit datasets."""
+    all_entries = FeedbackComplianceService.list_entries(org_id, order_id=None, limit=250)
+    entries_by_order = {}
+    for ent in all_entries:
+        entries_by_order.setdefault(ent["order_id"], []).append(ent)
+
+    overall_compliance_orders_rows = []
+    overall_compliance_audit_rows = []
+    score_sum = 0
+    compliant_orders = 0
+    attention_orders = 0
+    open_issues_total = 0
+    pending_signoffs = 0
+    all_ratings = []
+
+    for o in all_orders:
+        o_entries = entries_by_order.get(o.id, [])
+        comp = FeedbackComplianceService.compute_order_compliance(o, o_entries)
+        score_sum += comp["score_pct"]
+        if comp["compliance_label"] == "COMPLIANT":
+            compliant_orders += 1
+        else:
+            attention_orders += 1
+        open_issues_total += comp["open_issues_count"]
+        if comp["consignment_count"] > comp["pod_signed_count"]:
+            pending_signoffs += (comp["consignment_count"] - comp["pod_signed_count"])
+        if comp["fitting_visit_count"] > comp["fitting_signed_count"]:
+            pending_signoffs += (comp["fitting_visit_count"] - comp["fitting_signed_count"])
+        for e in o_entries:
+            if e.get("rating") is not None:
+                all_ratings.append(e["rating"])
+
+        overall_compliance_orders_rows.append({
+            "order_id": o.id,
+            "order_num": o.master_order_number,
+            "client": o.client_name,
+            "title": o.order_title,
+            "status": o.status,
+            "score_pct": comp["score_pct"],
+            "passed_gates": comp["passed_gates"],
+            "applicable_gates": comp["applicable_gates"],
+            "compliance_label": comp["compliance_label"],
+            "pod_signed_count": comp["pod_signed_count"],
+            "consignment_count": comp["consignment_count"],
+            "fitting_signed_count": comp["fitting_signed_count"],
+            "fitting_visit_count": comp["fitting_visit_count"],
+            "qc_failed_count": comp["qc_failed_count"],
+            "docs_count": comp["docs_count"],
+            "open_issues_count": comp["open_issues_count"],
+            "avg_rating": comp["avg_rating"],
+        })
+
+        gate_map = {g["key"]: g for g in comp["gates"]}
+        missing_items = [g["label"] for g in comp["gates"] if g["status"] in ("PENDING", "FAILED")]
+        overall_compliance_audit_rows.append({
+            "order_id": o.id,
+            "order_num": o.master_order_number,
+            "client": o.client_name,
+            "status": o.status,
+            "docs_count": comp["docs_count"],
+            "comm_status": gate_map["DOC_COMMERCIAL"]["status"],
+            "bill_status": gate_map["PROCUREMENT_BILL"]["status"],
+            "qc_status": gate_map["PRE_DISPATCH_QC"]["status"],
+            "pod_status": gate_map["POD_SIGNOFF"]["status"],
+            "fitting_status": gate_map["FITTING_SIGNOFF"]["status"],
+            "fin_status": gate_map["FINANCIAL_SETTLEMENT"]["status"],
+            "score_pct": comp["score_pct"],
+            "missing_items": missing_items,
+        })
+
+    # Unified Issues, Feedback & Exceptions Feed
+    overall_feedback = []
+    for ent in all_entries:
+        overall_feedback.append({
+            "entry_id": ent["id"],
+            "order_id": ent["order_id"],
+            "order_num": ent["order_num"],
+            "client": ent["client_name"],
+            "entry_type": ent["entry_type"],
+            "category": ent["category"],
+            "severity": ent["severity"],
+            "rating": ent["rating"],
+            "compliance_status": ent["compliance_status"],
+            "source": ent["entry_type"].replace("_", " ").title(),
+            "subject": ent["subject"],
+            "detail": ent["details"],
+            "resolution_notes": ent["resolution_notes"],
+            "date": ent["created_at"],
+            "can_resolve": True,
+        })
+
+    order_ids = list(order_map.keys())
+    if order_ids:
+        cons_rows = (
+            OrderConsignment.query
+            .filter(
+                OrderConsignment.organization_id == org_id,
+                OrderConsignment.is_deleted.isnot(True),
+                OrderConsignment.order_id.in_(order_ids),
+            )
+            .all()
+        )
+        for c in cons_rows:
+            o = order_map.get(c.order_id)
+            ts = c.dispatch_date.strftime("%d %b %Y") if c.dispatch_date else "—"
+            if c.failure_reason:
+                overall_feedback.append({
+                    "entry_id": None,
+                    "order_id": c.order_id,
+                    "order_num": o.master_order_number if o else f"ORD-{c.order_id}",
+                    "client": o.client_name if o else "—",
+                    "entry_type": "COMPLAINT",
+                    "category": "DELIVERY",
+                    "severity": "HIGH",
+                    "rating": None,
+                    "compliance_status": "OPEN",
+                    "source": f"Transit Exception ({c.consignment_number})",
+                    "subject": f"Consignment {c.consignment_number} Exception",
+                    "detail": c.failure_reason,
+                    "resolution_notes": "",
+                    "date": ts,
+                    "can_resolve": False,
+                })
+            for ci in (c.items or []):
+                if getattr(ci, "is_deleted", False):
+                    continue
+                q_st = str(getattr(ci, "qc_status", "") or "").upper()
+                if q_st in ("FAILED", "REJECTED", "PARTIAL"):
+                    overall_feedback.append({
+                        "entry_id": None,
+                        "order_id": c.order_id,
+                        "order_num": o.master_order_number if o else f"ORD-{c.order_id}",
+                        "client": o.client_name if o else "—",
+                        "entry_type": "COMPLIANCE_CHECK",
+                        "category": "QUALITY",
+                        "severity": "HIGH" if q_st in ("FAILED", "REJECTED") else "MEDIUM",
+                        "rating": None,
+                        "compliance_status": "OPEN",
+                        "source": f"Arrival QC ({c.consignment_number})",
+                        "subject": f"QC {q_st.title()}",
+                        "detail": ci.qc_remarks or f"Item QC status recorded as {q_st}.",
+                        "resolution_notes": "",
+                        "date": ts,
+                        "can_resolve": False,
+                    })
+
+        hist_rows = (
+            OrderStatusHistory.query
+            .filter(OrderStatusHistory.organization_id == org_id, OrderStatusHistory.order_id.in_(order_ids))
+            .order_by(OrderStatusHistory.created_at.desc(), OrderStatusHistory.id.desc())
+            .limit(80)
+            .all()
+        )
+        for h in hist_rows:
+            if h.status_type == "FEEDBACK_COMPLIANCE":
+                continue
+            if h.remarks:
+                o = order_map.get(h.order_id)
+                ts = h.created_at.strftime("%d %b %Y, %I:%M %p") if h.created_at else "—"
+                overall_feedback.append({
+                    "entry_id": None,
+                    "order_id": h.order_id,
+                    "order_num": o.master_order_number if o else f"ORD-{h.order_id}",
+                    "client": o.client_name if o else "—",
+                    "entry_type": "INTERNAL_REMARK",
+                    "category": "GENERAL",
+                    "severity": "LOW",
+                    "rating": None,
+                    "compliance_status": "VERIFIED",
+                    "source": f"{h.status_type} ({h.to_status})",
+                    "subject": f"Status Update: {h.to_status}",
+                    "detail": h.remarks,
+                    "resolution_notes": "",
+                    "date": ts,
+                    "can_resolve": False,
+                })
+
+        for o in all_orders:
+            if o.notes:
+                overall_feedback.append({
+                    "entry_id": None,
+                    "order_id": o.id,
+                    "order_num": o.master_order_number,
+                    "client": o.client_name,
+                    "entry_type": "INTERNAL_REMARK",
+                    "category": "GENERAL",
+                    "severity": "LOW",
+                    "rating": None,
+                    "compliance_status": "VERIFIED",
+                    "source": "Order Notes",
+                    "subject": "Order Instructions / Notes",
+                    "detail": o.notes,
+                    "resolution_notes": "",
+                    "date": o.order_date.strftime("%d %b %Y") if o.order_date else "—",
+                    "can_resolve": False,
+                })
+
+    avg_score_pct = round(score_sum / len(all_orders)) if all_orders else 100
+    avg_rating = round(sum(all_ratings) / len(all_ratings), 1) if all_ratings else None
+    compliance_portfolio_kpis = {
+        "avg_score_pct": avg_score_pct,
+        "compliant_orders": compliant_orders,
+        "attention_orders": attention_orders,
+        "open_issues_total": open_issues_total,
+        "pending_signoffs": pending_signoffs,
+        "avg_rating": avg_rating,
+        "reviews_count": len(all_ratings),
+    }
+    return (
+        overall_compliance_orders_rows,
+        overall_feedback,
+        overall_compliance_audit_rows,
+        compliance_portfolio_kpis,
+    )
+
+
+def _build_order_compliance_breakdown(org_id: int, order_id: int):
+    """Detailed compliance gates, documents, feedback & remarks for one Master Order."""
+    order = (
+        OrderMaster.query
+        .filter(OrderMaster.id == order_id, OrderMaster.organization_id == org_id, OrderMaster.is_deleted.isnot(True))
+        .first()
+    )
+    if not order:
+        return None
+
+    entries = FeedbackComplianceService.list_entries(org_id, order_id=order.id)
+    comp = FeedbackComplianceService.compute_order_compliance(order, entries)
+    docs = [
+        {
+            "id": d.id,
+            "title": d.title,
+            "document_type": d.document_type,
+            "file_size_formatted": f"{(d.file_size or 0) / 1024:.1f} KB" if (d.file_size or 0) < 1024 * 1024 else f"{(d.file_size or 0) / (1024 * 1024):.1f} MB",
+            "is_customer_visible": bool(d.is_customer_visible),
+            "uploaded_by": d.uploaded_by.name if d.uploaded_by else "System",
+            "created_at": d.created_at.strftime("%d %b %Y") if d.created_at else "—",
+            "download_url": f"/orders/{order.id}/documents/{d.id}/download",
+            "preview_url": f"/orders/{order.id}/documents/{d.id}/preview",
+        }
+        for d in (order.documents or []) if not getattr(d, "is_deleted", False)
+    ]
+
+    op_remarks = []
+    for c in (order.consignments or []):
+        if getattr(c, "is_deleted", False):
+            continue
+        if c.failure_reason:
+            op_remarks.append({
+                "source": f"Consignment {c.consignment_number}",
+                "detail": c.failure_reason,
+                "date": c.dispatch_date.strftime("%d %b %Y") if c.dispatch_date else "—",
+            })
+    for h in sorted((order.status_history or []), key=lambda x: x.created_at or datetime.min, reverse=True)[:15]:
+        if h.remarks and h.status_type != "FEEDBACK_COMPLIANCE":
+            op_remarks.append({
+                "source": f"{h.status_type} ({h.to_status})",
+                "detail": h.remarks,
+                "date": h.created_at.strftime("%d %b %Y, %I:%M %p") if h.created_at else "—",
+            })
+
+    workplace_url, cockpit_url = _ow_safe_order_urls(order.id)
+    return {
+        "order": {
+            "id": order.id,
+            "master_order_number": order.master_order_number,
+            "order_title": order.order_title,
+            "client_name": order.client_name,
+            "status": order.status,
+            "workplace_url": workplace_url,
+            "cockpit_url": cockpit_url,
+        },
+        "compliance": comp,
+        "documents": docs,
+        "entries": entries,
+        "operational_remarks": op_remarks,
+    }
+
+
 def _build_overall_workplace_data(org_id: int, all_orders: list):
     """Build organization-wide datasets for Order Workplace's Overall Left Sidebar."""
     order_map = {o.id: o for o in all_orders}
@@ -1562,26 +2400,29 @@ def _build_overall_workplace_data(org_id: int, all_orders: list):
                 "signoff": "Signed Off" if f.client_signoff else "Pending",
             })
 
-    # 4. Overall Payments & Closure Summary per Order
-    overall_payments = []
+    # 4. Overall Payments (Orderwise, Customer Receivables, Vendor Payables) & Closure Summary
+    (
+        overall_payments,
+        overall_payment_customers_rows,
+        overall_payment_vendors_rows,
+        payments_portfolio_kpis,
+    ) = _build_overall_payment_data(org_id, all_orders)
+
+    initial_ow_payment_order_breakdown = (
+        _build_order_payment_breakdown(org_id, overall_payments[0]["order_id"])
+        if overall_payments else None
+    )
+    initial_ow_payment_client_breakdown = (
+        _build_client_payment_breakdown(org_id, overall_payment_customers_rows[0]["client_key"], all_orders)
+        if overall_payment_customers_rows else None
+    )
+    initial_ow_payment_vendor_breakdown = (
+        _build_vendor_payment_breakdown(org_id, overall_payment_vendors_rows[0]["vendor_id"])
+        if overall_payment_vendors_rows else None
+    )
+
     overall_closure = []
     for o in all_orders:
-        net_amt = float(o.net_order_amount or 0)
-        cust_paid = float(o.total_customer_paid or 0)
-        cust_due = max(0.0, net_amt - cust_paid)
-        overall_payments.append({
-            "order_id": o.id,
-            "order_num": o.master_order_number,
-            "client": o.client_name,
-            "net_amount": net_amt,
-            "customer_paid": cust_paid,
-            "customer_due": cust_due,
-            "procurement_cost": float(o.total_procurement_cost or 0),
-            "vendor_billed": float(o.total_vendor_billed or 0),
-            "vendor_paid": float(o.total_vendor_paid or 0),
-            "cust_status": o.customer_payment_status,
-            "vend_status": o.vendor_payment_status,
-        })
         overall_closure.append({
             "order_id": o.id,
             "order_num": o.master_order_number,
@@ -1594,8 +2435,19 @@ def _build_overall_workplace_data(org_id: int, all_orders: list):
             "vend_payment": o.vendor_payment_status,
         })
 
-    # 5. Overall Feedback / Remarks & Overall Timeline
-    overall_feedback = []
+    # 5. Overall Feedback & Compliance + Overall Timeline
+    (
+        overall_compliance_orders_rows,
+        overall_feedback,
+        overall_compliance_audit_rows,
+        compliance_portfolio_kpis,
+    ) = _build_overall_compliance_data(org_id, all_orders, order_map)
+
+    initial_ow_compliance_order_breakdown = (
+        _build_order_compliance_breakdown(org_id, overall_compliance_orders_rows[0]["order_id"])
+        if overall_compliance_orders_rows else None
+    )
+
     overall_timeline = []
     if order_ids:
         hist_rows = (
@@ -1619,23 +2471,6 @@ def _build_overall_workplace_data(org_id: int, all_orders: list):
                 "actor": h.changed_by.name if h.changed_by else "System",
                 "created_at": ts,
             })
-            if h.remarks:
-                overall_feedback.append({
-                    "order_id": h.order_id,
-                    "order_num": o.master_order_number if o else f"ORD-{h.order_id}",
-                    "source": f"{h.status_type} ({h.to_status})",
-                    "detail": h.remarks,
-                    "date": ts,
-                })
-        for o in all_orders:
-            if o.notes:
-                overall_feedback.append({
-                    "order_id": o.id,
-                    "order_num": o.master_order_number,
-                    "source": "Order Notes",
-                    "detail": o.notes,
-                    "date": o.order_date.strftime("%d %b %Y") if o.order_date else "—",
-                })
 
     return {
         "overall_orders_vendorwise": overall_orders_vendorwise,
@@ -1649,6 +2484,16 @@ def _build_overall_workplace_data(org_id: int, all_orders: list):
         "overall_deliveries": overall_deliveries,
         "overall_fittings": overall_fittings,
         "overall_payments": overall_payments,
+        "overall_payment_customers_rows": overall_payment_customers_rows,
+        "overall_payment_vendors_rows": overall_payment_vendors_rows,
+        "payments_portfolio_kpis": payments_portfolio_kpis,
+        "initial_ow_payment_order_breakdown": initial_ow_payment_order_breakdown,
+        "initial_ow_payment_client_breakdown": initial_ow_payment_client_breakdown,
+        "initial_ow_payment_vendor_breakdown": initial_ow_payment_vendor_breakdown,
+        "overall_compliance_orders_rows": overall_compliance_orders_rows,
+        "overall_compliance_audit_rows": overall_compliance_audit_rows,
+        "compliance_portfolio_kpis": compliance_portfolio_kpis,
+        "initial_ow_compliance_order_breakdown": initial_ow_compliance_order_breakdown,
         "overall_feedback": overall_feedback,
         "overall_timeline": overall_timeline,
         "overall_closure": overall_closure,
@@ -1864,6 +2709,241 @@ def api_workplace_transport_driver_breakdown(driver_id: int):
     if not payload:
         return jsonify({"success": False, "error": "Driver not found."}), 404
     return jsonify({"success": True, "payload": payload})
+
+
+@orders_bp.route("/api/workplace/payment-order/<int:order_id>", methods=["GET"])
+@login_required
+@require_roles("admin", "manager", "employee")
+def api_workplace_payment_order_breakdown(order_id: int):
+    """Orderwise financial, customer allocation, and vendor payable breakdown."""
+    org_id = _get_org_id()
+    payload = _build_order_payment_breakdown(org_id, order_id)
+    if not payload:
+        return jsonify({"success": False, "error": "Order not found."}), 404
+    return jsonify({"success": True, "payload": payload})
+
+
+@orders_bp.route("/api/workplace/payment-client", methods=["GET"])
+@login_required
+@require_roles("admin", "manager", "employee")
+def api_workplace_payment_client_breakdown():
+    """Customer/Lead account receivable breakdown across linked orders."""
+    org_id = _get_org_id()
+    client_key = (request.args.get("key") or "").strip()
+    payload = _build_client_payment_breakdown(org_id, client_key)
+    if not payload:
+        return jsonify({"success": False, "error": "Customer ledger not found."}), 404
+    return jsonify({"success": True, "payload": payload})
+
+
+@orders_bp.route("/api/workplace/payment-vendor/<int:vendor_id>", methods=["GET"])
+@login_required
+@require_roles("admin", "manager", "employee")
+def api_workplace_payment_vendor_breakdown(vendor_id: int):
+    """Vendor AP bills & disbursements breakdown across orders."""
+    org_id = _get_org_id()
+    payload = _build_vendor_payment_breakdown(org_id, vendor_id)
+    if not payload:
+        return jsonify({"success": False, "error": "Vendor not found."}), 404
+    return jsonify({"success": True, "payload": payload})
+
+
+@orders_bp.route("/<int:order_id>/payments/quick-receive", methods=["POST"])
+@login_required
+@require_roles("admin", "manager", "employee")
+def quick_receive_order_payment(order_id: int):
+    """Record a received customer payment and immediately allocate it to this order."""
+    org_id = _get_org_id()
+    actor_id = _get_actor_id() or 1
+    data = request.get_json(silent=True) if request.is_json else request.form
+
+    order = OrderMaster.query.filter_by(id=order_id, organization_id=org_id, is_deleted=False).first()
+    if not order:
+        return jsonify({"success": False, "error": "Order not found."}), 404
+
+    try:
+        amt = Decimal(str(data.get("amount") or "0"))
+    except Exception:
+        return jsonify({"success": False, "error": "Invalid payment amount."}), 400
+    if amt <= Decimal("0.00"):
+        return jsonify({"success": False, "error": "Payment amount must be greater than 0."}), 400
+
+    raw_mode = str(data.get("payment_mode") or "Bank Transfer").strip().upper()
+    mode_map = {
+        "CASH": PaymentMode.CASH,
+        "UPI": PaymentMode.UPI,
+        "BANK_TRANSFER": PaymentMode.BANK_TRANSFER,
+        "BANK TRANSFER": PaymentMode.BANK_TRANSFER,
+        "NEFT/RTGS": PaymentMode.BANK_TRANSFER,
+        "CHEQUE": PaymentMode.CHEQUE,
+        "CARD": PaymentMode.CARD,
+    }
+    pm_enum = mode_map.get(raw_mode, PaymentMode.BANK_TRANSFER)
+    alloc_type = str(data.get("allocation_type") or OrderPaymentAllocationType.DIRECT_PAYMENT.value).strip()
+    txn_ref = (data.get("transaction_reference") or "").strip() or None
+    notes = (data.get("notes") or "").strip() or None
+
+    last_pay = Payment.query.order_by(Payment.id.desc()).first()
+    seq = (last_pay.id + 1) if last_pay else 1
+    pay_num = f"PAY-{seq:05d}"
+    while Payment.query.filter_by(payment_number=pay_num).first():
+        seq += 1
+        pay_num = f"PAY-{seq:05d}"
+
+    cust_phone = (
+        (order.customer.phone_number if order.customer and getattr(order.customer, "phone_number", None) else None)
+        or (order.lead.phone_number if order.lead and getattr(order.lead, "phone_number", None) else None)
+        or "0000000000"
+    )
+    cust_email = (
+        (order.customer.email if order.customer and getattr(order.customer, "email", None) else None)
+        or (order.lead.email if order.lead and getattr(order.lead, "email", None) else None)
+    )
+    cust_company = (
+        (order.customer.company if order.customer and getattr(order.customer, "company", None) else None)
+        or (order.lead.company if order.lead and getattr(order.lead, "company", None) else None)
+    )
+
+    try:
+        today_dt = datetime.utcnow().date()
+        pay_rec = Payment(
+            payment_number=pay_num,
+            customer_name=order.client_name,
+            company_name=cust_company,
+            mobile=cust_phone[:20],
+            email=cust_email,
+            amount=amt.quantize(Decimal("0.01")),
+            due_date=today_dt,
+            status=PaymentStatus.RECEIVED,
+            payment_mode=pm_enum,
+            transaction_reference=txn_ref,
+            received_date=today_dt,
+            received_remarks=notes or f"Direct receipt recorded on Order {order.master_order_number}",
+            notes=notes,
+            organization_id=org_id,
+            assigned_to=actor_id,
+            received_by=actor_id,
+            created_by=getattr(current_user, "id", None),
+        )
+        db.session.add(pay_rec)
+        db.session.flush()
+
+        alloc = FinancialReconciliationService.allocate_customer_payment(
+            org_id=org_id,
+            order_id=order_id,
+            payment_id=pay_rec.id,
+            allocated_amount=amt,
+            allocation_type=alloc_type,
+            notes=notes,
+            actor_id=actor_id,
+        )
+        db.session.commit()
+        return jsonify({
+            "success": True,
+            "payment_id": pay_rec.id,
+            "payment_number": pay_rec.payment_number,
+            "allocation_id": alloc.id,
+            "message": f"Receipt {pay_rec.payment_number} recorded and allocated.",
+            "payload": _build_workplace_order_payload(org_id, order_id),
+        })
+    except OMSError as e:
+        db.session.rollback()
+        return jsonify({"success": False, "error": str(e)}), 400
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception("Failed quick customer payment receipt")
+        return jsonify({"success": False, "error": "Failed to record customer payment."}), 500
+
+
+@orders_bp.route("/api/workplace/compliance-order/<int:order_id>", methods=["GET"])
+@login_required
+@require_roles("admin", "manager", "employee")
+def api_workplace_compliance_order_breakdown(order_id: int):
+    """Orderwise Compliance scorecard, documents, feedback & remarks breakdown."""
+    org_id = _get_org_id()
+    payload = _build_order_compliance_breakdown(org_id, order_id)
+    if not payload:
+        return jsonify({"success": False, "error": "Order not found."}), 404
+    return jsonify({"success": True, "payload": payload})
+
+
+@orders_bp.route("/<int:order_id>/feedback-compliance", methods=["POST"])
+@login_required
+@require_roles("admin", "manager", "employee")
+def create_order_feedback_compliance(order_id: int):
+    """Create a structured feedback, complaint, or compliance check entry on an order."""
+    org_id = _get_org_id()
+    actor_id = _get_actor_id() or 1
+    data = request.get_json(silent=True) if request.is_json else request.form
+
+    try:
+        entry = FeedbackComplianceService.create_entry(
+            org_id=org_id,
+            order_id=order_id,
+            entry_type=data.get("entry_type", "CUSTOMER_FEEDBACK"),
+            category=data.get("category", "GENERAL"),
+            rating=data.get("rating"),
+            severity=data.get("severity", "MEDIUM"),
+            compliance_status=data.get("compliance_status"),
+            subject=data.get("subject", ""),
+            details=data.get("details", ""),
+            reported_by_name=data.get("reported_by_name"),
+            actor_id=actor_id,
+        )
+        db.session.commit()
+        return jsonify({
+            "success": True,
+            "entry": FeedbackComplianceService._serialize_entry(entry),
+            "message": "Feedback / Compliance entry logged.",
+            "payload": _build_workplace_order_payload(org_id, order_id),
+        })
+    except OMSTenantIsolationError as e:
+        db.session.rollback()
+        return jsonify({"success": False, "error": str(e)}), 404
+    except OMSError as e:
+        db.session.rollback()
+        return jsonify({"success": False, "error": str(e)}), 400
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception("Failed creating order feedback/compliance entry")
+        return jsonify({"success": False, "error": "Failed to save feedback & compliance entry."}), 500
+
+
+@orders_bp.route("/api/workplace/feedback/<int:entry_id>/status", methods=["POST"])
+@login_required
+@require_roles("admin", "manager", "employee")
+def update_order_feedback_status(entry_id: int):
+    """Update resolution/verification status on a structured feedback/compliance entry."""
+    org_id = _get_org_id()
+    actor_id = _get_actor_id() or 1
+    data = request.get_json(silent=True) if request.is_json else request.form
+
+    try:
+        entry = FeedbackComplianceService.update_entry_status(
+            org_id=org_id,
+            entry_id=entry_id,
+            new_status=data.get("compliance_status", "RESOLVED"),
+            resolution_notes=data.get("resolution_notes"),
+            actor_id=actor_id,
+        )
+        db.session.commit()
+        return jsonify({
+            "success": True,
+            "entry": FeedbackComplianceService._serialize_entry(entry),
+            "order_id": entry.order_id,
+            "message": f"Entry marked as {entry.compliance_status}.",
+            "payload": _build_workplace_order_payload(org_id, entry.order_id),
+        })
+    except OMSTenantIsolationError as e:
+        db.session.rollback()
+        return jsonify({"success": False, "error": str(e)}), 404
+    except OMSError as e:
+        db.session.rollback()
+        return jsonify({"success": False, "error": str(e)}), 400
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception("Failed updating feedback/compliance entry status")
+        return jsonify({"success": False, "error": "Failed to update compliance status."}), 500
 
 
 @orders_bp.route("/api/leads/<int:lead_id>/confirm-to-order", methods=["POST"])
@@ -4168,7 +5248,12 @@ def allocate_payment(order_id: int):
         )
         db.session.commit()
         if request.is_json:
-            return jsonify({"success": True, "allocation_id": alloc.id, "message": "Payment allocated successfully."})
+            return jsonify({
+                "success": True,
+                "allocation_id": alloc.id,
+                "message": "Payment allocated successfully.",
+                "payload": _build_workplace_order_payload(org_id, order_id),
+            })
         flash("Payment allocated successfully.", "order_success")
     except OMSError as e:
         db.session.rollback()
@@ -4229,7 +5314,13 @@ def create_vendor_bill(order_id: int):
         )
         db.session.commit()
         if request.is_json:
-            return jsonify({"success": True, "bill_id": bill.id, "bill_number": bill.bill_number, "message": f"Bill {bill.bill_number} created."})
+            return jsonify({
+                "success": True,
+                "bill_id": bill.id,
+                "bill_number": bill.bill_number,
+                "message": f"Bill {bill.bill_number} created.",
+                "payload": _build_workplace_order_payload(org_id, order_id),
+            })
         flash(f"Vendor bill {bill.bill_number} created successfully.", "order_success")
     except OMSError as e:
         db.session.rollback()
@@ -4267,7 +5358,12 @@ def record_vendor_payment(order_id: int):
         )
         db.session.commit()
         if request.is_json:
-            return jsonify({"success": True, "payment_reference": vpay.payment_reference, "message": f"Vendor payment {vpay.payment_reference} recorded."})
+            return jsonify({
+                "success": True,
+                "payment_reference": vpay.payment_reference,
+                "message": f"Vendor payment {vpay.payment_reference} recorded.",
+                "payload": _build_workplace_order_payload(org_id, order_id),
+            })
         flash(f"Vendor payment {vpay.payment_reference} recorded.", "order_success")
     except OMSError as e:
         db.session.rollback()

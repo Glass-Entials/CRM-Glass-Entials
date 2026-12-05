@@ -8,9 +8,9 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600;700&family=Playfair+Display:ital,wght@0,400;0,600;0,700;1,600&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/home.css') }}?v=3\">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}?v=3\">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/quotation.css') }}?v=3\">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/home.css') }}?v=3">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}?v=3">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/quotation.css') }}?v=3">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/quotation_premium.css') }}?v=3">
 
 
@@ -27,6 +27,19 @@
     <main class="dash-container qf-full-width">
 
 <div class="qf-wrapper" id="quotation-form-root">
+
+  {% with msgs = get_flashed_messages(with_categories=true) %}
+  {% if msgs %}
+  <div id="quotation-flash-stack" style="display:flex; flex-direction:column; gap:8px; margin-bottom:14px;">
+    {% for cat, msg in msgs %}
+    <div role="alert" style="padding:11px 16px; border-radius:8px; font-size:0.86rem; font-weight:600; display:flex; align-items:center; justify-content:space-between; gap:10px; border:1px solid {{ '#fecdd3' if cat == 'error' else ('#bbf7d0' if cat == 'success' else '#bfdbfe') }}; background:{{ '#fff1f2' if cat == 'error' else ('#f0fdf4' if cat == 'success' else '#eff6ff') }}; color:{{ '#be123c' if cat == 'error' else ('#15803d' if cat == 'success' else '#1d4ed8') }};">
+      <span>{{ msg }}</span>
+      <button type="button" onclick="this.parentElement.remove()" style="background:none; border:none; font-size:1.1rem; line-height:1; cursor:pointer; color:inherit;">&times;</button>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+  {% endwith %}
 
   <!-- ── TOP ACTION BAR ──────────────────────────────────── -->
   <div class="qf-topbar">
@@ -67,6 +80,7 @@
         action="{{ url_for('quotations.edit_quotation', quotation_id=quotation.id) if mode == 'edit' else url_for('quotations.add_quotation') }}">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
                     <input type="hidden" name="status" id="form-status-field" value="{{ quotation.status.value if quotation and quotation.status else 'Draft' }}"/>
+                    <input type="hidden" name="auto_preview_number" value="{{ next_number if mode == 'create' else '' }}"/>
 
     <div class="qf-layout">
 
