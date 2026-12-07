@@ -58,6 +58,7 @@ from model import (
     VendorBill,
     VendorPayment,
     OrderFeedbackCompliance,
+    OrderClosureChecklist,
     OrderDocument,
     MasterOrderStatus,
     OrderProcurementStatus,
@@ -81,6 +82,7 @@ from services.oms import (
     OMSExportService,
     DriverService,
     FeedbackComplianceService,
+    OrderClosureService,
     OMSError,
     OMSValidationError,
     OMSTransitionError,
@@ -592,6 +594,12 @@ def _build_workplace_order_payload(org_id: int, order_id: int) -> dict:
         _build_order_timeline_events(order_obj, feedback_entries)
         if order_obj else ([], {})
     )
+    closure_checklist = (
+        OrderClosureService.get_closure_payload(
+            org_id, order_id, order=order_obj, feedback_entries=feedback_entries
+        )
+        if order_obj else {}
+    )
 
     cockpit["card"] = card
     cockpit["city"] = city
@@ -604,6 +612,7 @@ def _build_workplace_order_payload(org_id: int, order_id: int) -> dict:
     cockpit["unbilled_pos"] = unbilled_pos
     cockpit["feedback_entries"] = feedback_entries
     cockpit["compliance_summary"] = compliance_summary
+    cockpit["closure_checklist"] = closure_checklist
     cockpit["timeline_events"] = timeline_events
     cockpit["timeline_summary"] = timeline_summary
     cockpit["detail_url"] = url_for("orders.detail_order", order_id=order_id)
@@ -2551,6 +2560,22 @@ def _build_order_timeline_events(order: OrderMaster, feedback_entries: Optional[
             tone="err",
             seq_tie=700 + ec.id,
         ))
+    else:
+        chk = getattr(order, "closure_checklist", None)
+        if chk and chk.closed_at:
+            events.append(_make_tl_event(
+                event_id=f"chk-close-{chk.id}",
+                order_obj=order,
+                stream="COMPLIANCE",
+                event_type="Order Closure Checklist",
+                title="8/8 Closure Checks Verified & Order Closed",
+                to_badge="CLOSED",
+                detail=chk.closure_remarks or "All delivery, unloading, fitting, payment, complaint & file checks verified.",
+                actor=chk.closed_by.name if chk.closed_by else "System",
+                dt_val=chk.closed_at,
+                tone="ok",
+                seq_tie=705 + chk.id,
+            ))
 
     events.sort(key=lambda e: e["_sort_key"], reverse=True)
     for e in events:
@@ -2807,8 +2832,33 @@ def _build_overall_workplace_data(org_id: int, all_orders: list):
         if overall_payment_vendors_rows else None
     )
 
+    # 5. Overall Feedback & Compliance + Overall Timeline
+    (
+        overall_compliance_orders_rows,
+        overall_feedback,
+        overall_compliance_audit_rows,
+        compliance_portfolio_kpis,
+    ) = _build_overall_compliance_data(org_id, all_orders, order_map)
+
+    fb_by_order = {}
+    for fb_item in overall_feedback:
+        fb_by_order.setdefault(fb_item["order_id"], []).append(fb_item)
+
     overall_closure = []
+    closure_ready_cnt = 0
+    closure_closed_cnt = 0
+    closure_not_ready_cnt = 0
     for o in all_orders:
+        cl_payload = OrderClosureService.get_closure_payload(
+            org_id, o.id, order=o, feedback_entries=fb_by_order.get(o.id, [])
+        )
+        r_state = cl_payload["readiness_state"]
+        if r_state == "CLOSED":
+            closure_closed_cnt += 1
+        elif r_state == "READY":
+            closure_ready_cnt += 1
+        elif r_state == "NOT_READY":
+            closure_not_ready_cnt += 1
         overall_closure.append({
             "order_id": o.id,
             "order_num": o.master_order_number,
@@ -2819,15 +2869,18 @@ def _build_overall_workplace_data(org_id: int, all_orders: list):
             "fitting_status": o.fitting_status,
             "cust_payment": o.customer_payment_status,
             "vend_payment": o.vendor_payment_status,
+            "checked_count": cl_payload["checked_count"],
+            "total_count": cl_payload["total_count"],
+            "readiness_state": r_state,
+            "readiness_label": cl_payload["readiness_label"],
+            "closed_at": cl_payload.get("closed_at") or "—",
         })
-
-    # 5. Overall Feedback & Compliance + Overall Timeline
-    (
-        overall_compliance_orders_rows,
-        overall_feedback,
-        overall_compliance_audit_rows,
-        compliance_portfolio_kpis,
-    ) = _build_overall_compliance_data(org_id, all_orders, order_map)
+    closure_portfolio_kpis = {
+        "total_orders": len(overall_closure),
+        "ready_count": closure_ready_cnt,
+        "not_ready_count": closure_not_ready_cnt,
+        "closed_count": closure_closed_cnt,
+    }
 
     initial_ow_compliance_order_breakdown = (
         _build_order_compliance_breakdown(org_id, overall_compliance_orders_rows[0]["order_id"])
@@ -2873,6 +2926,7 @@ def _build_overall_workplace_data(org_id: int, all_orders: list):
         "timeline_portfolio_kpis": timeline_portfolio_kpis,
         "initial_ow_timeline_order_breakdown": initial_ow_timeline_order_breakdown,
         "overall_closure": overall_closure,
+        "closure_portfolio_kpis": closure_portfolio_kpis,
         "overall_counts": {
             "orders": len(all_orders),
             "vendors": len(overall_vendors_rows),
@@ -3333,6 +3387,108 @@ def api_workplace_timeline_order_breakdown(order_id: int):
     if not payload:
         return jsonify({"success": False, "error": "Order not found."}), 404
     return jsonify({"success": True, "payload": payload})
+
+
+@orders_bp.route("/<int:order_id>/closure-checklist/save", methods=["POST"])
+@login_required
+@require_roles("admin", "manager", "employee")
+def save_order_closure_checklist(order_id: int):
+    """Save interactive 8-point Order Closure Checklist selections in Order Workplace."""
+    org_id = _get_org_id()
+    actor_id = _get_actor_id() or 1
+    data = request.get_json(silent=True) if request.is_json else request.form
+    checks = data.get("checks") if isinstance(data, dict) and isinstance(data.get("checks"), dict) else data
+    remarks = data.get("closure_remarks") if hasattr(data, "get") else None
+
+    try:
+        OrderClosureService.save_checklist(
+            org_id=org_id,
+            order_id=order_id,
+            checks_data=checks or {},
+            closure_remarks=remarks,
+            actor_id=actor_id,
+        )
+        db.session.commit()
+        return jsonify({
+            "success": True,
+            "message": "Order closure checklist saved.",
+            "payload": _build_workplace_order_payload(org_id, order_id),
+        })
+    except OMSTenantIsolationError as e:
+        db.session.rollback()
+        return jsonify({"success": False, "error": str(e)}), 404
+    except OMSError as e:
+        db.session.rollback()
+        return jsonify({"success": False, "error": str(e)}), 400
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception("Failed saving order closure checklist")
+        return jsonify({"success": False, "error": "Failed to save order closure checklist."}), 500
+
+
+@orders_bp.route("/<int:order_id>/closure-checklist/sync", methods=["POST"])
+@login_required
+@require_roles("admin", "manager", "employee")
+def sync_order_closure_checklist(order_id: int):
+    """Re-evaluate and sync checklist items from live CRM delivery, fitting, payment, and compliance state."""
+    org_id = _get_org_id()
+    actor_id = _get_actor_id() or 1
+    try:
+        OrderClosureService.sync_from_crm(org_id=org_id, order_id=order_id, actor_id=actor_id)
+        db.session.commit()
+        return jsonify({
+            "success": True,
+            "message": "Checklist synced from live CRM records.",
+            "payload": _build_workplace_order_payload(org_id, order_id),
+        })
+    except OMSTenantIsolationError as e:
+        db.session.rollback()
+        return jsonify({"success": False, "error": str(e)}), 404
+    except OMSError as e:
+        db.session.rollback()
+        return jsonify({"success": False, "error": str(e)}), 400
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception("Failed syncing order closure checklist")
+        return jsonify({"success": False, "error": "Failed to sync checklist from CRM."}), 500
+
+
+@orders_bp.route("/<int:order_id>/closure-checklist/close", methods=["POST"])
+@login_required
+@require_roles("admin", "manager", "employee")
+def close_order_via_checklist(order_id: int):
+    """Verify all 8 Order Closure Checklist checks are satisfied and close the Master Order."""
+    org_id = _get_org_id()
+    actor_id = _get_actor_id() or 1
+    data = request.get_json(silent=True) if request.is_json else request.form
+    checks = data.get("checks") if isinstance(data, dict) and isinstance(data.get("checks"), dict) else None
+    remarks = data.get("closure_remarks") if hasattr(data, "get") else None
+
+    try:
+        order = OrderClosureService.close_order_with_checklist(
+            org_id=org_id,
+            order_id=order_id,
+            checks_data=checks,
+            closure_remarks=remarks,
+            actor_id=actor_id,
+        )
+        db.session.commit()
+        return jsonify({
+            "success": True,
+            "status": order.status,
+            "message": f"Order {order.master_order_number} closed successfully.",
+            "payload": _build_workplace_order_payload(org_id, order_id),
+        })
+    except OMSTenantIsolationError as e:
+        db.session.rollback()
+        return jsonify({"success": False, "error": str(e)}), 404
+    except OMSError as e:
+        db.session.rollback()
+        return jsonify({"success": False, "error": str(e)}), 400
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception("Failed closing order via checklist")
+        return jsonify({"success": False, "error": "Failed to close order."}), 500
 
 
 @orders_bp.route("/api/leads/<int:lead_id>/confirm-to-order", methods=["POST"])

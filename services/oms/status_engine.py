@@ -450,11 +450,13 @@ class OMSStatusEngine:
         if current_status == actual_target:
             return order
 
-        # Terminal state protection
+        # Terminal state protection (allow explicit administrative archival transitions like COMPLETED -> CLOSED)
         if current_status in TERMINAL_MASTER_STATUSES:
-            raise OMSTransitionError(
-                f"Order #{order_id} is in terminal status '{current_status}' and cannot transition to '{actual_target}'."
-            )
+            allowed_from_terminal = VALID_MASTER_TRANSITIONS.get(current_status, set())
+            if actual_target not in allowed_from_terminal:
+                raise OMSTransitionError(
+                    f"Order #{order_id} is in terminal status '{current_status}' and cannot transition to '{actual_target}'."
+                )
 
         allowed = VALID_MASTER_TRANSITIONS.get(current_status, set())
         if actual_target not in allowed:

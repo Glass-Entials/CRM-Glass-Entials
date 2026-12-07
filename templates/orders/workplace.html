@@ -1428,6 +1428,293 @@
         transition: border-color 0.12s ease, box-shadow 0.12s ease;
     }
 
+    /* ── Order Closure Checklist (Clean Verification UI) ── */
+    .ow-cl-card {
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 14px;
+        padding: 1.3rem 1.45rem;
+        box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03);
+    }
+
+    .ow-cl-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1rem;
+        margin-bottom: 1rem;
+        flex-wrap: wrap;
+    }
+
+    .ow-cl-title-wrap {
+        display: flex;
+        align-items: center;
+        gap: 0.6rem;
+        flex-wrap: wrap;
+    }
+
+    .ow-cl-title {
+        margin: 0;
+        font-family: var(--font-body);
+        font-size: 1.03rem;
+        font-weight: 800;
+        color: #0f172a;
+        letter-spacing: -0.01em;
+    }
+
+    .ow-cl-order-chip {
+        font-size: 0.74rem;
+        font-weight: 700;
+        color: #475569;
+        background: #f1f5f9;
+        border: 1px solid #e2e8f0;
+        border-radius: 999px;
+        padding: 2px 9px;
+    }
+
+    .ow-cl-status-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 4px 12px;
+        border-radius: 999px;
+        font-size: 0.76rem;
+        font-weight: 700;
+        white-space: nowrap;
+    }
+
+    .ow-cl-status-pill.is-not-ready {
+        background: #fef3c7;
+        color: #92400e;
+        border: 1px solid #fde68a;
+    }
+
+    .ow-cl-status-pill.is-ready {
+        background: #dcfce7;
+        color: #15803d;
+        border: 1px solid #bbf7d0;
+    }
+
+    .ow-cl-status-pill.is-closed {
+        background: #0f172a;
+        color: #ffffff;
+        border: 1px solid #0f172a;
+    }
+
+    .ow-cl-status-pill.is-cancelled {
+        background: #ffe4e6;
+        color: #be123c;
+        border: 1px solid #fecdd3;
+    }
+
+    .ow-cl-banner {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem;
+        flex-wrap: wrap;
+        border-radius: 10px;
+        padding: 0.8rem 1rem;
+        font-size: 0.82rem;
+        font-weight: 500;
+        margin-bottom: 1rem;
+        line-height: 1.45;
+    }
+
+    .ow-cl-banner.is-not-ready {
+        background: #fffbeb;
+        border: 1px solid #fde68a;
+        color: #92400e;
+    }
+
+    .ow-cl-banner.is-ready {
+        background: #f0fdf4;
+        border: 1px solid #bbf7d0;
+        color: #166534;
+    }
+
+    .ow-cl-banner.is-closed {
+        background: #f8fafc;
+        border: 1px solid #cbd5e1;
+        color: #1e293b;
+    }
+
+    .ow-cl-banner.is-cancelled {
+        background: #fff1f2;
+        border: 1px solid #fecdd3;
+        color: #9f1239;
+    }
+
+    .ow-cl-list {
+        display: flex;
+        flex-direction: column;
+        gap: 0.65rem;
+    }
+
+    .ow-cl-row {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 0.9rem;
+        border: 1px solid #e2e8f0;
+        border-radius: 10px;
+        padding: 0.82rem 1rem;
+        background: #ffffff;
+        cursor: pointer;
+        transition: border-color 0.14s ease, background-color 0.14s ease, box-shadow 0.14s ease;
+        margin: 0;
+    }
+
+    .ow-cl-row:hover {
+        border-color: #cbd5e1;
+        background: #f8fafc;
+    }
+
+    .ow-cl-row.is-checked {
+        border-color: #bfdbfe;
+        background: #f8fbff;
+    }
+
+    .ow-cl-row.is-incomplete-highlight {
+        border-color: #f59e0b;
+        background: #fffbeb;
+        box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.16);
+    }
+
+    .ow-cl-row-left {
+        display: flex;
+        align-items: flex-start;
+        gap: 0.8rem;
+        min-width: 0;
+        flex: 1;
+    }
+
+    .ow-cl-checkbox {
+        width: 16px;
+        height: 16px;
+        margin-top: 2px;
+        accent-color: #1d4ed8;
+        cursor: pointer;
+        flex-shrink: 0;
+    }
+
+    .ow-cl-row-title {
+        font-size: 0.88rem;
+        font-weight: 600;
+        color: #0f172a;
+        line-height: 1.35;
+    }
+
+    .ow-cl-row-sub {
+        font-size: 0.76rem;
+        color: #64748b;
+        margin-top: 2px;
+        line-height: 1.35;
+    }
+
+    .ow-cl-row-right {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-shrink: 0;
+        padding-top: 1px;
+    }
+
+    .ow-cl-ev {
+        font-size: 0.72rem;
+        color: #64748b;
+        font-weight: 500;
+        white-space: nowrap;
+    }
+
+    .ow-cl-footer {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.85rem;
+        margin-top: 1.15rem;
+        flex-wrap: wrap;
+    }
+
+    .ow-cl-remarks-wrap {
+        display: flex;
+        align-items: center;
+        gap: 0.6rem;
+        flex: 1;
+        min-width: 240px;
+    }
+
+    .ow-cl-remarks-input {
+        flex: 1;
+        min-width: 180px;
+        padding: 0.48rem 0.78rem;
+        border: 1px solid #cbd5e1;
+        border-radius: 8px;
+        font-family: var(--font-body);
+        font-size: 0.8rem;
+        color: #0f172a;
+        background: #f8fafc;
+    }
+
+    .ow-cl-remarks-input:focus {
+        outline: none;
+        border-color: #2563eb;
+        background: #ffffff;
+    }
+
+    .ow-cl-actions {
+        display: flex;
+        align-items: center;
+        gap: 0.6rem;
+        margin-left: auto;
+        flex-wrap: wrap;
+    }
+
+    .ow-btn-save-cl {
+        border: 1px solid #cbd5e1;
+        background: #ffffff;
+        color: #0f172a;
+        border-radius: 8px;
+        padding: 0.5rem 1rem;
+        font-family: var(--font-body);
+        font-size: 0.81rem;
+        font-weight: 600;
+        cursor: pointer;
+        transition: all 0.14s ease;
+    }
+
+    .ow-btn-save-cl:hover:not(:disabled) {
+        background: #f8fafc;
+        border-color: #94a3b8;
+    }
+
+    .ow-btn-close-cl {
+        border: 1px solid #1d4ed8;
+        background: #1d4ed8;
+        color: #ffffff;
+        border-radius: 8px;
+        padding: 0.5rem 1.05rem;
+        font-family: var(--font-body);
+        font-size: 0.81rem;
+        font-weight: 600;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        transition: all 0.14s ease;
+    }
+
+    .ow-btn-close-cl:hover:not(:disabled) {
+        background: #1e40af;
+        border-color: #1e40af;
+    }
+
+    .ow-btn-save-cl:disabled,
+    .ow-btn-close-cl:disabled {
+        opacity: 0.55;
+        cursor: not-allowed;
+    }
+
     .ow-tl-card:hover {
         border-color: #cbd5e1;
         box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
@@ -2402,12 +2689,36 @@
             </div>
 
             <div id="panel-closure" class="ow-tab-pane">
-                <div class="ow-card">
-                    <div class="ow-card-header hdr-mint">
-                        <h3>Order Closure &amp; Handover Readiness — <span class="js-sel-num"></span></h3>
-                        <a class="ow-btn ow-btn-gold js-sel-cockpit" href="#">Transition / Close Order →</a>
+                <div class="ow-cl-card" id="secClosureCard">
+                    <div class="ow-cl-head">
+                        <div class="ow-cl-title-wrap">
+                            <h3 class="ow-cl-title">Order Closure Checklist</h3>
+                            <span class="ow-cl-order-chip js-sel-num"></span>
+                        </div>
+                        <div style="display:flex; align-items:center; gap:0.55rem;">
+                            <span class="ow-cl-status-pill is-not-ready" id="wpClosureReadinessPill">Not Ready</span>
+                        </div>
                     </div>
-                    <div class="kv-list" id="secClosureBody"></div>
+                    <div id="wpClosureBanner" class="ow-cl-banner is-not-ready">
+                        <span>The order cannot be closed while required delivery, service, payment or complaint checks are incomplete.</span>
+                        <span id="wpClosureProgressLabel" style="font-weight:700; white-space:nowrap;">0 / 8 verified</span>
+                    </div>
+                    <div class="ow-cl-list" id="secClosureChecklistBody"></div>
+                    <div id="wpClosureExceptionalInfo" style="display:none; margin-top:0.85rem;"></div>
+                    <div class="ow-cl-footer" id="wpClosureFooter">
+                        <div class="ow-cl-remarks-wrap">
+                            <input type="text" id="wpClosureRemarksInput" class="ow-cl-remarks-input"
+                                placeholder="Optional handover / closure remarks (e.g. Verified with client & accounts)">
+                            <button type="button" class="ow-btn ow-btn-outline" style="padding:0.46rem 0.75rem; font-size:0.76rem; white-space:nowrap;"
+                                onclick="syncOrderClosureChecklist()" id="wpClosureSyncBtn" title="Auto-fill checks from live CRM records">Sync from CRM</button>
+                        </div>
+                        <div class="ow-cl-actions">
+                            <a class="ow-btn ow-btn-outline js-sel-cockpit" href="#" style="padding:0.48rem 0.85rem; font-size:0.78rem;">Order Cockpit →</a>
+                            <button type="button" class="ow-btn-save-cl" id="wpSaveChecklistBtn" onclick="saveOrderClosureChecklist()">Save Checklist</button>
+                            <button type="button" class="ow-btn-close-cl" id="wpCloseOrderBtn" onclick="closeOrderViaChecklist()">✓ Close Order</button>
+                        </div>
+                    </div>
+                    <div id="wpClosureMsg" style="display:none; margin-top:0.75rem; font-size:0.81rem; font-weight:600; padding:0.55rem 0.8rem; border-radius:8px;"></div>
                 </div>
             </div>
 
@@ -3988,44 +4299,104 @@
 
         <!-- ══ OVERALL SECTION 8: ORDER CLOSURE ══ -->
         <div id="overall-closure" class="ow-overall-pane">
+            {% set clk = closure_portfolio_kpis or {} %}
+            <section class="ow-card">
+                <div class="ow-metric-strip">
+                    <div class="ow-metric-cell">
+                        <div class="ow-metric-label">Total Orders Monitored</div>
+                        <div class="ow-metric-val">{{ clk.total_orders|default(0) }}</div>
+                        <div class="ow-metric-sub">Active &amp; closed lifecycle orders</div>
+                    </div>
+                    <div class="ow-metric-cell">
+                        <div class="ow-metric-label">Ready to Close (8/8)</div>
+                        <div class="ow-metric-val" style="color:#15803d;">{{ clk.ready_count|default(0) }}</div>
+                        <div class="ow-metric-sub">All 8 checklist checks verified</div>
+                    </div>
+                    <div class="ow-metric-cell">
+                        <div class="ow-metric-label">Not Ready / Pending Checks</div>
+                        <div class="ow-metric-val" style="color:#b45309;">{{ clk.not_ready_count|default(0) }}</div>
+                        <div class="ow-metric-sub">Incomplete delivery, service, payment or docs</div>
+                    </div>
+                    <div class="ow-metric-cell">
+                        <div class="ow-metric-label">Closed &amp; Reconciled</div>
+                        <div class="ow-metric-val" style="color:#0f172a;">{{ clk.closed_count|default(0) }}</div>
+                        <div class="ow-metric-sub">Formal checklist handover completed</div>
+                    </div>
+                </div>
+            </section>
+
             <section class="ow-card">
                 <div class="ow-card-head">
                     <div>
                         <h2>Overall Order Closure Readiness</h2>
-                        <p class="ow-card-sub">Cross-order sign-off matrix showing delivery, fitting, and settlement readiness</p>
+                        <p class="ow-card-sub">Cross-order 8-point checklist readiness across delivery, unloading, fitting, settlement &amp; compliance</p>
+                    </div>
+                    <div class="register-controls">
+                        <input type="text" id="owClosureSearch" class="ow-input" placeholder="Search order # or client..." oninput="filterOverallClosure()">
+                        <select id="owClosureStateFilter" class="ow-select" onchange="filterOverallClosure()">
+                            <option value="">All Readiness States</option>
+                            <option value="READY">Ready (8/8)</option>
+                            <option value="NOT_READY">Not Ready</option>
+                            <option value="CLOSED">Closed</option>
+                            <option value="CANCELLED">Cancelled</option>
+                        </select>
                     </div>
                 </div>
                 {% if overall_closure %}
                 <div class="ow-table-wrap">
-                    <table class="ow-table">
+                    <table class="ow-table" id="owClosureTable">
                         <thead>
                             <tr>
                                 <th>Order #</th>
                                 <th>Customer / Project</th>
                                 <th>Master Status</th>
-                                <th>Delivery</th>
-                                <th>Fitting</th>
-                                <th>Cust. Payment</th>
-                                <th>Vend. Payment</th>
-                                <th style="text-align:right;">Open Order</th>
+                                <th>Checklist Progress</th>
+                                <th>Readiness</th>
+                                <th>Delivery / Fitting</th>
+                                <th>Settlement</th>
+                                <th style="text-align:right;">Action</th>
                             </tr>
                         </thead>
                         <tbody>
                             {% for cl in overall_closure %}
-                            <tr>
+                            {% set pct = ((cl.checked_count|default(0) / (cl.total_count|default(8) or 8)) * 100)|round|int %}
+                            <tr data-readiness="{{ cl.readiness_state }}">
                                 <td><span class="order-num-link">{{ cl.order_num }}</span></td>
                                 <td>
                                     <div style="font-weight:700; color:var(--ow-navy);">{{ cl.client }}</div>
                                     <div style="font-size:0.73rem; color:var(--ow-muted);">{{ cl.title }}</div>
                                 </td>
                                 <td><span class="stage-pill st-proc">{{ cl.status|replace('_', ' ') }}</span></td>
-                                <td>{{ cl.delivery_status|replace('_', ' ') }}</td>
-                                <td>{{ cl.fitting_status|replace('_', ' ') }}</td>
-                                <td>{{ cl.cust_payment|replace('_', ' ') }}</td>
-                                <td>{{ cl.vend_payment|replace('_', ' ') }}</td>
+                                <td>
+                                    <div style="display:flex; align-items:center; gap:8px;">
+                                        <div style="width:76px; height:7px; background:#e2e8f0; border-radius:999px; overflow:hidden;">
+                                            <div style="width:{{ pct }}%; height:100%; background:{% if cl.readiness_state in ('READY', 'CLOSED') %}#16a34a{% else %}#f59e0b{% endif %};"></div>
+                                        </div>
+                                        <span style="font-size:0.76rem; font-weight:700; color:#334155;">{{ cl.checked_count|default(0) }}/{{ cl.total_count|default(8) }}</span>
+                                    </div>
+                                </td>
+                                <td>
+                                    {% if cl.readiness_state == 'READY' %}
+                                    <span class="ow-tag is-ok">Ready</span>
+                                    {% elif cl.readiness_state == 'CLOSED' %}
+                                    <span class="ow-tag" style="background:#0f172a; color:#fff; border-color:#0f172a;">Closed</span>
+                                    {% elif cl.readiness_state == 'CANCELLED' %}
+                                    <span class="ow-tag is-err">Cancelled</span>
+                                    {% else %}
+                                    <span class="ow-tag is-warn">Not Ready</span>
+                                    {% endif %}
+                                </td>
+                                <td>
+                                    <div style="font-size:0.77rem;">Del: <strong>{{ cl.delivery_status|replace('_', ' ')|title }}</strong></div>
+                                    <div style="font-size:0.72rem; color:#64748b;">Fit: {{ cl.fitting_status|replace('_', ' ')|title }}</div>
+                                </td>
+                                <td>
+                                    <div style="font-size:0.77rem;">Cust: <strong>{{ cl.cust_payment|replace('_', ' ')|title }}</strong></div>
+                                    <div style="font-size:0.72rem; color:#64748b;">Vend: {{ cl.vend_payment|replace('_', ' ')|title }}</div>
+                                </td>
                                 <td style="text-align:right;">
                                     <button type="button" class="ow-btn-select"
-                                        onclick="openOrderFromOverall({{ cl.order_id }}, 'closure')">Inspect Order &rarr;</button>
+                                        onclick="openOrderFromOverall({{ cl.order_id }}, 'closure')">Open Checklist &rarr;</button>
                                 </td>
                             </tr>
                             {% endfor %}
@@ -4799,15 +5170,8 @@
         }
         renderSelectedOrderTimeline();
 
-        // Section 9: Order Closure
-        const exc = p.exceptional_closure;
-        document.getElementById('secClosureBody').innerHTML = `
-        <div class="kv-item"><span class="kv-k">Current Master Status</span><span class="kv-v">${escOw(ord.status)}</span></div>
-        <div class="kv-item"><span class="kv-k">Delivery Readiness</span><span class="kv-v">${escOw(ord.delivery_status)}</span></div>
-        <div class="kv-item"><span class="kv-k">Fitting Readiness</span><span class="kv-v">${escOw(ord.fitting_status)}</span></div>
-        <div class="kv-item"><span class="kv-k">Customer / Vendor Settlement</span><span class="kv-v">${escOw(ord.customer_payment_status)} / ${escOw(ord.vendor_payment_status)}</span></div>
-        ${exc ? `<div class="kv-item"><span class="kv-k">Exceptional Closure (${escOw(exc.closure_type)})</span><span class="kv-v">${escOw(exc.closure_reason)} (Approved by ${escOw(exc.approved_by)})</span></div>` : ''}
-    `;
+        // Section 9: Order Closure Checklist
+        renderSelectedOrderClosureChecklist(p);
     }
 
     // ── Overall Vendor Orders: Orderwise <-> Vendor wise Toggle & Breakdown ──
@@ -6572,6 +6936,260 @@
         document.getElementById('owTlbKpiTrans').textContent = String(summ.status_changes ?? 0);
         document.getElementById('owTlbKpiLast').textContent = summ.last_event_at || '—';
         renderOwTlbEventsFeed();
+    }
+
+    function updateClosureLiveBannerAndBadge() {
+        const p = CURRENT_WORKPLACE_PAYLOAD;
+        if (!p || !p.closure_checklist) return;
+        const cl = p.closure_checklist;
+        const checkboxes = Array.from(document.querySelectorAll('#secClosureChecklistBody input.ow-cl-checkbox'));
+        const totalCnt = checkboxes.length || cl.total_count || 8;
+        const checkedCnt = checkboxes.filter(cb => cb.checked).length;
+        const allChecked = totalCnt > 0 && checkedCnt === totalCnt;
+
+        const pillEl = document.getElementById('wpClosureReadinessPill');
+        const bannerEl = document.getElementById('wpClosureBanner');
+        const progEl = document.getElementById('wpClosureProgressLabel');
+        if (progEl) progEl.textContent = `${checkedCnt} / ${totalCnt} verified`;
+
+        if (cl.is_closed) {
+            if (pillEl) { pillEl.className = 'ow-cl-status-pill is-closed'; pillEl.textContent = 'Closed'; }
+            if (bannerEl) {
+                bannerEl.className = 'ow-cl-banner is-closed';
+                bannerEl.firstElementChild.textContent = `Order is formally CLOSED${cl.closed_at ? ' on ' + cl.closed_at : ''}${cl.closed_by ? ' by ' + cl.closed_by : ''}. All checklist verification steps are archived.`;
+            }
+        } else if (cl.is_cancelled) {
+            if (pillEl) { pillEl.className = 'ow-cl-status-pill is-cancelled'; pillEl.textContent = 'Cancelled'; }
+            if (bannerEl) {
+                bannerEl.className = 'ow-cl-banner is-cancelled';
+                bannerEl.firstElementChild.textContent = 'This order is cancelled and cannot be closed via the Order Closure Checklist.';
+            }
+        } else if (allChecked) {
+            if (pillEl) { pillEl.className = 'ow-cl-status-pill is-ready'; pillEl.textContent = 'Ready'; }
+            if (bannerEl) {
+                bannerEl.className = 'ow-cl-banner is-ready';
+                bannerEl.firstElementChild.textContent = 'All required delivery, service, payment and complaint checks are verified. Save the checklist or click Close Order.';
+            }
+        } else {
+            if (pillEl) { pillEl.className = 'ow-cl-status-pill is-not-ready'; pillEl.textContent = 'Not Ready'; }
+            if (bannerEl) {
+                bannerEl.className = 'ow-cl-banner is-not-ready';
+                bannerEl.firstElementChild.textContent = 'The order cannot be closed while required delivery, service, payment or complaint checks are incomplete.';
+            }
+        }
+    }
+
+    function onClosureCheckboxToggle(cb) {
+        const row = cb.closest('.ow-cl-row');
+        if (row) {
+            row.classList.toggle('is-checked', cb.checked);
+            if (cb.checked) row.classList.remove('is-incomplete-highlight');
+        }
+        const msgEl = document.getElementById('wpClosureMsg');
+        if (msgEl) msgEl.style.display = 'none';
+        updateClosureLiveBannerAndBadge();
+    }
+
+    function renderSelectedOrderClosureChecklist(p) {
+        if (!p || !p.order) return;
+        const cl = p.closure_checklist || {};
+        const items = cl.items || [];
+        const locked = Boolean(cl.is_closed || cl.is_cancelled);
+        const listEl = document.getElementById('secClosureChecklistBody');
+        const msgEl = document.getElementById('wpClosureMsg');
+        if (msgEl) msgEl.style.display = 'none';
+
+        if (listEl) {
+            listEl.innerHTML = items.map(item => `
+                <label class="ow-cl-row ${item.checked ? 'is-checked' : ''}" data-key="${escOw(item.key)}">
+                    <div class="ow-cl-row-left">
+                        <input type="checkbox" class="ow-cl-checkbox"
+                            data-check-key="${escOw(item.key)}"
+                            ${item.checked ? 'checked' : ''}
+                            ${locked ? 'disabled' : ''}
+                            onchange="onClosureCheckboxToggle(this)">
+                        <div>
+                            <div class="ow-cl-row-title">${escOw(item.title)}</div>
+                            <div class="ow-cl-row-sub">${escOw(item.subtitle)}</div>
+                        </div>
+                    </div>
+                    <div class="ow-cl-row-right">
+                        ${item.evidence ? `<span class="ow-cl-ev">${escOw(item.evidence)}</span>` : ''}
+                        ${item.auto_met
+                            ? `<span class="ow-tag is-ok" style="font-size:0.68rem;">CRM Verified</span>`
+                            : (item.checked
+                                ? `<span class="ow-tag is-info" style="font-size:0.68rem;">Verified</span>`
+                                : `<span class="ow-tag" style="font-size:0.68rem;">Pending</span>`)}
+                    </div>
+                </label>
+            `).join('');
+        }
+
+        const remarksEl = document.getElementById('wpClosureRemarksInput');
+        if (remarksEl) {
+            remarksEl.value = cl.closure_remarks || '';
+            remarksEl.disabled = locked;
+        }
+        const saveBtn = document.getElementById('wpSaveChecklistBtn');
+        const closeBtn = document.getElementById('wpCloseOrderBtn');
+        const syncBtn = document.getElementById('wpClosureSyncBtn');
+        if (saveBtn) saveBtn.disabled = locked;
+        if (syncBtn) syncBtn.disabled = locked;
+        if (closeBtn) {
+            closeBtn.disabled = locked;
+            closeBtn.textContent = cl.is_closed ? '✓ Order Closed' : '✓ Close Order';
+        }
+
+        const exc = p.exceptional_closure;
+        const excEl = document.getElementById('wpClosureExceptionalInfo');
+        if (excEl) {
+            if (exc) {
+                excEl.style.display = 'block';
+                excEl.innerHTML = `<div class="ow-cl-banner is-cancelled" style="margin:0;">
+                    <span><strong>Exceptional Closure (${escOw(fmtStatus(exc.closure_type))}):</strong> ${escOw(exc.closure_reason)} — Approved by ${escOw(exc.approved_by)} (${escOw(exc.created_at)})</span>
+                </div>`;
+            } else {
+                excEl.style.display = 'none';
+                excEl.innerHTML = '';
+            }
+        }
+
+        updateClosureLiveBannerAndBadge();
+    }
+
+    function _collectClosureChecksPayload() {
+        const checks = {};
+        document.querySelectorAll('#secClosureChecklistBody input.ow-cl-checkbox').forEach(cb => {
+            const k = cb.getAttribute('data-check-key');
+            if (k) checks[k] = Boolean(cb.checked);
+        });
+        return {
+            checks,
+            closure_remarks: (document.getElementById('wpClosureRemarksInput')?.value || '').trim(),
+        };
+    }
+
+    function _showClosureMessage(text, isError) {
+        const el = document.getElementById('wpClosureMsg');
+        if (!el) return;
+        el.textContent = text;
+        el.style.display = 'block';
+        el.style.background = isError ? '#fef2f2' : '#f0fdf4';
+        el.style.color = isError ? '#b91c1c' : '#15803d';
+        el.style.border = isError ? '1px solid #fecaca' : '1px solid #bbf7d0';
+    }
+
+    function saveOrderClosureChecklist() {
+        const p = CURRENT_WORKPLACE_PAYLOAD;
+        if (!p || !p.order) return;
+        const btn = document.getElementById('wpSaveChecklistBtn');
+        if (btn) btn.disabled = true;
+        const body = _collectClosureChecksPayload();
+
+        fetch(`/orders/${encodeURIComponent(p.order.id)}/closure-checklist/save`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+                'X-CSRFToken': WORKPLACE_CSRF_TOKEN,
+            },
+            body: JSON.stringify(body),
+        })
+            .then(r => r.json())
+            .then(res => {
+                if (res && res.success && res.payload) {
+                    CURRENT_WORKPLACE_PAYLOAD = res.payload;
+                    renderWorkplacePayload(res.payload);
+                    _showClosureMessage(res.message || 'Order closure checklist saved.', false);
+                } else {
+                    _showClosureMessage((res && res.error) || 'Failed to save checklist.', true);
+                }
+            })
+            .catch(() => _showClosureMessage('Network error while saving checklist.', true))
+            .finally(() => {
+                if (btn && !(CURRENT_WORKPLACE_PAYLOAD?.closure_checklist?.is_closed || CURRENT_WORKPLACE_PAYLOAD?.closure_checklist?.is_cancelled)) {
+                    btn.disabled = false;
+                }
+            });
+    }
+
+    function syncOrderClosureChecklist() {
+        const p = CURRENT_WORKPLACE_PAYLOAD;
+        if (!p || !p.order) return;
+        fetch(`/orders/${encodeURIComponent(p.order.id)}/closure-checklist/sync`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+                'X-CSRFToken': WORKPLACE_CSRF_TOKEN,
+            },
+            body: JSON.stringify({}),
+        })
+            .then(r => r.json())
+            .then(res => {
+                if (res && res.success && res.payload) {
+                    CURRENT_WORKPLACE_PAYLOAD = res.payload;
+                    renderWorkplacePayload(res.payload);
+                    _showClosureMessage(res.message || 'Checklist synced from live CRM state.', false);
+                } else {
+                    _showClosureMessage((res && res.error) || 'Failed to sync checklist.', true);
+                }
+            })
+            .catch(() => _showClosureMessage('Network error while syncing checklist.', true));
+    }
+
+    function closeOrderViaChecklist() {
+        const p = CURRENT_WORKPLACE_PAYLOAD;
+        if (!p || !p.order) return;
+        const checkboxes = Array.from(document.querySelectorAll('#secClosureChecklistBody input.ow-cl-checkbox'));
+        const unchecked = checkboxes.filter(cb => !cb.checked);
+        document.querySelectorAll('#secClosureChecklistBody .ow-cl-row').forEach(r => r.classList.remove('is-incomplete-highlight'));
+
+        if (unchecked.length > 0) {
+            unchecked.forEach(cb => cb.closest('.ow-cl-row')?.classList.add('is-incomplete-highlight'));
+            _showClosureMessage(`The order cannot be closed while ${unchecked.length} required checklist item(s) remain incomplete.`, true);
+            return;
+        }
+
+        const btn = document.getElementById('wpCloseOrderBtn');
+        if (btn) btn.disabled = true;
+        const body = _collectClosureChecksPayload();
+
+        fetch(`/orders/${encodeURIComponent(p.order.id)}/closure-checklist/close`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+                'X-CSRFToken': WORKPLACE_CSRF_TOKEN,
+            },
+            body: JSON.stringify(body),
+        })
+            .then(r => r.json())
+            .then(res => {
+                if (res && res.success && res.payload) {
+                    CURRENT_WORKPLACE_PAYLOAD = res.payload;
+                    renderWorkplacePayload(res.payload);
+                    _showClosureMessage(res.message || 'Order closed successfully.', false);
+                } else {
+                    _showClosureMessage((res && res.error) || 'Failed to close order.', true);
+                }
+            })
+            .catch(() => _showClosureMessage('Network error while closing order.', true))
+            .finally(() => {
+                if (btn && !(CURRENT_WORKPLACE_PAYLOAD?.closure_checklist?.is_closed || CURRENT_WORKPLACE_PAYLOAD?.closure_checklist?.is_cancelled)) {
+                    btn.disabled = false;
+                }
+            });
+    }
+
+    function filterOverallClosure() {
+        const q = (document.getElementById('owClosureSearch')?.value || '').trim().toLowerCase();
+        const st = (document.getElementById('owClosureStateFilter')?.value || '').trim().toUpperCase();
+        document.querySelectorAll('#owClosureTable tbody tr').forEach(tr => {
+            const matchQ = !q || tr.innerText.toLowerCase().includes(q);
+            const matchS = !st || (tr.getAttribute('data-readiness') || '').toUpperCase() === st;
+            tr.style.display = (matchQ && matchS) ? '' : 'none';
+        });
     }
 
     if (CURRENT_WORKPLACE_PAYLOAD) {

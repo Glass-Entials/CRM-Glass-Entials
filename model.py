@@ -3962,6 +3962,7 @@ class OrderMaster(db.Model):
     revisions = db.relationship("OrderRevision", back_populates="order")
     status_history = db.relationship("OrderStatusHistory", back_populates="order")
     exceptional_closure = db.relationship("OrderExceptionalClosure", back_populates="order", uselist=False)
+    closure_checklist = db.relationship("OrderClosureChecklist", back_populates="order", uselist=False)
     driver_assignments = db.relationship(
         "OrderDriverAssignmentHistory",
         back_populates="order",
@@ -5261,5 +5262,51 @@ class OrderFeedbackCompliance(db.Model):
 
     def __repr__(self):
         return f"<OrderFeedbackCompliance id={self.id} order={self.order_id} type={self.entry_type} status={self.compliance_status}>"
+
+
+class OrderClosureChecklist(db.Model):
+    """Persisted 8-point Order Closure Checklist & sign-off verification per order."""
+    __tablename__ = "order_closure_checklist"
+
+    id = db.Column(db.Integer, primary_key=True)
+    organization_id = db.Column(
+        db.Integer, db.ForeignKey("organization.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    order_id = db.Column(db.Integer, nullable=False, index=True)
+
+    all_items_delivered = db.Column(db.Boolean, default=False, nullable=False)
+    delivery_proof_recorded = db.Column(db.Boolean, default=False, nullable=False)
+    unloading_complete = db.Column(db.Boolean, default=False, nullable=False)
+    fitting_complete = db.Column(db.Boolean, default=False, nullable=False)
+    payment_satisfied = db.Column(db.Boolean, default=False, nullable=False)
+    complaints_resolved = db.Column(db.Boolean, default=False, nullable=False)
+    feedback_recorded = db.Column(db.Boolean, default=False, nullable=False)
+    tasks_docs_complete = db.Column(db.Boolean, default=False, nullable=False)
+
+    closure_remarks = db.Column(db.Text, nullable=True)
+    closed_by_id = db.Column(db.Integer, db.ForeignKey("employee.id", ondelete="RESTRICT"), nullable=True, index=True)
+    closed_at = db.Column(db.DateTime, nullable=True)
+    updated_by_id = db.Column(db.Integer, db.ForeignKey("employee.id", ondelete="RESTRICT"), nullable=True, index=True)
+
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["order_id", "organization_id"],
+            ["order_master.id", "order_master.organization_id"],
+            name="fk_closure_chk_order_org",
+            ondelete="RESTRICT",
+        ),
+        UniqueConstraint("order_id", name="uq_closure_chk_order_id"),
+        Index("ix_closure_chk_org_order", "organization_id", "order_id"),
+    )
+
+    order = db.relationship("OrderMaster", back_populates="closure_checklist")
+    closed_by = db.relationship("Employee", foreign_keys=[closed_by_id])
+    updated_by = db.relationship("Employee", foreign_keys=[updated_by_id])
+
+    def __repr__(self):
+        return f"<OrderClosureChecklist id={self.id} order={self.order_id}>"
 
 
