@@ -1,6 +1,8 @@
 import os
+import re
 import uuid
 import json
+from datetime import datetime, timedelta
 
 from flask import (
     Blueprint,
@@ -21,9 +23,8 @@ from model import (
     Project,
     UserRole,
 )
-from datetime import datetime
 from werkzeug.utils import secure_filename
-from utils.security import tenant_record_id
+from utils.security import tenant_record_id, safe_redirect_target
 
 expenses_bp = Blueprint("expenses", __name__, url_prefix="/expenses")
 
@@ -53,13 +54,14 @@ def save_uploaded_files(file_list):
 @login_required
 def expenses_list():
     org_id = current_user.organization_id
+    is_privileged = current_user.role in [UserRole.ADMIN, UserRole.MANAGER]
 
     # Permission Logic
-    if current_user.role in [UserRole.ADMIN, UserRole.MANAGER]:
+    if is_privileged:
         # Owner/Admin sees everyone's expenses in the organization
         expenses = (
             Expense.query.filter_by(organization_id=org_id, is_deleted=False)
-            .order_by(Expense.date.desc())
+            .order_by(Expense.date.desc(), Expense.id.desc())
             .all()
         )
     else:
@@ -73,22 +75,108 @@ def expenses_list():
                 organization_id=org_id,
                 is_deleted=False,
             )
-            .order_by(Expense.date.desc())
+            .order_by(Expense.date.desc(), Expense.id.desc())
             .all()
         )
+
+    # Team member filter options + counts
+    emp_counts = {}
+    emp_fallback_names = {}
+    for exp in expenses:
+        if exp.employee_id:
+            emp_counts[exp.employee_id] = emp_counts.get(exp.employee_id, 0) + 1
+            if exp.employee and exp.employee_id not in emp_fallback_names:
+                emp_fallback_names[exp.employee_id] = (
+                    exp.employee.name,
+                    exp.employee.position or "",
+                )
+
+    team_members = []
+    if is_privileged:
+        org_employees = (
+            Employee.query.filter_by(organization_id=org_id, is_deleted=False)
+            .order_by(Employee.name.asc())
+            .all()
+        )
+        seen_emp_ids = set()
+        for emp in org_employees:
+            seen_emp_ids.add(emp.id)
+            team_members.append({
+                "id": str(emp.id),
+                "name": emp.name,
+                "position": emp.position or "",
+                "count": emp_counts.get(emp.id, 0),
+            })
+        for eid, (ename, epos) in emp_fallback_names.items():
+            if eid not in seen_emp_ids:
+                team_members.append({
+                    "id": str(eid),
+                    "name": ename,
+                    "position": epos,
+                    "count": emp_counts.get(eid, 0),
+                })
+        team_members.sort(key=lambda m: m["name"].lower())
+    elif current_user.employee:
+        team_members.append({
+            "id": str(current_user.employee.id),
+            "name": current_user.employee.name,
+            "position": current_user.employee.position or "",
+            "count": len(expenses),
+        })
+
+    # Month filter options (YYYY-MM descending)
+    now_dt = datetime.utcnow()
+    current_month_key = now_dt.strftime("%Y-%m")
+    first_of_this_month = now_dt.replace(day=1)
+    last_month_dt = first_of_this_month - timedelta(days=1)
+    last_month_key = last_month_dt.strftime("%Y-%m")
+
+    month_counts = {}
+    for exp in expenses:
+        if exp.date:
+            mk = exp.date.strftime("%Y-%m")
+            month_counts[mk] = month_counts.get(mk, 0) + 1
+
+    all_month_keys = set(month_counts.keys())
+    all_month_keys.add(current_month_key)
+    month_options = []
+    for mk in sorted(all_month_keys, reverse=True):
+        try:
+            dt_obj = datetime.strptime(mk + "-01", "%Y-%m-%d")
+            label = dt_obj.strftime("%B %Y")
+        except ValueError:
+            label = mk
+        month_options.append({
+            "value": mk,
+            "label": label,
+            "count": month_counts.get(mk, 0),
+        })
 
     categories = [e.value for e in ExpenseCategory]
     statuses = [e.value for e in ExpenseStatus]
     selected_status = request.args.get("status", "").strip()
     selected_category = request.args.get("category", "").strip()
+    raw_member = (request.args.get("member") or request.args.get("employee_id") or "").strip()
+    selected_member = raw_member if (is_privileged and raw_member.isdigit()) else ""
+    raw_month = request.args.get("month", "").strip()
+    selected_month = raw_month if re.fullmatch(r"\d{4}-\d{2}", raw_month) else ""
+    search_query = request.args.get("q", "").strip()
 
     return render_template(
         "accounts/expenses_list.html",
         expenses=expenses,
         categories=categories,
         statuses=statuses,
+        team_members=team_members,
+        month_options=month_options,
+        current_month_key=current_month_key,
+        last_month_key=last_month_key,
+        is_privileged=is_privileged,
         selected_status=selected_status,
         selected_category=selected_category,
+        selected_member=selected_member,
+        selected_month=selected_month,
+        search_query=search_query,
     )
 
 
@@ -195,7 +283,8 @@ def update_status(expense_id):
             current_app.logger.error(f"Error: {str(e)}", exc_info=True)
             flash("An error occurred. Please try again.", "expenseerror")
 
-    return redirect(url_for("expenses.expenses_list"))
+    next_url = request.form.get("next") or request.referrer
+    return redirect(safe_redirect_target(next_url, url_for("expenses.expenses_list")))
 
 
 @expenses_bp.route("/view/<int:expense_id>")
@@ -335,4 +424,5 @@ def delete_expense(expense_id):
         current_app.logger.error(f"Error: {str(e)}", exc_info=True)
         flash("An error occurred. Please try again.", "expenseerror")
 
-    return redirect(url_for("expenses.expenses_list"))
+    next_url = request.form.get("next") or request.referrer
+    return redirect(safe_redirect_target(next_url, url_for("expenses.expenses_list")))

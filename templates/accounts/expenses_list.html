@@ -4,194 +4,683 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Business Expenses | GlassEntials</title>
-    <!-- Fonts -->
+    <title>Financial Expenses | GlassEntials</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link
-        href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600;700&family=Playfair+Display:ital,wght@0,400;0,600;0,700;1,600&display=swap"
-        rel="stylesheet">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/home.css') }}?v=3\">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}?v=3\">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/home.css') }}?v=3">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}?v=3">
+    <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/logo2.png') }}">
     <style>
+        body.dashboard-page {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            background: #f8fafc;
+            color: var(--primary-color);
+        }
+
+        .exp-shell {
+            max-width: 1320px;
+            margin: 0 auto;
+            padding: 2rem 4% 4.5rem;
+        }
+
+        /* ── Hero Header ── */
+        .exp-hero {
+            background: linear-gradient(135deg, #0d1b2a 0%, #1b3048 100%);
+            border-radius: 18px;
+            padding: 1.85rem 2.2rem;
+            margin-bottom: 1.5rem;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 1.5rem;
+            flex-wrap: wrap;
+            position: relative;
+            overflow: hidden;
+            box-shadow: 0 12px 32px rgba(13, 27, 42, 0.12);
+        }
+
+        .exp-hero::before {
+            content: '';
+            position: absolute;
+            top: -55px;
+            right: -45px;
+            width: 220px;
+            height: 220px;
+            border-radius: 50%;
+            background: rgba(212, 175, 55, 0.1);
+            pointer-events: none;
+        }
+
+        .exp-eyebrow {
+            font-size: 0.72rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.1em;
+            color: #e6c565;
+            margin-bottom: 0.35rem;
+        }
+
+        .exp-hero-title {
+            font-family: 'Playfair Display', serif;
+            font-size: 2rem;
+            font-weight: 700;
+            color: #ffffff;
+            margin: 0;
+            line-height: 1.15;
+        }
+
+        .exp-hero-sub {
+            margin: 0.45rem 0 0;
+            font-size: 0.88rem;
+            color: rgba(255, 255, 255, 0.74);
+        }
+
+        .exp-hero-actions {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            position: relative;
+            z-index: 1;
+            flex-wrap: wrap;
+        }
+
+        .exp-btn-ghost {
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
+            padding: 0.68rem 1.15rem;
+            border-radius: 10px;
+            border: 1px solid rgba(255, 255, 255, 0.22);
+            background: rgba(255, 255, 255, 0.08);
+            color: #ffffff;
+            font-size: 0.84rem;
+            font-weight: 600;
+            cursor: pointer;
+            text-decoration: none;
+            transition: all 0.16s ease;
+        }
+
+        .exp-btn-ghost:hover {
+            background: rgba(255, 255, 255, 0.16);
+            border-color: rgba(255, 255, 255, 0.38);
+        }
+
+        .exp-btn-gold {
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
+            padding: 0.72rem 1.35rem;
+            border-radius: 10px;
+            border: 1px solid #d4af37;
+            background: linear-gradient(135deg, #d4af37 0%, #c19b26 100%);
+            color: #0d1b2a;
+            font-size: 0.86rem;
+            font-weight: 700;
+            cursor: pointer;
+            text-decoration: none;
+            box-shadow: 0 4px 14px rgba(212, 175, 55, 0.28);
+            transition: all 0.16s ease;
+        }
+
+        .exp-btn-gold:hover {
+            transform: translateY(-1px);
+            box-shadow: 0 6px 18px rgba(212, 175, 55, 0.38);
+        }
+
+        /* ── KPI Cards ── */
+        .stat-banner {
+            display: grid;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: 1rem;
+            margin-bottom: 1.35rem;
+        }
+
+        @media (max-width: 960px) {
+            .stat-banner {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+            }
+        }
+
+        @media (max-width: 540px) {
+            .stat-banner {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .mini-stat {
+            background: #ffffff;
+            padding: 1.15rem 1.25rem;
+            border-radius: 14px;
+            border: 1.5px solid #e2e8f0;
+            border-top: 3px solid #cbd5e1;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03);
+            cursor: pointer;
+            transition: all 0.18s ease;
+            user-select: none;
+        }
+
+        .mini-stat[data-filter-status=""] { border-top-color: #d4af37; }
+        .mini-stat[data-filter-status="Pending"] { border-top-color: #f59e0b; }
+        .mini-stat[data-filter-status="Approved"] { border-top-color: #10b981; }
+        .mini-stat[data-filter-status="Paid"] { border-top-color: #3b82f6; }
+
+        .mini-stat:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 24px rgba(13, 27, 42, 0.07);
+            border-color: #cbd5e1;
+        }
+
+        .mini-stat.active-filter {
+            border-color: #d4af37;
+            background: #fffdf6;
+            box-shadow: 0 6px 20px rgba(212, 175, 55, 0.16);
+        }
+
+        .mini-stat-body {
+            min-width: 0;
+        }
+
+        .mini-stat-label {
+            display: block;
+            font-size: 0.71rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            color: #64748b;
+            margin-bottom: 4px;
+        }
+
+        .mini-stat-val {
+            font-size: 1.32rem;
+            font-weight: 800;
+            color: #0f172a;
+            font-variant-numeric: tabular-nums;
+            line-height: 1.2;
+        }
+
+        .mini-stat-sub {
+            font-size: 0.75rem;
+            font-weight: 600;
+            color: #64748b;
+            margin-top: 3px;
+        }
+
+        .mini-icon {
+            width: 42px;
+            height: 42px;
+            border-radius: 11px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+            background: rgba(212, 175, 55, 0.12);
+            color: #b48a14;
+        }
+
+        /* ── Filter Studio Card ── */
+        .exp-filter-card {
+            background: #ffffff;
+            border: 1px solid #e2e8f0;
+            border-radius: 14px;
+            padding: 1.05rem 1.25rem;
+            margin-bottom: 1.35rem;
+            box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03);
+        }
+
+        .exp-filter-grid {
+            display: grid;
+            grid-template-columns: minmax(210px, 1.8fr) repeat(4, minmax(150px, 1fr)) auto;
+            gap: 0.75rem;
+            align-items: end;
+        }
+
+        @media (max-width: 1120px) {
+            .exp-filter-grid {
+                grid-template-columns: repeat(3, minmax(0, 1fr));
+            }
+        }
+
+        @media (max-width: 680px) {
+            .exp-filter-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .exp-fg {
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+            min-width: 0;
+        }
+
+        .exp-fg label {
+            font-size: 0.7rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            color: #64748b;
+        }
+
+        .exp-search-wrap {
+            position: relative;
+        }
+
+        .exp-search-wrap svg {
+            position: absolute;
+            left: 11px;
+            top: 50%;
+            transform: translateY(-50%);
+            color: #94a3b8;
+            pointer-events: none;
+        }
+
+        .search-input {
+            width: 100%;
+            box-sizing: border-box;
+            padding: 0.58rem 0.85rem 0.58rem 2.2rem;
+            border-radius: 9px;
+            border: 1px solid #cbd5e1;
+            background: #f8fafc;
+            font-family: inherit;
+            font-size: 0.84rem;
+            color: #0f172a;
+            outline: none;
+            transition: all 0.16s ease;
+        }
+
+        .search-input:focus {
+            background: #ffffff;
+            border-color: #d4af37;
+            box-shadow: 0 0 0 3px rgba(212, 175, 55, 0.14);
+        }
+
+        .filter-select {
+            width: 100%;
+            box-sizing: border-box;
+            padding: 0.58rem 0.78rem;
+            border-radius: 9px;
+            border: 1px solid #cbd5e1;
+            background: #f8fafc;
+            font-family: inherit;
+            font-size: 0.84rem;
+            font-weight: 600;
+            color: #0f172a;
+            outline: none;
+            cursor: pointer;
+            transition: all 0.16s ease;
+        }
+
+        .filter-select:focus {
+            background: #ffffff;
+            border-color: #d4af37;
+            box-shadow: 0 0 0 3px rgba(212, 175, 55, 0.14);
+        }
+
+        .exp-self-pill {
+            padding: 0.58rem 0.85rem;
+            border-radius: 9px;
+            border: 1px solid #e2e8f0;
+            background: #f1f5f9;
+            font-size: 0.82rem;
+            font-weight: 600;
+            color: #334155;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .btn-reset-filters {
+            padding: 0.58rem 0.95rem;
+            border-radius: 9px;
+            border: 1px solid #cbd5e1;
+            background: #ffffff;
+            font-family: inherit;
+            font-size: 0.82rem;
+            font-weight: 600;
+            color: #475569;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            transition: all 0.15s ease;
+            white-space: nowrap;
+            height: 38px;
+        }
+
+        .btn-reset-filters:hover {
+            background: #f8fafc;
+            color: #0f172a;
+            border-color: #94a3b8;
+        }
+
+        .exp-filter-meta {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.75rem;
+            flex-wrap: wrap;
+            margin-top: 0.85rem;
+            padding-top: 0.75rem;
+            border-top: 1px solid #f1f5f9;
+        }
+
+        .exp-quick-pills {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            flex-wrap: wrap;
+        }
+
+        .exp-qpill {
+            border: 1px solid #e2e8f0;
+            background: #f8fafc;
+            color: #475569;
+            border-radius: 999px;
+            padding: 4px 11px;
+            font-size: 0.74rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.14s ease;
+        }
+
+        .exp-qpill:hover {
+            border-color: #cbd5e1;
+            color: #0f172a;
+        }
+
+        .exp-qpill.active {
+            background: #0d1b2a;
+            border-color: #0d1b2a;
+            color: #ffffff;
+        }
+
+        .exp-active-chips {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            flex-wrap: wrap;
+        }
+
+        .exp-chip {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 3px 10px;
+            border-radius: 999px;
+            background: #fef9e7;
+            border: 1px solid #f3dc8a;
+            color: #85600a;
+            font-size: 0.73rem;
+            font-weight: 700;
+        }
+
+        .exp-chip button {
+            border: none;
+            background: none;
+            color: inherit;
+            font-weight: 800;
+            cursor: pointer;
+            padding: 0;
+            line-height: 1;
+            font-size: 0.88rem;
+        }
+
+        .exp-summary-readout {
+            font-size: 0.79rem;
+            font-weight: 600;
+            color: #475569;
+            margin-left: auto;
+            font-variant-numeric: tabular-nums;
+        }
+
+        /* ── Table Panel ── */
         .expense-panel {
-            border-top: 4px solid var(--accent-gold);
+            background: #ffffff;
+            border: 1px solid #e2e8f0;
+            border-top: 3px solid #d4af37;
+            border-radius: 14px;
             overflow: visible !important;
-            border-radius: 12px;
+            box-shadow: 0 4px 18px rgba(15, 23, 42, 0.04);
         }
 
-        .customer-table td {
+        .customer-table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+
+        .customer-table thead th {
+            padding: 0.85rem 1.15rem !important;
+            background: #f8fafc;
+            border-bottom: 1px solid #e2e8f0;
+            font-size: 0.71rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            color: #64748b;
+            white-space: nowrap;
+        }
+
+        .customer-table tbody td {
             vertical-align: middle !important;
-            padding: 1.25rem 1.5rem !important;
+            padding: 0.92rem 1.15rem !important;
+            border-bottom: 1px solid #f1f5f9;
         }
 
-        .customer-table th {
-            padding: 1.25rem 1.5rem !important;
+        .expense-row {
+            transition: background-color 0.12s ease;
+        }
+
+        .expense-row:hover {
+            background: #fafbfc !important;
+        }
+
+        .exp-title-link {
+            text-decoration: none;
+            color: #0f172a;
+            font-weight: 700;
+            font-size: 0.92rem;
+            display: inline-block;
+            transition: color 0.14s ease;
+        }
+
+        .exp-title-link:hover {
+            color: #b48a14;
+        }
+
+        .exp-sub-meta {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-top: 4px;
+            flex-wrap: wrap;
+        }
+
+        .exp-date-tag {
+            font-size: 0.74rem;
+            font-weight: 600;
+            color: #64748b;
+        }
+
+        .exp-cat-pill {
+            display: inline-block;
+            padding: 2px 8px;
+            border-radius: 6px;
+            font-size: 0.69rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.03em;
+            background: #f1f5f9;
+            color: #334155;
+        }
+
+        .exp-cat-pill.cat-travel { background: #eff6ff; color: #1d4ed8; }
+        .exp-cat-pill.cat-materials { background: #fef3c7; color: #92400e; }
+        .exp-cat-pill.cat-hardware { background: #f3e8ff; color: #6d28d9; }
+        .exp-cat-pill.cat-salary { background: #ecfdf5; color: #047857; }
+        .exp-cat-pill.cat-site-expense { background: #ecfeff; color: #0e7490; }
+        .exp-cat-pill.cat-office-supplies { background: #f1f5f9; color: #334155; }
+        .exp-cat-pill.cat-other { background: #f8fafc; color: #475569; }
+
+        .exp-member-cell {
+            display: flex;
+            align-items: center;
+            gap: 9px;
+        }
+
+        .exp-avatar {
+            width: 32px;
+            height: 32px;
+            border-radius: 50%;
+            overflow: hidden;
+            border: 1.5px solid rgba(212, 175, 55, 0.35);
+            flex-shrink: 0;
+            background: #f1f5f9;
+        }
+
+        .exp-avatar img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+
+        .exp-member-name {
+            font-weight: 600;
+            font-size: 0.85rem;
+            color: #0f172a;
+            text-decoration: none;
+        }
+
+        .exp-member-name:hover {
+            color: #b48a14;
+        }
+
+        .exp-filter-member-btn {
+            border: 1px solid transparent;
+            background: transparent;
+            color: #94a3b8;
+            border-radius: 6px;
+            padding: 2px 5px;
+            cursor: pointer;
+            font-size: 0.72rem;
+            transition: all 0.14s ease;
+            opacity: 0;
+        }
+
+        .expense-row:hover .exp-filter-member-btn {
+            opacity: 1;
+        }
+
+        .exp-filter-member-btn:hover {
+            background: #f1f5f9;
+            border-color: #cbd5e1;
+            color: #0f172a;
+        }
+
+        .exp-amount-val {
+            font-weight: 800;
+            font-size: 0.96rem;
+            color: #0f172a;
+            font-variant-numeric: tabular-nums;
+            white-space: nowrap;
         }
 
         .receipt-link {
             display: inline-flex;
             align-items: center;
-            gap: 8px;
-            padding: 8px 14px;
-            background: rgba(212, 175, 55, 0.08);
-            border-radius: 8px;
-            color: var(--accent-gold);
+            gap: 5px;
+            padding: 4px 10px;
+            background: #fffbeb;
+            border: 1px solid #fde68a;
+            border-radius: 7px;
+            color: #92400e;
             text-decoration: none;
-            font-size: 0.85rem;
+            font-size: 0.75rem;
             font-weight: 700;
-            transition: all 0.2s ease;
-        }
-
-        .receipt-link:hover {
-            background: rgba(212, 175, 55, 0.15);
-            transform: translateY(-1px);
-            box-shadow: 0 3px 8px rgba(212, 175, 55, 0.15);
-        }
-
-        .missing-proof {
-            font-size: 0.85rem;
-            color: #94a3b8;
-            font-weight: 500;
-            font-style: italic;
-        }
-
-        .search-bar-container {
-            display: flex;
-            gap: 1rem;
-            margin-bottom: 2rem;
-            align-items: center;
-            flex-wrap: wrap;
-        }
-
-        .search-input {
-            flex: 1;
-            min-width: 250px;
-            padding: 0.85rem 1.25rem;
-            border-radius: 10px;
-            border: 1px solid rgba(13, 27, 42, 0.12);
-            background: #fff;
-            font-size: 0.95rem;
-            outline: none;
-            transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
-            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.02);
-        }
-
-        .search-input:focus {
-            border-color: var(--accent-gold);
-            box-shadow: 0 4px 20px rgba(212, 175, 55, 0.12);
-        }
-
-        .filter-select {
-            padding: 0.85rem 1.2rem;
-            border-radius: 10px;
-            border: 1px solid rgba(13, 27, 42, 0.12);
-            background: #fff;
-            font-size: 0.9rem;
-            font-weight: 600;
-            color: var(--primary-color);
-            outline: none;
-            cursor: pointer;
-            transition: all 0.2s ease;
-            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.02);
-            min-width: 170px;
-        }
-
-        .filter-select:focus {
-            border-color: var(--accent-gold);
-            box-shadow: 0 4px 20px rgba(212, 175, 55, 0.12);
-        }
-
-        .btn-reset-filters {
-            padding: 0.85rem 1.25rem;
-            border-radius: 10px;
-            border: 1px solid rgba(13, 27, 42, 0.12);
-            background: #fff;
-            font-size: 0.9rem;
-            font-weight: 600;
-            color: var(--text-muted);
-            cursor: pointer;
-            display: inline-flex;
-            align-items: center;
-            gap: 6px;
-            transition: all 0.2s ease;
-            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.02);
+            transition: all 0.15s ease;
             white-space: nowrap;
         }
 
-        .btn-reset-filters:hover {
+        .receipt-link:hover {
+            background: #fef3c7;
+            border-color: #f59e0b;
+        }
+
+        .missing-proof {
+            display: inline-block;
+            padding: 3px 9px;
+            border-radius: 7px;
             background: #f8fafc;
-            color: var(--primary-color);
-            border-color: var(--primary-color);
-            transform: translateY(-1px);
+            border: 1px dashed #cbd5e1;
+            font-size: 0.73rem;
+            color: #94a3b8;
+            font-weight: 600;
         }
 
-        .stat-banner {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-            gap: 1.25rem;
-            margin-bottom: 2rem;
-        }
-
-        .mini-stat {
-            background: #fff;
-            padding: 1.25rem 1.4rem;
-            border-radius: 14px;
-            border: 2px solid rgba(13, 27, 42, 0.05);
-            display: flex;
+        .status-badge {
+            display: inline-flex;
             align-items: center;
-            gap: 14px;
-            box-shadow: 0 6px 20px rgba(0, 0, 0, 0.02);
-            cursor: pointer;
-            transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
-            user-select: none;
+            gap: 5px;
+            padding: 4px 11px;
+            border-radius: 999px;
+            font-weight: 700;
+            font-size: 0.71rem;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+            border: 1px solid transparent;
+            white-space: nowrap;
         }
 
-        .mini-stat:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 10px 25px rgba(13, 27, 42, 0.08);
-            border-color: rgba(212, 175, 55, 0.4);
-        }
-
-        .mini-stat.active-filter {
-            border-color: var(--accent-gold);
-            background: #fffdf7;
-            box-shadow: 0 6px 20px rgba(212, 175, 55, 0.15);
-        }
-
-        .mini-stat .mini-icon {
-            width: 44px;
-            height: 44px;
-            border-radius: 12px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-size: 1.3rem;
-            background: rgba(212, 175, 55, 0.1);
-            color: var(--accent-gold);
-            flex-shrink: 0;
-        }
-
-        .expense-row:hover {
-            background: #fafafa !important;
-        }
+        .status-badge.st-pending { background: #fffbeb; color: #b45309; border-color: #fde68a; }
+        .status-badge.st-approved { background: #ecfdf5; color: #047857; border-color: #a7f3d0; }
+        .status-badge.st-paid { background: #eff6ff; color: #1d4ed8; border-color: #bfdbfe; }
+        .status-badge.st-rejected { background: #fef2f2; color: #b91c1c; border-color: #fecaca; }
 
         /* Action Menu Styles */
         .actions-cell {
             position: relative;
-            width: 60px;
-            text-align: center;
+            text-align: right;
+            white-space: nowrap;
+        }
+
+        .exp-row-actions {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+        }
+
+        .exp-view-btn {
+            padding: 4px 10px;
+            border-radius: 7px;
+            border: 1px solid #cbd5e1;
+            background: #ffffff;
+            color: #334155;
+            font-size: 0.75rem;
+            font-weight: 600;
+            text-decoration: none;
+            transition: all 0.14s ease;
+        }
+
+        .exp-view-btn:hover {
+            border-color: #0d1b2a;
+            color: #0d1b2a;
+            background: #f8fafc;
         }
 
         .dots-btn {
             background: none;
-            border: none;
-            font-size: 1.5rem;
-            color: #94a3b8;
+            border: 1px solid transparent;
+            font-size: 1.25rem;
+            color: #64748b;
             cursor: pointer;
-            padding: 8px;
-            border-radius: 50%;
-            transition: all 0.2s ease;
+            padding: 4px 8px;
+            border-radius: 7px;
+            transition: all 0.15s ease;
             line-height: 1;
             display: inline-flex;
             align-items: center;
@@ -199,79 +688,83 @@
         }
 
         .dots-btn:hover {
-            background: rgba(13, 27, 42, 0.05);
-            color: var(--primary-color);
+            background: #f1f5f9;
+            border-color: #e2e8f0;
+            color: #0f172a;
         }
 
         .action-dropdown {
             position: absolute;
-            right: 100%;
-            top: 0;
+            right: 12px;
+            top: calc(100% - 6px);
             background: #ffffff;
-            min-width: 180px;
+            min-width: 190px;
             border-radius: 12px;
-            box-shadow: 0 10px 30px rgba(13, 27, 42, 0.15);
-            border: 1px solid rgba(13, 27, 42, 0.08);
-            z-index: 1000;
-            padding: 0.6rem 0;
+            box-shadow: 0 12px 32px rgba(13, 27, 42, 0.16);
+            border: 1px solid #e2e8f0;
+            z-index: 1200;
+            padding: 0.45rem 0;
             display: none;
-            transform: translateX(-10px);
+            text-align: left;
+        }
+
+        .action-dropdown.open-up {
+            top: auto;
+            bottom: calc(100% - 6px);
         }
 
         .action-dropdown.active {
             display: block;
-            animation: slideIn 0.2s ease;
+            animation: fadeDropIn 0.14s ease;
         }
 
-        @keyframes slideIn {
-            from {
-                opacity: 0;
-                transform: translateX(0);
-            }
-
-            to {
-                opacity: 1;
-                transform: translateX(-10px);
-            }
+        @keyframes fadeDropIn {
+            from { opacity: 0; transform: translateY(-4px); }
+            to { opacity: 1; transform: translateY(0); }
         }
 
         .action-dropdown a,
         .action-dropdown button {
             display: flex;
             align-items: center;
-            gap: 10px;
+            gap: 9px;
             width: 100%;
-            padding: 0.7rem 1.2rem;
-            color: var(--primary-color);
-            font-size: 0.85rem;
+            padding: 0.56rem 1rem;
+            color: #1e293b;
+            font-family: inherit;
+            font-size: 0.81rem;
             font-weight: 600;
             text-decoration: none;
             border: none;
             background: none;
             cursor: pointer;
-            transition: all 0.2s;
+            transition: background 0.12s ease;
             text-align: left;
         }
 
         .action-dropdown a:hover,
         .action-dropdown button:hover {
             background: #f8fafc;
-            color: var(--accent-gold);
+            color: #b48a14;
         }
 
         .action-dropdown .delete-item {
             color: #dc2626;
-            border-top: 1px solid rgba(0, 0, 0, 0.04);
-            margin-top: 5px;
-            padding-top: 10px;
+            border-top: 1px solid #f1f5f9;
+            margin-top: 4px;
+            padding-top: 8px;
         }
 
         .action-dropdown .delete-item:hover {
             background: #fef2f2;
             color: #dc2626;
         }
+
+        @keyframes slideInRight {
+            from { transform: translateX(100%); opacity: 0; }
+            to { transform: translateX(0); opacity: 1; }
+        }
     </style>
-    <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/logo2.png') }}">
 </head>
 
 <body class="dashboard-page">
@@ -284,276 +777,291 @@
         {% with msgs = get_flashed_messages(with_categories=true, category_filter=['expensesuccess','expenseerror']) %}
         {% for cat, msg in msgs %}
         <div class="flash-toast"
-            style="padding: 12px 24px; border-radius: 8px; box-shadow: 0 4px 12px rgba(0,0,0,0.15); font-weight: 600; font-size: 14px; color: white; animation: slideInRight 0.3s ease-out; background: {% if cat == 'expensesuccess' %}#10b981{% else %}#ef4444{% endif %};">
+            style="padding: 12px 22px; border-radius: 10px; box-shadow: 0 6px 18px rgba(0,0,0,0.16); font-weight: 600; font-size: 13.5px; color: white; animation: slideInRight 0.25s ease-out; background: {% if cat == 'expensesuccess' %}#10b981{% else %}#ef4444{% endif %};">
             {% if cat == 'expensesuccess' %}✓{% else %}⚠{% endif %} {{ msg }}
         </div>
         {% endfor %}
         {% endwith %}
     </div>
-    <style>
-        @keyframes slideInRight {
-            from {
-                transform: translateX(100%);
-                opacity: 0;
-            }
 
-            to {
-                transform: translateX(0);
-                opacity: 1;
-            }
-        }
-    </style>
+    <main class="exp-shell">
 
-    <main class="dash-container" style="max-width: 1250px; padding: 2.5rem 5% 5rem 5%;">
-
-        <div class="dash-header" style="margin-bottom: 2rem;">
+        <!-- Hero Header -->
+        <section class="exp-hero">
             <div>
-                <h1
-                    style="color: var(--primary-color); font-family: var(--font-heading); font-size: 2.2rem; margin: 0;">
-                    Financial Expenses</h1>
-                <p style="color: var(--text-muted); margin-top: 0.5rem;">Monitor business spending and review receipt
-                    proofs.</p>
+                <div class="exp-eyebrow">Accounts &amp; Reimbursements</div>
+                <h1 class="exp-hero-title">Financial Expenses</h1>
+                <p class="exp-hero-sub">Filter claims by team member or month, verify receipt proofs, and approve payouts.</p>
             </div>
-            <div>
-                <a href="{{ url_for('expenses.add_expense') }}" class="btn-action gold"
-                    style="text-decoration: none; padding: 0.8rem 1.8rem; font-weight: 700;">
-                    <span style="font-size: 1.1rem;">+</span> Post Submission
+            <div class="exp-hero-actions">
+                <button type="button" id="exportCsvBtn" class="exp-btn-ghost" onclick="exportFilteredExpensesCsv()">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                    Export CSV
+                </button>
+                <a href="{{ url_for('expenses.add_expense') }}" class="exp-btn-gold">
+                    <span>+</span> Post Expense
                 </a>
             </div>
-        </div>
+        </section>
 
-        <!-- Quick Stats & Status Filters -->
+        <!-- Dynamic KPI Breakdown (recalculated live when Team Member / Month / Category / Search changes) -->
         <div class="stat-banner">
-            <div class="mini-stat" data-filter-status="" onclick="quickFilterStatus('')"
-                title="Click to view all expenses">
-                <div class="mini-icon">💰</div>
-                <div>
-                    <span
-                        style="display: block; font-size: 0.72rem; color: var(--text-muted); text-transform: uppercase; font-weight: 700; letter-spacing: 0.05em;">Total
-                        Spending</span>
-                    <strong style="font-size: 1.15rem; color: var(--primary-color);">₹{{
-                        "{:,.0f}".format(expenses|sum(attribute='amount')) }}</strong>
-                    <div style="font-size: 0.75rem; color: var(--text-muted); font-weight: 600;">{{ expenses|length }}
-                        Records</div>
+            <div class="mini-stat" data-filter-status="" onclick="quickFilterStatus('')" title="Show all statuses for current filters">
+                <div class="mini-stat-body">
+                    <span class="mini-stat-label">Total Spending</span>
+                    <div class="mini-stat-val" id="kpiTotalAmount">₹{{ "{:,.0f}".format(expenses|sum(attribute='amount')) }}</div>
+                    <div class="mini-stat-sub" id="kpiTotalCount">{{ expenses|length }} Records</div>
+                </div>
+                <div class="mini-icon">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>
                 </div>
             </div>
-            <div class="mini-stat" data-filter-status="Pending" onclick="quickFilterStatus('Pending')"
-                title="Click to filter Pending expenses">
-                <div class="mini-icon" style="background: rgba(245, 158, 11, 0.1); color: #d97706;">⏳</div>
-                <div>
-                    <span
-                        style="display: block; font-size: 0.72rem; color: #d97706; text-transform: uppercase; font-weight: 700; letter-spacing: 0.05em;">Pending</span>
-                    <strong style="font-size: 1.15rem; color: var(--primary-color);">{{
-                        expenses|selectattr('status_display', 'equalto', 'Pending')|list|length }} Records</strong>
-                    <div style="font-size: 0.75rem; color: #d97706; font-weight: 600;">₹{{
-                        "{:,.0f}".format(expenses|selectattr('status_display', 'equalto',
-                        'Pending')|sum(attribute='amount')) }}</div>
+
+            <div class="mini-stat" data-filter-status="Pending" onclick="quickFilterStatus('Pending')" title="Filter Pending expenses">
+                <div class="mini-stat-body">
+                    <span class="mini-stat-label" style="color:#b45309;">Pending Review</span>
+                    <div class="mini-stat-val" id="kpiPendingAmount">₹{{ "{:,.0f}".format(expenses|selectattr('status_display', 'equalto', 'Pending')|sum(attribute='amount')) }}</div>
+                    <div class="mini-stat-sub" id="kpiPendingCount" style="color:#b45309;">{{ expenses|selectattr('status_display', 'equalto', 'Pending')|list|length }} Records</div>
+                </div>
+                <div class="mini-icon" style="background: rgba(245, 158, 11, 0.12); color: #d97706;">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
                 </div>
             </div>
-            <div class="mini-stat" data-filter-status="Approved" onclick="quickFilterStatus('Approved')"
-                title="Click to filter Approved expenses">
-                <div class="mini-icon" style="background: rgba(16, 185, 129, 0.1); color: #10b981;">✔️</div>
-                <div>
-                    <span
-                        style="display: block; font-size: 0.72rem; color: #10b981; text-transform: uppercase; font-weight: 700; letter-spacing: 0.05em;">Approved</span>
-                    <strong style="font-size: 1.15rem; color: var(--primary-color);">{{
-                        expenses|selectattr('status_display', 'equalto', 'Approved')|list|length }} Records</strong>
-                    <div style="font-size: 0.75rem; color: #10b981; font-weight: 600;">₹{{
-                        "{:,.0f}".format(expenses|selectattr('status_display', 'equalto',
-                        'Approved')|sum(attribute='amount')) }}</div>
+
+            <div class="mini-stat" data-filter-status="Approved" onclick="quickFilterStatus('Approved')" title="Filter Approved expenses">
+                <div class="mini-stat-body">
+                    <span class="mini-stat-label" style="color:#047857;">Approved</span>
+                    <div class="mini-stat-val" id="kpiApprovedAmount">₹{{ "{:,.0f}".format(expenses|selectattr('status_display', 'equalto', 'Approved')|sum(attribute='amount')) }}</div>
+                    <div class="mini-stat-sub" id="kpiApprovedCount" style="color:#047857;">{{ expenses|selectattr('status_display', 'equalto', 'Approved')|list|length }} Records</div>
+                </div>
+                <div class="mini-icon" style="background: rgba(16, 185, 129, 0.12); color: #059669;">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
                 </div>
             </div>
-            <div class="mini-stat" data-filter-status="Paid" onclick="quickFilterStatus('Paid')"
-                title="Click to filter Paid expenses">
-                <div class="mini-icon" style="background: rgba(37, 99, 235, 0.1); color: #2563eb;">💳</div>
-                <div>
-                    <span
-                        style="display: block; font-size: 0.72rem; color: #2563eb; text-transform: uppercase; font-weight: 700; letter-spacing: 0.05em;">Paid</span>
-                    <strong style="font-size: 1.15rem; color: var(--primary-color);">{{
-                        expenses|selectattr('status_display', 'equalto', 'Paid')|list|length }} Records</strong>
-                    <div style="font-size: 0.75rem; color: #2563eb; font-weight: 600;">₹{{
-                        "{:,.0f}".format(expenses|selectattr('status_display', 'equalto',
-                        'Paid')|sum(attribute='amount')) }}</div>
+
+            <div class="mini-stat" data-filter-status="Paid" onclick="quickFilterStatus('Paid')" title="Filter Paid expenses">
+                <div class="mini-stat-body">
+                    <span class="mini-stat-label" style="color:#1d4ed8;">Paid / Settled</span>
+                    <div class="mini-stat-val" id="kpiPaidAmount">₹{{ "{:,.0f}".format(expenses|selectattr('status_display', 'equalto', 'Paid')|sum(attribute='amount')) }}</div>
+                    <div class="mini-stat-sub" id="kpiPaidCount" style="color:#1d4ed8;">{{ expenses|selectattr('status_display', 'equalto', 'Paid')|list|length }} Records</div>
+                </div>
+                <div class="mini-icon" style="background: rgba(37, 99, 235, 0.12); color: #2563eb;">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 1v22M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
                 </div>
             </div>
         </div>
 
-        <div class="search-bar-container">
-            <input type="text" id="expenseSearch" class="search-input"
-                placeholder="Search by title, employee, project, or amount..." onkeyup="filterExpenses()">
+        <!-- Filter Bar -->
+        <section class="exp-filter-card">
+            <div class="exp-filter-grid">
+                <div class="exp-fg">
+                    <label for="expenseSearch">Search</label>
+                    <div class="exp-search-wrap">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                        <input type="text" id="expenseSearch" class="search-input" value="{{ search_query }}"
+                            placeholder="Title, member, project, amount..." oninput="filterExpenses()">
+                    </div>
+                </div>
 
-            <select id="statusFilter" class="filter-select" onchange="filterExpenses()" title="Filter by Status">
-                <option value="" {% if not selected_status %}selected{% endif %}>All Statuses</option>
-                {% for st in statuses %}
-                <option value="{{ st }}" {% if selected_status==st %}selected{% endif %}>
-                    {% if st == 'Pending' %}⏳ Pending
-                    {% elif st == 'Approved' %}✔️ Approved
-                    {% elif st == 'Paid' %}💳 Paid
-                    {% elif st == 'Rejected' %}✖️ Rejected
-                    {% else %}{{ st }}{% endif %}
-                </option>
-                {% endfor %}
-            </select>
+                <div class="exp-fg">
+                    <label for="memberFilter">Team Member</label>
+                    {% if is_privileged %}
+                    <select id="memberFilter" class="filter-select" onchange="filterExpenses()" title="Filter by Team Member">
+                        <option value="" {% if not selected_member %}selected{% endif %}>All Team Members ({{ expenses|length }})</option>
+                        {% for tm in team_members %}
+                        <option value="{{ tm.id }}" data-label="{{ tm.name }}" {% if selected_member == tm.id %}selected{% endif %}>
+                            {{ tm.name }} ({{ tm.count }})
+                        </option>
+                        {% endfor %}
+                    </select>
+                    {% else %}
+                    <input type="hidden" id="memberFilter" value="">
+                    <div class="exp-self-pill" title="Showing your submitted expenses">
+                        {{ current_user.employee.name if current_user.employee else 'My Claims' }}
+                    </div>
+                    {% endif %}
+                </div>
 
-            <select id="categoryFilter" class="filter-select" onchange="filterExpenses()" title="Filter by Category">
-                <option value="" {% if not selected_category %}selected{% endif %}>All Categories</option>
-                {% for cat in categories %}
-                <option value="{{ cat }}" {% if selected_category==cat %}selected{% endif %}>{{ cat }}</option>
-                {% endfor %}
-            </select>
+                <div class="exp-fg">
+                    <label for="monthFilter">Month</label>
+                    <select id="monthFilter" class="filter-select" onchange="filterExpenses()" title="Filter by Month">
+                        <option value="" {% if not selected_month %}selected{% endif %}>All Months</option>
+                        {% for m in month_options %}
+                        <option value="{{ m.value }}" data-label="{{ m.label }}" {% if selected_month == m.value %}selected{% endif %}>
+                            {{ m.label }} ({{ m.count }})
+                        </option>
+                        {% endfor %}
+                    </select>
+                </div>
 
-            <button type="button" onclick="resetFilters()" class="btn-reset-filters" title="Reset all filters">
-                <span>🔄</span> Reset
-            </button>
-        </div>
+                <div class="exp-fg">
+                    <label for="categoryFilter">Category</label>
+                    <select id="categoryFilter" class="filter-select" onchange="filterExpenses()" title="Filter by Category">
+                        <option value="" {% if not selected_category %}selected{% endif %}>All Categories</option>
+                        {% for cat in categories %}
+                        <option value="{{ cat }}" {% if selected_category == cat %}selected{% endif %}>{{ cat }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
 
-        <div class="panel expense-panel"
-            style="padding: 0; background: #fff; box-shadow: 0 10px 40px rgba(0,0,0,0.03);">
-            <div class="table-responsive">
-                <table class="customer-table" id="expenseTable" style="width: 100%;">
+                <div class="exp-fg">
+                    <label for="statusFilter">Status</label>
+                    <select id="statusFilter" class="filter-select" onchange="filterExpenses()" title="Filter by Status">
+                        <option value="" {% if not selected_status %}selected{% endif %}>All Statuses</option>
+                        {% for st in statuses %}
+                        <option value="{{ st }}" {% if selected_status == st %}selected{% endif %}>{{ st }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <button type="button" onclick="resetFilters()" id="resetFiltersBtn" class="btn-reset-filters" title="Reset all filters">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10"/></svg>
+                    Reset
+                </button>
+            </div>
+
+            <div class="exp-filter-meta">
+                <div style="display:flex; align-items:center; gap:0.65rem; flex-wrap:wrap;">
+                    <div class="exp-quick-pills">
+                        <button type="button" class="exp-qpill" data-quick-month="" onclick="quickSetMonth('')">All Time</button>
+                        <button type="button" class="exp-qpill" data-quick-month="{{ current_month_key }}" onclick="quickSetMonth('{{ current_month_key }}')">This Month</button>
+                        <button type="button" class="exp-qpill" data-quick-month="{{ last_month_key }}" onclick="quickSetMonth('{{ last_month_key }}')">Last Month</button>
+                    </div>
+                    <div class="exp-active-chips" id="activeFilterChips"></div>
+                </div>
+                <div class="exp-summary-readout" id="filteredSummaryText">
+                    Showing {{ expenses|length }} of {{ expenses|length }} expenses · ₹{{ "{:,.2f}".format(expenses|sum(attribute='amount')) }}
+                </div>
+            </div>
+        </section>
+
+        <!-- Expenses Table -->
+        <div class="panel expense-panel">
+            <div class="table-responsive" style="overflow-x:auto;">
+                <table class="customer-table" id="expenseTable">
                     <thead>
-                        <tr style="background: #fafafb;">
-                            <th
-                                style="padding: 1.25rem 1.5rem; text-align: left; font-size: 0.8rem; letter-spacing: 0.05rem;">
-                                EXPENSE DETAILS</th>
-                            <th style="padding: 1.25rem 1.5rem; text-align: left; font-size: 0.8rem;">TEAM MEMBER</th>
-                            <th style="padding: 1.25rem 1.5rem; text-align: left; font-size: 0.8rem;">PROJECT</th>
-                            <th style="padding: 1.25rem 1.5rem; text-align: left; font-size: 0.8rem;">AMOUNT</th>
-                            <th style="padding: 1.25rem 1.5rem; text-align: center; font-size: 0.8rem;">PROOF</th>
-                            <th style="padding: 1.25rem 1.5rem; text-align: center; font-size: 0.8rem;">STATUS</th>
-                            <th style="padding: 1.25rem 1.5rem; text-align: center; font-size: 0.8rem;">ACTIONS</th>
+                        <tr>
+                            <th style="text-align:left;">Expense Details</th>
+                            <th style="text-align:left;">Team Member</th>
+                            <th style="text-align:left;">Project</th>
+                            <th style="text-align:right;">Amount</th>
+                            <th style="text-align:center;">Receipt Proof</th>
+                            <th style="text-align:center;">Status</th>
+                            <th style="text-align:right;">Actions</th>
                         </tr>
                     </thead>
                     <tbody>
                         {% for exp in expenses %}
-                        <tr class="expense-row" data-category="{{ exp.category_display }}"
-                            data-status="{{ exp.status_display }}" data-amount="{{ exp.amount }}"
-                            style="border-bottom: 1px solid rgba(13,27,42,0.04);">
-                            <td style="padding: 1.5rem; min-width: 200px;">
-                                <a href="{{ url_for('expenses.view_expense', expense_id=exp.id) }}"
-                                   style="text-decoration: none; color: inherit; display: inline-block;"
-                                   title="View expense details">
-                                    <div style="font-weight: 700; color: var(--primary-color); font-size: 1rem; transition: color 0.2s;"
-                                         onmouseover="this.style.color='var(--accent-gold)'"
-                                         onmouseout="this.style.color='var(--primary-color)'">
-                                        {{ exp.title }}
-                                    </div>
+                        {% set cat_slug = (exp.category_display or 'other')|lower|replace(' ', '-') %}
+                        <tr class="expense-row"
+                            data-employee-id="{{ exp.employee_id or '' }}"
+                            data-employee-name="{{ exp.employee.name if exp.employee else 'Admin' }}"
+                            data-month="{{ exp.date.strftime('%Y-%m') if exp.date else '' }}"
+                            data-date="{{ exp.date.strftime('%Y-%m-%d') if exp.date else '' }}"
+                            data-category="{{ exp.category_display }}"
+                            data-status="{{ exp.status_display }}"
+                            data-amount="{{ '%.2f'|format(exp.amount or 0) }}"
+                            data-title="{{ exp.title }}"
+                            data-project="{{ exp.project.name if exp.project else '--' }}">
+                            <td style="min-width: 220px;">
+                                <a href="{{ url_for('expenses.view_expense', expense_id=exp.id) }}" class="exp-title-link" title="View expense details">
+                                    {{ exp.title }}
                                 </a>
-                                <div
-                                    style="display: flex; align-items: center; gap: 8px; margin-top: 5px; white-space: nowrap;">
-                                    <span style="font-size: 0.75rem; color: var(--text-muted); font-weight: 600;">{{
-                                        exp.date.strftime('%d %b %Y') }}</span>
-                                    <span style="height: 12px; width: 1px; background: rgba(13,27,42,0.1);"></span>
-                                    <span
-                                        style="font-size: 0.75rem; color: var(--accent-gold); font-weight: 700; text-transform: uppercase;">{{
-                                        exp.category_display }}</span>
+                                <div class="exp-sub-meta">
+                                    <span class="exp-date-tag">{{ exp.date.strftime('%d %b %Y') if exp.date else '—' }}</span>
+                                    <span class="exp-cat-pill cat-{{ cat_slug }}">{{ exp.category_display }}</span>
                                 </div>
                             </td>
-                            <td style="padding: 1.5rem;">
-                                <div style="display: flex; align-items: center; gap: 10px;">
-                                    {% if exp.employee and (current_user.role.value in ['admin', 'manager'] or (current_user.employee and current_user.employee.id == exp.employee.id)) %}
-                                    <a href="{{ url_for('employees.view_employee', employee_id=exp.employee.id) }}"
-                                       style="display: flex; align-items: center; gap: 10px; text-decoration: none; color: inherit; transition: opacity 0.2s;"
-                                       onmouseover="this.style.opacity='0.8'" onmouseout="this.style.opacity='1'"
-                                       title="View {{ exp.employee.name }}'s profile">
-                                        <div
-                                            style="width: 32px; height: 32px; border-radius: 50%; overflow: hidden; border: 1px solid rgba(212, 175, 55, 0.3); flex-shrink: 0;">
-                                            <img src="{{ get_profile_pic(exp.employee) }}"
-                                                style="width: 100%; height: 100%; object-fit: cover;">
-                                        </div>
-                                        <span
-                                            style="font-weight: 600; font-size: 0.9rem; color: var(--primary-color); font-family: inherit; border-bottom: 1px solid transparent; transition: all 0.2s;"
-                                            onmouseover="this.style.color='var(--accent-gold)'; this.style.borderColor='var(--accent-gold)'"
-                                            onmouseout="this.style.color='var(--primary-color)'; this.style.borderColor='transparent'">{{
-                                            exp.employee.name }}</span>
-                                    </a>
-                                    {% else %}
-                                    <div
-                                        style="width: 32px; height: 32px; border-radius: 50%; overflow: hidden; border: 1px solid rgba(212, 175, 55, 0.2); flex-shrink: 0;">
-                                        <img src="{{ get_profile_pic(exp.employee) }}"
-                                            style="width: 100%; height: 100%; object-fit: cover;">
+                            <td>
+                                <div class="exp-member-cell">
+                                    <div class="exp-avatar">
+                                        <img src="{{ get_profile_pic(exp.employee) }}" alt="{{ exp.employee.name if exp.employee else 'User' }}">
                                     </div>
-                                    <span
-                                        style="font-weight: 600; font-size: 0.9rem; color: var(--primary-color); font-family: inherit;">{{
-                                        exp.employee.name if exp.employee else 'Admin' }}</span>
+                                    {% if exp.employee and (current_user.role.value in ['admin', 'manager'] or (current_user.employee and current_user.employee.id == exp.employee.id)) %}
+                                    <a href="{{ url_for('employees.view_employee', employee_id=exp.employee.id) }}" class="exp-member-name"
+                                        title="View {{ exp.employee.name }}'s profile">{{ exp.employee.name }}</a>
+                                    {% else %}
+                                    <span class="exp-member-name">{{ exp.employee.name if exp.employee else 'Admin' }}</span>
+                                    {% endif %}
+                                    {% if is_privileged and exp.employee_id %}
+                                    <button type="button" class="exp-filter-member-btn" onclick="quickFilterMember('{{ exp.employee_id }}')"
+                                        title="Filter expenses by {{ exp.employee.name if exp.employee else 'Member' }}">Filter</button>
                                     {% endif %}
                                 </div>
                             </td>
-                            <td style="padding: 1.5rem;">
-                                <div style="font-size: 0.9rem; color: var(--text-muted);">{{ exp.project.name if
-                                    exp.project else '--' }}</div>
+                            <td>
+                                <span style="font-size: 0.84rem; color: #475569; font-weight: 500;">{{ exp.project.name if exp.project else '—' }}</span>
                             </td>
-                            <td style="padding: 1.5rem;">
-                                <div style="font-weight: 700; color: var(--primary-color); font-size: 1.1rem;">₹{{
-                                    "{:,.2f}".format(exp.amount) }}</div>
+                            <td style="text-align:right;">
+                                <div class="exp-amount-val">₹{{ "{:,.2f}".format(exp.amount or 0) }}</div>
                             </td>
-                            <td style="padding: 1.5rem; text-align: center;">
+                            <td style="text-align:center;">
                                 {% if exp.receipt_path %}
                                 {% set rfiles = exp.receipt_path.split(',') %}
                                 {% if rfiles|length > 1 %}
-                                <a href="{{ url_for('expenses.view_expense', expense_id=exp.id) }}"
-                                    class="receipt-link" title="{{ rfiles|length }} Receipts attached">
+                                <a href="{{ url_for('expenses.view_expense', expense_id=exp.id) }}" class="receipt-link" title="{{ rfiles|length }} Receipts attached">
                                     📎 {{ rfiles|length }} Files
                                 </a>
                                 {% elif rfiles[0].lower().endswith('.pdf') %}
-                                <a href="{{ url_for('static', filename='uploads/receipts/' + rfiles[0]) }}"
-                                    target="_blank" class="receipt-link" title="View PDF Proof">
-                                    📄 View PDF
+                                <a href="{{ url_for('static', filename='uploads/receipts/' + rfiles[0]) }}" target="_blank" class="receipt-link" title="View PDF Proof">
+                                    📄 PDF
                                 </a>
                                 {% else %}
-                                <a href="{{ url_for('static', filename='uploads/receipts/' + rfiles[0]) }}"
-                                    target="_blank" class="receipt-link" title="View Receipt Image">
-                                    🖼️ View Image
+                                <a href="{{ url_for('static', filename='uploads/receipts/' + rfiles[0]) }}" target="_blank" class="receipt-link" title="View Receipt Image">
+                                    🖼️ Image
                                 </a>
                                 {% endif %}
                                 {% else %}
                                 <span class="missing-proof">Missing</span>
                                 {% endif %}
                             </td>
-                            <td style="padding: 1.5rem; text-align: center;">
-                                <span class="status-badge"
-                                    style="
-                                    {% if exp.status_display == 'Approved' %}background: #ecfdf5; color:#059669; border-color:#10b981;
-                                    {% elif exp.status_display == 'Rejected' %}background: #fef2f2; color:#dc2626; border-color:#f87171;
-                                    {% elif exp.status_display == 'Paid' %}background: #eff6ff; color:#2563eb; border-color:#3b82f6;
-                                    {% else %}background: #fffbeb; color:#d97706; border-color:#f59e0b;{% endif %} 
-                                    padding: 5px 12px; border-radius: 20px; font-weight: 700; font-size: 0.75rem; text-transform: uppercase; border-width: 1px; border-style: solid;">
+                            <td style="text-align:center;">
+                                {% set st_slug = (exp.status_display or 'pending')|lower %}
+                                <span class="status-badge st-{{ st_slug }}">
                                     {{ exp.status_display }}
                                 </span>
                             </td>
-                            <td class="actions-cell" style="padding: 1.5rem;">
-                                <button class="dots-btn" onclick="toggleMenu(event, 'menu-{{ exp.id }}')">⋮</button>
+                            <td class="actions-cell">
+                                <div class="exp-row-actions">
+                                    <a href="{{ url_for('expenses.view_expense', expense_id=exp.id) }}" class="exp-view-btn">View</a>
+                                    <button type="button" class="dots-btn" onclick="toggleMenu(event, 'menu-{{ exp.id }}', this)" aria-label="More actions">⋮</button>
+                                </div>
                                 <div id="menu-{{ exp.id }}" class="action-dropdown">
                                     <a href="{{ url_for('expenses.view_expense', expense_id=exp.id) }}">
-                                        <span style="font-size: 1rem;">👁️</span> View Details
+                                        <span>👁️</span> View Details
                                     </a>
 
-                                    {% if current_user.role.value in ['admin', 'manager'] or (current_user.employee and
-                                    exp.employee_id == current_user.employee.id and exp.status_display == 'Pending') %}
+                                    {% if current_user.role.value in ['admin', 'manager'] or (current_user.employee and exp.employee_id == current_user.employee.id and exp.status_display == 'Pending') %}
                                     <a href="{{ url_for('expenses.edit_expense', expense_id=exp.id) }}">
-                                        <span style="font-size: 1rem;">✏️</span> Edit Record
+                                        <span>✏️</span> Edit Record
                                     </a>
+                                    {% endif %}
+
+                                    {% if is_privileged and exp.employee_id %}
+                                    <button type="button" onclick="quickFilterMember('{{ exp.employee_id }}'); closeAllActionMenus();">
+                                        <span>👤</span> Only {{ exp.employee.name if exp.employee else 'Member' }}
+                                    </button>
                                     {% endif %}
 
                                     {% if current_user.role.value in ['admin', 'manager'] %}
-                                    <div
-                                        style="padding: 8px 1.2rem; border-top: 1px solid #f1f5f9; margin-top: 8px; font-size: 0.7rem; color: #94a3b8; text-transform: uppercase; font-weight: 800;">
-                                        Set Status</div>
-                                    <form action="{{ url_for('expenses.update_status', expense_id=exp.id) }}"
-                                        method="POST">
+                                    <div style="padding: 6px 1rem; border-top: 1px solid #f1f5f9; margin-top: 4px; font-size: 0.68rem; color: #94a3b8; text-transform: uppercase; font-weight: 800; letter-spacing: 0.05em;">
+                                        Update Status
+                                    </div>
+                                    <form action="{{ url_for('expenses.update_status', expense_id=exp.id) }}" method="POST">
                                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
-                                        <button type="submit" name="status" value="Approved">✔️ Approve</button>
-                                        <button type="submit" name="status" value="Rejected">✖️ Reject</button>
-                                        <button type="submit" name="status" value="Paid">💰 Mark as Paid</button>
+                                        <input type="hidden" name="next" class="js-preserve-next" value="" />
+                                        <button type="submit" name="status" value="Approved"><span>✔️</span> Approve</button>
+                                        <button type="submit" name="status" value="Rejected"><span>✖️</span> Reject</button>
+                                        <button type="submit" name="status" value="Paid"><span>💳</span> Mark as Paid</button>
                                     </form>
                                     {% endif %}
 
-                                    {% if current_user.role.value in ['admin', 'manager'] or (current_user.employee and
-                                    exp.employee_id == current_user.employee.id and exp.status_display == 'Pending') %}
-                                    <form action="{{ url_for('expenses.delete_expense', expense_id=exp.id) }}"
-                                        method="POST" onsubmit="openConfirmModal(event, this, 'Delete this expense?')">
+                                    {% if current_user.role.value in ['admin', 'manager'] or (current_user.employee and exp.employee_id == current_user.employee.id and exp.status_display == 'Pending') %}
+                                    <form action="{{ url_for('expenses.delete_expense', expense_id=exp.id) }}" method="POST"
+                                        onsubmit="openConfirmModal(event, this, 'Delete this expense?')">
                                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
-                                        <button type="submit" class="delete-item">🗑️ Delete Permanently</button>
+                                        <input type="hidden" name="next" class="js-preserve-next" value="" />
+                                        <button type="submit" class="delete-item"><span>🗑️</span> Delete Permanently</button>
                                     </form>
                                     {% endif %}
                                 </div>
@@ -564,14 +1072,11 @@
                         <!-- No Matching Filter Results -->
                         <tr id="noResultsRow" style="display: none;">
                             <td colspan="7" style="text-align: center; padding: 3.5rem 1.5rem;">
-                                <div style="font-size: 2.2rem; margin-bottom: 0.5rem;">🔍</div>
-                                <div style="font-size: 1.1rem; font-weight: 700; color: var(--primary-color);">No
-                                    matching expenses found</div>
-                                <p style="font-size: 0.85rem; color: #94a3b8; margin: 0.4rem 0 1rem 0;">Try adjusting
-                                    your search keywords, status, or category filter.</p>
-                                <button type="button" onclick="resetFilters()" class="btn-reset-filters"
-                                    style="display: inline-flex;">
-                                    <span>🔄</span> Clear Filters
+                                <div style="font-size: 2rem; margin-bottom: 0.5rem;">🔍</div>
+                                <div style="font-size: 1.05rem; font-weight: 700; color: #0f172a;">No matching expenses found</div>
+                                <p style="font-size: 0.84rem; color: #64748b; margin: 0.4rem 0 1rem 0;">Try changing your team member, month, category, status, or search filter.</p>
+                                <button type="button" onclick="resetFilters()" class="btn-reset-filters" style="display: inline-flex;">
+                                    Reset All Filters
                                 </button>
                             </td>
                         </tr>
@@ -579,15 +1084,10 @@
                         {% if not expenses %}
                         <tr>
                             <td colspan="7" style="text-align: center; padding: 4rem 1.5rem;">
-                                <div style="font-size: 2.5rem; margin-bottom: 0.5rem;">🧾</div>
-                                <div style="font-size: 1.15rem; font-weight: 700; color: var(--primary-color);">No
-                                    expenses recorded yet</div>
-                                <p style="font-size: 0.9rem; color: #94a3b8; margin: 0.4rem 0 1.2rem 0;">Post your first
-                                    business expense to track spending and proofs.</p>
-                                <a href="{{ url_for('expenses.add_expense') }}" class="btn-action gold"
-                                    style="display: inline-block; text-decoration: none; padding: 0.7rem 1.5rem; font-weight: 700;">
-                                    + Post Submission
-                                </a>
+                                <div style="font-size: 2.3rem; margin-bottom: 0.5rem;">🧾</div>
+                                <div style="font-size: 1.1rem; font-weight: 700; color: #0f172a;">No expenses recorded yet</div>
+                                <p style="font-size: 0.88rem; color: #64748b; margin: 0.4rem 0 1.2rem 0;">Post your first business expense to track spending and receipt proofs.</p>
+                                <a href="{{ url_for('expenses.add_expense') }}" class="exp-btn-gold">+ Post Expense</a>
                             </td>
                         </tr>
                         {% endif %}
@@ -599,63 +1099,150 @@
     </main>
 
     <script>
+        function fmtInrInt(num) {
+            return '₹' + Math.round(Number(num || 0)).toLocaleString('en-IN');
+        }
+
+        function fmtInrFull(num) {
+            return '₹' + Number(num || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        }
+
         function filterExpenses() {
-            const query = (document.getElementById('expenseSearch') ? document.getElementById('expenseSearch').value.toLowerCase().trim() : '');
-            const categorySelect = document.getElementById('categoryFilter') ? document.getElementById('categoryFilter').value : '';
-            const statusSelect = document.getElementById('statusFilter') ? document.getElementById('statusFilter').value : '';
+            const queryEl = document.getElementById('expenseSearch');
+            const memberEl = document.getElementById('memberFilter');
+            const monthEl = document.getElementById('monthFilter');
+            const catEl = document.getElementById('categoryFilter');
+            const statusEl = document.getElementById('statusFilter');
+
+            const query = queryEl ? queryEl.value.toLowerCase().trim() : '';
+            const memberVal = memberEl ? memberEl.value : '';
+            const monthVal = monthEl ? monthEl.value : '';
+            const categoryVal = catEl ? catEl.value : '';
+            const statusVal = statusEl ? statusEl.value : '';
+
             const rows = document.querySelectorAll('.expense-row');
             const noResultsRow = document.getElementById('noResultsRow');
 
             let visibleCount = 0;
+            let visibleSum = 0;
+
+            // Status KPIs are scoped by member + month + category + search so clicking a status card doesn't hide sibling card totals
+            let scopeTotalAmt = 0, scopeTotalCnt = 0;
+            let scopePendAmt = 0, scopePendCnt = 0;
+            let scopeApprAmt = 0, scopeApprCnt = 0;
+            let scopePaidAmt = 0, scopePaidCnt = 0;
 
             rows.forEach(row => {
                 const text = row.innerText.toLowerCase();
-                const category = row.dataset.category || '';
-                const status = row.dataset.status || '';
+                const rowEmp = row.dataset.employeeId || '';
+                const rowMonth = row.dataset.month || '';
+                const rowCat = row.dataset.category || '';
+                const rowStatus = row.dataset.status || '';
+                const rowAmt = parseFloat(row.dataset.amount || '0') || 0;
 
                 const matchesSearch = !query || text.includes(query);
-                const matchesCategory = !categorySelect || category === categorySelect;
-                const matchesStatus = !statusSelect || status === statusSelect;
+                const matchesMember = !memberVal || rowEmp === memberVal;
+                const matchesMonth = !monthVal || rowMonth === monthVal;
+                const matchesCategory = !categoryVal || rowCat === categoryVal;
+                const matchesStatus = !statusVal || rowStatus === statusVal;
 
-                if (matchesSearch && matchesCategory && matchesStatus) {
-                    row.style.display = "";
+                if (matchesSearch && matchesMember && matchesMonth && matchesCategory) {
+                    scopeTotalCnt++;
+                    scopeTotalAmt += rowAmt;
+                    if (rowStatus === 'Pending') { scopePendCnt++; scopePendAmt += rowAmt; }
+                    else if (rowStatus === 'Approved') { scopeApprCnt++; scopeApprAmt += rowAmt; }
+                    else if (rowStatus === 'Paid') { scopePaidCnt++; scopePaidAmt += rowAmt; }
+                }
+
+                if (matchesSearch && matchesMember && matchesMonth && matchesCategory && matchesStatus) {
+                    row.style.display = '';
                     visibleCount++;
+                    visibleSum += rowAmt;
                 } else {
-                    row.style.display = "none";
+                    row.style.display = 'none';
                 }
             });
 
             if (noResultsRow) {
-                noResultsRow.style.display = (visibleCount === 0 && rows.length > 0) ? "" : "none";
+                noResultsRow.style.display = (visibleCount === 0 && rows.length > 0) ? '' : 'none';
             }
 
-            // Sync active visual state on stat cards
+            // Update Live KPI Cards
+            const setTxt = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+            setTxt('kpiTotalAmount', fmtInrInt(scopeTotalAmt));
+            setTxt('kpiTotalCount', `${scopeTotalCnt} Record${scopeTotalCnt === 1 ? '' : 's'}`);
+            setTxt('kpiPendingAmount', fmtInrInt(scopePendAmt));
+            setTxt('kpiPendingCount', `${scopePendCnt} Record${scopePendCnt === 1 ? '' : 's'}`);
+            setTxt('kpiApprovedAmount', fmtInrInt(scopeApprAmt));
+            setTxt('kpiApprovedCount', `${scopeApprCnt} Record${scopeApprCnt === 1 ? '' : 's'}`);
+            setTxt('kpiPaidAmount', fmtInrInt(scopePaidAmt));
+            setTxt('kpiPaidCount', `${scopePaidCnt} Record${scopePaidCnt === 1 ? '' : 's'}`);
+
+            setTxt('filteredSummaryText', `Showing ${visibleCount} of ${rows.length} expenses · ${fmtInrFull(visibleSum)}`);
+
+            // Sync KPI active card highlight
             document.querySelectorAll('.mini-stat').forEach(card => {
                 const cardStatus = card.dataset.filterStatus;
-                if (cardStatus !== undefined && cardStatus === statusSelect) {
-                    card.classList.add('active-filter');
-                } else {
-                    card.classList.remove('active-filter');
-                }
+                card.classList.toggle('active-filter', cardStatus !== undefined && cardStatus === statusVal);
             });
 
-            // Update URL without reloading page
+            // Sync Quick Month Pills
+            document.querySelectorAll('.exp-qpill').forEach(btn => {
+                const qm = btn.getAttribute('data-quick-month') || '';
+                btn.classList.toggle('active', qm === monthVal);
+            });
+
+            // Sync Active Filter Chips
+            const chips = [];
+            if (memberVal && memberEl && memberEl.tagName === 'SELECT') {
+                const opt = memberEl.options[memberEl.selectedIndex];
+                const lbl = opt ? (opt.getAttribute('data-label') || opt.textContent) : memberVal;
+                chips.push({ key: 'member', text: `Team: ${lbl}` });
+            }
+            if (monthVal && monthEl) {
+                const opt = monthEl.options[monthEl.selectedIndex];
+                const lbl = opt ? (opt.getAttribute('data-label') || opt.textContent) : monthVal;
+                chips.push({ key: 'month', text: `Month: ${lbl}` });
+            }
+            if (categoryVal) chips.push({ key: 'category', text: `Category: ${categoryVal}` });
+            if (statusVal) chips.push({ key: 'status', text: `Status: ${statusVal}` });
+            if (query) chips.push({ key: 'q', text: `Search: "${query}"` });
+
+            const chipsEl = document.getElementById('activeFilterChips');
+            if (chipsEl) {
+                chipsEl.innerHTML = chips.map(c =>
+                    `<span class="exp-chip">${escapeHtml(c.text)} <button type="button" onclick="clearSingleFilter('${c.key}')" title="Clear filter">&times;</button></span>`
+                ).join('');
+            }
+
+            // Update URL cleanly without reload & keep form `next` inputs updated
             try {
                 const url = new URL(window.location);
-                if (statusSelect) {
-                    url.searchParams.set('status', statusSelect);
-                } else {
-                    url.searchParams.delete('status');
-                }
-                if (categorySelect) {
-                    url.searchParams.set('category', categorySelect);
-                } else {
-                    url.searchParams.delete('category');
-                }
+                const syncParam = (k, v) => v ? url.searchParams.set(k, v) : url.searchParams.delete(k);
+                syncParam('member', memberVal);
+                syncParam('month', monthVal);
+                syncParam('category', categoryVal);
+                syncParam('status', statusVal);
+                syncParam('q', query);
                 window.history.replaceState({}, '', url);
-            } catch (e) {
-                // Ignore URL modification errors if any
-            }
+                const nextVal = url.pathname + url.search;
+                document.querySelectorAll('input.js-preserve-next').forEach(inp => { inp.value = nextVal; });
+            } catch (e) {}
+        }
+
+        function escapeHtml(str) {
+            return String(str || '').replace(/[&<>"']/g, s => ({
+                '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+            })[s]);
+        }
+
+        function clearSingleFilter(key) {
+            if (key === 'member') { const el = document.getElementById('memberFilter'); if (el) el.value = ''; }
+            else if (key === 'month') { const el = document.getElementById('monthFilter'); if (el) el.value = ''; }
+            else if (key === 'category') { const el = document.getElementById('categoryFilter'); if (el) el.value = ''; }
+            else if (key === 'status') { const el = document.getElementById('statusFilter'); if (el) el.value = ''; }
+            else if (key === 'q') { const el = document.getElementById('expenseSearch'); if (el) el.value = ''; }
+            filterExpenses();
         }
 
         function quickFilterStatus(status) {
@@ -666,50 +1253,119 @@
             }
         }
 
-        function resetFilters() {
-            const searchInput = document.getElementById('expenseSearch');
-            const catSelect = document.getElementById('categoryFilter');
-            const statSelect = document.getElementById('statusFilter');
-            if (searchInput) searchInput.value = '';
-            if (catSelect) catSelect.value = '';
-            if (statSelect) statSelect.value = '';
+        function quickFilterMember(empId) {
+            const memberSelect = document.getElementById('memberFilter');
+            if (memberSelect && memberSelect.tagName === 'SELECT') {
+                memberSelect.value = String(empId || '');
+                filterExpenses();
+            }
+        }
+
+        function quickSetMonth(monthKey) {
+            const monthSelect = document.getElementById('monthFilter');
+            if (!monthSelect) return;
+            const target = String(monthKey || '');
+            // Ensure target exists in options (e.g. Last Month when there are 0 expenses in it)
+            if (target && !Array.from(monthSelect.options).some(o => o.value === target)) {
+                const opt = document.createElement('option');
+                opt.value = target;
+                const parts = target.split('-');
+                if (parts.length === 2) {
+                    const d = new Date(Number(parts[0]), Number(parts[1]) - 1, 1);
+                    opt.textContent = d.toLocaleString('en-US', { month: 'long', year: 'numeric' }) + ' (0)';
+                    opt.setAttribute('data-label', d.toLocaleString('en-US', { month: 'long', year: 'numeric' }));
+                } else {
+                    opt.textContent = target;
+                }
+                monthSelect.appendChild(opt);
+            }
+            monthSelect.value = target;
             filterExpenses();
+        }
+
+        function resetFilters() {
+            const setVal = (id, val) => { const el = document.getElementById(id); if (el) el.value = val; };
+            setVal('expenseSearch', '');
+            if (document.getElementById('memberFilter')?.tagName === 'SELECT') setVal('memberFilter', '');
+            setVal('monthFilter', '');
+            setVal('categoryFilter', '');
+            setVal('statusFilter', '');
+            filterExpenses();
+        }
+
+        function exportFilteredExpensesCsv() {
+            const rows = Array.from(document.querySelectorAll('.expense-row')).filter(r => r.style.display !== 'none');
+            if (!rows.length) {
+                alert('No matching expenses to export.');
+                return;
+            }
+            const csvEscape = (v) => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+            const lines = [['Date', 'Title', 'Category', 'Team Member', 'Project', 'Amount (INR)', 'Status'].map(csvEscape).join(',')];
+            rows.forEach(r => {
+                lines.push([
+                    r.dataset.date || '',
+                    r.dataset.title || '',
+                    r.dataset.category || '',
+                    r.dataset.employeeName || '',
+                    r.dataset.project || '',
+                    r.dataset.amount || '0.00',
+                    r.dataset.status || '',
+                ].map(csvEscape).join(','));
+            });
+            const blob = new Blob([lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            const monthTag = document.getElementById('monthFilter')?.value || 'all-months';
+            a.href = url;
+            a.download = `expenses_${monthTag}.csv`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        }
+
+        function closeAllActionMenus() {
+            document.querySelectorAll('.action-dropdown').forEach(m => {
+                m.classList.remove('active', 'open-up');
+            });
+        }
+
+        function toggleMenu(event, menuId, triggerBtn) {
+            event.stopPropagation();
+            const menu = document.getElementById(menuId);
+            const wasOpen = menu && menu.classList.contains('active');
+            closeAllActionMenus();
+            if (menu && !wasOpen) {
+                menu.classList.add('active');
+                if (triggerBtn) {
+                    const rect = triggerBtn.getBoundingClientRect();
+                    if (window.innerHeight - rect.bottom < 260) {
+                        menu.classList.add('open-up');
+                    }
+                }
+            }
         }
 
         document.addEventListener('DOMContentLoaded', function () {
             filterExpenses();
         });
 
-        function toggleMenu(event, menuId) {
-            event.stopPropagation();
-            // Close all other menus
-            document.querySelectorAll('.action-dropdown').forEach(m => {
-                if (m.id !== menuId) m.classList.remove('active');
-            });
-            // Toggle current
-            const menu = document.getElementById(menuId);
-            if (menu) menu.classList.toggle('active');
-        }
-
-        // Close menu on outside click
-        window.onclick = function () {
-            document.querySelectorAll('.action-dropdown').forEach(m => m.classList.remove('active'));
-        };
+        window.addEventListener('click', function () {
+            closeAllActionMenus();
+        });
     </script>
 
     <!-- Shared Confirm Modal -->
     <div id="confirmModal"
-        style="display:none;position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.5);z-index:20000;justify-content:center;align-items:center;">
+        style="display:none;position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(13,27,42,0.52);backdrop-filter:blur(3px);z-index:20000;justify-content:center;align-items:center;">
         <div
-            style="background:white;padding:2rem;border-radius:12px;width:400px;max-width:90%;box-shadow:0 10px 40px rgba(0,0,0,0.2);text-align:center;">
-            <div style="font-size:3rem;color:#ef4444;margin-bottom:1rem;">⚠️</div>
-            <h3 id="confirmModalTitle" style="margin-bottom:1rem;color:var(--primary-color);font-size:1.3rem;"></h3>
-            <p style="color:var(--text-muted);margin-bottom:1.5rem;font-size:0.95rem;line-height:1.5;">This action
-                cannot be undone.</p>
-            <div style="display:flex;gap:1rem;justify-content:center;">
+            style="background:white;padding:2rem;border-radius:14px;width:400px;max-width:90%;box-shadow:0 16px 48px rgba(0,0,0,0.2);text-align:center;">
+            <div style="font-size:2.5rem;color:#ef4444;margin-bottom:0.75rem;">⚠️</div>
+            <h3 id="confirmModalTitle" style="margin-bottom:0.65rem;color:var(--primary-color);font-size:1.2rem;"></h3>
+            <p style="color:var(--text-muted);margin-bottom:1.5rem;font-size:0.9rem;line-height:1.5;">This action cannot be undone.</p>
+            <div style="display:flex;gap:0.85rem;justify-content:center;">
                 <button type="button" class="btn-action outline" onclick="closeConfirmModal()">Cancel</button>
-                <button type="button" class="btn-action" style="background:#ef4444;color:white;"
-                    onclick="executeConfirm()">Confirm</button>
+                <button type="button" class="btn-action" style="background:#ef4444;color:white;" onclick="executeConfirm()">Confirm</button>
             </div>
         </div>
     </div>
