@@ -7,10 +7,11 @@ Organization management routes (User-facing):
 - Switch Organization (already in app.py or here)
 """
 
-from flask import Blueprint, render_template, redirect, url_for, flash, request
+from flask import Blueprint, render_template, redirect, url_for, flash, request, current_app
 from flask_login import login_required, current_user
-from model import db, Organization, OrganizationMember, OrgMemberRole
+from model import db, Organization, OrganizationMember, OrgMemberRole, UserRole
 from utils.tenant import get_active_org, get_user_orgs, switch_org
+from utils.security import require_roles, role_value
 import random
 import string
 
@@ -39,13 +40,55 @@ def organization_settings():
     else:
         members = []
         
+    from services.whatsmarketing_service import WhatsMarketingService
+
+    wa_settings = WhatsMarketingService.get_safe_settings_view(active_org.id) if active_org else None
+    is_org_admin = role_value(current_user) == UserRole.ADMIN.value
+
     return render_template(
         "org/settings.html", 
         active_org=active_org, 
         user_orgs=user_orgs, 
         members=members,
-        subscription=subscription
+        subscription=subscription,
+        wa_settings=wa_settings,
+        is_org_admin=is_org_admin,
     )
+
+
+@org_bp.route("/settings/whatsmarketing", methods=["POST"])
+@login_required
+@require_roles(UserRole.ADMIN)
+def save_whatsmarketing_settings():
+    from services.whatsmarketing_service import WhatsMarketingService
+
+    active_org = get_active_org()
+    if not active_org:
+        flash("No active organization found.", "error")
+        return redirect(url_for("org.organization_settings"))
+
+    webhook_url = request.form.get("webhook_url", "")
+    is_enabled = request.form.get("is_enabled") == "1"
+    actor_id = current_user.employee.id if current_user.employee else None
+
+    try:
+        WhatsMarketingService.save_settings(
+            org_id=active_org.id,
+            webhook_url_input=webhook_url,
+            is_enabled=is_enabled,
+            actor_id=actor_id,
+        )
+        db.session.commit()
+        flash("WhatsMarketing webhook integration settings saved.", "success")
+    except ValueError as exc:
+        db.session.rollback()
+        flash(str(exc), "error")
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception("Failed saving WhatsMarketing settings")
+        flash("Could not save WhatsMarketing settings. Please try again.", "error")
+
+    return redirect(url_for("org.organization_settings"))
 
 
 @org_bp.route("/create", methods=["POST"])

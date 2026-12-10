@@ -18,6 +18,7 @@ from model import (
     db,
     Lead,
     Employee,
+    UserRole,
     LeadSource,
     LeadStatus,
     LeadActivity,
@@ -41,7 +42,7 @@ from utils.exports import export_to_csv, export_to_excel, export_to_pdf
 from utils.activity import log_activity, build_changes
 from utils.lead_log import log_lead_event
 from utils.notifications import create_notification
-from utils.security import tenant_record_id, safe_redirect_target
+from utils.security import tenant_record_id, safe_redirect_target, require_roles, role_value
 from services.lead_workflow_service import LeadWorkflowService
 from sqlalchemy.exc import OperationalError, ProgrammingError
 import pandas as pd
@@ -1470,7 +1471,15 @@ def delete_lead_task(task_id):
 # ─────────────────────────────────────────────────────────────
 
 
-def _wf_response(lead, message: str, ok: bool = True, status_code: int = 200):
+def _wf_response(
+    lead,
+    message: str,
+    ok: bool = True,
+    status_code: int = 200,
+    include_html: bool = False,
+    tone: str = None,
+):
+    resolved_tone = tone or ("success" if ok else "error")
     accept_hdr = request.headers.get("Accept") or ""
     wants_json = (
         request.is_json
@@ -1478,9 +1487,10 @@ def _wf_response(lead, message: str, ok: bool = True, status_code: int = 200):
         or request.headers.get("X-Requested-With") == "XMLHttpRequest"
     )
     if wants_json:
-        wf_state = LeadWorkflowService.build_workflow_state(lead) if (ok and lead) else None
+        should_render = (ok or include_html) and (lead is not None)
+        wf_state = LeadWorkflowService.build_workflow_state(lead) if should_render else None
         html_fragment = None
-        if ok and lead is not None:
+        if should_render:
             employees = (
                 Employee.query.filter_by(
                     organization_id=lead.organization_id, is_deleted=False
@@ -1488,15 +1498,21 @@ def _wf_response(lead, message: str, ok: bool = True, status_code: int = 200):
                 .order_by(Employee.name.asc())
                 .all()
             )
+            can_reconcile = role_value(current_user) in (
+                UserRole.ADMIN.value,
+                UserRole.MANAGER.value,
+            )
             html_fragment = render_template(
                 "leads/_lead_workflow_content.html",
                 lead=lead,
                 wf=wf_state,
                 employees=employees,
+                can_reconcile_whatsapp=can_reconcile,
             )
         return (
             jsonify({
                 "success": ok,
+                "tone": resolved_tone,
                 "message": message,
                 "workflow": wf_state,
                 "lead_status": lead.status_display if lead else None,
@@ -1504,7 +1520,12 @@ def _wf_response(lead, message: str, ok: bool = True, status_code: int = 200):
             }),
             status_code,
         )
-    flash(message, "leadssuccess" if ok else "leadserror")
+    flash_cat = (
+        "leadswarning"
+        if resolved_tone == "warning"
+        else ("leadssuccess" if ok else "leadserror")
+    )
+    flash(message, flash_cat)
     return redirect(url_for("leads.lead_workflow", lead_id=lead.id))
 
 
@@ -1522,11 +1543,16 @@ def lead_workflow(lead_id):
         .all()
     )
     wf = LeadWorkflowService.build_workflow_state(lead)
+    can_reconcile = role_value(current_user) in (
+        UserRole.ADMIN.value,
+        UserRole.MANAGER.value,
+    )
     return render_template(
         "leads/lead_workflow.html",
         lead=lead,
         wf=wf,
         employees=employees,
+        can_reconcile_whatsapp=can_reconcile,
     )
 
 
@@ -1581,7 +1607,7 @@ def lead_workflow_schedule_measurement(lead_id):
         Employee, data.get("measurement_assigned_to_id"), org_id, is_deleted=False
     )
     try:
-        LeadWorkflowService.schedule_measurement(
+        wf = LeadWorkflowService.schedule_measurement(
             org_id=org_id,
             lead=lead,
             assignee_id=assignee_id,
@@ -1591,11 +1617,131 @@ def lead_workflow_schedule_measurement(lead_id):
             actor_id=actor_id,
         )
         db.session.commit()
-        return _wf_response(lead, "Measurement visit scheduled successfully.")
     except Exception as e:
         db.session.rollback()
         current_app.logger.exception("Failed scheduling measurement")
         return _wf_response(lead, str(e), ok=False, status_code=400)
+
+    msg = "Measurement visit scheduled successfully."
+    resp_tone = "success"
+    dispatch_event = getattr(wf, "_measurement_dispatch_event", None)
+    if dispatch_event:
+        try:
+            from services.whatsmarketing_service import WhatsMarketingService
+
+            wa_log = WhatsMarketingService.send_measurement_notification(
+                org_id=org_id,
+                lead=lead,
+                wf=wf,
+                event_type=dispatch_event,
+                actor_id=actor_id,
+            )
+            if wa_log:
+                tech_name = wa_log.employee.name if wa_log.employee else "technician"
+                if wa_log.status == "SENT":
+                    msg = f"Measurement scheduled & WhatsApp alert sent to {tech_name}."
+                else:
+                    msg = f"Measurement scheduled (WhatsApp failed: {wa_log.error_message})."
+                    resp_tone = "warning"
+        except Exception:
+            current_app.logger.exception("Post-commit WhatsMarketing dispatch raised unexpectedly")
+
+    return _wf_response(lead, msg, tone=resp_tone)
+
+
+@leads_bp.route("/leads/<int:lead_id>/workflow/measurement/whatsapp-retry", methods=["POST"])
+@login_required
+def lead_workflow_retry_whatsapp(lead_id):
+    from model import WhatsAppNotificationLog
+    from services.whatsmarketing_service import WhatsMarketingService
+
+    org_id = current_user.organization_id
+    lead = Lead.query.filter_by(id=lead_id, organization_id=org_id, is_deleted=False).first_or_404()
+    actor_id = current_user.employee.id if current_user.employee else None
+    data = request.get_json(silent=True) if request.is_json else request.form
+    log_id_raw = data.get("log_id")
+    try:
+        log_id = int(log_id_raw)
+    except (TypeError, ValueError):
+        return _wf_response(lead, "Invalid WhatsApp notification log ID.", ok=False, status_code=400, include_html=True)
+
+    log_row = WhatsAppNotificationLog.query.filter_by(
+        id=log_id, organization_id=org_id, lead_id=lead.id
+    ).first()
+    if not log_row:
+        abort(404)
+
+    try:
+        retry_log = WhatsMarketingService.retry_notification(
+            org_id=org_id, log_id=log_row.id, actor_id=actor_id
+        )
+        ok = retry_log.status == "SENT"
+        tech_name = retry_log.employee.name if retry_log.employee else "technician"
+        if retry_log.status == "UNKNOWN":
+            msg = f"WhatsApp delivery for {tech_name} is unconfirmed (UNKNOWN) — please reconcile manually."
+            return _wf_response(lead, msg, ok=False, status_code=200, include_html=True, tone="warning")
+        msg = (
+            f"WhatsApp alert resent to {tech_name}."
+            if ok
+            else f"WhatsApp retry failed: {retry_log.error_message}"
+        )
+        return _wf_response(lead, msg, ok=ok, status_code=200, include_html=True)
+    except Exception as e:
+        db.session.rollback()
+        return _wf_response(lead, str(e), ok=False, status_code=400, include_html=True)
+
+
+@leads_bp.route("/leads/<int:lead_id>/workflow/measurement/whatsapp-reconcile", methods=["POST"])
+@login_required
+@require_roles(UserRole.ADMIN, UserRole.MANAGER)
+def lead_workflow_reconcile_whatsapp(lead_id):
+    from model import WhatsAppNotificationLog
+    from services.whatsmarketing_service import WhatsMarketingService
+
+    org_id = current_user.organization_id
+    lead = Lead.query.filter_by(id=lead_id, organization_id=org_id, is_deleted=False).first_or_404()
+    actor_id = current_user.employee.id if current_user.employee else None
+    data = request.get_json(silent=True) if request.is_json else request.form
+    log_id_raw = data.get("log_id")
+    try:
+        log_id = int(log_id_raw)
+    except (TypeError, ValueError):
+        return _wf_response(
+            lead, "Invalid WhatsApp notification log ID.", ok=False, status_code=400, include_html=True
+        )
+
+    log_row = WhatsAppNotificationLog.query.filter_by(
+        id=log_id, organization_id=org_id, lead_id=lead.id
+    ).first()
+    if not log_row:
+        abort(404)
+
+    resolution = data.get("resolution", "")
+    note = data.get("note", "")
+    try:
+        updated = WhatsMarketingService.reconcile_notification(
+            org_id=org_id,
+            log_id=log_row.id,
+            resolution=resolution,
+            note=note,
+            actor_id=actor_id,
+        )
+        msg = (
+            "Notification manually reconciled as Delivered."
+            if updated.status == "SENT"
+            else "Notification marked Not Received — Retry WhatsApp is now unlocked."
+        )
+        return _wf_response(
+            lead,
+            msg,
+            ok=True,
+            status_code=200,
+            include_html=True,
+            tone="success" if updated.status == "SENT" else "warning",
+        )
+    except Exception as e:
+        db.session.rollback()
+        return _wf_response(lead, str(e), ok=False, status_code=400, include_html=True)
 
 
 @leads_bp.route("/leads/<int:lead_id>/workflow/measurement/complete", methods=["POST"])

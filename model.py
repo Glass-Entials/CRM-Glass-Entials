@@ -1051,6 +1051,9 @@ class LeadWorkflow(db.Model):
     measurement_site_address = db.Column(db.Text, nullable=True)
     measurement_completed_at = db.Column(db.DateTime, nullable=True)
     measurement_remarks = db.Column(db.Text, nullable=True)
+    measurement_assignment_version = db.Column(
+        db.Integer, nullable=False, default=0, server_default=db.text("0")
+    )
 
     # Step 4: Quotation Branch
     quotation_created = db.Column(db.String(10), nullable=True)  # 'YES' | 'NO' | None
@@ -1082,6 +1085,108 @@ class LeadWorkflow(db.Model):
 
     def __repr__(self):
         return f"<LeadFollowUp {self.method.value} for Lead {self.lead_id} on {self.follow_up_date}>"
+
+
+class WhatsMarketingSettings(db.Model):
+    """Per-organization WhatsMarketing webhook configuration."""
+
+    __tablename__ = "whatsmarketing_settings"
+
+    id = db.Column(db.Integer, primary_key=True)
+    organization_id = db.Column(
+        db.Integer,
+        db.ForeignKey("organization.id", ondelete="CASCADE"),
+        nullable=False,
+        unique=True,
+    )
+    webhook_url = db.Column(db.Text, nullable=True)
+    is_enabled = db.Column(db.Boolean, default=False, nullable=False)
+    updated_by_id = db.Column(
+        db.Integer, db.ForeignKey("employee.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = db.Column(
+        db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False
+    )
+
+    organization = db.relationship(
+        "Organization",
+        backref=db.backref("whatsmarketing_settings", uselist=False, cascade="all, delete-orphan"),
+    )
+    updated_by = db.relationship("Employee", foreign_keys=[updated_by_id])
+
+    @property
+    def has_webhook_url(self) -> bool:
+        return bool((self.webhook_url or "").strip())
+
+    def masked_webhook_hint(self) -> str:
+        """Return a non-sensitive masked hint for UI without exposing the real webhook URL."""
+        raw = (self.webhook_url or "").strip()
+        if not raw:
+            return ""
+        tail = raw[-4:] if len(raw) >= 4 else "****"
+        return f"https://••••••••/{tail}"
+
+    def __repr__(self):
+        return f"<WhatsMarketingSettings org={self.organization_id} enabled={self.is_enabled}>"
+
+
+class WhatsAppNotificationLog(db.Model):
+    """Audit log and retry state for outbound WhatsMarketing webhook notifications."""
+
+    __tablename__ = "whatsapp_notification_log"
+
+    id = db.Column(db.Integer, primary_key=True)
+    organization_id = db.Column(
+        db.Integer, db.ForeignKey("organization.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    lead_id = db.Column(
+        db.Integer, db.ForeignKey("lead.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    employee_id = db.Column(
+        db.Integer, db.ForeignKey("employee.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    recipient_phone = db.Column(db.String(30), nullable=False)
+    event_type = db.Column(db.String(50), nullable=False, index=True)
+    payload_json = db.Column(db.Text, nullable=True)
+    status = db.Column(db.String(30), nullable=False, default="FAILED", index=True)
+    http_status = db.Column(db.Integer, nullable=True)
+    response_body = db.Column(db.Text, nullable=True)
+    error_message = db.Column(db.Text, nullable=True)
+    assignment_generation = db.Column(
+        db.Integer, nullable=False, default=1, server_default=db.text("1")
+    )
+    retry_count = db.Column(db.Integer, default=0, nullable=False)
+    retry_claimed_at = db.Column(db.DateTime, nullable=True, index=True)
+    retry_lease_expires_at = db.Column(db.DateTime, nullable=True, index=True)
+    retry_claim_token = db.Column(db.String(64), nullable=True)
+    retried_from_id = db.Column(
+        db.Integer,
+        db.ForeignKey("whatsapp_notification_log.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    created_by_id = db.Column(
+        db.Integer, db.ForeignKey("employee.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False, index=True)
+    updated_at = db.Column(
+        db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=True
+    )
+    sent_at = db.Column(db.DateTime, nullable=True)
+
+    organization = db.relationship("Organization", backref="whatsapp_notification_logs")
+    lead = db.relationship(
+        "Lead",
+        backref=db.backref("whatsapp_logs", lazy="dynamic", cascade="all, delete-orphan"),
+    )
+    employee = db.relationship("Employee", foreign_keys=[employee_id])
+    created_by = db.relationship("Employee", foreign_keys=[created_by_id])
+
+    def __repr__(self):
+        return (
+            f"<WhatsAppNotificationLog id={self.id} lead={self.lead_id} "
+            f"status={self.status} event={self.event_type}>"
+        )
 
 
 class TaskActivity(db.Model):

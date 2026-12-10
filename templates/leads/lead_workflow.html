@@ -497,13 +497,28 @@
         }
 
         let _wfToastTimer = null;
-        function showWfToast(message, isError) {
+        function showWfToast(message, toneOrIsError) {
             const toast = document.getElementById('wfAjaxToast');
             if (!toast || !message) return;
-            toast.textContent = (isError ? '⚠️ ' : '✅ ') + message;
-            toast.style.background = isError ? '#fef2f2' : '#ecfdf5';
-            toast.style.borderColor = isError ? '#fecaca' : '#86efac';
-            toast.style.color = isError ? '#991b1b' : '#166534';
+            const tone = (typeof toneOrIsError === 'string')
+                ? toneOrIsError
+                : (toneOrIsError ? 'error' : 'success');
+            if (tone === 'warning') {
+                toast.textContent = '⚠️ ' + message;
+                toast.style.background = '#fffbeb';
+                toast.style.borderColor = '#fde68a';
+                toast.style.color = '#b45309';
+            } else if (tone === 'error') {
+                toast.textContent = '⚠️ ' + message;
+                toast.style.background = '#fef2f2';
+                toast.style.borderColor = '#fecaca';
+                toast.style.color = '#991b1b';
+            } else {
+                toast.textContent = '✅ ' + message;
+                toast.style.background = '#ecfdf5';
+                toast.style.borderColor = '#86efac';
+                toast.style.color = '#166534';
+            }
             toast.style.display = 'flex';
             if (_wfToastTimer) clearTimeout(_wfToastTimer);
             _wfToastTimer = setTimeout(() => {
@@ -520,12 +535,17 @@
 
             e.preventDefault();
 
+            const submitter = e.submitter || null;
+            const confirmMsg = (submitter && submitter.dataset && submitter.dataset.confirm) || form.dataset.confirm;
+            if (confirmMsg && !window.confirm(confirmMsg)) {
+                return;
+            }
+
             const prevX = window.scrollX;
             const prevY = window.scrollY;
             const prevVisibleBoxes = new Set(
                 Array.from(root.querySelectorAll('[id^="box-"]')).map(el => el.id)
             );
-            const submitter = e.submitter || null;
             let formData;
             try {
                 formData = submitter ? new FormData(form, submitter) : new FormData(form);
@@ -606,12 +626,13 @@
                 }
 
                 if (data && data.message) {
-                    showWfToast(data.message, !data.success);
+                    const toastTone = data.tone || (!data.success ? 'error' : 'success');
+                    showWfToast(data.message, toastTone);
                 } else if (!resp.ok) {
-                    showWfToast('Could not save step. Please try again.', true);
+                    showWfToast('Could not save step. Please try again.', 'error');
                 }
             } catch (err) {
-                showWfToast('Network error while saving step. Please retry.', true);
+                showWfToast('Network error while saving step. Please retry.', 'error');
             } finally {
                 // Re-enable buttons if the same form wasn't swapped out (e.g., validation error)
                 if (document.body.contains(form)) {

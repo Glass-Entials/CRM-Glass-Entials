@@ -58,25 +58,78 @@
             {% endif %}
         </div>
 
-        <!-- Right Column (Members) -->
-        <div style="background: white; padding: 20px; border-radius: 12px; border: 1px solid rgba(13,27,42,0.05); box-shadow: 0 4px 15px rgba(0,0,0,0.02);">
-            <h3 style="color: var(--primary-color); margin-bottom: 15px;">Organization Members</h3>
-            {% if active_org and members %}
-            <div style="display: flex; flex-direction: column; gap: 10px;">
-                {% for m in members %}
-                <div style="display: flex; justify-content: space-between; align-items: center; padding: 10px 15px; border: 1px solid #eee; border-radius: 8px;">
-                    <div>
-                        <div style="font-weight: 500; color: var(--primary-color);">{{ m.user.username }}</div>
-                        <div style="font-size: 0.8rem; color: var(--text-muted);">{{ m.user.email }}</div>
+        <!-- Right Column (Members + Integrations) -->
+        <div style="display: flex; flex-direction: column; gap: 20px;">
+            <div style="background: white; padding: 20px; border-radius: 12px; border: 1px solid rgba(13,27,42,0.05); box-shadow: 0 4px 15px rgba(0,0,0,0.02);">
+                <h3 style="color: var(--primary-color); margin-bottom: 15px;">Organization Members</h3>
+                {% if active_org and members %}
+                <div style="display: flex; flex-direction: column; gap: 10px;">
+                    {% for m in members %}
+                    <div style="display: flex; justify-content: space-between; align-items: center; padding: 10px 15px; border: 1px solid #eee; border-radius: 8px;">
+                        <div>
+                            <div style="font-weight: 500; color: var(--primary-color);">{{ m.user.username }}</div>
+                            <div style="font-size: 0.8rem; color: var(--text-muted);">{{ m.user.email }}</div>
+                        </div>
+                        <div>
+                            <span style="background: #e6f4ea; color: #1e8e3e; padding: 4px 10px; border-radius: 20px; font-size: 0.75rem; font-weight: 600; text-transform: capitalize;">{{ m.role.value }}</span>
+                        </div>
                     </div>
-                    <div>
-                        <span style="background: #e6f4ea; color: #1e8e3e; padding: 4px 10px; border-radius: 20px; font-size: 0.75rem; font-weight: 600; text-transform: capitalize;">{{ m.role.value }}</span>
-                    </div>
+                    {% endfor %}
                 </div>
-                {% endfor %}
+                {% else %}
+                <p style="color: var(--text-muted);">No members to display.</p>
+                {% endif %}
             </div>
-            {% else %}
-            <p style="color: var(--text-muted);">No members to display.</p>
+
+            {% if active_org %}
+            <div id="whatsmarketing-settings-card" style="background: white; padding: 20px; border-radius: 12px; border: 1px solid rgba(13,27,42,0.08); box-shadow: 0 4px 15px rgba(0,0,0,0.03);">
+                <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px; flex-wrap: wrap;">
+                    <div>
+                        <h3 style="color: var(--primary-color); margin: 0;">WhatsMarketing Integration</h3>
+                        <p style="font-size: 0.82rem; color: var(--text-muted); margin: 4px 0 0;">Send automated WhatsApp measurement alerts to assigned technicians via your organization's webhook.</p>
+                    </div>
+                    {% if wa_settings and wa_settings.is_enabled %}
+                    <span style="background: #dcfce7; color: #15803d; padding: 4px 10px; border-radius: 20px; font-size: 0.75rem; font-weight: 700;">Enabled</span>
+                    {% else %}
+                    <span style="background: #f1f5f9; color: #475569; padding: 4px 10px; border-radius: 20px; font-size: 0.75rem; font-weight: 700;">Disabled</span>
+                    {% endif %}
+                </div>
+
+                {% if is_org_admin %}
+                <form action="{{ url_for('org.save_whatsmarketing_settings') }}" method="POST" autocomplete="off">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+                    <div style="padding: 10px 12px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; margin-bottom: 12px; font-size: 0.82rem; color: #334155;">
+                        {% if wa_settings and wa_settings.has_webhook_url %}
+                        Webhook URL status: <strong style="color: #15803d;">Configured ({{ wa_settings.masked_hint }})</strong>
+                        {% if wa_settings.updated_at_display %}<span style="color: #64748b;"> · Updated {{ wa_settings.updated_at_display }}</span>{% endif %}
+                        {% else %}
+                        Webhook URL status: <strong style="color: #b45309;">Not configured</strong>
+                        {% endif %}
+                    </div>
+
+                    <div class="form-group" style="margin-bottom: 12px;">
+                        <label for="wm_webhook_url" style="font-weight: 600; font-size: 0.85rem;">
+                            {{ 'Rotate / Replace Webhook Callback URL' if (wa_settings and wa_settings.has_webhook_url) else 'Webhook Callback URL' }}
+                        </label>
+                        <input type="password" id="wm_webhook_url" name="webhook_url" class="form-control" autocomplete="new-password"
+                            placeholder="{{ 'Leave blank to keep existing webhook URL' if (wa_settings and wa_settings.has_webhook_url) else 'https://your-whatsmarketing-webhook-endpoint' }}">
+                        <small style="color: #64748b; display: block; margin-top: 4px;">For security, saved webhook URLs are never displayed back in page responses.</small>
+                    </div>
+
+                    <label style="display: flex; align-items: center; gap: 8px; font-size: 0.88rem; font-weight: 600; cursor: pointer; margin-bottom: 14px;">
+                        <input type="checkbox" name="is_enabled" value="1" {{ 'checked' if (wa_settings and wa_settings.is_enabled) }}>
+                        Enable WhatsMarketing webhook dispatch for site measurement scheduling
+                    </label>
+
+                    <button type="submit" class="btn-primary" style="padding: 8px 16px;">Save WhatsMarketing Settings</button>
+                </form>
+                {% else %}
+                <div style="font-size: 0.84rem; color: #64748b;">
+                    Only organization Admins can configure WhatsMarketing webhook credentials.
+                </div>
+                {% endif %}
+            </div>
             {% endif %}
         </div>
     </div>

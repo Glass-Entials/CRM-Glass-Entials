@@ -348,6 +348,16 @@ class LeadWorkflowService:
             .all()
         )
 
+        from services.whatsmarketing_service import WhatsMarketingService
+        wa_safe_cfg = WhatsMarketingService.get_safe_settings_view(org_id)
+        wa_latest_log = WhatsMarketingService.get_latest_measurement_log(
+            org_id,
+            lead.id,
+            current_assignee_id=wf.measurement_assigned_to_id if wf else None,
+            enforce_current_assignee=True,
+            current_assignment_version=wf.measurement_assignment_version if wf else 0,
+        )
+
         year = lead.created_at.year if lead.created_at else datetime.utcnow().year
         return {
             "lead_id": lead.id,
@@ -447,6 +457,8 @@ class LeadWorkflowService:
                 }
                 for f in followups
             ],
+            "whatsapp_enabled": bool(wa_safe_cfg.get("is_enabled") and wa_safe_cfg.get("has_webhook_url")),
+            "whatsapp_log": wa_latest_log,
             "flags": {
                 "show_requirements_box": show_requirements_box,
                 "show_sizes_question": show_sizes_question,
@@ -530,6 +542,12 @@ class LeadWorkflowService:
         actor_id: Optional[int],
     ) -> LeadWorkflow:
         wf = cls.get_or_create_workflow(org_id, lead.id, actor_id=actor_id)
+        prev_assignee_id = wf.measurement_assigned_to_id
+        prev_scheduled_at = wf.measurement_scheduled_at
+        prev_site_address = (wf.measurement_site_address or "").strip()
+        prev_remarks = (wf.measurement_remarks or "").strip()
+        prev_status = wf.measurement_status
+
         wf.sizes_available = "NO"
         wf.requirement_uploaded = True
         wf.measurement_status = "SCHEDULED"
@@ -538,7 +556,7 @@ class LeadWorkflowService:
         wf.measurement_site_address = (site_address or "").strip() or wf.measurement_site_address
         wf.measurement_remarks = (remarks or "").strip() or wf.measurement_remarks
 
-        sched_dt = datetime.utcnow()
+        sched_dt = wf.measurement_scheduled_at or datetime.utcnow()
         if scheduled_at_str:
             for fmt in ("%Y-%m-%dT%H:%M", "%Y-%m-%d %H:%M", "%Y-%m-%d"):
                 try:
@@ -551,6 +569,32 @@ class LeadWorkflowService:
         wf.updated_at = datetime.utcnow()
         if lead.status in (LeadStatus.NEW, LeadStatus.ACTIVE):
             lead.status = LeadStatus.PROSPECT
+
+        # Track assignment version independently of WhatsApp logs (handles A -> B -> A when disabled)
+        if prev_assignee_id != assignee_id:
+            wf.measurement_assignment_version = (wf.measurement_assignment_version or 0) + 1
+        elif not wf.measurement_assignment_version and assignee_id:
+            wf.measurement_assignment_version = 1
+
+        # Classify assignment transition for post-commit WhatsMarketing dispatch
+        dispatch_event = None
+        if assignee_id:
+            if prev_assignee_id is None:
+                dispatch_event = "INITIAL_ASSIGNMENT"
+            elif prev_assignee_id != assignee_id:
+                dispatch_event = "REASSIGNMENT"
+            else:
+                new_addr = (wf.measurement_site_address or "").strip()
+                new_rem = (wf.measurement_remarks or "").strip()
+                details_changed = (
+                    prev_status != "SCHEDULED"
+                    or prev_scheduled_at != sched_dt
+                    or new_addr != prev_site_address
+                    or new_rem != prev_remarks
+                )
+                if details_changed:
+                    dispatch_event = "RESCHEDULED"
+        wf._measurement_dispatch_event = dispatch_event
 
         # Also create an actionable Site Visit follow-up log
         if actor_id:

@@ -39,6 +39,16 @@
         {% endif %}
         {% endwith %}
 
+        {% with messages = get_flashed_messages(category_filter=["leadswarning"]) %}
+        {% if messages %}
+        {% for message in messages %}
+        <div style="padding: 11px 16px; background: #fffbeb; border: 1px solid #fde68a; color: #b45309; border-radius: 10px; font-size: 0.84rem; font-weight: 600; margin-bottom: 1rem;">
+            ⚠ {{ message }}
+        </div>
+        {% endfor %}
+        {% endif %}
+        {% endwith %}
+
         <!-- 4 KPI Cards -->
         <div class="lc-kpi-grid">
             <div class="lc-kpi-card">
@@ -244,7 +254,9 @@
                                 <select id="measurement_assigned_to_id" name="measurement_assigned_to_id" class="wf-input">
                                     <option value="">— Select Technician / Staff —</option>
                                     {% for emp in employees %}
-                                    <option value="{{ emp.id }}" {{ 'selected' if wf.measurement_assignee_id == emp.id }}>{{ emp.name }}</option>
+                                    <option value="{{ emp.id }}" {{ 'selected' if wf.measurement_assignee_id == emp.id }}>
+                                        {{ emp.name }}{% if emp.phone_number %} ({{ emp.phone_number }}){% else %} (No Phone){% endif %}
+                                    </option>
                                     {% endfor %}
                                 </select>
                             </div>
@@ -270,6 +282,80 @@
                             </button>
                         </div>
                     </form>
+
+                    {% if wf.whatsapp_log %}
+                    {% set d_status = wf.whatsapp_log.display_status or wf.whatsapp_log.status %}
+                    {% set is_sent = (d_status == 'SENT') %}
+                    {% set is_warn = (d_status in ('UNKNOWN', 'RECOVERY_REQUIRED', 'RETRY_IN_PROGRESS')) %}
+                    <div id="wm-delivery-status" style="margin-top:0.85rem; padding:0.75rem 0.92rem; border-radius:10px; display:flex; justify-content:space-between; align-items:center; gap:0.75rem; flex-wrap:wrap;
+                        background:{{ '#f0fdf4' if is_sent else ('#fffbeb' if is_warn else '#fef2f2') }};
+                        border:1px solid {{ '#bbf7d0' if is_sent else ('#fde68a' if is_warn else '#fecaca') }};">
+                        <div style="font-size:0.79rem; color:{{ '#166534' if is_sent else ('#92400e' if is_warn else '#991b1b') }};">
+                            <strong>
+                                {% if d_status == 'SENT' %}✓ WhatsApp Sent
+                                {% elif d_status == 'RETRY_IN_PROGRESS' %}⏳ Retry In Progress
+                                {% elif d_status == 'RECOVERY_REQUIRED' %}⚠ Stale Retry Claim — Recovery Required
+                                {% elif d_status == 'UNKNOWN' %}⚠ Delivery Unconfirmed (UNKNOWN)
+                                {% else %}⚠ WhatsApp Delivery Failed{% endif %}
+                            </strong>
+                            · Technician: <strong>{{ wf.whatsapp_log.recipient_name }}</strong>
+                            {% if wf.whatsapp_log.recipient_phone %}({{ wf.whatsapp_log.recipient_phone }}){% endif %}
+                            · {{ wf.whatsapp_log.event_type|replace('_', ' ')|title }}
+                            · {{ wf.whatsapp_log.timestamp_display }}
+                            {% if d_status == 'RETRY_IN_PROGRESS' and wf.whatsapp_log.lease_expires_display %}
+                            <div style="margin-top:3px; font-weight:500;">Active worker claim lease valid until {{ wf.whatsapp_log.lease_expires_display }}.</div>
+                            {% elif d_status == 'RECOVERY_REQUIRED' %}
+                            <div style="margin-top:3px; font-weight:500;">Previous retry worker interrupted after lease expiry — safe to recover &amp; retry or reconcile.</div>
+                            {% elif wf.whatsapp_log.error_message and d_status in ('FAILED', 'UNKNOWN') %}
+                            <div style="margin-top:3px; font-weight:500;">Details: {{ wf.whatsapp_log.error_message }}</div>
+                            {% endif %}
+                        </div>
+
+                        <div style="display:flex; gap:0.45rem; flex-wrap:wrap; align-items:center;">
+                            {% if d_status == 'FAILED' %}
+                            <form action="{{ url_for('leads.lead_workflow_retry_whatsapp', lead_id=lead.id) }}" method="POST" style="display:inline;">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <input type="hidden" name="log_id" value="{{ wf.whatsapp_log.id }}">
+                                <button type="submit" class="lc-btn lc-btn-amber" style="padding:0.42rem 0.85rem; font-size:0.76rem;">
+                                    ↻ Retry WhatsApp
+                                </button>
+                            </form>
+                            {% elif d_status == 'RECOVERY_REQUIRED' %}
+                            <form action="{{ url_for('leads.lead_workflow_retry_whatsapp', lead_id=lead.id) }}" method="POST" style="display:inline;">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <input type="hidden" name="log_id" value="{{ wf.whatsapp_log.id }}">
+                                <button type="submit" class="lc-btn lc-btn-amber" style="padding:0.42rem 0.85rem; font-size:0.76rem;">
+                                    ↻ Recover &amp; Retry WhatsApp
+                                </button>
+                            </form>
+                            {% elif d_status == 'UNKNOWN' %}
+                            {% if can_reconcile_whatsapp %}
+                            <form action="{{ url_for('leads.lead_workflow_reconcile_whatsapp', lead_id=lead.id) }}" method="POST"
+                                style="display:flex; gap:0.45rem; flex-wrap:wrap; align-items:center;">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <input type="hidden" name="log_id" value="{{ wf.whatsapp_log.id }}">
+                                <input type="text" name="note" class="wf-input" required
+                                    placeholder="Required audit note (e.g. Verified in WhatsMarketing)"
+                                    style="width:240px; max-width:100%; padding:0.38rem 0.6rem; font-size:0.75rem;">
+                                <button type="submit" name="resolution" value="CONFIRM_SENT"
+                                    class="lc-btn lc-btn-success" style="padding:0.4rem 0.78rem; font-size:0.75rem;">
+                                    ✓ Confirm Sent
+                                </button>
+                                <button type="submit" name="resolution" value="CONFIRM_FAILED"
+                                    data-confirm="Confirm WhatsMarketing did NOT deliver this message? Marking Not Received will unlock Retry and may send another WhatsApp if the original actually succeeded."
+                                    class="lc-btn lc-btn-amber" style="padding:0.4rem 0.78rem; font-size:0.75rem;">
+                                    ✖ Mark Not Received
+                                </button>
+                            </form>
+                            {% else %}
+                            <span style="font-size:0.75rem; font-weight:700; color:#92400e;">
+                                Admin / Manager reconciliation required.
+                            </span>
+                            {% endif %}
+                            {% endif %}
+                        </div>
+                    </div>
+                    {% endif %}
 
                     {% if wf.measurement_status in ('REQUIRED', 'SCHEDULED') %}
                     <form action="{{ url_for('leads.lead_workflow_complete_measurement', lead_id=lead.id) }}" method="POST" enctype="multipart/form-data"
