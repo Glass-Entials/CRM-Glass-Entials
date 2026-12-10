@@ -11,11 +11,18 @@ ALLOWED_EXTENSIONS = {
     "jpg",
     "jpeg",
     "gif",
+    "webp",
+    "bmp",
+    "tif",
+    "tiff",
     "doc",
     "docx",
     "xls",
     "xlsx",
+    "csv",
     "txt",
+    "dwg",
+    "dxf",
 }
 
 
@@ -24,7 +31,13 @@ def allowed_file(filename):
 
 
 def handle_file_upload(
-    file, entity_type, entity_id, organization_id, uploader_id, description=""
+    file,
+    entity_type,
+    entity_id,
+    organization_id,
+    uploader_id,
+    description="",
+    workflow_category=None,
 ):
     if file and allowed_file(file.filename) and uploader_id:
         original_name, extension, file_size = validate_upload(file, ALLOWED_EXTENSIONS)
@@ -46,6 +59,7 @@ def handle_file_upload(
             file_type=extension,
             file_size=file_size,
             description=description,
+            workflow_category=workflow_category,
             uploaded_by=uploader_id,
             organization_id=organization_id,
         )

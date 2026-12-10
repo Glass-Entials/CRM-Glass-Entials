@@ -10,6 +10,7 @@ from flask import (
     url_for,
     current_app,
     abort,
+    jsonify,
 )
 from flask_login import login_required, current_user
 from utils.india_cities import canonicalize_city_name
@@ -22,12 +23,17 @@ from model import (
     LeadActivity,
     LeadComment,
     LeadSystemLog,
+    LeadWorkflow,
     ActivityType,
     Customer,
     CustomerStatus,
     LeadFollowUp,
     FollowUpMethod,
     FollowUpOutcome,
+    Quotation,
+    QuotationStatus,
+    OrderMaster,
+    MasterOrderStatus,
     Task,
     TaskStatus,
 )
@@ -35,27 +41,398 @@ from utils.exports import export_to_csv, export_to_excel, export_to_pdf
 from utils.activity import log_activity, build_changes
 from utils.lead_log import log_lead_event
 from utils.notifications import create_notification
-from utils.security import tenant_record_id
+from utils.security import tenant_record_id, safe_redirect_target
+from services.lead_workflow_service import LeadWorkflowService
+from sqlalchemy.exc import OperationalError, ProgrammingError
 import pandas as pd
 
 leads_bp = Blueprint("leads", __name__)
 
 
+STAGE_DEFINITIONS = [
+    {"key": "NEW_LEAD", "label": "New Lead", "icon": "user", "tone": "slate"},
+    {"key": "REQUIREMENT", "label": "Requirement", "icon": "file", "tone": "blue"},
+    {"key": "MEASUREMENT_SCOPE", "label": "Measurement / Scope", "icon": "ruler", "tone": "indigo"},
+    {"key": "QUOTATION_SENT", "label": "Quotation", "icon": "layers", "tone": "purple"},
+    {"key": "FOLLOW_UP", "label": "Follow-up", "icon": "phone", "tone": "violet"},
+    {"key": "ORDER_CONFIRMED", "label": "Order Confirmed", "icon": "check", "tone": "emerald"},
+    {"key": "CLOSED_INACTIVE", "label": "Closed / Hold", "icon": "archive", "tone": "gray"},
+]
+
+
+def _build_lead_canvas_data(org_id: int, all_leads: list) -> dict:
+    """Build live multi-stage Lead Lifecycle & Pipeline Canvas metrics, cards, and cross-module records."""
+    now_utc = datetime.utcnow()
+    lead_ids = [l.id for l in all_leads]
+
+    # Batch load Customers converted from these leads
+    cust_by_lead = {}
+    cust_to_lead = {}
+    if lead_ids:
+        conv_customers = (
+            Customer.query.filter(
+                Customer.organization_id == org_id,
+                Customer.is_deleted.isnot(True),
+                Customer.lead_id.in_(lead_ids),
+            )
+            .all()
+        )
+        for c in conv_customers:
+            cust_by_lead[c.lead_id] = c
+            cust_to_lead[c.id] = c.lead_id
+
+    cust_ids = list(cust_to_lead.keys())
+
+    # Batch load Follow-ups for org leads
+    fus_by_lead = {}
+    if lead_ids:
+        all_fus = (
+            LeadFollowUp.query.filter(
+                LeadFollowUp.organization_id == org_id,
+                LeadFollowUp.lead_id.in_(lead_ids),
+            )
+            .order_by(LeadFollowUp.follow_up_date.asc(), LeadFollowUp.id.asc())
+            .all()
+        )
+        for fu in all_fus:
+            fus_by_lead.setdefault(fu.lead_id, []).append(fu)
+
+    # Batch load Quotations linked by lead_id or converted customer_id
+    quotes_by_lead = {}
+    if lead_ids or cust_ids:
+        q_filter = []
+        if lead_ids:
+            q_filter.append(Quotation.lead_id.in_(lead_ids))
+        if cust_ids:
+            q_filter.append(Quotation.customer_id.in_(cust_ids))
+        all_quotes = (
+            Quotation.query.filter(
+                Quotation.organization_id == org_id,
+                Quotation.is_deleted.isnot(True),
+                db.or_(*q_filter),
+            )
+            .order_by(Quotation.created_at.desc(), Quotation.id.desc())
+            .all()
+        )
+        for q in all_quotes:
+            target_lid = q.lead_id or cust_to_lead.get(q.customer_id)
+            if target_lid:
+                quotes_by_lead.setdefault(target_lid, []).append(q)
+
+    # Batch load LeadWorkflows (graceful fallback if migration pending)
+    wf_by_lead = {}
+    if lead_ids:
+        try:
+            for wf_row in LeadWorkflow.query.filter(
+                LeadWorkflow.organization_id == org_id,
+                LeadWorkflow.lead_id.in_(lead_ids),
+            ).all():
+                wf_by_lead[wf_row.lead_id] = wf_row
+        except (OperationalError, ProgrammingError):
+            wf_by_lead = {}
+
+    # Batch load OMS Master Orders linked by lead_id or converted customer_id
+    orders_by_lead = {}
+    if lead_ids or cust_ids:
+        o_filter = []
+        if lead_ids:
+            o_filter.append(OrderMaster.lead_id.in_(lead_ids))
+        if cust_ids:
+            o_filter.append(OrderMaster.customer_id.in_(cust_ids))
+        all_orders = (
+            OrderMaster.query.filter(
+                OrderMaster.organization_id == org_id,
+                OrderMaster.is_deleted.isnot(True),
+                db.or_(*o_filter),
+            )
+            .order_by(OrderMaster.created_at.desc(), OrderMaster.id.desc())
+            .all()
+        )
+        for ord_obj in all_orders:
+            target_lid = ord_obj.lead_id or cust_to_lead.get(ord_obj.customer_id)
+            if target_lid:
+                orders_by_lead.setdefault(target_lid, []).append(ord_obj)
+
+    stage_counts = {s["key"]: 0 for s in STAGE_DEFINITIONS}
+    cards = []
+    followup_escalations = []
+    quotation_records = []
+    converted_orders_rows = []
+
+    active_pipeline_count = 0
+    active_pipeline_value = 0.0
+    quoted_count = 0
+    quoted_value = 0.0
+    converted_orders_count = 0
+    converted_orders_value = 0.0
+    collected_value = 0.0
+    overdue_total_count = 0
+    total_followup_logs = 0
+
+    for lead in all_leads:
+        year = lead.created_at.year if lead.created_at else now_utc.year
+        lead_code = f"GLS-LEAD-{year}-{lead.id:05d}"
+        conv_cust = cust_by_lead.get(lead.id)
+        wf_row = wf_by_lead.get(lead.id)
+        l_fus = fus_by_lead.get(lead.id, [])
+        l_quotes = quotes_by_lead.get(lead.id, [])
+        l_orders = orders_by_lead.get(lead.id, [])
+
+        latest_quote = l_quotes[0] if l_quotes else None
+        latest_order = l_orders[0] if l_orders else None
+
+        pending_fus = [f for f in l_fus if not f.is_done]
+        overdue_fus = [f for f in pending_fus if f.follow_up_date and f.follow_up_date < now_utc]
+        upcoming_fus = [f for f in pending_fus if f.follow_up_date and f.follow_up_date >= now_utc]
+        is_overdue = len(overdue_fus) > 0
+        overdue_total_count += len(overdue_fus)
+        total_followup_logs += len(l_fus)
+
+        for fu in l_fus:
+            is_fu_overdue = bool((not fu.is_done) and fu.follow_up_date and fu.follow_up_date < now_utc)
+            followup_escalations.append({
+                "id": fu.id,
+                "lead_id": lead.id,
+                "lead_code": lead_code,
+                "lead_name": lead.name,
+                "city": lead.city or "—",
+                "owner": lead.assignee.name if lead.assignee else "Unassigned",
+                "method": fu.method.value if fu.method else "Call",
+                "outcome": fu.outcome.value if fu.outcome else "Pending",
+                "notes": fu.notes or "Scheduled follow-up",
+                "due_str": fu.follow_up_date.strftime("%d %b %Y, %I:%M %p") if fu.follow_up_date else "—",
+                "is_done": bool(fu.is_done),
+                "is_overdue": is_fu_overdue,
+                "sort_ts": fu.follow_up_date.isoformat() if fu.follow_up_date else "",
+            })
+
+        # Value & Scope derivation
+        ord_val = float(latest_order.net_order_amount or 0) if latest_order else 0.0
+        ext_q_val = float(wf_row.external_quotation_amount or 0) if (wf_row and wf_row.external_quotation_amount) else 0.0
+        q_val = float(latest_quote.total_amount or 0) if latest_quote else ext_q_val
+        card_value = ord_val if latest_order else q_val
+
+        # Determine Stage Key & Sub-badge (preferring LeadWorkflow when present)
+        if latest_order:
+            stage_key = "ORDER_CONFIRMED"
+            stage_label = "Order Confirmed"
+            sub_status = (latest_order.status or "CONFIRMED").replace("_", " ").title()
+            ref_label = latest_order.master_order_number
+            converted_orders_count += 1
+            converted_orders_value += ord_val
+            collected_value += float(latest_order.total_customer_paid or 0)
+        elif conv_cust or lead.status == LeadStatus.CONVERTED_TO_CUSTOMER or (wf_row and wf_row.workflow_stage == "CONVERTED_TO_CUSTOMER"):
+            stage_key = "ORDER_CONFIRMED"
+            stage_label = "Converted to Customer"
+            sub_status = "Customer Created · Ready for Order"
+            ref_label = latest_quote.quotation_number if latest_quote else (wf_row.external_quotation_ref if (wf_row and wf_row.external_quotation_ref) else conv_cust.name if conv_cust else "Customer")
+        elif lead.status in (LeadStatus.CLOSED, LeadStatus.INACTIVE) or (wf_row and wf_row.customer_decision in ("LOST", "HOLD")):
+            stage_key = "CLOSED_INACTIVE"
+            stage_label = "Hold — Follow-up Later" if (wf_row and wf_row.customer_decision == "HOLD") else "Closed / Lost"
+            sub_status = (wf_row.customer_decision.title() if (wf_row and wf_row.customer_decision in ("LOST", "HOLD")) else lead.status.value)
+            ref_label = latest_quote.quotation_number if latest_quote else "Archived"
+        elif (latest_quote and latest_quote.status in (QuotationStatus.SENT, QuotationStatus.ACCEPTED)) or (wf_row and wf_row.quotation_status == "SENT_TO_CUSTOMER"):
+            stage_key = "QUOTATION_SENT"
+            stage_label = "Quotation Sent"
+            sub_status = f"{latest_quote.status.value} to Customer" if latest_quote else "Sent to Customer"
+            ref_label = latest_quote.quotation_number if latest_quote else (wf_row.external_quotation_ref or "Uploaded Quote")
+        elif is_overdue or (pending_fus and lead.status in (LeadStatus.ACTIVE, LeadStatus.PROSPECT)):
+            stage_key = "FOLLOW_UP"
+            stage_label = "Follow-up"
+            sub_status = f"{len(pending_fus)} Pending Follow-up" if pending_fus else "Follow-up Active"
+            ref_label = latest_quote.quotation_number if latest_quote else "Pre-Order"
+        elif (wf_row and wf_row.sizes_available == "NO") or (latest_quote and latest_quote.status == QuotationStatus.DRAFT) or lead.status == LeadStatus.PROSPECT:
+            stage_key = "MEASUREMENT_SCOPE"
+            stage_label = "Measurement / Scope"
+            if wf_row and wf_row.size_verified:
+                sub_status = "Size / Scope Verified"
+            elif wf_row and wf_row.measurement_status == "COMPLETED":
+                sub_status = "Measurement Completed"
+            elif wf_row and wf_row.measurement_status == "SCHEDULED":
+                sub_status = "Measurement Scheduled"
+            elif latest_quote and latest_quote.status == QuotationStatus.DRAFT:
+                sub_status = "Draft Quote Ready"
+            else:
+                sub_status = "Prospect Scope"
+            ref_label = latest_quote.quotation_number if latest_quote else "Pre-Order"
+        elif lead.status == LeadStatus.ACTIVE or (wf_row and wf_row.requirement_uploaded):
+            stage_key = "REQUIREMENT"
+            stage_label = "Requirement"
+            sub_status = "Requirements Collected" if (wf_row and wf_row.requirement_uploaded) else "Collecting Specs"
+            ref_label = "Pre-Order"
+        else:
+            stage_key = "NEW_LEAD"
+            stage_label = "New Lead"
+            sub_status = "Fresh Inquiry"
+            ref_label = "Pre-Order"
+
+        stage_counts[stage_key] = stage_counts.get(stage_key, 0) + 1
+
+        if stage_key not in ("ORDER_CONFIRMED", "CLOSED_INACTIVE"):
+            active_pipeline_count += 1
+            active_pipeline_value += card_value
+
+        if latest_quote:
+            quoted_count += 1
+            quoted_value += q_val
+            quotation_records.append({
+                "quotation_id": latest_quote.id,
+                "quotation_number": latest_quote.quotation_number,
+                "lead_id": lead.id,
+                "lead_code": lead_code,
+                "lead_name": lead.name,
+                "customer_name": conv_cust.name if conv_cust else lead.name,
+                "city": lead.city or "—",
+                "status": latest_quote.status.value if latest_quote.status else "Draft",
+                "total_amount": q_val,
+                "application": latest_quote.application or "Custom Glass Scope",
+                "issue_date": latest_quote.issue_date.strftime("%d %b %Y") if latest_quote.issue_date else "—",
+                "has_order": bool(latest_order),
+            })
+
+        if latest_order:
+            net_o = float(latest_order.net_order_amount or 0)
+            paid_o = float(latest_order.total_customer_paid or 0)
+            converted_orders_rows.append({
+                "order_id": latest_order.id,
+                "order_number": latest_order.master_order_number,
+                "lead_id": lead.id,
+                "lead_code": lead_code,
+                "client_name": latest_order.client_name,
+                "order_title": latest_order.order_title,
+                "status": latest_order.status,
+                "delivery_status": latest_order.delivery_status,
+                "fitting_status": latest_order.fitting_status,
+                "payment_status": latest_order.customer_payment_status,
+                "net_amount": net_o,
+                "paid_amount": paid_o,
+                "due_amount": max(0.0, net_o - paid_o),
+                "order_date": latest_order.order_date.strftime("%d %b %Y") if latest_order.order_date else "—",
+            })
+
+        # Priority badge
+        if is_overdue:
+            priority = "URGENT"
+        elif card_value >= 100000 or lead.status == LeadStatus.PROSPECT or latest_order:
+            priority = "HIGH"
+        elif lead.status == LeadStatus.ACTIVE or pending_fus:
+            priority = "MEDIUM"
+        else:
+            priority = "LOW"
+
+        # Next action & date
+        next_fu = overdue_fus[0] if overdue_fus else (upcoming_fus[0] if upcoming_fus else None)
+        if next_fu:
+            next_text = (next_fu.notes or "").strip() or f"{next_fu.method.value if next_fu.method else 'Call'} scheduled"
+            if len(next_text) > 54:
+                next_text = next_text[:51] + "..."
+            next_date_str = next_fu.follow_up_date.strftime("%b %d, %Y") if next_fu.follow_up_date else "—"
+        elif latest_order:
+            next_text = f"Track OMS {latest_order.master_order_number}"
+            next_date_str = latest_order.expected_delivery_date.strftime("%b %d, %Y") if latest_order.expected_delivery_date else (latest_order.order_date.strftime("%b %d, %Y") if latest_order.order_date else "—")
+        else:
+            next_text = "Schedule initial discovery / follow-up"
+            next_date_str = lead.created_at.strftime("%b %d, %Y") if lead.created_at else "—"
+
+        spec_label = (
+            (latest_quote.application if (latest_quote and latest_quote.application) else None)
+            or (latest_quote.measurements if (latest_quote and latest_quote.measurements) else None)
+            or (lead.business_type if lead.business_type else None)
+            or (f"{lead.source.value} Inquiry" if lead.source else "General Glass Scope")
+        )
+        location_line = ", ".join([p for p in (lead.company, lead.city) if p]) or (lead.address or "Location not specified")
+
+        cards.append({
+            "id": lead.id,
+            "lead_code": lead_code,
+            "name": lead.name,
+            "location_line": location_line,
+            "city": lead.city or "—",
+            "company": lead.company or "—",
+            "phone": lead.phone_number or "—",
+            "email": lead.email or "—",
+            "source": lead.source.value if lead.source else "Other",
+            "raw_status": lead.status_display,
+            "stage_key": stage_key,
+            "stage_label": stage_label,
+            "sub_status": sub_status,
+            "priority": priority,
+            "is_overdue": is_overdue,
+            "overdue_count": len(overdue_fus),
+            "pending_fu_count": len(pending_fus),
+            "value": card_value,
+            "owner_id": lead.assigned_to or "",
+            "owner_name": lead.assignee.name if lead.assignee else "Unassigned",
+            "spec_label": spec_label,
+            "ref_label": ref_label,
+            "order_id": latest_order.id if latest_order else None,
+            "quotation_id": latest_quote.id if latest_quote else None,
+            "customer_id": conv_cust.id if conv_cust else None,
+            "next_text": next_text,
+            "next_date": next_date_str,
+        })
+
+    # Sort follow-ups: overdue first, then upcoming, then completed
+    followup_escalations.sort(key=lambda x: (0 if x["is_overdue"] else (1 if not x["is_done"] else 2), x["sort_ts"]))
+
+    stages_summary = [
+        {**s, "count": stage_counts.get(s["key"], 0)}
+        for s in STAGE_DEFINITIONS
+    ]
+
+    return {
+        "cards": cards,
+        "stages": stages_summary,
+        "kpis": {
+            "active_pipeline_count": active_pipeline_count,
+            "active_pipeline_value": active_pipeline_value,
+            "quoted_count": quoted_count,
+            "quoted_value": quoted_value,
+            "overdue_count": overdue_total_count,
+            "total_followup_logs": total_followup_logs,
+            "converted_orders_count": converted_orders_count,
+            "converted_orders_value": converted_orders_value,
+            "collected_value": collected_value,
+            "balance_due": max(0.0, converted_orders_value - collected_value),
+        },
+        "followup_escalations": followup_escalations,
+        "quotation_records": quotation_records,
+        "converted_orders_rows": converted_orders_rows,
+    }
+
+
 @leads_bp.route("/leads")
+@leads_bp.route("/leads/canvas")
+@leads_bp.route("/leads/workplace")
 @login_required
 def leads_list():
     org_id = current_user.organization_id
     query = Lead.query.filter_by(organization_id=org_id, is_deleted=False)
-    
+
     assigned_to = request.args.get("assigned_to")
-    if assigned_to:
+    if assigned_to and str(assigned_to).isdigit():
         query = query.filter_by(assigned_to=int(assigned_to))
-        
-    all_leads = query.order_by(Lead.created_at.desc()).all()
+
+    all_leads = query.order_by(Lead.created_at.desc(), Lead.id.desc()).all()
     all_employees = Employee.query.filter_by(
         organization_id=org_id, is_deleted=False
-    ).all()
-    return render_template("leads/Lead.html", leads=all_leads, employees=all_employees)
+    ).order_by(Employee.name.asc()).all()
+
+    canvas = _build_lead_canvas_data(org_id, all_leads)
+    now_dt = datetime.utcnow()
+    default_fu_dt = now_dt.strftime("%Y-%m-%dT%H:%M")
+
+    return render_template(
+        "leads/Lead.html",
+        leads=all_leads,
+        employees=all_employees,
+        canvas=canvas,
+        follow_up_methods=[e.value for e in FollowUpMethod],
+        follow_up_outcomes=[e.value for e in FollowUpOutcome],
+        lead_sources=[e.value for e in LeadSource],
+        lead_statuses=[e.value for e in LeadStatus],
+        default_fu_dt=default_fu_dt,
+    )
 
 
 @leads_bp.route("/view-lead/<int:lead_id>")
@@ -336,9 +713,22 @@ def add_lead():
                 except Exception as ex:
                     current_app.logger.error(f"Failed to link call log: {ex}")
 
+            # Initialize dynamic Lead Workflow
+            try:
+                LeadWorkflowService.get_or_create_workflow(
+                    current_user.organization_id,
+                    new_lead.id,
+                    actor_id=current_user.employee.id if current_user.employee else None,
+                )
+            except (OperationalError, ProgrammingError):
+                pass
+
             db.session.commit()
-            flash("Lead added!", "leadssuccess")
-            return redirect(url_for("leads.leads_list"))
+            flash("Lead registered! Continue through the dynamic workflow steps below.", "leadssuccess")
+            save_action = request.form.get("save_action", "workflow").strip()
+            if save_action == "return_list":
+                return redirect(url_for("leads.leads_list"))
+            return redirect(url_for("leads.lead_workflow", lead_id=new_lead.id))
         except Exception as e:
             db.session.rollback()
             current_app.logger.error(f"Error: {str(e)}", exc_info=True)
@@ -612,33 +1002,14 @@ def convert_lead(lead_id):
         return redirect(url_for("leads.leads_list"))
 
     try:
-        new_c = Customer(
-            lead_id=lead.id,
-            name=lead.name,
-            email=lead.email,
-            phone_number=lead.phone_number,
-            address=lead.address,
-            city=lead.city,
-            company=lead.company,
-            source=lead.source,
-            status=CustomerStatus.NEW,
-            notes=lead.notes,
-            assigned_to=lead.assigned_to,
-            created_by=current_user.employee.id,
-            organization_id=current_user.organization_id,
-            gst_number=lead.gst_number,
-            trade_name=lead.trade_name,
-            state=lead.state,
-            pincode=lead.pincode,
-            business_type=lead.business_type,
-            gst_status=lead.gst_status,
+        new_c = LeadWorkflowService.convert_to_customer_from_workflow(
+            current_user.organization_id,
+            lead,
+            actor_id=current_user.employee.id if current_user.employee else None,
         )
-        lead.status = LeadStatus.ACTIVE
-        db.session.add(new_c)
-        db.session.flush()
 
         # Notification for assignment
-        if new_c.assigned_to:
+        if new_c.assigned_to and current_user.employee:
             create_notification(
                 recipient_id=new_c.assigned_to,
                 title="New Customer Assigned",
@@ -648,18 +1019,11 @@ def convert_lead(lead_id):
                 organization_id=current_user.organization_id,
             )
 
-        log_activity(
-            "customer_added",
-            "customer",
-            new_c.name,
-            current_user.organization_id,
-            current_user.employee.id,
-            new_c.id,
-            description=f"Converted Lead to Customer: {new_c.name}",
-        )
-        log_lead_event(lead.id, "lead_converted", f"{current_user.employee.name} converted this lead to a customer.", "🏆", current_user.employee.id, current_user.organization_id)
         db.session.commit()
         flash(f'Lead "{lead.name}" converted to customer!', "leadssuccess")
+        next_url = request.args.get("next") or request.form.get("next")
+        if next_url:
+            return redirect(safe_redirect_target(next_url, url_for("leads.lead_workflow", lead_id=lead.id)))
         return redirect(url_for("customers.customers_list"))
     except Exception as e:
         db.session.rollback()
@@ -894,9 +1258,11 @@ def add_follow_up(lead_id):
     follow_date = request.form.get("follow_up_date", "").strip()
     next_date = request.form.get("next_follow_up_date", "").strip()
 
+    next_url = request.form.get("next")
+    default_dest = url_for("leads.view_lead", lead_id=lead_id) + "#followups"
     if not follow_date:
         flash("Follow-up date is required.", "leadserror")
-        return redirect(url_for("leads.view_lead", lead_id=lead_id, tab="followups"))
+        return redirect(safe_redirect_target(next_url, url_for("leads.view_lead", lead_id=lead_id, tab="followups")))
 
     try:
         method_map = {e.value: e for e in FollowUpMethod}
@@ -944,7 +1310,7 @@ def add_follow_up(lead_id):
         current_app.logger.error(f"Error: {str(e)}", exc_info=True)
         flash("An error occurred. Please try again.", "leadserror")
 
-    return redirect(url_for("leads.view_lead", lead_id=lead_id) + "#followups")
+    return redirect(safe_redirect_target(next_url, default_dest))
 
 
 @leads_bp.route("/lead/follow-up/<int:fu_id>/done", methods=["POST"])
@@ -967,7 +1333,44 @@ def mark_follow_up_done(fu_id):
     log_lead_event(fu.lead_id, "follow_up_done", f"Follow-up ({fu.method.value if fu.method else ''}) completed by {current_user.employee.name}.", "📞", current_user.employee.id, current_user.organization_id)
     db.session.commit()
     flash("Follow-up marked as done.", "leadssuccess")
-    return redirect(url_for("leads.view_lead", lead_id=fu.lead_id))
+    next_url = request.form.get("next")
+    return redirect(safe_redirect_target(next_url, url_for("leads.view_lead", lead_id=fu.lead_id)))
+
+
+@leads_bp.route("/leads/api/<int:lead_id>/quick-status", methods=["POST"])
+@login_required
+def quick_update_lead_status(lead_id):
+    """Update a Lead's status cleanly from Lead Lifecycle Canvas."""
+    org_id = current_user.organization_id
+    lead = Lead.query.filter_by(id=lead_id, organization_id=org_id, is_deleted=False).first_or_404()
+    data = request.get_json(silent=True) or request.form
+    new_status_val = (data.get("status") or "").strip()
+    status_map = {e.value: e for e in LeadStatus}
+    if new_status_val not in status_map:
+        return jsonify({"success": False, "error": f"Invalid status '{new_status_val}'."}), 400
+
+    old_val = lead.status_display
+    lead.status = status_map[new_status_val]
+    if current_user.employee:
+        lead.updated_by = current_user.employee.id
+    lead.updated_at = datetime.utcnow()
+
+    try:
+        if current_user.employee:
+            log_lead_event(
+                lead.id,
+                "status_changed",
+                f"{current_user.employee.name} updated status from {old_val} to {new_status_val}.",
+                "🔄",
+                current_user.employee.id,
+                org_id,
+            )
+        db.session.commit()
+        return jsonify({"success": True, "status": lead.status_display})
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception("Error updating lead status from canvas")
+        return jsonify({"success": False, "error": "Failed to update lead status."}), 500
 
 
 @leads_bp.route("/lead/follow-up/<int:fu_id>/delete", methods=["POST"])
@@ -1060,3 +1463,302 @@ def delete_lead_task(task_id):
     db.session.commit()
     flash("Task deleted.", "leadssuccess")
     return redirect(url_for("leads.view_lead", lead_id=lead_id) + "#tasks")
+
+
+# ─────────────────────────────────────────────────────────────
+# DYNAMIC LEAD CREATION & LIFECYCLE WORKFLOW STUDIO
+# ─────────────────────────────────────────────────────────────
+
+
+def _wf_response(lead, message: str, ok: bool = True, status_code: int = 200):
+    accept_hdr = request.headers.get("Accept") or ""
+    wants_json = (
+        request.is_json
+        or "application/json" in accept_hdr
+        or request.headers.get("X-Requested-With") == "XMLHttpRequest"
+    )
+    if wants_json:
+        wf_state = LeadWorkflowService.build_workflow_state(lead) if (ok and lead) else None
+        html_fragment = None
+        if ok and lead is not None:
+            employees = (
+                Employee.query.filter_by(
+                    organization_id=lead.organization_id, is_deleted=False
+                )
+                .order_by(Employee.name.asc())
+                .all()
+            )
+            html_fragment = render_template(
+                "leads/_lead_workflow_content.html",
+                lead=lead,
+                wf=wf_state,
+                employees=employees,
+            )
+        return (
+            jsonify({
+                "success": ok,
+                "message": message,
+                "workflow": wf_state,
+                "lead_status": lead.status_display if lead else None,
+                "html": html_fragment,
+            }),
+            status_code,
+        )
+    flash(message, "leadssuccess" if ok else "leadserror")
+    return redirect(url_for("leads.lead_workflow", lead_id=lead.id))
+
+
+@leads_bp.route("/leads/<int:lead_id>/workflow", methods=["GET"])
+@login_required
+def lead_workflow(lead_id):
+    """Interactive dynamic Lead Workflow Canvas for a registered Lead."""
+    org_id = current_user.organization_id
+    lead = Lead.query.filter_by(
+        id=lead_id, organization_id=org_id, is_deleted=False
+    ).first_or_404()
+    employees = (
+        Employee.query.filter_by(organization_id=org_id, is_deleted=False)
+        .order_by(Employee.name.asc())
+        .all()
+    )
+    wf = LeadWorkflowService.build_workflow_state(lead)
+    return render_template(
+        "leads/lead_workflow.html",
+        lead=lead,
+        wf=wf,
+        employees=employees,
+    )
+
+
+@leads_bp.route("/leads/<int:lead_id>/workflow/requirements", methods=["POST"])
+@login_required
+def lead_workflow_requirements(lead_id):
+    org_id = current_user.organization_id
+    lead = Lead.query.filter_by(id=lead_id, organization_id=org_id, is_deleted=False).first_or_404()
+    actor_id = current_user.employee.id if current_user.employee else None
+    summary = request.form.get("requirement_summary", "") if not request.is_json else (request.get_json() or {}).get("requirement_summary", "")
+    files = request.files.getlist("requirement_files") if "requirement_files" in request.files else []
+    try:
+        LeadWorkflowService.save_requirements(org_id, lead, summary, files, actor_id)
+        db.session.commit()
+        return _wf_response(lead, "Requirements saved. Choose whether sizes are available.")
+    except Exception as e:
+        db.session.rollback()
+        current_app.logger.exception("Failed saving lead requirements")
+        return _wf_response(lead, f"Error saving requirements: {e}", ok=False, status_code=400)
+
+
+@leads_bp.route("/leads/<int:lead_id>/workflow/sizes-available", methods=["POST"])
+@login_required
+def lead_workflow_sizes_available(lead_id):
+    org_id = current_user.organization_id
+    lead = Lead.query.filter_by(id=lead_id, organization_id=org_id, is_deleted=False).first_or_404()
+    actor_id = current_user.employee.id if current_user.employee else None
+    data = request.get_json(silent=True) if request.is_json else request.form
+    answer = (data.get("sizes_available") or "").strip().upper()
+    try:
+        LeadWorkflowService.set_sizes_available(org_id, lead, answer, actor_id)
+        db.session.commit()
+        msg = (
+            "Sizes marked available — upload and verify size sheets below."
+            if answer == "YES"
+            else "Measurement required — fill out the site visit schedule below."
+        )
+        return _wf_response(lead, msg)
+    except Exception as e:
+        db.session.rollback()
+        return _wf_response(lead, str(e), ok=False, status_code=400)
+
+
+@leads_bp.route("/leads/<int:lead_id>/workflow/measurement/schedule", methods=["POST"])
+@login_required
+def lead_workflow_schedule_measurement(lead_id):
+    org_id = current_user.organization_id
+    lead = Lead.query.filter_by(id=lead_id, organization_id=org_id, is_deleted=False).first_or_404()
+    actor_id = current_user.employee.id if current_user.employee else None
+    data = request.get_json(silent=True) if request.is_json else request.form
+    assignee_id = tenant_record_id(
+        Employee, data.get("measurement_assigned_to_id"), org_id, is_deleted=False
+    )
+    try:
+        LeadWorkflowService.schedule_measurement(
+            org_id=org_id,
+            lead=lead,
+            assignee_id=assignee_id,
+            scheduled_at_str=data.get("measurement_scheduled_at", ""),
+            site_address=data.get("measurement_site_address", ""),
+            remarks=data.get("measurement_remarks", ""),
+            actor_id=actor_id,
+        )
+        db.session.commit()
+        return _wf_response(lead, "Measurement visit scheduled successfully.")
+    except Exception as e:
+        db.session.rollback()
+        current_app.logger.exception("Failed scheduling measurement")
+        return _wf_response(lead, str(e), ok=False, status_code=400)
+
+
+@leads_bp.route("/leads/<int:lead_id>/workflow/measurement/complete", methods=["POST"])
+@login_required
+def lead_workflow_complete_measurement(lead_id):
+    org_id = current_user.organization_id
+    lead = Lead.query.filter_by(id=lead_id, organization_id=org_id, is_deleted=False).first_or_404()
+    actor_id = current_user.employee.id if current_user.employee else None
+    data = request.get_json(silent=True) if request.is_json else request.form
+    files = request.files.getlist("measurement_files") if "measurement_files" in request.files else []
+    try:
+        LeadWorkflowService.complete_measurement(
+            org_id=org_id,
+            lead=lead,
+            remarks=data.get("measurement_remarks", ""),
+            files=files,
+            actor_id=actor_id,
+        )
+        db.session.commit()
+        return _wf_response(lead, "Measurement completed! Upload & confirm final sizes below.")
+    except Exception as e:
+        db.session.rollback()
+        return _wf_response(lead, str(e), ok=False, status_code=400)
+
+
+@leads_bp.route("/leads/<int:lead_id>/workflow/sizes-verify", methods=["POST"])
+@login_required
+def lead_workflow_verify_sizes(lead_id):
+    org_id = current_user.organization_id
+    lead = Lead.query.filter_by(id=lead_id, organization_id=org_id, is_deleted=False).first_or_404()
+    actor_id = current_user.employee.id if current_user.employee else None
+    data = request.get_json(silent=True) if request.is_json else request.form
+    files = request.files.getlist("size_files") if "size_files" in request.files else []
+    try:
+        LeadWorkflowService.save_and_verify_sizes(
+            org_id=org_id,
+            lead=lead,
+            size_notes=data.get("size_notes", ""),
+            files=files,
+            actor_id=actor_id,
+        )
+        db.session.commit()
+        return _wf_response(lead, "Sizes confirmed & verified! Quotation step unlocked.")
+    except Exception as e:
+        db.session.rollback()
+        return _wf_response(lead, str(e), ok=False, status_code=400)
+
+
+@leads_bp.route("/leads/<int:lead_id>/workflow/quotation-created", methods=["POST"])
+@login_required
+def lead_workflow_quotation_created(lead_id):
+    org_id = current_user.organization_id
+    lead = Lead.query.filter_by(id=lead_id, organization_id=org_id, is_deleted=False).first_or_404()
+    actor_id = current_user.employee.id if current_user.employee else None
+    data = request.get_json(silent=True) if request.is_json else request.form
+    answer = (data.get("quotation_created") or "").strip().upper()
+    try:
+        LeadWorkflowService.set_quotation_created(org_id, lead, answer, actor_id)
+        db.session.commit()
+        return _wf_response(
+            lead,
+            "Upload your quotation file or link an existing quotation."
+            if answer == "YES"
+            else "Click 'Create Quotation' below to prefill customer details.",
+        )
+    except Exception as e:
+        db.session.rollback()
+        return _wf_response(lead, str(e), ok=False, status_code=400)
+
+
+@leads_bp.route("/leads/<int:lead_id>/workflow/quotation-save", methods=["POST"])
+@login_required
+def lead_workflow_quotation_save(lead_id):
+    org_id = current_user.organization_id
+    lead = Lead.query.filter_by(id=lead_id, organization_id=org_id, is_deleted=False).first_or_404()
+    actor_id = current_user.employee.id if current_user.employee else None
+    data = request.get_json(silent=True) if request.is_json else request.form
+    files = request.files.getlist("quotation_files") if "quotation_files" in request.files else []
+    q_id_raw = data.get("quotation_id")
+    q_id = int(q_id_raw) if (q_id_raw and str(q_id_raw).isdigit()) else None
+    amt_raw = data.get("external_quotation_amount")
+    try:
+        ext_amt = float(amt_raw) if (amt_raw not in (None, "")) else None
+    except ValueError:
+        ext_amt = None
+
+    try:
+        LeadWorkflowService.save_quotation_details(
+            org_id=org_id,
+            lead=lead,
+            quotation_id=q_id,
+            external_ref=data.get("external_quotation_ref", ""),
+            external_amount=ext_amt,
+            files=files,
+            actor_id=actor_id,
+        )
+        db.session.commit()
+        return _wf_response(lead, "Quotation recorded! Update status when ready to send to customer.")
+    except Exception as e:
+        db.session.rollback()
+        return _wf_response(lead, str(e), ok=False, status_code=400)
+
+
+@leads_bp.route("/leads/<int:lead_id>/workflow/quotation-status", methods=["POST"])
+@login_required
+def lead_workflow_quotation_status(lead_id):
+    org_id = current_user.organization_id
+    lead = Lead.query.filter_by(id=lead_id, organization_id=org_id, is_deleted=False).first_or_404()
+    actor_id = current_user.employee.id if current_user.employee else None
+    data = request.get_json(silent=True) if request.is_json else request.form
+    q_status = data.get("quotation_status", "")
+    try:
+        LeadWorkflowService.update_quotation_workflow_status(org_id, lead, q_status, actor_id)
+        db.session.commit()
+        msg = (
+            "Quotation marked Sent to Customer — Won / Hold / Lost decision unlocked!"
+            if q_status.upper() == "SENT_TO_CUSTOMER"
+            else f"Quotation status updated to {q_status.replace('_', ' ').title()}."
+        )
+        return _wf_response(lead, msg)
+    except Exception as e:
+        db.session.rollback()
+        return _wf_response(lead, str(e), ok=False, status_code=400)
+
+
+@leads_bp.route("/leads/<int:lead_id>/workflow/decision", methods=["POST"])
+@login_required
+def lead_workflow_decision(lead_id):
+    org_id = current_user.organization_id
+    lead = Lead.query.filter_by(id=lead_id, organization_id=org_id, is_deleted=False).first_or_404()
+    actor_id = current_user.employee.id if current_user.employee else None
+    data = request.get_json(silent=True) if request.is_json else request.form
+    decision = data.get("decision", "")
+    try:
+        LeadWorkflowService.record_customer_decision(
+            org_id=org_id,
+            lead=lead,
+            decision=decision,
+            notes=data.get("decision_notes", ""),
+            hold_followup_str=data.get("hold_followup_date", ""),
+            actor_id=actor_id,
+        )
+        db.session.commit()
+        return _wf_response(lead, f"Customer decision recorded as {decision.upper()}.")
+    except Exception as e:
+        db.session.rollback()
+        return _wf_response(lead, str(e), ok=False, status_code=400)
+
+
+@leads_bp.route("/leads/<int:lead_id>/workflow/convert-customer", methods=["POST"])
+@login_required
+def lead_workflow_convert_customer(lead_id):
+    org_id = current_user.organization_id
+    lead = Lead.query.filter_by(id=lead_id, organization_id=org_id, is_deleted=False).first_or_404()
+    actor_id = current_user.employee.id if current_user.employee else None
+    try:
+        cust = LeadWorkflowService.convert_to_customer_from_workflow(org_id, lead, actor_id)
+        db.session.commit()
+        return _wf_response(
+            lead,
+            f"Lead converted to Customer ({cust.name}) — status updated to 'Converted to Customer'!",
+        )
+    except Exception as e:
+        db.session.rollback()
+        current_app.logger.exception("Failed converting lead to customer")
+        return _wf_response(lead, str(e), ok=False, status_code=400)

@@ -81,6 +81,7 @@
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
                     <input type="hidden" name="status" id="form-status-field" value="{{ quotation.status.value if quotation and quotation.status else 'Draft' }}"/>
                     <input type="hidden" name="auto_preview_number" value="{{ next_number if mode == 'create' else '' }}"/>
+                    <input type="hidden" name="from_workflow" value="{{ from_workflow or '' }}"/>
 
     <div class="qf-layout">
 
@@ -222,7 +223,7 @@
                     data-state="{{ c.state or '' }}"
                     data-gstin="{{ c.gst_number or '' }}"
                     data-company="{{ c.company or '' }}"
-                    {{ 'selected' if quotation and quotation.customer_id == c.id }}>
+                    {{ 'selected' if (quotation and quotation.customer_id == c.id) or (not quotation and prefill_customer_id is defined and prefill_customer_id == c.id) }}>
                     {{ c.name }}{% if c.company %} — {{ c.company }}{% endif %}
                   </option>
                   {% endfor %}
@@ -236,7 +237,16 @@
                 <select name="lead_id" class="qf-select" id="lead-select">
                   <option value="">— Select Lead —</option>
                   {% for l in leads %}
-                  <option value="{{ l.id }}" {{ 'selected' if quotation and quotation.lead_id == l.id }}>{{ l.name }}</option>
+                  <option value="{{ l.id }}"
+                    data-name="{{ l.name }}"
+                    data-email="{{ l.email or '' }}"
+                    data-phone="{{ l.phone_number or '' }}"
+                    data-address="{{ l.address or '' }}"
+                    data-city="{{ l.city or '' }}"
+                    data-state="{{ l.state or '' }}"
+                    data-gstin="{{ l.gst_number or '' }}"
+                    data-company="{{ l.company or '' }}"
+                    {{ 'selected' if (quotation and quotation.lead_id == l.id) or (not quotation and prefill_lead is defined and prefill_lead and prefill_lead.id == l.id) }}>{{ l.name }}{% if l.company %} — {{ l.company }}{% endif %}</option>
                   {% endfor %}
                 </select>
               </div>
@@ -1405,6 +1415,37 @@ window.addEventListener('click', function(event) {
         event.target.style.setProperty('display', 'none', 'important');
         const errs = event.target.querySelectorAll('.text-danger');
         errs.forEach(e => { e.textContent = ''; e.classList.add('hidden'); });
+    }
+});
+
+function syncLeadAutofillPreview() {
+    const custSel = document.getElementById('customer-select');
+    if (custSel && custSel.value) return;
+    const leadSel = document.getElementById('lead-select');
+    if (!leadSel || !leadSel.value) return;
+    const opt = leadSel.options[leadSel.selectedIndex];
+    const panel = document.getElementById('customer-autofill');
+    if (!opt || !panel) return;
+    const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v || '—'; };
+    setTxt('af-company', opt.dataset.company || opt.dataset.name);
+    setTxt('af-address', [opt.dataset.address, opt.dataset.city].filter(Boolean).join(', '));
+    setTxt('af-gstin', opt.dataset.gstin);
+    setTxt('af-phone', opt.dataset.phone);
+    setTxt('af-email', opt.dataset.email);
+    setTxt('af-state', opt.dataset.state);
+    panel.style.display = '';
+}
+
+document.addEventListener('DOMContentLoaded', function() {
+    const custSel = document.getElementById('customer-select');
+    const leadSel = document.getElementById('lead-select');
+    if (leadSel) {
+        leadSel.addEventListener('change', syncLeadAutofillPreview);
+    }
+    if (custSel && custSel.value) {
+        custSel.dispatchEvent(new Event('change'));
+    } else if (leadSel && leadSel.value) {
+        syncLeadAutofillPreview();
     }
 });
 </script>

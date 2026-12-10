@@ -1,165 +1,494 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Add Lead | GlassEntials Staff Portal</title>
-    <!-- Fonts -->
+    <title>Create Lead &amp; Workflow | GlassEntials CRM</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600;700&family=Playfair+Display:ital,wght@0,400;0,600;0,700;1,600&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/home.css') }}?v=3\">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}?v=3\">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/customer.css') }}?v=3\">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/home.css') }}?v=3">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}?v=3">
     <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/logo2.png') }}">
+    <style>
+        body.dashboard-page {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            background: #f8fafc;
+            color: #0f172a;
+        }
+
+        .lc-shell {
+            max-width: 1180px;
+            margin: 0 auto;
+            padding: 1.5rem 2.2% 4rem;
+        }
+
+        .lc-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 1rem;
+            flex-wrap: wrap;
+            margin-bottom: 1.15rem;
+        }
+
+        .lc-title {
+            margin: 0;
+            font-size: 1.28rem;
+            font-weight: 800;
+            color: #0f172a;
+            letter-spacing: -0.015em;
+        }
+
+        .lc-subtitle {
+            margin: 2px 0 0;
+            font-size: 0.8rem;
+            color: #64748b;
+            font-weight: 500;
+        }
+
+        .lc-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 0.52rem 0.95rem;
+            border-radius: 9px;
+            font-family: inherit;
+            font-size: 0.81rem;
+            font-weight: 600;
+            cursor: pointer;
+            text-decoration: none;
+            transition: all 0.14s ease;
+            border: 1px solid #cbd5e1;
+            background: #ffffff;
+            color: #0f172a;
+            white-space: nowrap;
+        }
+
+        .lc-btn:hover {
+            background: #f8fafc;
+            border-color: #94a3b8;
+        }
+
+        .lc-btn-primary {
+            background: #1d4ed8;
+            border-color: #1d4ed8;
+            color: #ffffff;
+            box-shadow: 0 2px 8px rgba(29, 78, 216, 0.22);
+        }
+
+        .lc-btn-primary:hover {
+            background: #1e40af;
+            border-color: #1e40af;
+        }
+
+        /* ── Stepper Preview ── */
+        .lc-stepper-card {
+            background: #ffffff;
+            border: 1px solid #e2e8f0;
+            border-radius: 12px;
+            padding: 0.9rem 1.1rem;
+            margin-bottom: 1rem;
+            box-shadow: 0 1px 4px rgba(15, 23, 42, 0.025);
+        }
+
+        .lc-stepper-title {
+            font-size: 0.7rem;
+            font-weight: 800;
+            text-transform: uppercase;
+            letter-spacing: 0.07em;
+            color: #64748b;
+            margin-bottom: 0.65rem;
+        }
+
+        .lc-stepper-rail {
+            display: grid;
+            grid-template-columns: repeat(8, minmax(0, 1fr));
+            gap: 0.55rem;
+            align-items: stretch;
+        }
+
+        @media (max-width: 1020px) {
+            .lc-stepper-rail {
+                grid-template-columns: repeat(4, minmax(0, 1fr));
+            }
+        }
+
+        @media (max-width: 560px) {
+            .lc-stepper-rail {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+            }
+        }
+
+        .lc-step-pill {
+            box-sizing: border-box;
+            min-width: 0;
+            border: 1px solid #e2e8f0;
+            border-radius: 9px;
+            padding: 0.58rem 0.5rem;
+            background: #f8fafc;
+            text-align: center;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            gap: 3px;
+        }
+
+        .lc-step-pill.is-active {
+            border-color: #2563eb;
+            background: #eff6ff;
+            box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.14);
+        }
+
+        .lc-step-num {
+            display: block;
+            font-size: 0.64rem;
+            font-weight: 700;
+            color: #64748b;
+            text-transform: uppercase;
+            letter-spacing: 0.03em;
+        }
+
+        .lc-step-pill.is-active .lc-step-num {
+            color: #1d4ed8;
+        }
+
+        .lc-step-lbl {
+            display: block;
+            font-size: 0.72rem;
+            font-weight: 700;
+            color: #0f172a;
+            line-height: 1.25;
+            word-break: break-word;
+        }
+
+        .lc-step-arr {
+            display: none;
+        }
+
+        /* ── Form Card ── */
+        .lc-card {
+            background: #ffffff;
+            border: 1px solid #e2e8f0;
+            border-radius: 14px;
+            padding: 1.35rem 1.5rem;
+            box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03);
+        }
+
+        .lc-card-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.75rem;
+            padding-bottom: 0.9rem;
+            margin-bottom: 1.1rem;
+            border-bottom: 1px solid #f1f5f9;
+            flex-wrap: wrap;
+        }
+
+        .lc-badge-active {
+            padding: 3px 10px;
+            border-radius: 999px;
+            font-size: 0.72rem;
+            font-weight: 700;
+            background: #dbeafe;
+            color: #1d4ed8;
+        }
+
+        .lc-gst-box {
+            background: #f8fafc;
+            border: 1px solid #e2e8f0;
+            border-left: 3px solid #2563eb;
+            border-radius: 10px;
+            padding: 1rem 1.15rem;
+            margin-bottom: 1.15rem;
+        }
+
+        .lc-form-grid {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 0.9rem 1rem;
+        }
+
+        @media (max-width: 900px) {
+            .lc-form-grid {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+            }
+        }
+
+        @media (max-width: 580px) {
+            .lc-form-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .lc-fg {
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+        }
+
+        .lc-fg.span-2 { grid-column: span 2; }
+        .lc-fg.span-3 { grid-column: 1 / -1; }
+
+        @media (max-width: 900px) {
+            .lc-fg.span-2 { grid-column: span 2; }
+        }
+        @media (max-width: 580px) {
+            .lc-fg.span-2 { grid-column: span 1; }
+        }
+
+        .lc-fg label {
+            font-size: 0.72rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+            color: #475569;
+        }
+
+        .lc-input {
+            width: 100%;
+            box-sizing: border-box;
+            padding: 0.56rem 0.78rem;
+            border: 1px solid #cbd5e1;
+            border-radius: 9px;
+            font-family: inherit;
+            font-size: 0.85rem;
+            color: #0f172a;
+            background: #ffffff;
+            outline: none;
+            transition: border-color 0.14s ease, box-shadow 0.14s ease;
+        }
+
+        .lc-input:focus {
+            border-color: #2563eb;
+            box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+        }
+
+        .lc-input[readonly] {
+            background: #f8fafc;
+            color: #475569;
+        }
+
+        .lc-footer {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.75rem;
+            flex-wrap: wrap;
+            margin-top: 1.35rem;
+            padding-top: 1rem;
+            border-top: 1px solid #f1f5f9;
+        }
+
+        .lc-dynamic-note {
+            font-size: 0.76rem;
+            color: #64748b;
+            font-weight: 500;
+        }
+    </style>
 </head>
+
 <body class="dashboard-page">
-    
-    <!-- Top Navbar -->
+
     {% include 'includes/navbar.html' %}
 
-    <main class="container" style="max-width: 1000px; padding-top: 3rem;">
-        <!-- Top Section -->
-        <div class="top-bar" style="border-bottom: 2px solid rgba(212, 175, 55, 0.2); padding-bottom: 1.5rem; margin-bottom: 2rem;">
-            <h1 style="color: var(--primary-color); font-size: 2rem; font-family: var(--font-heading);">Add New Lead</h1>
-            <a href="{{ url_for('leads.leads_list') }}" class="btn-action outline" style="text-decoration:none;">← Back to Leads</a>
-        </div>
+    <main class="lc-shell">
 
-        <!-- Flash Messages -->
-        {% with messages = get_flashed_messages(category_filter=["leadserror"]) %}
-          {% if messages %}
-            {% for message in messages %}
-            <div class="flash-message" style="padding: 15px; background-color: rgba(139, 0, 0, 0.04); border-left: 4px solid rgba(139, 0, 0, 0.5); font-family: var(--font-body); color: #8b0000; display: flex; align-items: center; gap: 10px; margin-bottom: 1.5rem; border-radius: 4px;">
-              <span style="font-size: 1.2rem; line-height: 1;">⚠</span> {{ message | safe }}
+        <header class="lc-header">
+            <div>
+                <h1 class="lc-title">Create New Lead &amp; Dynamic Lifecycle</h1>
+                <p class="lc-subtitle">Step 1: Register lead details — dynamic Requirement, Measurement/Sizes, Quotation &amp; Conversion boxes unlock immediately after saving.</p>
             </div>
-            {% endfor %}
-          {% endif %}
+            <div style="display:flex; gap:0.55rem;">
+                <a href="{{ url_for('leads.leads_list') }}" class="lc-btn">← Back to Lead Workplace</a>
+            </div>
+        </header>
+
+        {% with messages = get_flashed_messages(category_filter=["leadserror"]) %}
+        {% if messages %}
+        {% for message in messages %}
+        <div class="flash-message" style="padding: 11px 16px; background: #fef2f2; border: 1px solid #fecaca; color: #b91c1c; border-radius: 10px; font-size: 0.84rem; font-weight: 600; margin-bottom: 1rem;">
+            ⚠ {{ message | safe }}
+        </div>
+        {% endfor %}
+        {% endif %}
         {% endwith %}
 
-        <!-- Add Lead Form Container -->
-        <div class="form-container" style="animation: none;">
-            <div class="panel" style="border-top: 4px solid var(--accent-gold);">
-                <form action="{{ request.full_path }}" method="POST" class="customer-form">
-                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
-                    <div class="form-grid">
-                        <!-- GST Auto-Fetch Section -->
-                        <div class="form-group full-width" style="background: rgba(212, 175, 55, 0.05); padding: 1.5rem; border-radius: 8px; border: 1px solid rgba(212, 175, 55, 0.2); margin-bottom: 1rem;">
-                            <label style="color: var(--accent-gold); font-weight: 700; margin-bottom: 1rem; display: block;">⚡ GST Auto-Fetch</label>
-                            <div style="display: flex; gap: 1rem; align-items: flex-end;">
-                                <div style="flex: 1;">
-                                    <label>GST Number (GSTIN)</label>
-                                    <input type="text" id="gst_number_input" name="gst_number" class="form-control" placeholder="22AAAAA0000A1Z5" maxlength="15" style="text-transform: uppercase;" value="{{ form_data.gst_number if form_data else '' }}">
-                                </div>
-                                <button type="button" id="fetchGstBtn" class="btn-action gold" style="height: 48px; min-width: 150px;">Fetch Details</button>
-                            </div>
-                            <div id="gstLoader" style="display: none; margin-top: 10px; font-size: 0.85rem; color: var(--accent-gold);">
-                                <span class="spinner">⏳</span> Fetching latest data from GST portal...
-                            </div>
-                            <div id="gstDuplicateWarning" style="display: none; margin-top: 10px; padding: 10px; background: #fffbeb; border-left: 4px solid #f59e0b; font-size: 0.9rem; border-radius: 4px;">
-                                <span id="gstWarningText" style="color: #92400e;"></span>
-                                <a id="gstExistingLink" href="#" style="color: var(--accent-gold); font-weight: 600; margin-left: 10px;">View Record →</a>
-                            </div>
-                        </div>
-
-                        <div class="form-group">
-                            <label>Full Name <span style="color: red; opacity: 0.7;">*</span></label>
-                            <input type="text" id="name" name="name" class="form-control" placeholder="e.g. John Smith" value="{{ form_data.name if form_data else '' }}" required>
-                        </div>
-                        <div class="form-group">
-                            <label>Email Address <span style="font-weight:normal; font-size:0.85em; opacity:0.7;">(or Phone)</span></label>
-                            <input type="email" id="email" name="email" class="form-control" placeholder="john@example.com" value="{{ form_data.email if form_data else '' }}">
-                        </div>
-                        <div class="form-group" style="display: flex; flex-direction: column; justify-content: flex-end;">
-                            <label>Phone Number <span style="font-weight:normal; font-size:0.85em; opacity:0.7;">(10 digits - or Email)</span></label>
-                            <!-- Note: The app route expects "phone" not "phone_number" -->
-                            <input type="tel" id="phone" name="phone" class="form-control" placeholder="10 digit number e.g. 9876543210" pattern="\d{10}" title="Please enter exactly 10 digits (0-9)" value="{{ form_data.phone if form_data else (request.args.get('phone_number', '') | replace('+91', '') | replace('+', '')) }}">
-                        </div>
-                        <div class="form-group">
-                            <label>Company / Legal Name</label>
-                            <input type="text" id="company" name="company" class="form-control" placeholder="e.g. Vision Architect Studios" value="{{ form_data.company if form_data else '' }}">
-                        </div>
-                        <div class="form-group">
-                            <label>Trade Name</label>
-                            <input type="text" id="trade_name" name="trade_name" class="form-control" placeholder="Business Trade Name" value="{{ form_data.trade_name if form_data else '' }}">
-                        </div>
-                        <div class="form-group">
-                            <label>State</label>
-                            <input type="text" id="state" name="state" class="form-control" placeholder="e.g. Maharashtra" value="{{ form_data.state if form_data else '' }}">
-                        </div>
-                        <div class="form-group">
-                            <label>Pincode</label>
-                            <input type="text" id="pincode" name="pincode" class="form-control" placeholder="6 Digit Pincode" value="{{ form_data.pincode if form_data else '' }}">
-                        </div>
-                        <div class="form-group">
-                            <label>Business Type</label>
-                            <input type="text" id="business_type" name="business_type" class="form-control" placeholder="e.g. Pvt Ltd, Proprietorship" value="{{ form_data.business_type if form_data else '' }}">
-                        </div>
-                        <div class="form-group">
-                            <label>GST Status</label>
-                            <input type="text" id="gst_status" name="gst_status" class="form-control" readonly style="background: rgba(13, 27, 42, 0.03);" placeholder="Status will appear here" value="{{ form_data.gst_status if form_data else '' }}">
-                        </div>
-                        <div class="form-group">
-                            <label>Lead Source <span style="color: red; opacity: 0.7;">*</span></label>
-                            <select name="source" class="form-control" required>
-                                <option value="" disabled {% if not form_data or not form_data.source %}selected{% endif %}>Select Source...</option>
-                                <option value="Website" {% if form_data and form_data.source == 'Website' %}selected{% endif %}>Website Form</option>
-                                <option value="Google" {% if form_data and form_data.source == 'Google' %}selected{% endif %}>Google Search</option>
-                                <option value="Social Media" {% if form_data and form_data.source == 'Social Media' %}selected{% endif %}>Social Media (FB/IG)</option>
-                                <option value="Referral" {% if form_data and form_data.source == 'Referral' %}selected{% endif %}>Referral</option>
-                                <option value="Walk-in" {% if form_data and form_data.source == 'Walk-in' %}selected{% endif %}>Walk-in</option>
-                                <option value="Other" {% if form_data and form_data.source == 'Other' %}selected{% endif %}>Other</option>
-                            </select>
-                        </div>
-                        <div class="form-group">
-                            <label>City</label>
-                            <input type="text" id="city_input" name="city" class="form-control" placeholder="e.g. New York" value="{{ form_data.city if form_data else '' }}">
-                        </div>
-                        <div class="form-group">
-                            <label>Address</label>
-                            <input type="text" id="address_input" name="address" class="form-control" placeholder="123 Main St, Apt 4B" value="{{ form_data.address if form_data else '' }}">
-                        </div>
-                        <div class="form-group">
-                            <label>Stage / Status <span style="color: red; opacity: 0.7;">*</span></label>
-                            <select name="status" class="form-control" required>
-                                <option value="New" {% if not form_data or form_data.status == 'New' %}selected{% endif %}>New</option>
-                                <option value="Active" {% if form_data and form_data.status == 'Active' %}selected{% endif %}>Active</option>
-                                <option value="Inactive" {% if form_data and form_data.status == 'Inactive' %}selected{% endif %}>Inactive</option>
-                                <option value="Prospect" {% if form_data and form_data.status == 'Prospect' %}selected{% endif %}>Prospect</option>
-                                <option value="Closed" {% if form_data and form_data.status == 'Closed' %}selected{% endif %}>Closed</option>
-                            </select>
-                        </div>
-                        <div class="form-group full-width">
-                            <label>Assigned To</label>
-                            <select name="assigned_to" class="form-control">
-                                <option value="unassigned" {% if form_data and form_data.assigned_to == 'unassigned' %}selected{% endif %}>Unassigned (Leave Open)</option>
-                                {% for emp in employees %}
-                                    <option value="{{ emp.id }}" {% if (form_data and form_data.assigned_to == emp.id|string) or (not form_data and current_user.employee and current_user.employee.id == emp.id) %}selected{% endif %}>{{ emp.name }}</option>
-                                {% endfor %}
-                            </select>
-                        </div>
-                        <div class="form-group full-width">
-                            <label>Initial Notes / Requirement Information</label>
-                            <textarea name="notes" class="form-control" rows="4" placeholder="Client requires frameless partitions for their new office...">{{ form_data.notes if form_data else '' }}</textarea>
-                        </div>
-                    </div>
-                    <div style="display:flex; justify-content: flex-end; gap: 1rem; margin-top: 2rem;">
-                        <a href="{{ url_for('leads.leads_list') }}" class="btn-action outline" style="text-decoration:none;">Cancel</a>
-                        <button type="submit" class="btn-action gold">Save Lead Data</button>
-                    </div>
-                </form>
+        <!-- 8-Step Flow Preview -->
+        <section class="lc-stepper-card">
+            <div class="lc-stepper-title">Dynamic Lead Lifecycle Journey</div>
+            <div class="lc-stepper-rail">
+                <div class="lc-step-pill is-active"><span class="lc-step-num">Step 1</span><span class="lc-step-lbl">Lead Registration</span></div>
+                <span class="lc-step-arr">›</span>
+                <div class="lc-step-pill"><span class="lc-step-num">Step 2</span><span class="lc-step-lbl">Requirements Upload</span></div>
+                <span class="lc-step-arr">›</span>
+                <div class="lc-step-pill"><span class="lc-step-num">Step 3</span><span class="lc-step-lbl">Sizes Available?</span></div>
+                <span class="lc-step-arr">›</span>
+                <div class="lc-step-pill"><span class="lc-step-num">Step 4</span><span class="lc-step-lbl">Measure / Verify</span></div>
+                <span class="lc-step-arr">›</span>
+                <div class="lc-step-pill"><span class="lc-step-num">Step 5</span><span class="lc-step-lbl">Quotation Check</span></div>
+                <span class="lc-step-arr">›</span>
+                <div class="lc-step-pill"><span class="lc-step-num">Step 6</span><span class="lc-step-lbl">Sent to Customer</span></div>
+                <span class="lc-step-arr">›</span>
+                <div class="lc-step-pill"><span class="lc-step-num">Step 7</span><span class="lc-step-lbl">Won / Hold / Lost</span></div>
+                <span class="lc-step-arr">›</span>
+                <div class="lc-step-pill"><span class="lc-step-num">Step 8</span><span class="lc-step-lbl">Converted to Customer</span></div>
             </div>
-        </div>
+        </section>
+
+        <!-- Step 1 Card: Lead Registration -->
+        <section class="lc-card">
+            <div class="lc-card-head">
+                <div>
+                    <h2 style="margin:0; font-size:1rem; font-weight:800; color:#0f172a;">01. Lead Registration &amp; Contact Details</h2>
+                    <p style="margin:2px 0 0; font-size:0.78rem; color:#64748b;">Fill primary lead &amp; site info or auto-fetch company details from GSTIN.</p>
+                </div>
+                <span class="lc-badge-active">Active Step</span>
+            </div>
+
+            <form action="{{ request.full_path }}" method="POST" class="customer-form">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+
+                <!-- GST Auto-Fetch Strip -->
+                <div class="lc-gst-box">
+                    <div style="display:flex; align-items:flex-end; gap:0.75rem; flex-wrap:wrap;">
+                        <div class="lc-fg" style="flex:1; min-width:220px;">
+                            <label for="gst_number_input" style="color:#1d4ed8;">⚡ GST Auto-Fetch (Optional GSTIN)</label>
+                            <input type="text" id="gst_number_input" name="gst_number" class="lc-input"
+                                placeholder="22AAAAA0000A1Z5" maxlength="15" style="text-transform:uppercase;"
+                                value="{{ form_data.gst_number if form_data else '' }}">
+                        </div>
+                        <button type="button" id="fetchGstBtn" class="lc-btn lc-btn-primary" style="height:38px;">Fetch GST Details</button>
+                    </div>
+                    <div id="gstLoader" style="display:none; margin-top:8px; font-size:0.8rem; color:#1d4ed8; font-weight:600;">⏳ Fetching GSTIN details...</div>
+                    <div id="gstDuplicateWarning" style="display:none; margin-top:8px; padding:8px 12px; background:#fffbeb; border:1px solid #fde68a; border-radius:8px; font-size:0.82rem;">
+                        <span id="gstWarningText" style="color:#92400e;"></span>
+                        <a id="gstExistingLink" href="#" style="color:#1d4ed8; font-weight:700; margin-left:8px;">View Existing →</a>
+                    </div>
+                </div>
+
+                <div class="lc-form-grid">
+                    <div class="lc-fg">
+                        <label for="name">Lead / Contact Name <span style="color:#dc2626;">*</span></label>
+                        <input type="text" id="name" name="name" class="lc-input" placeholder="e.g. Oberoi Sky City Tower B"
+                            value="{{ form_data.name if form_data else '' }}" required>
+                    </div>
+                    <div class="lc-fg">
+                        <label for="phone">Phone Number <span style="font-weight:500; color:#94a3b8;">(10 digits or Email)</span></label>
+                        <input type="tel" id="phone" name="phone" class="lc-input" placeholder="e.g. 9876543210" pattern="\d{10}"
+                            title="Please enter exactly 10 digits (0-9)"
+                            value="{{ form_data.phone if form_data else (request.args.get('phone_number', '') | replace('+91', '') | replace('+', '')) }}">
+                    </div>
+                    <div class="lc-fg">
+                        <label for="email">Email Address</label>
+                        <input type="email" id="email" name="email" class="lc-input" placeholder="client@example.com"
+                            value="{{ form_data.email if form_data else '' }}">
+                    </div>
+
+                    <div class="lc-fg">
+                        <label for="company">Company / Project Name</label>
+                        <input type="text" id="company" name="company" class="lc-input" placeholder="e.g. Vision Architect Studios"
+                            value="{{ form_data.company if form_data else '' }}">
+                    </div>
+                    <div class="lc-fg">
+                        <label for="source">Lead Source <span style="color:#dc2626;">*</span></label>
+                        <select id="source" name="source" class="lc-input" required>
+                            <option value="" disabled {% if not form_data or not form_data.source %}selected{% endif %}>Select Source...</option>
+                            <option value="Website" {% if form_data and form_data.source == 'Website' %}selected{% endif %}>Website Form</option>
+                            <option value="Google" {% if form_data and form_data.source == 'Google' %}selected{% endif %}>Google Search</option>
+                            <option value="Social Media" {% if form_data and form_data.source == 'Social Media' %}selected{% endif %}>Social Media</option>
+                            <option value="Referral" {% if form_data and form_data.source == 'Referral' %}selected{% endif %}>Referral</option>
+                            <option value="Walk-in" {% if form_data and form_data.source == 'Walk-in' %}selected{% endif %}>Walk-in</option>
+                            <option value="Other" {% if form_data and form_data.source == 'Other' %}selected{% endif %}>Other</option>
+                        </select>
+                    </div>
+                    <div class="lc-fg">
+                        <label for="assigned_to">Owner / Assigned To</label>
+                        <select id="assigned_to" name="assigned_to" class="lc-input">
+                            <option value="unassigned" {% if form_data and form_data.assigned_to == 'unassigned' %}selected{% endif %}>Unassigned (Leave Open)</option>
+                            {% for emp in employees %}
+                            <option value="{{ emp.id }}" {% if (form_data and form_data.assigned_to == emp.id|string) or (not form_data and current_user.employee and current_user.employee.id == emp.id) %}selected{% endif %}>{{ emp.name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+
+                    <div class="lc-fg">
+                        <label for="city_input">City</label>
+                        <input type="text" id="city_input" name="city" class="lc-input" placeholder="Search city (e.g. Ahmedabad, Mumbai)"
+                            value="{{ form_data.city if form_data else '' }}">
+                    </div>
+                    <div class="lc-fg">
+                        <label for="state">State</label>
+                        <input type="text" id="state" name="state" class="lc-input" placeholder="e.g. Maharashtra"
+                            value="{{ form_data.state if form_data else '' }}">
+                    </div>
+                    <div class="lc-fg">
+                        <label for="pincode">Pincode</label>
+                        <input type="text" id="pincode" name="pincode" class="lc-input" placeholder="6-digit Pincode"
+                            value="{{ form_data.pincode if form_data else '' }}">
+                    </div>
+
+                    <div class="lc-fg span-2">
+                        <label for="address_input">Site / Street Address</label>
+                        <input type="text" id="address_input" name="address" class="lc-input" placeholder="Tower / Villa / Street Address"
+                            value="{{ form_data.address if form_data else '' }}">
+                    </div>
+                    <div class="lc-fg">
+                        <label for="status">Initial Lead Status</label>
+                        <select id="status" name="status" class="lc-input" required>
+                            <option value="New" {% if not form_data or form_data.status == 'New' %}selected{% endif %}>New</option>
+                            <option value="Active" {% if form_data and form_data.status == 'Active' %}selected{% endif %}>Active</option>
+                            <option value="Prospect" {% if form_data and form_data.status == 'Prospect' %}selected{% endif %}>Prospect</option>
+                            <option value="Inactive" {% if form_data and form_data.status == 'Inactive' %}selected{% endif %}>Inactive</option>
+                            <option value="Closed" {% if form_data and form_data.status == 'Closed' %}selected{% endif %}>Closed</option>
+                        </select>
+                    </div>
+
+                    <div class="lc-fg">
+                        <label for="trade_name">Trade Name</label>
+                        <input type="text" id="trade_name" name="trade_name" class="lc-input" placeholder="Business Trade Name"
+                            value="{{ form_data.trade_name if form_data else '' }}">
+                    </div>
+                    <div class="lc-fg">
+                        <label for="business_type">Business / Project Scope</label>
+                        <input type="text" id="business_type" name="business_type" class="lc-input" placeholder="e.g. Residential / Facade / Pvt Ltd"
+                            value="{{ form_data.business_type if form_data else '' }}">
+                    </div>
+                    <div class="lc-fg">
+                        <label for="gst_status">GST Status</label>
+                        <input type="text" id="gst_status" name="gst_status" class="lc-input" readonly placeholder="Auto-filled on GST fetch"
+                            value="{{ form_data.gst_status if form_data else '' }}">
+                    </div>
+
+                    <div class="lc-fg span-3">
+                        <label for="notes">Initial Requirement Notes</label>
+                        <textarea id="notes" name="notes" class="lc-input" rows="3"
+                            placeholder="Describe glass type, facade/partition requirement, approximate size or urgency...">{{ form_data.notes if form_data else '' }}</textarea>
+                    </div>
+                </div>
+
+                <div class="lc-footer">
+                    <span class="lc-dynamic-note">Next boxes (Requirement Upload, Sizes Available? &amp; Measurement/Quotation) unlock dynamically after Step 1.</span>
+                    <div style="display:flex; gap:0.6rem; flex-wrap:wrap;">
+                        <a href="{{ url_for('leads.leads_list') }}" class="lc-btn">Cancel</a>
+                        <button type="submit" name="save_action" value="return_list" class="lc-btn">Save &amp; Return to Pipeline</button>
+                        <button type="submit" name="save_action" value="workflow" class="lc-btn lc-btn-primary">Save Lead &amp; Continue Workflow →</button>
+                    </div>
+                </div>
+            </form>
+        </section>
     </main>
 
     <script>
-        // Notification fade out
         setTimeout(() => {
             document.querySelectorAll('.flash-message').forEach(el => {
                 el.style.transition = 'opacity 0.5s ease';
                 el.style.opacity = '0';
                 setTimeout(() => el.remove(), 500);
             });
-        }, 3000);
+        }, 3500);
 
         document.getElementById('fetchGstBtn').addEventListener('click', async function() {
             const gstin = document.getElementById('gst_number_input').value.trim().toUpperCase();
@@ -167,35 +496,26 @@
                 alert('Please enter a valid 15-character GST number.');
                 return;
             }
-
             const btn = this;
             const loader = document.getElementById('gstLoader');
             const warningBox = document.getElementById('gstDuplicateWarning');
             const warningText = document.getElementById('gstWarningText');
             const existingLink = document.getElementById('gstExistingLink');
 
-            // Reset UI
             btn.disabled = true;
-            btn.style.opacity = '0.7';
             loader.style.display = 'block';
             warningBox.style.display = 'none';
 
             try {
                 const response = await fetch(`/api/gst/${gstin}`);
                 const data = await response.json();
-                console.log("GST API Response:", data);
-
                 if (!response.ok) {
                     alert(data.error || 'Failed to fetch GST details');
                 } else if (!data.company) {
-                    alert('GST details not found for this number. Please check the number or try again later.');
+                    alert('GST details not found for this number.');
                 } else {
-                    // Success - Auto-fill
                     document.getElementById('company').value = data.company || '';
-                    if (!document.getElementById('name').value) {
-                         document.getElementById('name').value = data.company || '';
-                    }
-                    
+                    if (!document.getElementById('name').value) document.getElementById('name').value = data.company || '';
                     document.getElementById('trade_name').value = data.trade_name || '';
                     document.getElementById('address_input').value = data.address || '';
                     document.getElementById('state').value = data.state || '';
@@ -204,47 +524,38 @@
                     document.getElementById('gst_status').value = data.gst_status || '';
                     document.getElementById('city_input').value = data.city || '';
 
-                    // Duplicate Warning
                     if (data.duplicate_warning) {
                         warningBox.style.display = 'block';
                         warningText.innerText = data.duplicate_warning.message;
-                        existingLink.href = data.duplicate_warning.type === 'customer' 
-                            ? `/view-customer/${data.duplicate_warning.id}` 
+                        existingLink.href = data.duplicate_warning.type === 'customer'
+                            ? `/view-customer/${data.duplicate_warning.id}`
                             : `/view-lead/${data.duplicate_warning.id}`;
                     }
-                    
-                    // Visual feedback
-                    btn.innerText = '✅ Fetched';
-                    setTimeout(() => btn.innerText = 'Fetch Details', 3000);
+                    btn.innerText = '✓ Fetched';
+                    setTimeout(() => btn.innerText = 'Fetch GST Details', 3000);
                 }
             } catch (error) {
-                console.error('GST Fetch Error:', error);
                 alert('An error occurred while fetching GST details.');
             } finally {
                 btn.disabled = false;
-                btn.style.opacity = '1';
                 loader.style.display = 'none';
             }
         });
 
-        // Ensure at least one of Email or Phone is provided before form submission
         const form = document.querySelector('.customer-form');
         if (form) {
             form.addEventListener('submit', function(e) {
-                const emailInput = document.getElementById('email');
-                const phoneInput = document.getElementById('phone');
-                const emailVal = emailInput ? emailInput.value.trim() : '';
-                const phoneVal = phoneInput ? phoneInput.value.trim() : '';
+                const emailVal = (document.getElementById('email')?.value || '').trim();
+                const phoneVal = (document.getElementById('phone')?.value || '').trim();
                 if (!emailVal && !phoneVal) {
                     e.preventDefault();
                     alert('Please provide either an Email Address or a Phone Number.');
-                    if (phoneInput) phoneInput.focus();
+                    document.getElementById('phone')?.focus();
                 }
             });
         }
     </script>
     <script src="{{ url_for('static', filename='js/city_autosuggest.js') }}" defer></script>
 </body>
+
 </html>
-
-

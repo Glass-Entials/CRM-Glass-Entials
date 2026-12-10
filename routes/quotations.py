@@ -689,6 +689,25 @@ def add_quotation():
                 organization_id=org_id,
             )
             db.session.add(log)
+
+            # Sync LeadWorkflow if quotation is linked to a Lead
+            if quotation.lead_id:
+                try:
+                    from services.lead_workflow_service import LeadWorkflowService
+                    l_obj = Lead.query.filter_by(id=quotation.lead_id, organization_id=org_id, is_deleted=False).first()
+                    if l_obj:
+                        LeadWorkflowService.save_quotation_details(
+                            org_id=org_id,
+                            lead=l_obj,
+                            quotation_id=quotation.id,
+                            external_ref=quotation.quotation_number,
+                            external_amount=float(quotation.total_amount or 0),
+                            files=[],
+                            actor_id=emp.id,
+                        )
+                except Exception:
+                    pass
+
             db.session.commit()
             flash(
                 f"✅ {quotation.doc_type_display} {quotation.quotation_number} created!",
@@ -697,6 +716,8 @@ def add_quotation():
             # Save & New support
             if request.form.get("save_and_new"):
                 return redirect(url_for("quotations.add_quotation"))
+            if request.form.get("from_workflow") == "1" and quotation.lead_id:
+                return redirect(url_for("leads.lead_workflow", lead_id=quotation.lead_id))
             return redirect(
                 url_for("quotations.view_quotation", quotation_id=quotation.id)
             )
@@ -736,6 +757,16 @@ def add_quotation():
 
     _, _, _, next_number = _next_available_quotation_seq(org_id, settings)
 
+    prefill_lead_id = request.args.get("lead_id", type=int)
+    prefill_lead = (
+        Lead.query.filter_by(id=prefill_lead_id, organization_id=org_id, is_deleted=False).first()
+        if prefill_lead_id else None
+    )
+    prefill_customer_id = request.args.get("customer_id", type=int)
+    if not prefill_customer_id and prefill_lead and prefill_lead.converted_customer and not prefill_lead.converted_customer.is_deleted:
+        prefill_customer_id = prefill_lead.converted_customer.id
+    from_workflow = request.args.get("from_workflow", "").strip()
+
     return render_template(
         "accounts/quotation_form.html",
         quotation=None,
@@ -750,6 +781,9 @@ def add_quotation():
         next_number=next_number,
         today=datetime.date.today(),
         mode="create",
+        prefill_lead=prefill_lead,
+        prefill_customer_id=prefill_customer_id,
+        from_workflow=from_workflow,
     )
 
 
@@ -891,16 +925,38 @@ def update_status(quotation_id):
     quotation = Quotation.query.filter_by(
         id=quotation_id, organization_id=org_id
     ).first_or_404()
-    payload = request.get_json() or request.form
+    payload = (request.get_json(silent=True) if request.is_json else None) or request.form
     new_status = payload.get("status")
     try:
         quotation.status = QuotationStatus(new_status)
+        if quotation.lead_id:
+            try:
+                from services.lead_workflow_service import LeadWorkflowService
+                l_obj = Lead.query.filter_by(id=quotation.lead_id, organization_id=org_id, is_deleted=False).first()
+                if l_obj:
+                    actor_emp_id = current_user.employee.id if current_user.employee else None
+                    if quotation.status in (QuotationStatus.SENT, QuotationStatus.ACCEPTED):
+                        LeadWorkflowService.update_quotation_workflow_status(
+                            org_id, l_obj, "SENT_TO_CUSTOMER", actor_emp_id
+                        )
+                    else:
+                        LeadWorkflowService.save_quotation_details(
+                            org_id, l_obj, quotation.id, quotation.quotation_number, float(quotation.total_amount or 0), [], actor_emp_id
+                        )
+            except Exception:
+                pass
         db.session.commit()
-        return jsonify({"success": True, "status": quotation.status.value})
+        if request.is_json or request.headers.get("Accept") == "application/json":
+            return jsonify({"success": True, "status": quotation.status.value})
+        flash(f"Quotation status updated to {quotation.status.value}.", "success")
+        return redirect(url_for("quotations.view_quotation", quotation_id=quotation.id))
     except Exception as e:
         db.session.rollback()
         current_app.logger.error(f"Error: {str(e)}", exc_info=True)
-        return jsonify({"success": False, "error": "An error occurred"}), 400
+        if request.is_json or request.headers.get("Accept") == "application/json":
+            return jsonify({"success": False, "error": "An error occurred"}), 400
+        flash("Failed to update quotation status.", "error")
+        return redirect(url_for("quotations.view_quotation", quotation_id=quotation.id))
 
 
 # ─────────────────────────────────────────────────────────────

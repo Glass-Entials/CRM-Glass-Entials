@@ -182,13 +182,21 @@ def _get_lead_stage_label(status: str) -> str:
         "ACTIVE": "Lead & Qualify",
         "PROSPECT": "Measurement",
         "INACTIVE": "Quotation",
-        "CLOSED": "Order Confirmed",
+        "CLOSED": "Closed",
+        "CONVERTED TO CUSTOMER": "Converted to Customer",
     }
     return _map.get(str(status or "").upper(), "Lead & Qualify")
 
 
 def _get_lead_stage_number(status: str) -> int:
-    _map = {"NEW": 1, "ACTIVE": 1, "PROSPECT": 2, "INACTIVE": 3, "CLOSED": 4}
+    _map = {
+        "NEW": 1,
+        "ACTIVE": 1,
+        "PROSPECT": 2,
+        "INACTIVE": 3,
+        "CLOSED": 4,
+        "CONVERTED TO CUSTOMER": 4,
+    }
     return _map.get(str(status or "").upper(), 1)
 
 

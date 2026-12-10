@@ -231,6 +231,11 @@
                     📤 Upload Document
                 </button>
 
+                <a href="{{ url_for('leads.lead_workflow', lead_id=lead.id) }}" class="btn-action gold"
+                    style="text-decoration: none;">
+                    ⚡ Lead Workflow
+                </a>
+
                 <a href="{{ url_for('leads.edit_lead', lead_id=lead.id) }}" class="btn-action outline"
                     style="text-decoration: none;">
                     ✏ Edit Profile

@@ -2257,6 +2257,22 @@
             // Initial calculation
             calculateOrderTotals();
 
+            // Prefill from Lead / Customer Workflow redirect if provided
+            const prefillCustomerId = {{ prefill_customer_id|tojson if prefill_customer_id is defined and prefill_customer_id else 'null' }};
+            const prefillLeadId = {{ prefill_lead_id|tojson if prefill_lead_id is defined and prefill_lead_id else 'null' }};
+            const prefillOrderTitle = {{ prefill_order_title|tojson if prefill_order_title is defined and prefill_order_title else '""' }};
+            if (prefillOrderTitle) {
+                const titleInp = document.getElementById('order_title');
+                if (titleInp && !titleInp.value) titleInp.value = prefillOrderTitle;
+            }
+            if (prefillCustomerId) {
+                switchClientMode('customer');
+                selectCustomerById(prefillCustomerId);
+            } else if (prefillLeadId) {
+                switchClientMode('lead');
+                selectLeadById(prefillLeadId);
+            }
+
             // Dismiss modals when clicking backdrop
             ['modalNewCustomer', 'modalNewLead', 'modalNewVendor', 'leadCustomerConfirmModal'].forEach(id => {
                 const el = document.getElementById(id);

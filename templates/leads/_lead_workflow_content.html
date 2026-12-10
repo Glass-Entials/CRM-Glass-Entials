@@ -1,0 +1,632 @@
+        <!-- Header -->
+        <header class="lc-header">
+            <div>
+                <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+                    <span class="lc-id-chip">{{ wf.lead_code }}</span>
+                    <span class="wf-step-tag {{ 'is-done' if wf.is_converted_customer else ('is-err' if wf.customer_decision == 'LOST' else 'is-active') }}">
+                        {{ lead.status_display }}
+                    </span>
+                </div>
+                <h1 class="lc-title">{{ lead.name }} — Lead Workflow Studio</h1>
+                <p class="lc-subtitle">
+                    {{ lead.company or 'Direct Client' }} · 📍 {{ lead.city or 'City Pending' }} · Owner: {{ lead.assignee.name if lead.assignee else 'Unassigned' }}
+                </p>
+            </div>
+            <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+                <a href="{{ url_for('leads.edit_lead', lead_id=lead.id) }}" class="lc-btn">Edit Lead Details</a>
+                <a href="{{ url_for('leads.view_lead', lead_id=lead.id) }}" class="lc-btn">360° Profile</a>
+                <a href="{{ url_for('leads.leads_list') }}" class="lc-btn">← Lead Workplace</a>
+            </div>
+        </header>
+
+        {% with messages = get_flashed_messages(category_filter=["leadssuccess"]) %}
+        {% if messages %}
+        {% for message in messages %}
+        <div style="padding: 11px 16px; background: #f0fdf4; border: 1px solid #bbf7d0; color: #166534; border-radius: 10px; font-size: 0.84rem; font-weight: 600; margin-bottom: 1rem;">
+            ✓ {{ message }}
+        </div>
+        {% endfor %}
+        {% endif %}
+        {% endwith %}
+
+        {% with messages = get_flashed_messages(category_filter=["leadserror"]) %}
+        {% if messages %}
+        {% for message in messages %}
+        <div style="padding: 11px 16px; background: #fef2f2; border: 1px solid #fecaca; color: #b91c1c; border-radius: 10px; font-size: 0.84rem; font-weight: 600; margin-bottom: 1rem;">
+            ⚠ {{ message }}
+        </div>
+        {% endfor %}
+        {% endif %}
+        {% endwith %}
+
+        <!-- 4 KPI Cards -->
+        <div class="lc-kpi-grid">
+            <div class="lc-kpi-card">
+                <div class="lc-kpi-lbl">Current Stage</div>
+                <div class="lc-kpi-val" style="color:#1d4ed8;">{{ wf.current_stage_label }}</div>
+                <div class="lc-kpi-sub">Step {{ wf.active_step_num }} of 8</div>
+            </div>
+            <div class="lc-kpi-card">
+                <div class="lc-kpi-lbl">Sizes &amp; Measurement</div>
+                <div class="lc-kpi-val">
+                    {% if wf.size_verified %}Verified ✓
+                    {% elif wf.sizes_available == 'NO' %}{{ wf.measurement_status|replace('_', ' ')|title }}
+                    {% elif wf.sizes_available == 'YES' %}Sizes Received
+                    {% else %}Awaiting Check{% endif %}
+                </div>
+                <div class="lc-kpi-sub">{{ wf.docs['SIZE_SHEET']|length }} Size / Measurement File(s)</div>
+            </div>
+            <div class="lc-kpi-card">
+                <div class="lc-kpi-lbl">Quotation Status</div>
+                <div class="lc-kpi-val">
+                    {% if wf.quotation_status == 'SENT_TO_CUSTOMER' %}Sent to Customer
+                    {% elif wf.quotation_status == 'INTERNAL_CHECK' %}Internal Check
+                    {% elif wf.quotation_status == 'PREPARATION' %}In Preparation
+                    {% else %}Pending Quotation{% endif %}
+                </div>
+                <div class="lc-kpi-sub">
+                    {% if wf.active_quote %}
+                    {{ wf.active_quote.number }} · ₹{{ "{:,.0f}".format(wf.active_quote.amount) }}
+                    {% elif wf.external_quotation_ref %}
+                    {{ wf.external_quotation_ref }}
+                    {% else %}Not linked yet{% endif %}
+                </div>
+            </div>
+            <div class="lc-kpi-card">
+                <div class="lc-kpi-lbl">Decision &amp; Outcome</div>
+                <div class="lc-kpi-val" style="color:{{ '#15803d' if wf.is_converted_customer or wf.customer_decision == 'WON' else ('#dc2626' if wf.customer_decision == 'LOST' else '#0f172a') }};">
+                    {% if wf.is_converted_customer %}Converted to Customer
+                    {% elif wf.customer_decision != 'PENDING' %}{{ wf.customer_decision|title }} Lead
+                    {% else %}In Progress{% endif %}
+                </div>
+                <div class="lc-kpi-sub">{{ wf.linked_orders|length }} Linked Order(s)</div>
+            </div>
+        </div>
+
+        <!-- Horizontal 8-Step Progress Rail -->
+        <section class="lc-stepper-card">
+            <div class="lc-stepper-title">Lead Lifecycle Flow Progress</div>
+            <div class="lc-stepper-rail">
+                {% for st in wf.steps_rail %}
+                <div class="lc-step-node is-{{ st.state }}">
+                    <span class="lc-step-num">{% if st.state == 'done' %}✓ {% endif %}Step {{ st.num }}</span>
+                    <span class="lc-step-lbl">{{ st.label }}</span>
+                </div>
+                {% if not loop.last %}<span class="lc-step-arr">›</span>{% endif %}
+                {% endfor %}
+            </div>
+        </section>
+
+        <!-- Dynamic Workflow Cards Stack -->
+        <div class="wf-stack">
+
+            <!-- BOX 1: Lead Registration (Completed Summary) -->
+            <section class="wf-card is-done-step">
+                <div class="wf-card-head">
+                    <div>
+                        <h2 style="margin:0; font-size:0.98rem; font-weight:800;">01. Lead Registration &amp; Contact Details</h2>
+                        <p style="margin:2px 0 0; font-size:0.76rem; color:#64748b;">Primary lead profile, location, and ownership</p>
+                    </div>
+                    <span class="wf-step-tag is-done">✓ Lead Registered</span>
+                </div>
+                <div class="wf-summary-grid">
+                    <div class="wf-kv"><div class="wf-kv-lbl">Phone / Email</div><div class="wf-kv-val">{{ lead.phone_number or '—' }}{% if lead.email %} · {{ lead.email }}{% endif %}</div></div>
+                    <div class="wf-kv"><div class="wf-kv-lbl">Company / City</div><div class="wf-kv-val">{{ lead.company or '—' }} ({{ lead.city or '—' }})</div></div>
+                    <div class="wf-kv"><div class="wf-kv-lbl">Source / Owner</div><div class="wf-kv-val">{{ lead.source.value if lead.source else 'Other' }} · {{ lead.assignee.name if lead.assignee else 'Unassigned' }}</div></div>
+                    <div class="wf-kv"><div class="wf-kv-lbl">GSTIN</div><div class="wf-kv-val">{{ lead.gst_number or 'Unregistered' }}</div></div>
+                </div>
+            </section>
+
+            <!-- BOX 2: Requirement Collection & Upload -->
+            <section class="wf-card {{ 'is-done-step' if wf.requirement_done else 'is-active-step' }}" id="box-requirements">
+                <div class="wf-card-head">
+                    <div>
+                        <h2 style="margin:0; font-size:0.98rem; font-weight:800;">02. Requirement Collection &amp; Upload</h2>
+                        <p style="margin:2px 0 0; font-size:0.76rem; color:#64748b;">Upload drawings, glass specifications, or project brief to unlock Size Availability</p>
+                    </div>
+                    <span class="wf-step-tag {{ 'is-done' if wf.requirement_done else 'is-active' }}">
+                        {{ '✓ Requirements Collected' if wf.requirement_done else 'Active Step' }}
+                    </span>
+                </div>
+
+                {% if wf.requirement_done %}
+                <div class="wf-kv" style="margin-bottom:0.75rem;">
+                    <div class="wf-kv-lbl">Saved Requirements</div>
+                    <div class="wf-kv-val" style="font-weight:600;">{{ wf.requirement_summary or 'Requirements confirmed & collected' }}</div>
+                    {% if wf.docs['REQUIREMENT'] %}
+                    <div class="wf-doc-list" style="margin-top:0.55rem;">
+                        {% for d in wf.docs['REQUIREMENT'] %}
+                        <a href="/documents/download/{{ d.id }}" class="wf-doc-chip">📄 {{ d.name }} ({{ d.file_size_kb }} KB)</a>
+                        {% endfor %}
+                    </div>
+                    {% endif %}
+                </div>
+                <details>
+                    <summary class="lc-btn" style="display:inline-flex; cursor:pointer; user-select:none;">✏️ Edit Requirements / Upload More</summary>
+                    <form action="{{ url_for('leads.lead_workflow_requirements', lead_id=lead.id) }}" method="POST" enctype="multipart/form-data" style="margin-top:0.85rem;">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <div class="wf-form-grid">
+                            <div class="wf-fg full">
+                                <label for="requirement_summary">Requirement Summary / Specifications</label>
+                                <textarea id="requirement_summary" name="requirement_summary" class="wf-input" rows="2"
+                                    placeholder="e.g. 12mm Toughened Clear Glass partitions, SS 304 spider fittings, 3 bathroom shower cubicles...">{{ wf.requirement_summary }}</textarea>
+                            </div>
+                            <div class="wf-fg full">
+                                <label for="requirement_files">Upload Additional Drawings / Documents</label>
+                                <input type="file" id="requirement_files" name="requirement_files" class="wf-input" multiple>
+                            </div>
+                        </div>
+                        <div style="display:flex; justify-content:flex-end; margin-top:0.9rem;">
+                            <button type="submit" class="lc-btn lc-btn-primary">Update Requirements ✓</button>
+                        </div>
+                    </form>
+                </details>
+                {% else %}
+                <form action="{{ url_for('leads.lead_workflow_requirements', lead_id=lead.id) }}" method="POST" enctype="multipart/form-data">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <div class="wf-form-grid">
+                        <div class="wf-fg full">
+                            <label for="requirement_summary">Requirement Summary / Specifications</label>
+                            <textarea id="requirement_summary" name="requirement_summary" class="wf-input" rows="2"
+                                placeholder="e.g. 12mm Toughened Clear Glass partitions, SS 304 spider fittings, 3 bathroom shower cubicles...">{{ wf.requirement_summary }}</textarea>
+                        </div>
+                        <div class="wf-fg full">
+                            <label for="requirement_files">Upload Requirement Documents / Photos / Drawings</label>
+                            <input type="file" id="requirement_files" name="requirement_files" class="wf-input" multiple>
+                            {% if wf.docs['REQUIREMENT'] %}
+                            <div class="wf-doc-list">
+                                {% for d in wf.docs['REQUIREMENT'] %}
+                                <a href="/documents/download/{{ d.id }}" class="wf-doc-chip">📄 {{ d.name }} ({{ d.file_size_kb }} KB)</a>
+                                {% endfor %}
+                            </div>
+                            {% endif %}
+                        </div>
+                    </div>
+                    <div style="display:flex; justify-content:flex-end; margin-top:0.9rem;">
+                        <button type="submit" class="lc-btn lc-btn-primary">Save &amp; Mark Requirements Collected ✓</button>
+                    </div>
+                </form>
+                {% endif %}
+            </section>
+
+            <!-- BOX 3 (DYNAMIC): Sizes Available? -> YES (Upload Size) OR NO (Schedule & Complete Measurement -> Upload Size) -->
+            {% if wf.flags.show_sizes_question %}
+            <section class="wf-card {{ 'is-done-step' if wf.size_verified else 'is-active-step' }}" id="box-sizes">
+                <div class="wf-card-head">
+                    <div>
+                        <h2 style="margin:0; font-size:0.98rem; font-weight:800;">03. Sizes Available?</h2>
+                        <p style="margin:2px 0 0; font-size:0.76rem; color:#64748b;">
+                            If <strong>Yes</strong>, upload &amp; verify sizes directly. If <strong>No</strong>, schedule site measurement first.
+                        </p>
+                    </div>
+                    <span class="wf-step-tag {{ 'is-done' if wf.size_verified else ('is-warn' if wf.sizes_available == 'NO' else 'is-active') }}">
+                        {% if wf.size_verified %}✓ Sizes Confirmed &amp; Verified
+                        {% elif wf.sizes_available == 'NO' %}Measurement: {{ wf.measurement_status|replace('_', ' ')|title }}
+                        {% elif wf.sizes_available == 'YES' %}Upload &amp; Verify Sizes
+                        {% else %}Answer Required{% endif %}
+                    </span>
+                </div>
+
+                <div class="wf-question-row">
+                    <form action="{{ url_for('leads.lead_workflow_sizes_available', lead_id=lead.id) }}" method="POST">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <input type="hidden" name="sizes_available" value="YES">
+                        <button type="submit" class="wf-choice-card {{ 'is-selected' if wf.sizes_available == 'YES' else '' }}">
+                            <div class="wf-choice-title">✓ YES — Sizes Are Available</div>
+                            <div class="wf-choice-sub">Size Received → Upload Size Sheet → Verify &amp; Confirm</div>
+                        </button>
+                    </form>
+                    <form action="{{ url_for('leads.lead_workflow_sizes_available', lead_id=lead.id) }}" method="POST">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <input type="hidden" name="sizes_available" value="NO">
+                        <button type="submit" class="wf-choice-card {{ 'is-selected' if wf.sizes_available == 'NO' else '' }}">
+                            <div class="wf-choice-title">📏 NO — Schedule Site Measurement</div>
+                            <div class="wf-choice-sub">Assign Measurement → Schedule Site Visit → Mark Completed → Upload Size</div>
+                        </button>
+                    </form>
+                </div>
+
+                <!-- Branch NO: Measurement Schedule & Completion Form -->
+                {% if wf.flags.show_measurement_box %}
+                <div class="wf-branch-panel" id="box-measurement">
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.75rem; flex-wrap:wrap; gap:0.5rem;">
+                        <strong style="font-size:0.88rem; color:#0f172a;">Site Measurement Schedule &amp; Completion</strong>
+                        <span class="wf-step-tag {{ 'is-done' if wf.measurement_status == 'COMPLETED' else 'is-warn' }}">
+                            Status: {{ wf.measurement_status|replace('_', ' ')|title }}
+                        </span>
+                    </div>
+
+                    <form action="{{ url_for('leads.lead_workflow_schedule_measurement', lead_id=lead.id) }}" method="POST">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <div class="wf-form-grid">
+                            <div class="wf-fg">
+                                <label for="measurement_assigned_to_id">Assign Measurement To</label>
+                                <select id="measurement_assigned_to_id" name="measurement_assigned_to_id" class="wf-input">
+                                    <option value="">— Select Technician / Staff —</option>
+                                    {% for emp in employees %}
+                                    <option value="{{ emp.id }}" {{ 'selected' if wf.measurement_assignee_id == emp.id }}>{{ emp.name }}</option>
+                                    {% endfor %}
+                                </select>
+                            </div>
+                            <div class="wf-fg">
+                                <label for="measurement_scheduled_at">Scheduled Visit Date &amp; Time</label>
+                                <input type="datetime-local" id="measurement_scheduled_at" name="measurement_scheduled_at" class="wf-input"
+                                    value="{{ wf.measurement_scheduled_at }}" required>
+                            </div>
+                            <div class="wf-fg full">
+                                <label for="measurement_site_address">Site Address</label>
+                                <input type="text" id="measurement_site_address" name="measurement_site_address" class="wf-input"
+                                    value="{{ wf.measurement_site_address }}" placeholder="Full site location for measurement team">
+                            </div>
+                            <div class="wf-fg full">
+                                <label for="measurement_remarks">Site Visit Instructions / Remarks</label>
+                                <input type="text" id="measurement_remarks" name="measurement_remarks" class="wf-input"
+                                    value="{{ wf.measurement_remarks }}" placeholder="Contact person on site, floor/wing details...">
+                            </div>
+                        </div>
+                        <div style="display:flex; justify-content:flex-end; gap:0.6rem; margin-top:0.8rem; flex-wrap:wrap;">
+                            <button type="submit" class="lc-btn lc-btn-primary">
+                                {{ 'Update Measurement Schedule' if wf.measurement_status in ('SCHEDULED', 'COMPLETED') else 'Schedule Measurement Visit →' }}
+                            </button>
+                        </div>
+                    </form>
+
+                    {% if wf.measurement_status in ('REQUIRED', 'SCHEDULED') %}
+                    <form action="{{ url_for('leads.lead_workflow_complete_measurement', lead_id=lead.id) }}" method="POST" enctype="multipart/form-data"
+                        style="margin-top:0.9rem; padding-top:0.9rem; border-top:1px dashed #cbd5e1;">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <div class="wf-banner-info" style="margin-bottom:0.75rem;">
+                            Once the technician finishes site measurement, mark status <strong>Measurement Completed</strong> below — the Upload Final Sizes box will unlock automatically.
+                        </div>
+                        <div class="wf-form-grid">
+                            <div class="wf-fg">
+                                <label for="complete_measurement_remarks">Field Measurement Notes</label>
+                                <input type="text" id="complete_measurement_remarks" name="measurement_remarks" class="wf-input"
+                                    placeholder="e.g. All 6 openings measured accurately">
+                            </div>
+                            <div class="wf-fg">
+                                <label for="measurement_files">Attach Raw Site Sketch / Photos (Optional)</label>
+                                <input type="file" id="measurement_files" name="measurement_files" class="wf-input" multiple>
+                            </div>
+                        </div>
+                        <div style="display:flex; justify-content:flex-end; margin-top:0.75rem;">
+                            <button type="submit" class="lc-btn lc-btn-success">Mark Measurement Completed ✓</button>
+                        </div>
+                    </form>
+                    {% endif %}
+                </div>
+                {% endif %}
+
+                <!-- Size Upload & Verification Box (YES branch OR Measurement Completed) -->
+                {% if wf.flags.show_size_upload_box %}
+                <div class="wf-branch-panel" id="box-size-upload" style="border-color:#bfdbfe; background:#f8fbff;">
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.75rem; flex-wrap:wrap; gap:0.5rem;">
+                        <strong style="font-size:0.88rem; color:#0f172a;">Upload Size Sheet &amp; Confirm Verification</strong>
+                        {% if wf.size_verified %}
+                        <span class="wf-step-tag is-done">✓ Size / Requirement Verified</span>
+                        {% endif %}
+                    </div>
+                    <form action="{{ url_for('leads.lead_workflow_verify_sizes', lead_id=lead.id) }}" method="POST" enctype="multipart/form-data">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <div class="wf-form-grid">
+                            <div class="wf-fg">
+                                <label for="size_files">Upload Size Sheet / Final Drawings (PDF, Excel, Image)</label>
+                                <input type="file" id="size_files" name="size_files" class="wf-input" multiple>
+                            </div>
+                            <div class="wf-fg">
+                                <label for="size_notes">Size &amp; Glass Thickness Notes</label>
+                                <input type="text" id="size_notes" name="size_notes" class="wf-input"
+                                    value="{{ wf.size_notes }}" placeholder="e.g. Verified 420 Sq.Ft · 12mm Toughened Clear">
+                            </div>
+                        </div>
+                        {% if wf.docs['SIZE_SHEET'] %}
+                        <div class="wf-doc-list">
+                            {% for d in wf.docs['SIZE_SHEET'] %}
+                            <a href="/documents/download/{{ d.id }}" class="wf-doc-chip">📐 {{ d.name }} ({{ d.file_size_kb }} KB)</a>
+                            {% endfor %}
+                        </div>
+                        {% endif %}
+                        <div style="display:flex; justify-content:flex-end; margin-top:0.85rem;">
+                            <button type="submit" class="lc-btn lc-btn-primary">
+                                {{ 'Update Size Verification ✓' if wf.size_verified else 'Upload & Confirm Sizes Verified ✓' }}
+                            </button>
+                        </div>
+                    </form>
+                </div>
+                {% endif %}
+            </section>
+            {% endif %}
+
+            <!-- BOX 4 (DYNAMIC): Quotation Created? -> YES (Upload/Link) OR NO (Redirect to Create Quotation with Filled Customer Details) -->
+            {% if wf.flags.show_quotation_box %}
+            <section class="wf-card {{ 'is-done-step' if wf.quotation_status == 'SENT_TO_CUSTOMER' else 'is-active-step' }}" id="box-quotation">
+                <div class="wf-card-head">
+                    <div>
+                        <h2 style="margin:0; font-size:0.98rem; font-weight:800;">04. Quotation Created &amp; Status</h2>
+                        <p style="margin:2px 0 0; font-size:0.76rem; color:#64748b;">
+                            Upload/link your quotation or create one in CRM with customer details pre-filled. Once status is <strong>Sent to Customer</strong>, Won/Lost decision unlocks.
+                        </p>
+                    </div>
+                    <span class="wf-step-tag {{ 'is-done' if wf.quotation_status == 'SENT_TO_CUSTOMER' else 'is-active' }}">
+                        {{ wf.quotation_status|replace('_', ' ')|title }}
+                    </span>
+                </div>
+
+                <div class="wf-question-row">
+                    <form action="{{ url_for('leads.lead_workflow_quotation_created', lead_id=lead.id) }}" method="POST">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <input type="hidden" name="quotation_created" value="YES">
+                        <button type="submit" class="wf-choice-card {{ 'is-selected' if wf.quotation_created == 'YES' else '' }}">
+                            <div class="wf-choice-title">✓ YES — Quotation Already Created</div>
+                            <div class="wf-choice-sub">Upload Quotation PDF or link an existing CRM Quotation</div>
+                        </button>
+                    </form>
+                    <form action="{{ url_for('leads.lead_workflow_quotation_created', lead_id=lead.id) }}" method="POST">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <input type="hidden" name="quotation_created" value="NO">
+                        <button type="submit" class="wf-choice-card {{ 'is-selected' if wf.quotation_created == 'NO' else '' }}">
+                            <div class="wf-choice-title">+ NO — Create Quotation Now</div>
+                            <div class="wf-choice-sub">Redirect to Create Quotation with customer &amp; site details pre-filled</div>
+                        </button>
+                    </form>
+                </div>
+
+                {% if wf.quotation_created == 'NO' %}
+                <div class="wf-branch-panel" id="box-quotation-create-btn" style="display:flex; align-items:center; justify-content:space-between; gap:1rem; flex-wrap:wrap; background:#eff6ff; border-color:#bfdbfe;">
+                    <div>
+                        <strong style="color:#1e3a8a; font-size:0.88rem;">Ready to generate formal Quotation for {{ lead.name }}</strong>
+                        <div style="font-size:0.76rem; color:#475569; margin-top:2px;">Customer/Lead info, GSTIN, address, and city will auto-fill in the Quotation Builder.</div>
+                    </div>
+                    <a href="{{ url_for('quotations.add_quotation', lead_id=lead.id, from_workflow=1) }}" class="lc-btn lc-btn-primary">
+                        Create Quotation with Customer Details →
+                    </a>
+                </div>
+                {% endif %}
+
+                {% if wf.quotation_created == 'YES' or wf.linked_quotes or wf.docs['QUOTATION_PDF'] %}
+                {% set has_saved_quote = (wf.active_quote is not none) or (wf.external_quotation_ref|length > 0) or (wf.external_quotation_amount is not none) or (wf.docs['QUOTATION_PDF']|length > 0) %}
+                <div class="wf-branch-panel" id="box-quotation-upload">
+                    {% if has_saved_quote %}
+                    <div class="wf-kv" style="margin-bottom:0.85rem; background:#ffffff; border-color:#cbd5e1;">
+                        <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+                            <div class="wf-kv-lbl">Recorded Quotation Details</div>
+                            <span class="wf-step-tag is-done">✓ Quotation Saved</span>
+                        </div>
+                        <div class="wf-kv-val" style="margin-top:4px;">
+                            {% if wf.active_quote %}{{ wf.active_quote.number }} ({{ wf.active_quote.status }}) · {% endif %}
+                            {% if wf.external_quotation_ref and (not wf.active_quote or wf.external_quotation_ref != wf.active_quote.number) %}Ref: {{ wf.external_quotation_ref }} · {% endif %}
+                            {% if wf.external_quotation_amount is not none %}₹{{ "{:,.0f}".format(wf.external_quotation_amount) }}{% elif wf.active_quote %}₹{{ "{:,.0f}".format(wf.active_quote.amount) }}{% else %}File Attached{% endif %}
+                        </div>
+                    </div>
+                    {% endif %}
+
+                    <form action="{{ url_for('leads.lead_workflow_quotation_save', lead_id=lead.id) }}" method="POST" enctype="multipart/form-data">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <div class="wf-form-grid">
+                            {% if wf.linked_quotes %}
+                            <div class="wf-fg">
+                                <label for="quotation_id">Linked CRM Quotation</label>
+                                <select id="quotation_id" name="quotation_id" class="wf-input">
+                                    <option value="">— External / Uploaded Quotation —</option>
+                                    {% for q in wf.linked_quotes %}
+                                    <option value="{{ q.id }}" {{ 'selected' if wf.active_quote and wf.active_quote.id == q.id }}>
+                                        {{ q.number }} ({{ q.status }} · ₹{{ "{:,.0f}".format(q.amount) }})
+                                    </option>
+                                    {% endfor %}
+                                </select>
+                            </div>
+                            {% endif %}
+                            <div class="wf-fg">
+                                <label for="external_quotation_ref">Quotation Reference #</label>
+                                <input type="text" id="external_quotation_ref" name="external_quotation_ref" class="wf-input"
+                                    value="{{ wf.external_quotation_ref or (wf.active_quote.number if wf.active_quote else '') }}"
+                                    placeholder="e.g. QTN-2026-014">
+                            </div>
+                            <div class="wf-fg">
+                                <label for="external_quotation_amount">Quotation Amount (₹)</label>
+                                <input type="number" step="0.01" id="external_quotation_amount" name="external_quotation_amount" class="wf-input"
+                                    value="{{ wf.external_quotation_amount if wf.external_quotation_amount is not none else (wf.active_quote.amount if wf.active_quote else '') }}"
+                                    placeholder="e.g. 245000">
+                            </div>
+                            <div class="wf-fg">
+                                <label for="quotation_files">Upload Quotation PDF / Proposal</label>
+                                <input type="file" id="quotation_files" name="quotation_files" class="wf-input" multiple>
+                            </div>
+                        </div>
+
+                        {% if wf.docs['QUOTATION_PDF'] %}
+                        <div class="wf-doc-list">
+                            {% for d in wf.docs['QUOTATION_PDF'] %}
+                            <a href="/documents/download/{{ d.id }}" class="wf-doc-chip">📄 {{ d.name }} ({{ d.file_size_kb }} KB)</a>
+                            {% endfor %}
+                        </div>
+                        {% endif %}
+
+                        <div style="display:flex; justify-content:space-between; align-items:center; gap:0.75rem; margin-top:0.85rem; flex-wrap:wrap;">
+                            <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+                                {% if wf.active_quote %}
+                                <a href="{{ url_for('quotations.view_quotation', quotation_id=wf.active_quote.id) }}" class="lc-mini-btn lc-btn" style="padding:0.4rem 0.75rem;">View {{ wf.active_quote.number }} →</a>
+                                {% endif %}
+                                <a href="{{ url_for('quotations.add_quotation', lead_id=lead.id, from_workflow=1) }}" class="lc-btn">+ New CRM Quotation</a>
+                            </div>
+                            <button type="submit" class="lc-btn {{ 'lc-btn' if has_saved_quote else 'lc-btn-primary' }}">
+                                {{ 'Update Quotation Details ✓' if has_saved_quote else 'Save Quotation Upload / Link ✓' }}
+                            </button>
+                        </div>
+                    </form>
+
+                    {% if wf.flags.show_quotation_status_box %}
+                    <div id="box-quotation-status" style="margin-top:1rem; padding-top:0.9rem; border-top:1px solid #e2e8f0; border-radius:8px;">
+                        <div style="font-size:0.73rem; font-weight:800; text-transform:uppercase; color:#475569; margin-bottom:0.5rem;">
+                            Quotation Stage Progression (Mark "Sent to Customer" to unlock Customer Decision)
+                        </div>
+                        <div class="wf-status-pills">
+                            <form action="{{ url_for('leads.lead_workflow_quotation_status', lead_id=lead.id) }}" method="POST" style="display:inline;">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <input type="hidden" name="quotation_status" value="PREPARATION">
+                                <button type="submit" class="lc-btn {{ 'lc-btn-primary' if wf.quotation_status == 'PREPARATION' else '' }}">1. Quotation Preparation</button>
+                            </form>
+                            <span style="color:#94a3b8;">›</span>
+                            <form action="{{ url_for('leads.lead_workflow_quotation_status', lead_id=lead.id) }}" method="POST" style="display:inline;">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <input type="hidden" name="quotation_status" value="INTERNAL_CHECK">
+                                <button type="submit" class="lc-btn {{ 'lc-btn-primary' if wf.quotation_status == 'INTERNAL_CHECK' else '' }}">2. Internal Quotation Check</button>
+                            </form>
+                            <span style="color:#94a3b8;">›</span>
+                            <form action="{{ url_for('leads.lead_workflow_quotation_status', lead_id=lead.id) }}" method="POST" style="display:inline;">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <input type="hidden" name="quotation_status" value="SENT_TO_CUSTOMER">
+                                <button type="submit" class="lc-btn {{ 'lc-btn-success' if wf.quotation_status == 'SENT_TO_CUSTOMER' else '' }}"
+                                    style="{{ '' if wf.quotation_status == 'SENT_TO_CUSTOMER' else 'border-color:#16a34a; color:#15803d; background:#f0fdf4;' }}">
+                                    3. Sent to Customer ✓
+                                </button>
+                            </form>
+                        </div>
+                        {% if wf.quotation_status != 'SENT_TO_CUSTOMER' %}
+                        <div style="margin-top:0.55rem; font-size:0.75rem; color:#475569; font-weight:600;">
+                            Next: Click <strong style="color:#15803d;">3. Sent to Customer ✓</strong> above to unlock <strong>05. Customer Follow-up &amp; Decision</strong> (Won / Hold / Lost).
+                        </div>
+                        {% endif %}
+                    </div>
+                    {% endif %}
+                </div>
+                {% endif %}
+            </section>
+            {% endif %}
+
+            <!-- BOX 5 (DYNAMIC): Customer Decision -> Won Lead / Hold / Lost Lead -->
+            {% if wf.flags.show_decision_box %}
+            <section class="wf-card {{ 'is-done-step' if wf.customer_decision in ('WON', 'LOST') else 'is-active-step' }}" id="box-decision">
+                <div class="wf-card-head">
+                    <div>
+                        <h2 style="margin:0; font-size:0.98rem; font-weight:800;">05. Customer Follow-up &amp; Decision</h2>
+                        <p style="margin:2px 0 0; font-size:0.76rem; color:#64748b;">
+                            Quotation has been sent to the customer. Record whether the Lead is <strong>Won</strong>, on <strong>Hold</strong>, or <strong>Lost</strong>.
+                        </p>
+                    </div>
+                    <span class="wf-step-tag {{ 'is-done' if wf.customer_decision == 'WON' else ('is-err' if wf.customer_decision == 'LOST' else ('is-warn' if wf.customer_decision == 'HOLD' else 'is-active')) }}">
+                        {{ wf.customer_decision|title if wf.customer_decision != 'PENDING' else 'Awaiting Decision' }}
+                    </span>
+                </div>
+
+                <div class="wf-decision-row">
+                    <form action="{{ url_for('leads.lead_workflow_decision', lead_id=lead.id) }}" method="POST">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <input type="hidden" name="decision" value="WON">
+                        <button type="submit" class="wf-choice-card {{ 'is-selected-green' if wf.customer_decision == 'WON' else '' }}">
+                            <div class="wf-choice-title" style="color:#15803d;">🏆 Won Lead</div>
+                            <div class="wf-choice-sub">Pre-Order Check → Create Customer &amp; Create Order</div>
+                        </button>
+                    </form>
+                    <button type="button" class="wf-choice-card {{ 'is-selected-amber' if wf.customer_decision == 'HOLD' else '' }}"
+                        onclick="toggleDecisionPanel('hold')">
+                        <div class="wf-choice-title" style="color:#b45309;">⏸ Hold — Follow-up Later</div>
+                        <div class="wf-choice-sub">Client requested more time — schedule next callback</div>
+                    </button>
+                    <button type="button" class="wf-choice-card {{ 'is-selected-red' if wf.customer_decision == 'LOST' else '' }}"
+                        onclick="toggleDecisionPanel('lost')">
+                        <div class="wf-choice-title" style="color:#b91c1c;">✖ Lost Lead</div>
+                        <div class="wf-choice-sub">Record loss reason &amp; close lead cleanly</div>
+                    </button>
+                </div>
+
+                <!-- Hold Sub-Form -->
+                <div id="panelHoldForm" class="wf-branch-panel" style="{{ '' if wf.customer_decision == 'HOLD' else 'display:none;' }}">
+                    <form action="{{ url_for('leads.lead_workflow_decision', lead_id=lead.id) }}" method="POST">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <input type="hidden" name="decision" value="HOLD">
+                        <div class="wf-form-grid">
+                            <div class="wf-fg">
+                                <label for="hold_followup_date">Follow-up Later Date</label>
+                                <input type="datetime-local" id="hold_followup_date" name="hold_followup_date" class="wf-input"
+                                    value="{{ wf.hold_followup_at }}" required>
+                            </div>
+                            <div class="wf-fg">
+                                <label for="hold_notes">Hold Reason / Client Feedback</label>
+                                <input type="text" id="hold_notes" name="decision_notes" class="wf-input"
+                                    value="{{ wf.decision_notes if wf.customer_decision == 'HOLD' else '' }}"
+                                    placeholder="e.g. Site plastering delayed by 2 weeks">
+                            </div>
+                        </div>
+                        <div style="display:flex; justify-content:flex-end; margin-top:0.8rem;">
+                            <button type="submit" class="lc-btn lc-btn-amber">Save Hold &amp; Schedule Follow-up</button>
+                        </div>
+                    </form>
+                </div>
+
+                <!-- Lost Sub-Form -->
+                <div id="panelLostForm" class="wf-branch-panel" style="{{ '' if wf.customer_decision == 'LOST' else 'display:none;' }}">
+                    <form action="{{ url_for('leads.lead_workflow_decision', lead_id=lead.id) }}" method="POST">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <input type="hidden" name="decision" value="LOST">
+                        <div class="wf-fg">
+                            <label for="lost_notes">Loss Reason <span style="color:#dc2626;">*</span></label>
+                            <input type="text" id="lost_notes" name="decision_notes" class="wf-input" required
+                                value="{{ wf.decision_notes if wf.customer_decision == 'LOST' else '' }}"
+                                placeholder="e.g. Went with competitor pricing / Project cancelled">
+                        </div>
+                        <div style="display:flex; justify-content:flex-end; margin-top:0.8rem;">
+                            <button type="submit" class="lc-btn lc-btn-danger">Mark Lost &amp; Close Lead</button>
+                        </div>
+                    </form>
+                </div>
+            </section>
+            {% endif %}
+
+            <!-- BOX 6 (DYNAMIC): Won Lead -> Create Customer & Create Order (Redirects to Create Order with Filled Customer Details) -->
+            {% if wf.flags.show_conversion_box %}
+            <section class="wf-card {{ 'is-done-step' if wf.is_converted_customer else 'is-active-step' }}" id="box-conversion" style="border-color:#86efac; background:#fcfffd;">
+                <div class="wf-card-head">
+                    <div>
+                        <h2 style="margin:0; font-size:0.98rem; font-weight:800; color:#14532d;">06. Won Lead — Create Customer &amp; Create Order</h2>
+                        <p style="margin:2px 0 0; font-size:0.76rem; color:#475569;">
+                            Convert this Lead to a Customer (final lead status: <strong>Converted to Customer</strong>) and launch OMS Order Creation with pre-filled details.
+                        </p>
+                    </div>
+                    <span class="wf-step-tag is-done">
+                        {{ '✓ Converted to Customer' if wf.is_converted_customer else 'Won — Ready for Conversion' }}
+                    </span>
+                </div>
+
+                {% if wf.is_converted_customer %}
+                <div class="wf-banner-ok">
+                    ✓ Lead converted to Customer <strong>{{ wf.converted_customer.name if wf.converted_customer else lead.name }}</strong> · Final Lead Status: <strong>Converted to Customer</strong>.
+                </div>
+                {% endif %}
+
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:1rem; flex-wrap:wrap;">
+                    <div style="display:flex; gap:0.75rem; flex-wrap:wrap;">
+                        {% if not wf.is_converted_customer %}
+                        <form action="{{ url_for('leads.lead_workflow_convert_customer', lead_id=lead.id) }}" method="POST" style="display:inline;">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <button type="submit" class="lc-btn lc-btn-success">✓ Create Customer</button>
+                        </form>
+                        {% elif wf.converted_customer %}
+                        <a href="{{ url_for('customers.view_customer', customer_id=wf.converted_customer.id) }}" class="lc-btn">
+                            View Customer Profile →
+                        </a>
+                        {% endif %}
+
+                        <a href="{{ url_for('orders.new_order', lead_id=lead.id, customer_id=wf.converted_customer.id if wf.converted_customer else None) }}"
+                            class="lc-btn lc-btn-primary">
+                            Create Order (Prefilled Customer Details) →
+                        </a>
+                    </div>
+                </div>
+
+                {% if wf.linked_orders %}
+                <div style="margin-top:1rem; padding-top:0.85rem; border-top:1px solid #dcfce7;">
+                    <div style="font-size:0.72rem; font-weight:800; text-transform:uppercase; color:#15803d; margin-bottom:0.45rem;">Linked OMS Master Orders</div>
+                    <div class="wf-doc-list">
+                        {% for o in wf.linked_orders %}
+                        <a href="{{ url_for('orders.order_workplace', order_id=o.id) }}" class="wf-doc-chip" style="border-color:#86efac; background:#ffffff;">
+                            📦 {{ o.number }} · {{ o.status|replace('_', ' ')|title }} · ₹{{ "{:,.0f}".format(o.amount) }} →
+                        </a>
+                        {% endfor %}
+                    </div>
+                </div>
+                {% endif %}
+            </section>
+            {% endif %}
+
+        </div>

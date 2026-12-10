@@ -56,6 +56,12 @@
       <!-- Status badge -->
       <span class="status-pill status-{{ quotation.status.value.lower() }}">{{ quotation.status.value }}</span>
 
+      {% if quotation.lead_id %}
+      <a href="{{ url_for('leads.lead_workflow', lead_id=quotation.lead_id) }}" class="btn-secondary">
+        ← Lead Workflow
+      </a>
+      {% endif %}
+
       <a href="{{ url_for('quotations.edit_quotation', quotation_id=quotation.id) }}" class="btn-secondary">
         ✏ Edit
       </a>

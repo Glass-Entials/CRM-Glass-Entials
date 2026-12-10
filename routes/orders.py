@@ -4139,6 +4139,24 @@ def new_order():
     next_order_number = OrderMasterService.generate_order_number(org_id)
     is_privileged = (current_user.is_authenticated and current_user.role and current_user.role.value in ["admin", "manager"])
 
+    prefill_lead_id = request.args.get("lead_id", type=int)
+    prefill_customer_id = request.args.get("customer_id", type=int)
+    prefill_order_title = ""
+    if prefill_lead_id:
+        p_lead = Lead.query.filter_by(id=prefill_lead_id, organization_id=org_id, is_deleted=False).first()
+        if p_lead:
+            prefill_order_title = f"{p_lead.name} — Glass & Architectural Order"
+            if not prefill_customer_id and p_lead.converted_customer and not p_lead.converted_customer.is_deleted:
+                prefill_customer_id = p_lead.converted_customer.id
+        else:
+            prefill_lead_id = None
+    if prefill_customer_id:
+        p_cust = Customer.query.filter_by(id=prefill_customer_id, organization_id=org_id, is_deleted=False).first()
+        if p_cust and not prefill_order_title:
+            prefill_order_title = f"{p_cust.name} — Glass & Architectural Order"
+        elif not p_cust:
+            prefill_customer_id = None
+
     return render_template(
         "orders/create.html",
         customers=customers,
@@ -4153,6 +4171,9 @@ def new_order():
         is_privileged=is_privileged,
         vendor_business_types=[e.value for e in VendorBusinessType],
         vendor_payment_terms=[e.value for e in VendorPaymentTerms],
+        prefill_lead_id=prefill_lead_id,
+        prefill_customer_id=prefill_customer_id,
+        prefill_order_title=prefill_order_title,
     )
 
 

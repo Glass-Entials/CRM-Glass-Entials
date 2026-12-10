@@ -32,6 +32,7 @@ class LeadStatus(Enum):
     INACTIVE = "Inactive"
     PROSPECT = "Prospect"
     CLOSED = "Closed"
+    CONVERTED_TO_CUSTOMER = "Converted to Customer"
 
 
 class CustomerStatus(Enum):
@@ -756,6 +757,9 @@ class Lead(db.Model):
     follow_ups = db.relationship(
         "LeadFollowUp", backref="lead", lazy="dynamic", cascade="all, delete-orphan"
     )
+    workflow = db.relationship(
+        "LeadWorkflow", back_populates="lead", uselist=False, cascade="all, delete-orphan"
+    )
 
     __table_args__ = (
         db.UniqueConstraint("email", "organization_id", name="uq_lead_email_org"),
@@ -1013,6 +1017,68 @@ class LeadFollowUp(db.Model):
     organization = db.relationship(
         "Organization", backref=db.backref("lead_follow_ups", lazy="dynamic")
     )
+
+
+class LeadWorkflow(db.Model):
+    """Persisted dynamic multi-stage Lead lifecycle & decision workflow."""
+
+    __tablename__ = "lead_workflow"
+
+    id = db.Column(db.Integer, primary_key=True)
+    organization_id = db.Column(
+        db.Integer, db.ForeignKey("organization.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    lead_id = db.Column(
+        db.Integer, db.ForeignKey("lead.id", ondelete="CASCADE"), nullable=False, unique=True, index=True
+    )
+
+    workflow_stage = db.Column(db.String(50), nullable=False, default="REQUIREMENT_COLLECTION", index=True)
+
+    # Step 2: Requirements
+    requirement_summary = db.Column(db.Text, nullable=True)
+    requirement_uploaded = db.Column(db.Boolean, default=False, nullable=False)
+
+    # Step 3: Sizes & Measurement Branch
+    sizes_available = db.Column(db.String(10), nullable=True)  # 'YES' | 'NO' | None
+    size_verified = db.Column(db.Boolean, default=False, nullable=False)
+    size_notes = db.Column(db.Text, nullable=True)
+
+    measurement_status = db.Column(db.String(30), nullable=False, default="NOT_REQUIRED", index=True)
+    measurement_assigned_to_id = db.Column(
+        db.Integer, db.ForeignKey("employee.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    measurement_scheduled_at = db.Column(db.DateTime, nullable=True)
+    measurement_site_address = db.Column(db.Text, nullable=True)
+    measurement_completed_at = db.Column(db.DateTime, nullable=True)
+    measurement_remarks = db.Column(db.Text, nullable=True)
+
+    # Step 4: Quotation Branch
+    quotation_created = db.Column(db.String(10), nullable=True)  # 'YES' | 'NO' | None
+    quotation_id = db.Column(
+        db.Integer, db.ForeignKey("quotation.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    external_quotation_ref = db.Column(db.String(120), nullable=True)
+    external_quotation_amount = db.Column(db.Float, nullable=True)
+    quotation_status = db.Column(db.String(40), nullable=False, default="PENDING", index=True)
+    quotation_sent_at = db.Column(db.DateTime, nullable=True)
+
+    # Step 5: Customer Decision & Pre-Order Check
+    customer_decision = db.Column(db.String(20), nullable=False, default="PENDING", index=True)
+    decision_notes = db.Column(db.Text, nullable=True)
+    hold_followup_date = db.Column(db.DateTime, nullable=True)
+    decision_at = db.Column(db.DateTime, nullable=True)
+
+    updated_by_id = db.Column(db.Integer, db.ForeignKey("employee.id", ondelete="SET NULL"), nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
+
+    lead = db.relationship("Lead", back_populates="workflow")
+    measurement_assignee = db.relationship("Employee", foreign_keys=[measurement_assigned_to_id])
+    quotation = db.relationship("Quotation", foreign_keys=[quotation_id])
+    updated_by = db.relationship("Employee", foreign_keys=[updated_by_id])
+
+    def __repr__(self):
+        return f"<LeadWorkflow lead={self.lead_id} stage={self.workflow_stage}>"
 
     def __repr__(self):
         return f"<LeadFollowUp {self.method.value} for Lead {self.lead_id} on {self.follow_up_date}>"
@@ -2204,6 +2270,7 @@ class CRMDocument(db.Model):
 
     # Meta
     description = db.Column(db.String(255), nullable=True)
+    workflow_category = db.Column(db.String(40), nullable=True, index=True)
     uploaded_at = db.Column(db.DateTime, default=datetime.utcnow)
     uploaded_by = db.Column(db.Integer, db.ForeignKey("employee.id"), nullable=False)
 
