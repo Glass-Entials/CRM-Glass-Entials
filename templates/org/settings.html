@@ -1,264 +1,820 @@
 {% extends "base.html" %}
 {% block title %}Organization Settings | GlassEntials{% endblock %}
 
+{% block extra_css %}
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+    body.dashboard-page {
+        font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+        background: #f8fafc;
+        color: #0f172a;
+    }
+
+    .lc-shell {
+        max-width: 1440px;
+        margin: 0 auto;
+        padding: 1.5rem 2.2% 4.5rem;
+    }
+
+    /* ── Header matching Lead Lifecycle Canvas ── */
+    .lc-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1rem;
+        flex-wrap: wrap;
+        margin-bottom: 1.15rem;
+    }
+
+    .lc-id-chip {
+        display: inline-block;
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 0.7rem;
+        font-weight: 700;
+        color: #475569;
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 6px;
+        padding: 2px 8px;
+        margin-bottom: 4px;
+    }
+
+    .lc-title {
+        margin: 0;
+        font-size: 1.3rem;
+        font-weight: 800;
+        color: #0f172a;
+        letter-spacing: -0.015em;
+        line-height: 1.2;
+        font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+
+    .lc-subtitle {
+        margin: 3px 0 0;
+        font-size: 0.8rem;
+        color: #64748b;
+        font-weight: 500;
+    }
+
+    .lc-top-actions {
+        display: flex;
+        align-items: center;
+        gap: 0.55rem;
+        flex-wrap: wrap;
+    }
+
+    .lc-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 0.5rem 0.92rem;
+        border-radius: 9px;
+        font-family: inherit;
+        font-size: 0.81rem;
+        font-weight: 600;
+        cursor: pointer;
+        text-decoration: none;
+        transition: all 0.14s ease;
+        border: 1px solid #cbd5e1;
+        background: #ffffff;
+        color: #0f172a;
+        white-space: nowrap;
+    }
+
+    .lc-btn:hover {
+        background: #f8fafc;
+        border-color: #94a3b8;
+    }
+
+    .lc-btn-primary {
+        background: #1d4ed8;
+        border-color: #1d4ed8;
+        color: #ffffff;
+        box-shadow: 0 2px 8px rgba(29, 78, 216, 0.22);
+    }
+
+    .lc-btn-primary:hover {
+        background: #1e40af;
+        border-color: #1e40af;
+    }
+
+    /* ── Sub-Tabs Bar ── */
+    .lc-tabs-bar {
+        display: flex;
+        align-items: center;
+        gap: 0.45rem;
+        border-bottom: 1px solid #e2e8f0;
+        padding-bottom: 0.7rem;
+        margin-bottom: 1.1rem;
+        overflow-x: auto;
+    }
+
+    .lc-tab-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        padding: 0.52rem 0.95rem;
+        border-radius: 9px;
+        border: 1.5px solid transparent;
+        background: transparent;
+        color: #475569;
+        font-family: inherit;
+        font-size: 0.81rem;
+        font-weight: 600;
+        cursor: pointer;
+        white-space: nowrap;
+        transition: all 0.14s ease;
+    }
+
+    .lc-tab-btn:hover {
+        background: #ffffff;
+        color: #0f172a;
+        border-color: #e2e8f0;
+    }
+
+    .lc-tab-btn.active {
+        background: #ffffff;
+        color: #0f172a;
+        border-color: #0f172a;
+        box-shadow: 0 2px 6px rgba(15, 23, 42, 0.06);
+    }
+
+    /* ── 4 KPI Stat Cards ── */
+    .lc-kpi-grid {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 0.85rem;
+        margin-bottom: 1rem;
+    }
+
+    @media (max-width: 980px) {
+        .lc-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+
+    @media (max-width: 540px) {
+        .lc-kpi-grid { grid-template-columns: 1fr; }
+    }
+
+    .lc-kpi-card {
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 12px;
+        padding: 0.95rem 1.15rem;
+        box-shadow: 0 1px 4px rgba(15, 23, 42, 0.025);
+    }
+
+    .lc-kpi-lbl {
+        font-size: 0.74rem;
+        font-weight: 600;
+        color: #64748b;
+        margin-bottom: 0.4rem;
+    }
+
+    .lc-kpi-row {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 0.5rem;
+        flex-wrap: wrap;
+    }
+
+    .lc-kpi-val {
+        font-size: 1.24rem;
+        font-weight: 800;
+        color: #0f172a;
+        font-variant-numeric: tabular-nums;
+        line-height: 1.2;
+    }
+
+    .lc-kpi-sub {
+        font-size: 0.75rem;
+        font-weight: 700;
+        font-variant-numeric: tabular-nums;
+    }
+
+    /* ── Section Cards Grid ── */
+    .lc-two-col {
+        display: grid;
+        grid-template-columns: 1fr 1.35fr;
+        gap: 1rem;
+        margin-bottom: 1rem;
+        align-items: start;
+    }
+
+    @media (max-width: 960px) {
+        .lc-two-col { grid-template-columns: 1fr; }
+    }
+
+    .lc-section-card {
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 12px;
+        padding: 1.15rem 1.25rem;
+        box-shadow: 0 1px 4px rgba(15, 23, 42, 0.025);
+    }
+
+    .lc-card-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem;
+        padding-bottom: 0.85rem;
+        margin-bottom: 0.95rem;
+        border-bottom: 1px solid #f1f5f9;
+        flex-wrap: wrap;
+    }
+
+    .lc-card-title {
+        margin: 0;
+        font-size: 0.98rem;
+        font-weight: 800;
+        color: #0f172a;
+        font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+
+    .lc-card-desc {
+        margin: 2px 0 0;
+        font-size: 0.76rem;
+        color: #64748b;
+        font-weight: 500;
+    }
+
+    .lc-spec-box {
+        background: #f8fafc;
+        border: 1px solid #f1f5f9;
+        border-radius: 9px;
+        padding: 0.78rem 0.9rem;
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 0.7rem 0.9rem;
+    }
+
+    @media (max-width: 540px) {
+        .lc-spec-box { grid-template-columns: 1fr; }
+    }
+
+    .lc-spec-lbl {
+        font-size: 0.68rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: #64748b;
+        margin-bottom: 3px;
+    }
+
+    .lc-spec-val {
+        font-size: 0.85rem;
+        font-weight: 700;
+        color: #0f172a;
+        word-break: break-word;
+    }
+
+    /* ── Pills & Badges ── */
+    .lc-stage-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        font-size: 0.71rem;
+        font-weight: 700;
+        padding: 3px 9px;
+        border-radius: 6px;
+        white-space: nowrap;
+    }
+
+    .lc-stage-pill.is-blue { background: #dbeafe; color: #1d4ed8; }
+    .lc-stage-pill.is-green { background: #dcfce7; color: #15803d; }
+    .lc-stage-pill.is-amber { background: #fef3c7; color: #92400e; }
+    .lc-stage-pill.is-red { background: #fee2e2; color: #b91c1c; }
+    .lc-stage-pill.is-slate { background: #f1f5f9; color: #475569; }
+
+    .lc-sub-pill {
+        display: inline-block;
+        font-size: 0.71rem;
+        font-weight: 600;
+        padding: 3px 8px;
+        border-radius: 6px;
+        background: #f8fafc;
+        border: 1px solid #e2e8f0;
+        color: #475569;
+    }
+
+    .lc-mini-btn {
+        font-family: inherit;
+        font-size: 0.73rem;
+        font-weight: 600;
+        padding: 4px 10px;
+        border-radius: 7px;
+        border: 1px solid #cbd5e1;
+        background: #ffffff;
+        color: #334155;
+        text-decoration: none;
+        cursor: pointer;
+        transition: all 0.12s ease;
+        white-space: nowrap;
+    }
+
+    .lc-mini-btn:hover {
+        border-color: #1d4ed8;
+        color: #1d4ed8;
+        background: #eff6ff;
+    }
+
+    .lc-mini-btn.is-green {
+        background: #f0fdf4;
+        border-color: #bbf7d0;
+        color: #15803d;
+    }
+
+    .lc-mini-btn.is-gold {
+        background: #fffbeb;
+        border-color: #fde68a;
+        color: #92400e;
+    }
+
+    .lc-mini-btn.is-blue {
+        background: #eff6ff;
+        border-color: #bfdbfe;
+        color: #1d4ed8;
+    }
+
+    .lc-mini-btn.is-red {
+        background: #fef2f2;
+        border-color: #fecaca;
+        color: #b91c1c;
+    }
+
+    /* ── Directory & Webhook Tables ── */
+    .lc-table-card {
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 12px;
+        overflow: hidden;
+        box-shadow: 0 1px 4px rgba(15, 23, 42, 0.025);
+        margin-bottom: 1rem;
+    }
+
+    .lc-table-card-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.85rem;
+        padding: 1rem 1.2rem;
+        border-bottom: 1px solid #f1f5f9;
+        flex-wrap: wrap;
+    }
+
+    .lc-table {
+        width: 100%;
+        border-collapse: collapse;
+    }
+
+    .lc-table th {
+        text-align: left;
+        padding: 0.72rem 1rem;
+        background: #f8fafc;
+        border-bottom: 1px solid #e2e8f0;
+        font-size: 0.7rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        color: #64748b;
+        white-space: nowrap;
+    }
+
+    .lc-table td {
+        padding: 0.82rem 1rem;
+        border-bottom: 1px solid #f1f5f9;
+        font-size: 0.82rem;
+        color: #0f172a;
+        vertical-align: middle;
+    }
+
+    .lc-table tbody tr:hover {
+        background: #f8fafc;
+    }
+
+    /* ── Search Box ── */
+    .lc-search-box {
+        position: relative;
+        width: 240px;
+        max-width: 100%;
+    }
+
+    .lc-search-box svg {
+        position: absolute;
+        left: 10px;
+        top: 50%;
+        transform: translateY(-50%);
+        color: #94a3b8;
+        pointer-events: none;
+    }
+
+    .lc-search-input {
+        width: 100%;
+        box-sizing: border-box;
+        padding: 0.45rem 0.75rem 0.45rem 2rem;
+        border-radius: 8px;
+        border: 1px solid #cbd5e1;
+        background: #ffffff;
+        font-family: inherit;
+        font-size: 0.8rem;
+        color: #0f172a;
+        outline: none;
+    }
+
+    .lc-search-input:focus {
+        border-color: #2563eb;
+        box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+    }
+
+    /* ── Banners ── */
+    .lc-alert-warn {
+        background: #fffbeb;
+        border: 1px solid #fde68a;
+        border-radius: 10px;
+        padding: 0.9rem 1.1rem;
+        margin: 0.9rem 1.2rem 0.4rem;
+    }
+
+    /* ── Modal & Form Controls ── */
+    .lc-modal-overlay {
+        display: none;
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        background: rgba(15, 23, 42, 0.52);
+        backdrop-filter: blur(3px);
+        align-items: center;
+        justify-content: center;
+        padding: 1rem;
+    }
+
+    .lc-modal-overlay.open {
+        display: flex;
+    }
+
+    .lc-modal-box {
+        background: #ffffff;
+        border-radius: 14px;
+        max-width: 560px;
+        width: 100%;
+        padding: 1.5rem;
+        border: 1px solid #e2e8f0;
+        box-shadow: 0 24px 60px rgba(15, 23, 42, 0.22);
+    }
+
+    .lc-fg {
+        margin-bottom: 0.9rem;
+    }
+
+    .lc-fg label {
+        display: block;
+        font-size: 0.71rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: #64748b;
+        margin-bottom: 5px;
+    }
+
+    .lc-input {
+        width: 100%;
+        box-sizing: border-box;
+        padding: 0.56rem 0.78rem;
+        border: 1px solid #cbd5e1;
+        border-radius: 9px;
+        font-family: inherit;
+        font-size: 0.84rem;
+        color: #0f172a;
+        background: #f8fafc;
+        outline: none;
+    }
+
+    .lc-input:focus {
+        border-color: #2563eb;
+        background: #ffffff;
+        box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+    }
+
+    .lc-avatar-pill {
+        width: 30px;
+        height: 30px;
+        border-radius: 8px;
+        background: #eff6ff;
+        border: 1px solid #bfdbfe;
+        color: #1d4ed8;
+        font-size: 0.75rem;
+        font-weight: 800;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        text-transform: uppercase;
+        flex-shrink: 0;
+    }
+
+    .org-section-hidden {
+        display: none !important;
+    }
+</style>
+{% endblock %}
+
 {% block content %}
-<div class="dash-container">
-    <div class="dash-header">
+<main class="lc-shell">
+    <!-- Top Header -->
+    <header class="lc-header">
         <div>
-            <h1>Organization Settings</h1>
-            <p>Manage your workspaces, create a new organization, or join an existing one.</p>
+            <span class="lc-id-chip">ORGANIZATION WORKSPACE</span>
+            <h1 class="lc-title">Organization Settings &amp; Integrations</h1>
+            <p class="lc-subtitle">Central workspace identity, team access directory, and event-driven WhatsMarketing webhooks</p>
+        </div>
+
+        <div class="lc-top-actions">
+            <a href="/home" class="lc-btn">← Dashboard</a>
+            {% if active_org and is_org_admin %}
+            <button type="button" id="wmOpenAddBtn" class="lc-btn lc-btn-primary" onclick="openWmWebhookForm('add')">
+                <span>+</span> Add Webhook
+            </button>
+            {% endif %}
+        </div>
+    </header>
+
+    {% if active_org %}
+    <!-- Sub-Tabs Navigation -->
+    <nav class="lc-tabs-bar" aria-label="Organization settings sections">
+        <button type="button" class="lc-tab-btn active" data-org-tab="all" onclick="switchOrgTab('all', this)">
+            All Overview
+        </button>
+        <button type="button" class="lc-tab-btn" data-org-tab="webhooks" onclick="switchOrgTab('webhooks', this)">
+            WhatsMarketing Webhooks ({{ wa_configs|length }})
+        </button>
+        <button type="button" class="lc-tab-btn" data-org-tab="members" onclick="switchOrgTab('members', this)">
+            Team Members ({{ members|length }})
+        </button>
+    </nav>
+
+    <!-- 4 KPI Stat Cards -->
+    <div class="lc-kpi-grid" data-org-section="overview">
+        <div class="lc-kpi-card">
+            <div class="lc-kpi-lbl">Active Workspace</div>
+            <div class="lc-kpi-row">
+                <span class="lc-kpi-val">{{ active_org.name }}</span>
+                <span class="lc-sub-pill" style="font-family: ui-monospace, monospace;">{{ active_org.unique_code }}</span>
+            </div>
+        </div>
+        <div class="lc-kpi-card">
+            <div class="lc-kpi-lbl">Team Directory</div>
+            <div class="lc-kpi-row">
+                <span class="lc-kpi-val">{{ members|length }} Member{% if members|length != 1 %}s{% endif %}</span>
+                <span class="lc-kpi-sub" style="color: {{ '#1d4ed8' if is_org_admin else '#64748b' }};">
+                    {{ 'Org Admin' if is_org_admin else 'Workspace Member' }}
+                </span>
+            </div>
+        </div>
+        <div class="lc-kpi-card">
+            <div class="lc-kpi-lbl">WhatsMarketing Webhooks</div>
+            <div class="lc-kpi-row">
+                <span class="lc-kpi-val" style="color: {{ '#15803d' if (wa_settings and wa_settings.enabled_count) else '#0f172a' }};">
+                    {{ wa_settings.enabled_count if wa_settings else 0 }} Active
+                </span>
+                <span class="lc-kpi-sub" style="color: #64748b;">{{ wa_configs|length }} / {{ wa_events|length }} Configured</span>
+            </div>
+        </div>
+        <div class="lc-kpi-card">
+            <div class="lc-kpi-lbl">Subscription &amp; Health</div>
+            <div class="lc-kpi-row">
+                <span class="lc-kpi-val" style="color: {{ '#b91c1c' if active_org.is_suspended else '#059669' }};">
+                    {{ 'Suspended' if active_org.is_suspended else 'Active' }}
+                </span>
+                <span class="lc-kpi-sub" style="color: #475569;">
+                    {{ (subscription.status.value|title) if (subscription and subscription.status) else 'Standard' }}
+                </span>
+            </div>
         </div>
     </div>
 
-    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-top: 20px;">
-        <!-- Left Column -->
-        <div style="display: flex; flex-direction: column; gap: 20px;">
-            <!-- Active Org Box -->
-            <div style="background: white; padding: 20px; border-radius: 12px; border: 1px solid rgba(13,27,42,0.05); box-shadow: 0 4px 15px rgba(0,0,0,0.02);">
-                <h3 style="color: var(--primary-color); margin-bottom: 15px;">Active Organization</h3>
-                {% if active_org %}
-                <div style="padding: 15px; background: #fdfcf9; border-radius: 8px; border: 1px solid rgba(212,175,55,0.2);">
-                    <div style="font-size: 1.2rem; font-weight: 600; color: var(--primary-color); margin-bottom: 5px;">{{ active_org.name }}</div>
-                    <div style="color: var(--text-muted); font-size: 0.9rem;">Join Code: <strong style="color: var(--text-color); font-family: monospace; font-size: 1.1rem; background: #eee; padding: 2px 6px; border-radius: 4px;">{{ active_org.unique_code }}</strong></div>
-                    <div style="color: var(--text-muted); font-size: 0.85rem; margin-top: 10px;">Share this code with your team so they can join.</div>
+    <!-- Workspace Identity + Team Directory -->
+    <div class="lc-two-col" id="orgOverviewRow">
+        <!-- Workspace Identity Card -->
+        <section class="lc-section-card" data-org-section="overview">
+            <div class="lc-card-head">
+                <div>
+                    <h2 class="lc-card-title">Active Organization Profile</h2>
+                    <p class="lc-card-desc">Organization identity, join invitation code, and access state</p>
                 </div>
-                {% else %}
-                <div style="color: #ef4444; font-weight: 500;">You do not belong to any active organization.</div>
+                <span class="lc-stage-pill {{ 'is-red' if active_org.is_suspended else 'is-green' }}">
+                    {{ 'Suspended' if active_org.is_suspended else '✓ Verified Active' }}
+                </span>
+            </div>
+
+            <div class="lc-spec-box">
+                <div>
+                    <div class="lc-spec-lbl">Organization Name</div>
+                    <div class="lc-spec-val">{{ active_org.name }}</div>
+                </div>
+                <div>
+                    <div class="lc-spec-lbl">Team Join Code</div>
+                    <div class="lc-spec-val" style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                        <code id="orgJoinCode" style="background: #ffffff; border: 1px solid #cbd5e1; padding: 2px 8px; border-radius: 6px; font-size: 0.85rem; color: #0f172a;">{{ active_org.unique_code }}</code>
+                        <button type="button" class="lc-mini-btn" onclick="copyOrgJoinCode(this)">Copy</button>
+                    </div>
+                </div>
+                <div>
+                    <div class="lc-spec-lbl">Your Access Role</div>
+                    <div class="lc-spec-val">{{ 'Administrator' if is_org_admin else 'Standard User' }}</div>
+                </div>
+                <div>
+                    <div class="lc-spec-lbl">Subscription Status</div>
+                    <div class="lc-spec-val">
+                        {{ (subscription.status.value|title) if (subscription and subscription.status) else 'Active Workspace' }}
+                    </div>
+                </div>
+            </div>
+
+            <p style="font-size: 0.76rem; color: #64748b; margin: 0.85rem 0 0;">
+                Share the Team Join Code above with staff members so they can request workspace access.
+            </p>
+        </section>
+
+        <!-- Organization Members Card -->
+        <section class="lc-table-card" style="margin-bottom: 0;" data-org-section="members">
+            <div class="lc-table-card-head">
+                <div>
+                    <h2 class="lc-card-title">Organization Members ({{ members|length }})</h2>
+                    <p class="lc-card-desc">Active users mapped to {{ active_org.name }}</p>
+                </div>
+                {% if members %}
+                <div class="lc-search-box">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                    <input type="text" id="memberSearchInput" class="lc-search-input" placeholder="Filter by name, email, role..." oninput="filterOrgMembers()">
+                </div>
                 {% endif %}
             </div>
-            
-            {% if not active_org %}
-            <div style="display: flex; flex-direction: column; gap: 20px;">
-                <!-- Join Org Box -->
-                <div style="background: white; padding: 20px; border-radius: 12px; border: 1px solid rgba(13,27,42,0.05); box-shadow: 0 4px 15px rgba(0,0,0,0.02);">
-                    <h3 style="color: var(--primary-color); margin-bottom: 15px;">Join an Organization</h3>
-                    <form action="{{ url_for('org.join_organization') }}" method="POST">
-                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                        <div class="form-group">
-                            <label>Unique Code</label>
-                            <input type="text" name="code" class="form-control" placeholder="e.g. A1B2C3" required style="text-transform: uppercase;">
-                        </div>
-                        <button type="submit" class="btn-primary" style="margin-top: 10px; width: 100%;">Join</button>
-                    </form>
-                </div>
 
-                <!-- Create Org Box -->
-                <div style="background: white; padding: 20px; border-radius: 12px; border: 1px solid rgba(13,27,42,0.05); box-shadow: 0 4px 15px rgba(0,0,0,0.02);">
-                    <h3 style="color: var(--primary-color); margin-bottom: 15px;">Create New Organization</h3>
-                    <form action="{{ url_for('org.create_organization') }}" method="POST">
-                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                        <div class="form-group">
-                            <label>Organization Name</label>
-                            <input type="text" name="name" class="form-control" placeholder="Acme Corp" required>
-                        </div>
-                        <button type="submit" class="btn-primary" style="margin-top: 10px; width: 100%; background: var(--primary-color);">Create</button>
-                    </form>
+            {% if members %}
+            <div style="overflow-x: auto;">
+                <table class="lc-table" id="orgMembersTable">
+                    <thead>
+                        <tr>
+                            <th>Member</th>
+                            <th>Email</th>
+                            <th>Role</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for m in members %}
+                        <tr class="js-member-row" data-search="{{ (m.user.username ~ ' ' ~ (m.user.email or '') ~ ' ' ~ m.role.value)|lower }}">
+                            <td>
+                                <div style="display: flex; align-items: center; gap: 9px;">
+                                    <span class="lc-avatar-pill">{{ (m.user.username[:2] if m.user.username else 'U') }}</span>
+                                    <span style="font-weight: 700; color: #0f172a;">{{ m.user.username }}</span>
+                                </div>
+                            </td>
+                            <td style="color: #475569;">{{ m.user.email or '—' }}</td>
+                            <td>
+                                {% set rval = m.role.value|lower %}
+                                <span class="lc-stage-pill {{ 'is-blue' if rval == 'owner' else 'is-green' }}" style="text-transform: capitalize;">
+                                    {{ m.role.value }}
+                                </span>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <div style="padding: 1.5rem; text-align: center; color: #64748b; font-size: 0.83rem;">
+                No active members to display.
+            </div>
+            {% endif %}
+        </section>
+    </div>
+
+    <!-- WhatsMarketing Event Webhook Management Card -->
+    <section id="whatsmarketing-settings-card" class="lc-table-card" data-org-section="webhooks">
+        <div class="lc-table-card-head">
+            <div>
+                <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                    <h2 class="lc-card-title">WhatsMarketing Webhook Management</h2>
+                    {% if wa_settings and wa_settings.enabled_count %}
+                    <span class="lc-stage-pill is-green">{{ wa_settings.enabled_count }} Active Webhook{{ 's' if wa_settings.enabled_count != 1 else '' }}</span>
+                    {% else %}
+                    <span class="lc-stage-pill is-slate">No Active Webhooks</span>
+                    {% endif %}
                 </div>
+                <p class="lc-card-desc">
+                    Configure separate WhatsMarketing webhook endpoints for different CRM notification events.
+                </p>
+            </div>
+            {% if is_org_admin %}
+            <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                <button type="button" class="lc-btn lc-btn-primary" onclick="openWmWebhookForm('add')">
+                    <span>+</span> Add Webhook
+                </button>
             </div>
             {% endif %}
         </div>
 
-        <!-- Right Column (Members + Integrations) -->
-        <div style="display: flex; flex-direction: column; gap: 20px;">
-            <div style="background: white; padding: 20px; border-radius: 12px; border: 1px solid rgba(13,27,42,0.05); box-shadow: 0 4px 15px rgba(0,0,0,0.02);">
-                <h3 style="color: var(--primary-color); margin-bottom: 15px;">Organization Members</h3>
-                {% if active_org and members %}
-                <div style="display: flex; flex-direction: column; gap: 10px;">
-                    {% for m in members %}
-                    <div style="display: flex; justify-content: space-between; align-items: center; padding: 10px 15px; border: 1px solid #eee; border-radius: 8px;">
-                        <div>
-                            <div style="font-weight: 500; color: var(--primary-color);">{{ m.user.username }}</div>
-                            <div style="font-size: 0.8rem; color: var(--text-muted);">{{ m.user.email }}</div>
-                        </div>
-                        <div>
-                            <span style="background: #e6f4ea; color: #1e8e3e; padding: 4px 10px; border-radius: 20px; font-size: 0.75rem; font-weight: 600; text-transform: capitalize;">{{ m.role.value }}</span>
-                        </div>
-                    </div>
-                    {% endfor %}
-                </div>
-                {% else %}
-                <p style="color: var(--text-muted);">No members to display.</p>
-                {% endif %}
-            </div>
-
-        </div>
-    </div>
-
-    {% if active_org %}
-    <div id="whatsmarketing-settings-card" style="margin-top: 20px; background: white; padding: 22px; border-radius: 12px; border: 1px solid rgba(13,27,42,0.08); box-shadow: 0 4px 15px rgba(0,0,0,0.03);">
-        <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 16px; flex-wrap: wrap;">
-            <div>
-                <h3 style="color: var(--primary-color); margin: 0;">WhatsMarketing Webhook Management</h3>
-                <p style="font-size: 0.85rem; color: var(--text-muted); margin: 4px 0 0;">
-                    Configure separate WhatsMarketing webhook endpoints for different CRM notification events.
-                </p>
-            </div>
-            <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
-                {% if wa_settings and wa_settings.enabled_count %}
-                <span style="background: #dcfce7; color: #15803d; padding: 5px 12px; border-radius: 20px; font-size: 0.76rem; font-weight: 700;">
-                    {{ wa_settings.enabled_count }} Active Webhook{{ 's' if wa_settings.enabled_count != 1 else '' }}
-                </span>
-                {% else %}
-                <span style="background: #f1f5f9; color: #475569; padding: 5px 12px; border-radius: 20px; font-size: 0.76rem; font-weight: 700;">
-                    No Active Webhooks
-                </span>
-                {% endif %}
-                {% if is_org_admin %}
-                <button type="button" id="wmOpenAddBtn" class="btn-primary" style="padding: 8px 14px; font-size: 0.84rem;" onclick="openWmWebhookForm('add')">
-                    + Add Webhook
-                </button>
-                {% endif %}
-            </div>
-        </div>
-
         {% if is_org_admin and wa_legacy %}
-        <div id="wm-legacy-migration-banner" style="background: #fffbeb; border: 1px solid #fde68a; border-radius: 10px; padding: 14px 16px; margin-bottom: 16px;">
-            <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap;">
-                <div style="flex: 1; min-width: 240px;">
-                    <div style="font-weight: 700; color: #92400e; font-size: 0.88rem;">
+        <div id="wm-legacy-migration-banner" class="lc-alert-warn">
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;">
+                <div style="flex: 1; min-width: 250px;">
+                    <div style="font-weight: 800; color: #92400e; font-size: 0.85rem;">
                         Legacy Single Webhook Detected ({{ wa_legacy.masked_hint }}) — Admin Confirmation Required
                     </div>
-                    <p style="font-size: 0.8rem; color: #78350f; margin: 4px 0 0;">
-                        To prevent routing unrelated events to the wrong WhatsMarketing workflow, confirm which CRM event this existing webhook belongs to (the saved callback URL remains masked on the server).
+                    <p style="font-size: 0.78rem; color: #78350f; margin: 4px 0 0;">
+                        To avoid sending unrelated CRM events to the wrong workflow, choose which event this existing webhook belongs to (the callback URL remains masked on the server).
                     </p>
                 </div>
                 <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
                     <form action="{{ url_for('org.migrate_legacy_whatsmarketing') }}" method="POST" style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <input type="hidden" name="action" value="MIGRATE">
-                        <select name="target_event_type" class="form-control" style="padding: 6px 10px; font-size: 0.82rem; width: auto;" required>
+                        <select name="target_event_type" class="lc-input" style="width: auto; padding: 0.42rem 0.7rem; font-size: 0.8rem;" required>
                             <option value="">Select target event...</option>
                             {% for ev in wa_events %}
                             <option value="{{ ev.value }}">{{ ev.label }}</option>
                             {% endfor %}
                         </select>
-                        <button type="submit" class="btn-primary" style="padding: 6px 12px; font-size: 0.82rem;">Confirm &amp; Migrate</button>
+                        <button type="submit" class="lc-btn lc-btn-primary" style="padding: 0.44rem 0.85rem; font-size: 0.8rem;">Confirm &amp; Migrate</button>
                     </form>
                     <form action="{{ url_for('org.migrate_legacy_whatsmarketing') }}" method="POST" style="display: inline;">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <input type="hidden" name="action" value="DISMISS">
-                        <button type="submit" style="padding: 6px 10px; font-size: 0.8rem; background: white; border: 1px solid #cbd5e1; border-radius: 6px; cursor: pointer; color: #475569;">Dismiss</button>
+                        <button type="submit" class="lc-mini-btn" style="padding: 0.44rem 0.78rem;">Dismiss</button>
                     </form>
                 </div>
             </div>
-        </div>
-        {% endif %}
-
-        {% if is_org_admin %}
-        <div id="wmWebhookFormPanel" style="display: none; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 10px; padding: 16px; margin-bottom: 18px;">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
-                <h4 id="wmFormTitle" style="margin: 0; color: var(--primary-color); font-size: 0.98rem;">Add Webhook Configuration</h4>
-                <button type="button" onclick="closeWmWebhookForm()" style="background: none; border: none; font-size: 0.85rem; color: #64748b; cursor: pointer; font-weight: 600;">Cancel ✕</button>
-            </div>
-            <form id="wmWebhookForm" action="{{ url_for('org.create_whatsmarketing_webhook') }}" method="POST" autocomplete="off">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px;">
-                    <div class="form-group">
-                        <label for="wm_name" style="font-weight: 600; font-size: 0.83rem;">Webhook Name</label>
-                        <input type="text" id="wm_name" name="name" class="form-control" maxlength="120" required
-                            placeholder="e.g. Technician Assignment Flow">
-                    </div>
-                    <div class="form-group">
-                        <label for="wm_event_type" style="font-weight: 600; font-size: 0.83rem;">Event Type</label>
-                        <select id="wm_event_type" name="event_type" class="form-control" required>
-                            <option value="">Select CRM Event...</option>
-                            {% for ev in wa_events %}
-                            <option value="{{ ev.value }}">{{ ev.label }}</option>
-                            {% endfor %}
-                        </select>
-                    </div>
-                    <div class="form-group" style="grid-column: 1 / -1;">
-                        <label for="wm_webhook_url" id="wmUrlLabel" style="font-weight: 600; font-size: 0.83rem;">Webhook Callback URL</label>
-                        <input type="password" id="wm_webhook_url" name="webhook_url" class="form-control" autocomplete="new-password"
-                            placeholder="https://your-whatsmarketing-webhook-endpoint">
-                        <small id="wmUrlHelp" style="color: #64748b; display: block; margin-top: 4px;">
-                            Saved callback URLs are write-only and never displayed back in responses or logs. Public https:// or http:// endpoints only (private/local IPs blocked).
-                        </small>
-                    </div>
-                </div>
-                <label style="display: flex; align-items: center; gap: 8px; font-size: 0.86rem; font-weight: 600; cursor: pointer; margin: 10px 0 14px;">
-                    <input type="checkbox" id="wm_is_enabled" name="is_enabled" value="1" checked>
-                    Enable this webhook endpoint for dispatching events
-                </label>
-                <div style="display: flex; gap: 10px; justify-content: flex-end;">
-                    <button type="button" onclick="closeWmWebhookForm()" style="padding: 8px 14px; border-radius: 8px; border: 1px solid #cbd5e1; background: white; color: #334155; font-weight: 600; cursor: pointer;">Cancel</button>
-                    <button type="submit" id="wmSubmitBtn" class="btn-primary" style="padding: 8px 18px;">Save Webhook</button>
-                </div>
-            </form>
         </div>
         {% endif %}
 
         {% if wa_configs %}
         <div style="overflow-x: auto;">
-            <table style="width: 100%; border-collapse: collapse; font-size: 0.85rem;">
+            <table class="lc-table">
                 <thead>
-                    <tr style="background: #f8fafc; border-bottom: 2px solid #e2e8f0; text-align: left; color: #475569;">
-                        <th style="padding: 10px 12px; font-weight: 700;">Webhook Name</th>
-                        <th style="padding: 10px 12px; font-weight: 700;">Event</th>
-                        <th style="padding: 10px 12px; font-weight: 700;">Webhook Status</th>
-                        <th style="padding: 10px 12px; font-weight: 700;">Last Delivery Status</th>
-                        <th style="padding: 10px 12px; font-weight: 700;">Last Successful Delivery</th>
+                    <tr>
+                        <th>Webhook Name</th>
+                        <th>Event</th>
+                        <th>Webhook Status</th>
+                        <th>Last Delivery Status</th>
+                        <th>Last Successful Delivery</th>
                         {% if is_org_admin %}
-                        <th style="padding: 10px 12px; font-weight: 700; text-align: right;">Actions</th>
+                        <th style="text-align: right;">Actions</th>
                         {% endif %}
                     </tr>
                 </thead>
                 <tbody>
                     {% for cfg in wa_configs %}
-                    <tr style="border-bottom: 1px solid #f1f5f9;" data-webhook-row="{{ cfg.id }}">
-                        <td style="padding: 12px;">
+                    <tr data-webhook-row="{{ cfg.id }}">
+                        <td>
                             <div style="font-weight: 700; color: #0f172a;">{{ cfg.name }}</div>
-                            <div style="font-size: 0.76rem; color: #64748b; font-family: monospace;">{{ cfg.masked_hint }}</div>
+                            <div style="font-size: 0.74rem; color: #64748b; font-family: ui-monospace, monospace; margin-top: 2px;">{{ cfg.masked_hint }}</div>
                         </td>
-                        <td style="padding: 12px;">
-                            <span style="background: #eff6ff; color: #1d4ed8; padding: 3px 9px; border-radius: 6px; font-weight: 600; font-size: 0.78rem; display: inline-block;">
-                                {{ cfg.event_label }}
-                            </span>
-                            <div style="font-size: 0.72rem; color: #64748b; margin-top: 2px; font-family: monospace;">{{ cfg.event_type }}</div>
+                        <td>
+                            <span class="lc-stage-pill is-blue">{{ cfg.event_label }}</span>
+                            <div style="font-size: 0.71rem; color: #64748b; margin-top: 3px; font-family: ui-monospace, monospace;">{{ cfg.event_type }}</div>
                         </td>
-                        <td style="padding: 12px;">
+                        <td>
                             {% if cfg.is_enabled %}
-                            <span style="background: #dcfce7; color: #15803d; padding: 3px 9px; border-radius: 20px; font-size: 0.75rem; font-weight: 700;">Enabled</span>
+                            <span class="lc-stage-pill is-green">Enabled</span>
                             {% else %}
-                            <span style="background: #f1f5f9; color: #475569; padding: 3px 9px; border-radius: 20px; font-size: 0.75rem; font-weight: 700;">Disabled</span>
+                            <span class="lc-stage-pill is-slate">Disabled</span>
                             {% endif %}
                         </td>
-                        <td style="padding: 12px;">
+                        <td>
                             {% set st = cfg.last_delivery_status %}
                             {% if st == 'SENT' %}
-                            <span style="background: #dcfce7; color: #15803d; padding: 3px 8px; border-radius: 6px; font-size: 0.75rem; font-weight: 700;">SENT</span>
+                            <span class="lc-stage-pill is-green">SENT</span>
                             {% elif st == 'FAILED' %}
-                            <span style="background: #fee2e2; color: #b91c1c; padding: 3px 8px; border-radius: 6px; font-size: 0.75rem; font-weight: 700;">FAILED</span>
+                            <span class="lc-stage-pill is-red">FAILED</span>
                             {% elif st in ('UNKNOWN', 'RECOVERY_REQUIRED', 'RETRY_IN_PROGRESS') %}
-                            <span style="background: #fef3c7; color: #92400e; padding: 3px 8px; border-radius: 6px; font-size: 0.75rem; font-weight: 700;">{{ cfg.last_delivery_status_display }}</span>
+                            <span class="lc-stage-pill is-amber">{{ cfg.last_delivery_status_display }}</span>
                             {% else %}
                             <span style="color: #64748b; font-size: 0.78rem;">{{ cfg.last_delivery_status_display }}</span>
                             {% endif %}
                         </td>
-                        <td style="padding: 12px; color: #334155; font-size: 0.8rem;">
+                        <td style="color: #334155; font-size: 0.8rem; font-weight: 500;">
                             {{ cfg.last_successful_delivery_display }}
                         </td>
                         {% if is_org_admin %}
-                        <td style="padding: 12px; text-align: right;">
+                        <td style="text-align: right;">
                             <div style="display: inline-flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end;">
-                                <button type="button"
-                                    onclick='openWmWebhookForm("edit", {{ {"id": cfg.id, "name": cfg.name, "event_type": cfg.event_type, "is_enabled": cfg.is_enabled}|tojson }})'
-                                    style="padding: 4px 10px; font-size: 0.76rem; border-radius: 6px; border: 1px solid #cbd5e1; background: white; color: #0f172a; font-weight: 600; cursor: pointer;">
+                                <button type="button" class="lc-mini-btn"
+                                    onclick='openWmWebhookForm("edit", {{ {"id": cfg.id, "name": cfg.name, "event_type": cfg.event_type, "is_enabled": cfg.is_enabled}|tojson }})'>
                                     Edit
                                 </button>
                                 <form action="{{ url_for('org.toggle_whatsmarketing_webhook', config_id=cfg.id) }}" method="POST" style="display: inline;">
                                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                     <input type="hidden" name="is_enabled" value="{{ '0' if cfg.is_enabled else '1' }}">
-                                    <button type="submit"
-                                        style="padding: 4px 10px; font-size: 0.76rem; border-radius: 6px; border: 1px solid #cbd5e1; background: {{ '#fffbeb' if cfg.is_enabled else '#f0fdf4' }}; color: {{ '#92400e' if cfg.is_enabled else '#15803d' }}; font-weight: 600; cursor: pointer;">
+                                    <button type="submit" class="lc-mini-btn {{ 'is-gold' if cfg.is_enabled else 'is-green' }}">
                                         {{ 'Disable' if cfg.is_enabled else 'Enable' }}
                                     </button>
                                 </form>
                                 <form action="{{ url_for('org.verify_whatsmarketing_webhook', config_id=cfg.id) }}" method="POST" style="display: inline;">
                                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                                    <button type="submit"
-                                        title="Validate endpoint security and DNS readiness without sending a WhatsApp message"
-                                        style="padding: 4px 10px; font-size: 0.76rem; border-radius: 6px; border: 1px solid #bfdbfe; background: #eff6ff; color: #1d4ed8; font-weight: 600; cursor: pointer;">
+                                    <button type="submit" class="lc-mini-btn is-blue"
+                                        title="Validate endpoint security and DNS readiness without sending a WhatsApp message">
                                         Check
                                     </button>
                                 </form>
@@ -266,8 +822,7 @@
                                     data-webhook-name="{{ cfg.name }}"
                                     onsubmit="return confirm('Delete webhook configuration ' + JSON.stringify(this.dataset.webhookName) + '? Historical notification logs will be preserved.');">
                                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                                    <button type="submit"
-                                        style="padding: 4px 10px; font-size: 0.76rem; border-radius: 6px; border: 1px solid #fecaca; background: #fef2f2; color: #b91c1c; font-weight: 600; cursor: pointer;">
+                                    <button type="submit" class="lc-mini-btn is-red">
                                         Delete
                                     </button>
                                 </form>
@@ -280,23 +835,161 @@
             </table>
         </div>
         {% else %}
-        <div style="padding: 18px; background: #f8fafc; border: 1px dashed #cbd5e1; border-radius: 10px; text-align: center; color: #64748b; font-size: 0.85rem;">
+        <div style="padding: 1.8rem 1.2rem; text-align: center; color: #64748b; font-size: 0.85rem;">
             No event webhooks configured yet. {% if is_org_admin %}Click <strong>+ Add Webhook</strong> to connect WhatsMarketing endpoints for measurement assignment, rescheduling, cancellation, or completion.{% else %}Contact your organization Admin to configure event webhooks.{% endif %}
         </div>
         {% endif %}
 
         {% if not is_org_admin %}
-        <div style="font-size: 0.82rem; color: #64748b; margin-top: 10px;">
+        <div style="padding: 0.75rem 1.2rem; border-top: 1px solid #f1f5f9; background: #f8fafc; font-size: 0.79rem; color: #64748b;">
             Only organization Admins can create, edit, toggle, or delete WhatsMarketing webhook configurations.
         </div>
         {% endif %}
+    </section>
+
+    {% else %}
+    <!-- Unassigned User Onboarding State (Join / Create Organization) -->
+    <div class="lc-section-card" style="margin-bottom: 1rem; border-color: #fecaca; background: #fef2f2;">
+        <div style="font-weight: 700; color: #b91c1c; font-size: 0.9rem;">No Active Organization Linked</div>
+        <p style="margin: 4px 0 0; font-size: 0.8rem; color: #991b1b;">Join an existing workspace with a Team Join Code or create a new organization below.</p>
+    </div>
+
+    <div class="lc-two-col">
+        <section class="lc-section-card">
+            <div class="lc-card-head">
+                <div>
+                    <h2 class="lc-card-title">Join an Organization</h2>
+                    <p class="lc-card-desc">Enter the 6-character code shared by your workspace owner</p>
+                </div>
+            </div>
+            <form action="{{ url_for('org.join_organization') }}" method="POST">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <div class="lc-fg">
+                    <label for="orgJoinInput">Unique Code</label>
+                    <input type="text" id="orgJoinInput" name="code" class="lc-input" placeholder="e.g. A1B2C3" required style="text-transform: uppercase;">
+                </div>
+                <button type="submit" class="lc-btn lc-btn-primary" style="width: 100%; justify-content: center;">Join Workspace</button>
+            </form>
+        </section>
+
+        <section class="lc-section-card">
+            <div class="lc-card-head">
+                <div>
+                    <h2 class="lc-card-title">Create New Organization</h2>
+                    <p class="lc-card-desc">Provision a dedicated multi-tenant CRM workspace</p>
+                </div>
+            </div>
+            <form action="{{ url_for('org.create_organization') }}" method="POST">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <div class="lc-fg">
+                    <label for="orgCreateInput">Organization Name</label>
+                    <input type="text" id="orgCreateInput" name="name" class="lc-input" placeholder="e.g. Acme Glass Works" required>
+                </div>
+                <button type="submit" class="lc-btn lc-btn-primary" style="width: 100%; justify-content: center;">Create Workspace</button>
+            </form>
+        </section>
     </div>
     {% endif %}
+</main>
+
+{% if active_org and is_org_admin %}
+<!-- Add / Edit Webhook Modal matching Lead Canvas Modal Style -->
+<div class="lc-modal-overlay" id="wmWebhookFormPanel" role="dialog" aria-modal="true" aria-labelledby="wmFormTitle" onclick="if (event.target === this) closeWmWebhookForm()">
+    <div class="lc-modal-box">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; padding-bottom: 0.75rem; border-bottom: 1px solid #f1f5f9;">
+            <div>
+                <h3 id="wmFormTitle" style="margin: 0; font-size: 1.05rem; font-weight: 800; color: #0f172a;">Add Webhook Configuration</h3>
+                <p style="margin: 2px 0 0; font-size: 0.76rem; color: #64748b;">Map a dedicated WhatsMarketing workflow URL to a CRM event.</p>
+            </div>
+            <button type="button" class="lc-mini-btn" onclick="closeWmWebhookForm()">✕</button>
+        </div>
+
+        <form id="wmWebhookForm" action="{{ url_for('org.create_whatsmarketing_webhook') }}" method="POST" autocomplete="off">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+            <div class="lc-fg">
+                <label for="wm_name">Webhook Name</label>
+                <input type="text" id="wm_name" name="name" class="lc-input" maxlength="120" required
+                    placeholder="e.g. Technician Assignment Flow">
+            </div>
+
+            <div class="lc-fg">
+                <label for="wm_event_type">Event Type</label>
+                <select id="wm_event_type" name="event_type" class="lc-input" required>
+                    <option value="">Select CRM Event...</option>
+                    {% for ev in wa_events %}
+                    <option value="{{ ev.value }}">{{ ev.label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <div class="lc-fg">
+                <label for="wm_webhook_url" id="wmUrlLabel">Webhook Callback URL</label>
+                <input type="password" id="wm_webhook_url" name="webhook_url" class="lc-input" autocomplete="new-password"
+                    placeholder="https://your-whatsmarketing-webhook-endpoint">
+                <small id="wmUrlHelp" style="color: #64748b; display: block; margin-top: 5px; font-size: 0.74rem;">
+                    Saved callback URLs are write-only and never displayed back in responses or logs. Public https:// or http:// endpoints only (private/local IPs blocked).
+                </small>
+            </div>
+
+            <label style="display: flex; align-items: center; gap: 8px; font-size: 0.83rem; font-weight: 600; color: #0f172a; cursor: pointer; margin: 0.5rem 0 1.1rem;">
+                <input type="checkbox" id="wm_is_enabled" name="is_enabled" value="1" checked>
+                Enable this webhook endpoint for dispatching events
+            </label>
+
+            <div style="display: flex; gap: 0.6rem; justify-content: flex-end; padding-top: 0.75rem; border-top: 1px solid #f1f5f9;">
+                <button type="button" class="lc-btn" onclick="closeWmWebhookForm()">Cancel</button>
+                <button type="submit" id="wmSubmitBtn" class="lc-btn lc-btn-primary">Save Webhook</button>
+            </div>
+        </form>
+    </div>
 </div>
+{% endif %}
 
 <script>
+function switchOrgTab(tabKey, btnEl) {
+    document.querySelectorAll('.lc-tab-btn').forEach(btn => btn.classList.remove('active'));
+    if (btnEl) btnEl.classList.add('active');
+
+    const overviewRow = document.getElementById('orgOverviewRow');
+    const sections = document.querySelectorAll('[data-org-section]');
+    sections.forEach(el => {
+        const sec = el.getAttribute('data-org-section');
+        if (tabKey === 'all') {
+            el.classList.remove('org-section-hidden');
+        } else if (sec === tabKey) {
+            el.classList.remove('org-section-hidden');
+        } else {
+            el.classList.add('org-section-hidden');
+        }
+    });
+
+    if (overviewRow) {
+        overviewRow.style.gridTemplateColumns = (tabKey === 'members') ? '1fr' : '';
+    }
+}
+
+function filterOrgMembers() {
+    const inp = document.getElementById('memberSearchInput');
+    const q = (inp ? inp.value : '').trim().toLowerCase();
+    document.querySelectorAll('.js-member-row').forEach(row => {
+        const hay = row.getAttribute('data-search') || '';
+        row.style.display = (!q || hay.includes(q)) ? '' : 'none';
+    });
+}
+
+function copyOrgJoinCode(btn) {
+    const codeEl = document.getElementById('orgJoinCode');
+    if (!codeEl || !navigator.clipboard) return;
+    navigator.clipboard.writeText(codeEl.textContent.trim()).then(() => {
+        const orig = btn.textContent;
+        btn.textContent = 'Copied ✓';
+        setTimeout(() => { btn.textContent = orig; }, 1600);
+    }).catch(() => {});
+}
+
 function openWmWebhookForm(mode, cfg) {
-    const panel = document.getElementById('wmWebhookFormPanel');
+    const overlay = document.getElementById('wmWebhookFormPanel');
     const form = document.getElementById('wmWebhookForm');
     const title = document.getElementById('wmFormTitle');
     const nameEl = document.getElementById('wm_name');
@@ -305,7 +998,7 @@ function openWmWebhookForm(mode, cfg) {
     const urlLbl = document.getElementById('wmUrlLabel');
     const enabledEl = document.getElementById('wm_is_enabled');
     const btn = document.getElementById('wmSubmitBtn');
-    if (!panel || !form) return;
+    if (!overlay || !form) return;
 
     urlEl.value = '';
     if (mode === 'edit' && cfg) {
@@ -329,13 +1022,17 @@ function openWmWebhookForm(mode, cfg) {
         urlEl.required = true;
         btn.textContent = 'Save Webhook';
     }
-    panel.style.display = 'block';
+    overlay.classList.add('open');
     nameEl.focus();
 }
 
 function closeWmWebhookForm() {
-    const panel = document.getElementById('wmWebhookFormPanel');
-    if (panel) panel.style.display = 'none';
+    const overlay = document.getElementById('wmWebhookFormPanel');
+    if (overlay) overlay.classList.remove('open');
 }
+
+document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') closeWmWebhookForm();
+});
 </script>
 {% endblock %}
