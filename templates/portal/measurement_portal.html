@@ -1,0 +1,754 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex, nofollow">
+    <meta name="referrer" content="no-referrer">
+    <title>
+        {% if error %}{{ error.title }} | GlassEntials{% elif portal %}Measurement Portal — {{ portal.lead_code }} | GlassEntials{% else %}Technician Measurement Portal | GlassEntials{% endif %}
+    </title>
+    <style>
+        :root {
+            --navy: #0d1b2a;
+            --navy-soft: #1b263b;
+            --gold: #c59b27;
+            --gold-bg: #fdf8ec;
+            --gold-border: #e7d397;
+            --bg: #f8fafc;
+            --card: #ffffff;
+            --border: #e2e8f0;
+            --text: #0f172a;
+            --muted: #475569;
+            --ok-bg: #f0fdf4;
+            --ok-border: #bbf7d0;
+            --ok-text: #166534;
+            --err-bg: #fef2f2;
+            --err-border: #fecaca;
+            --err-text: #991b1b;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            line-height: 1.45;
+            -webkit-font-smoothing: antialiased;
+        }
+
+        /* Minimal Navy Top Bar with Subtle Gold Accent */
+        .mp-topbar {
+            background: var(--navy);
+            color: #ffffff;
+            border-bottom: 3px solid var(--gold);
+            padding: 0.9rem 1rem;
+        }
+
+        .mp-topbar-inner {
+            max-width: 720px;
+            margin: 0 auto;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.75rem;
+            flex-wrap: wrap;
+        }
+
+        .mp-brand {
+            font-weight: 700;
+            font-size: 1rem;
+            letter-spacing: 0.01em;
+            color: #ffffff;
+        }
+
+        .mp-brand span {
+            color: #e9c96b;
+            font-weight: 600;
+            font-size: 0.78rem;
+            display: block;
+            margin-top: 1px;
+        }
+
+        .mp-ref-chip {
+            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+            font-size: 0.78rem;
+            font-weight: 700;
+            background: rgba(255, 255, 255, 0.12);
+            border: 1px solid rgba(233, 201, 107, 0.5);
+            color: #f8fafc;
+            padding: 4px 10px;
+            border-radius: 6px;
+            white-space: nowrap;
+        }
+
+        .mp-main {
+            max-width: 720px;
+            margin: 0 auto;
+            padding: 1rem 0.95rem 2.75rem;
+        }
+
+        .mp-card {
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 1rem 1.05rem;
+            margin-bottom: 0.9rem;
+            box-shadow: 0 1px 3px rgba(13, 27, 42, 0.04);
+        }
+
+        .mp-card-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.5rem;
+            padding-bottom: 0.65rem;
+            margin-bottom: 0.75rem;
+            border-bottom: 1px solid #f1f5f9;
+        }
+
+        .mp-card-title {
+            margin: 0;
+            font-size: 0.96rem;
+            font-weight: 700;
+            color: var(--navy);
+        }
+
+        .mp-tag {
+            font-size: 0.72rem;
+            font-weight: 700;
+            padding: 3px 9px;
+            border-radius: 999px;
+            background: var(--gold-bg);
+            color: #856404;
+            border: 1px solid var(--gold-border);
+            white-space: nowrap;
+        }
+
+        .mp-tag.is-ok {
+            background: var(--ok-bg);
+            color: var(--ok-text);
+            border-color: var(--ok-border);
+        }
+
+        .mp-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 0.7rem;
+        }
+
+        @media (max-width: 560px) {
+            .mp-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .mp-field-box {
+            background: #f8fafc;
+            border: 1px solid #f1f5f9;
+            border-radius: 8px;
+            padding: 0.6rem 0.75rem;
+        }
+
+        .mp-field-box.full {
+            grid-column: 1 / -1;
+        }
+
+        .mp-lbl {
+            font-size: 0.7rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+            color: #64748b;
+            margin-bottom: 2px;
+        }
+
+        .mp-val {
+            font-size: 0.92rem;
+            font-weight: 600;
+            color: var(--text);
+            word-break: break-word;
+        }
+
+        .mp-phone-link {
+            color: #1d4ed8;
+            text-decoration: none;
+            font-weight: 700;
+        }
+
+        /* Photo Upload Controls */
+        .mp-upload-actions {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 0.65rem;
+        }
+
+        @media (max-width: 440px) {
+            .mp-upload-actions {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .mp-action-btn {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            min-height: 50px;
+            padding: 0.75rem 1rem;
+            border-radius: 10px;
+            font-size: 0.94rem;
+            font-weight: 700;
+            cursor: pointer;
+            text-align: center;
+            border: 1.5px solid var(--navy);
+            background: #ffffff;
+            color: var(--navy);
+        }
+
+        .mp-action-btn.is-gold {
+            background: var(--gold-bg);
+            border-color: var(--gold);
+            color: var(--navy);
+        }
+
+        .mp-action-btn:active {
+            opacity: 0.85;
+        }
+
+        .mp-preview-grid {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 0.65rem;
+            margin-top: 0.85rem;
+        }
+
+        @media (max-width: 520px) {
+            .mp-preview-grid {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+            }
+        }
+
+        .mp-thumb {
+            position: relative;
+            background: #f8fafc;
+            border: 1px solid #cbd5e1;
+            border-radius: 9px;
+            overflow: hidden;
+        }
+
+        .mp-thumb img {
+            width: 100%;
+            height: 112px;
+            object-fit: cover;
+            display: block;
+            background: #e2e8f0;
+        }
+
+        .mp-thumb-meta {
+            padding: 0.35rem 0.5rem;
+            font-size: 0.73rem;
+            color: var(--muted);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .mp-thumb-remove {
+            position: absolute;
+            top: 6px;
+            right: 6px;
+            width: 30px;
+            height: 30px;
+            border-radius: 50%;
+            border: 1px solid #ffffff;
+            background: rgba(13, 27, 42, 0.85);
+            color: #ffffff;
+            font-size: 0.9rem;
+            font-weight: 700;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .mp-textarea {
+            width: 100%;
+            min-height: 104px;
+            padding: 0.75rem 0.85rem;
+            border: 1px solid #cbd5e1;
+            border-radius: 10px;
+            font-family: inherit;
+            font-size: 16px;
+            color: var(--text);
+            background: #ffffff;
+            resize: vertical;
+        }
+
+        .mp-textarea:focus {
+            outline: 2px solid var(--navy);
+            border-color: var(--navy);
+        }
+
+        .mp-submit-btn {
+            width: 100%;
+            min-height: 54px;
+            padding: 0.85rem 1.25rem;
+            border-radius: 10px;
+            border: none;
+            background: var(--navy);
+            color: #ffffff;
+            font-family: inherit;
+            font-size: 1rem;
+            font-weight: 700;
+            cursor: pointer;
+            border-bottom: 3px solid var(--gold);
+        }
+
+        .mp-submit-btn:disabled {
+            opacity: 0.65;
+            cursor: not-allowed;
+        }
+
+        .mp-progress-wrap {
+            display: none;
+            margin-bottom: 0.85rem;
+        }
+
+        .mp-progress-bar-bg {
+            width: 100%;
+            height: 10px;
+            background: #e2e8f0;
+            border-radius: 999px;
+            overflow: hidden;
+        }
+
+        .mp-progress-bar-fill {
+            width: 0%;
+            height: 100%;
+            background: var(--navy);
+            transition: width 0.15s ease;
+        }
+
+        .mp-progress-txt {
+            font-size: 0.82rem;
+            font-weight: 600;
+            color: var(--navy);
+            margin-top: 4px;
+        }
+
+        .mp-alert {
+            padding: 0.8rem 0.95rem;
+            border-radius: 10px;
+            font-size: 0.88rem;
+            font-weight: 600;
+            margin-bottom: 0.9rem;
+        }
+
+        .mp-alert.is-error {
+            background: var(--err-bg);
+            border: 1px solid var(--err-border);
+            color: var(--err-text);
+        }
+
+        .mp-alert.is-ok {
+            background: var(--ok-bg);
+            border: 1px solid var(--ok-border);
+            color: var(--ok-text);
+        }
+
+        .mp-hint {
+            font-size: 0.78rem;
+            color: #64748b;
+            margin-top: 0.55rem;
+        }
+    </style>
+</head>
+
+<body>
+    <header class="mp-topbar">
+        <div class="mp-topbar-inner">
+            <div class="mp-brand">
+                GlassEntials
+                <span>Technician Site Measurement Portal</span>
+            </div>
+            {% if portal and portal.lead_code %}
+            <span class="mp-ref-chip">{{ portal.lead_code }}</span>
+            {% endif %}
+        </div>
+    </header>
+
+    <main class="mp-main">
+        {% if error %}
+        <section class="mp-card" id="portalErrorCard" style="margin-top: 0.5rem;">
+            <div class="mp-card-head">
+                <h1 class="mp-card-title">{{ error.title }}</h1>
+                <span class="mp-tag">Access Restricted</span>
+            </div>
+            <div class="mp-alert is-error" style="margin-bottom: 0.5rem;">
+                {{ error.message }}
+            </div>
+            <p class="mp-hint" style="margin-bottom: 0;">
+                Please contact your coordinator if you need a new measurement assignment link.
+            </p>
+        </section>
+
+        {% elif portal and portal.already_submitted %}
+        <section class="mp-card" id="portalSubmittedCard" style="border-color: var(--ok-border);">
+            <div class="mp-card-head">
+                <h1 class="mp-card-title">Measurement Submitted</h1>
+                <span class="mp-tag is-ok">✓ Completed</span>
+            </div>
+            <div class="mp-alert is-ok">
+                Thank you, {{ portal.technician_name }}. Site measurement details for <strong>{{ portal.customer_name }}</strong> have been recorded cleanly in the CRM.
+            </div>
+
+            <div class="mp-grid">
+                <div class="mp-field-box">
+                    <div class="mp-lbl">Lead Reference</div>
+                    <div class="mp-val">{{ portal.lead_code }}</div>
+                </div>
+                <div class="mp-field-box">
+                    <div class="mp-lbl">Submitted At</div>
+                    <div class="mp-val">{{ portal.submission.submitted_at_display }}</div>
+                </div>
+                <div class="mp-field-box">
+                    <div class="mp-lbl">Customer</div>
+                    <div class="mp-val">{{ portal.customer_name }}</div>
+                </div>
+                <div class="mp-field-box">
+                    <div class="mp-lbl">Photos Uploaded</div>
+                    <div class="mp-val">{{ portal.submission.photo_count }} Photo(s)</div>
+                </div>
+                {% if portal.submission.remarks %}
+                <div class="mp-field-box full">
+                    <div class="mp-lbl">Technician Remarks</div>
+                    <div class="mp-val">{{ portal.submission.remarks }}</div>
+                </div>
+                {% endif %}
+            </div>
+
+            {% if portal.submission.photos %}
+            <div style="margin-top: 0.85rem;">
+                <div class="mp-lbl" style="margin-bottom: 6px;">Uploaded Files Summary</div>
+                <ul style="margin: 0; padding-left: 1.1rem; font-size: 0.85rem; color: var(--muted);">
+                    {% for ph in portal.submission.photos %}
+                    <li>{{ ph.name }} ({{ ph.file_size_kb }} KB)</li>
+                    {% endfor %}
+                </ul>
+            </div>
+            {% endif %}
+        </section>
+
+        {% elif portal %}
+        <div id="portalJsError" class="mp-alert is-error" style="display: {{ 'block' if form_error else 'none' }};">
+            {{ form_error or '' }}
+        </div>
+
+        <!-- Customer Details -->
+        <section class="mp-card" aria-labelledby="secCustomerTitle">
+            <div class="mp-card-head">
+                <h2 class="mp-card-title" id="secCustomerTitle">Customer Details</h2>
+                <span class="mp-tag">{{ portal.lead_code }}</span>
+            </div>
+            <div class="mp-grid">
+                <div class="mp-field-box">
+                    <div class="mp-lbl">Customer Name</div>
+                    <div class="mp-val">{{ portal.customer_name }}</div>
+                </div>
+                <div class="mp-field-box">
+                    <div class="mp-lbl">Contact Number</div>
+                    <div class="mp-val">
+                        {% if portal.customer_phone and portal.customer_phone != 'Not provided' %}
+                        <a href="tel:{{ portal.customer_phone }}" class="mp-phone-link">{{ portal.customer_phone }}</a>
+                        {% else %}
+                        Not provided
+                        {% endif %}
+                    </div>
+                </div>
+                <div class="mp-field-box full">
+                    <div class="mp-lbl">Site Address</div>
+                    <div class="mp-val">{{ portal.site_address }}</div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Measurement Assignment Details -->
+        <section class="mp-card" aria-labelledby="secAssignmentTitle">
+            <div class="mp-card-head">
+                <h2 class="mp-card-title" id="secAssignmentTitle">Measurement Assignment</h2>
+                <span class="mp-tag">Assigned</span>
+            </div>
+            <div class="mp-grid">
+                <div class="mp-field-box">
+                    <div class="mp-lbl">Measurement Date</div>
+                    <div class="mp-val">{{ portal.measurement_date }}</div>
+                </div>
+                <div class="mp-field-box">
+                    <div class="mp-lbl">Appointment Time</div>
+                    <div class="mp-val">{{ portal.measurement_time }}</div>
+                </div>
+                <div class="mp-field-box full">
+                    <div class="mp-lbl">Assigned Technician</div>
+                    <div class="mp-val">{{ portal.technician_name }}</div>
+                </div>
+                <div class="mp-field-box full">
+                    <div class="mp-lbl">Measurement Instructions</div>
+                    <div class="mp-val">{{ portal.instructions }}</div>
+                </div>
+                <div class="mp-field-box full">
+                    <div class="mp-lbl">Relevant Requirements</div>
+                    <div class="mp-val">{{ portal.requirements }}</div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Photo Upload + Technician Remarks Form -->
+        <form id="portalSubmitForm" method="POST" enctype="multipart/form-data" novalidate>
+            <input type="hidden" name="csrf_token" id="portalCsrfToken" value="{{ csrf_token() }}">
+            <input type="file" id="portalPhotosField" name="photos" accept="image/*" multiple style="display: none;">
+
+            <section class="mp-card" aria-labelledby="secPhotoTitle">
+                <div class="mp-card-head">
+                    <h2 class="mp-card-title" id="secPhotoTitle">Site &amp; Measurement Photos</h2>
+                    <span class="mp-tag" id="photoCountTag">0 Selected</span>
+                </div>
+
+                <div class="mp-upload-actions">
+                    <label for="cameraInput" class="mp-action-btn">
+                        📷 Take Photo
+                    </label>
+                    <input type="file" id="cameraInput" accept="image/*" capture="environment" style="display: none;">
+
+                    <label for="galleryInput" class="mp-action-btn is-gold">
+                        🖼️ Upload from Gallery
+                    </label>
+                    <input type="file" id="galleryInput" accept="image/*" multiple style="display: none;">
+                </div>
+
+                <div id="photoPreviewGrid" class="mp-preview-grid" aria-live="polite"></div>
+                <p class="mp-hint">
+                    Supported formats: JPG, PNG, WEBP, GIF (max 5 MB per photo, up to 12 photos).
+                </p>
+            </section>
+
+            <section class="mp-card" aria-labelledby="secRemarksTitle">
+                <div class="mp-card-head">
+                    <h2 class="mp-card-title" id="secRemarksTitle">Technician Remarks</h2>
+                </div>
+                <textarea id="portalRemarks" name="remarks" class="mp-textarea" maxlength="4000"
+                    placeholder="Write site dimensions, glass specifications observed, accessibility notes, or site remarks...">{{ submitted_remarks or '' }}</textarea>
+            </section>
+
+            <div class="mp-progress-wrap" id="uploadProgressWrap">
+                <div class="mp-progress-bar-bg">
+                    <div class="mp-progress-bar-fill" id="uploadProgressFill"></div>
+                </div>
+                <div class="mp-progress-txt" id="uploadProgressTxt">Uploading photos... 0%</div>
+            </div>
+
+            <button type="submit" id="portalSubmitBtn" class="mp-submit-btn">
+                Submit Measurement ✓
+            </button>
+            <p class="mp-hint" style="text-align: center; margin-top: 0.7rem;">
+                Link valid until {{ portal.expires_display }}
+            </p>
+        </form>
+        {% endif %}
+    </main>
+
+    {% if portal and not portal.already_submitted and not error %}
+    <script>
+        (function () {
+            const MAX_PHOTOS = 12;
+            const MAX_BYTES = 5 * 1024 * 1024;
+            const ALLOWED_TYPES = new Set(['image/jpeg', 'image/jpg', 'image/pjpeg', 'image/png', 'image/webp', 'image/gif']);
+            const ALLOWED_EXTS = new Set(['jpg', 'jpeg', 'png', 'webp', 'gif']);
+
+            const selectedFiles = [];
+            const cameraInput = document.getElementById('cameraInput');
+            const galleryInput = document.getElementById('galleryInput');
+            const hiddenPhotosField = document.getElementById('portalPhotosField');
+            const previewGrid = document.getElementById('photoPreviewGrid');
+            const countTag = document.getElementById('photoCountTag');
+            const errBox = document.getElementById('portalJsError');
+            const form = document.getElementById('portalSubmitForm');
+            const submitBtn = document.getElementById('portalSubmitBtn');
+            const progressWrap = document.getElementById('uploadProgressWrap');
+            const progressFill = document.getElementById('uploadProgressFill');
+            const progressTxt = document.getElementById('uploadProgressTxt');
+
+            function showError(msg) {
+                if (!errBox) return;
+                if (!msg) {
+                    errBox.style.display = 'none';
+                    errBox.textContent = '';
+                    return;
+                }
+                errBox.textContent = msg;
+                errBox.style.display = 'block';
+                errBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
+
+            function syncHiddenInput() {
+                if (!hiddenPhotosField || typeof DataTransfer === 'undefined') return;
+                const dt = new DataTransfer();
+                selectedFiles.forEach(item => dt.items.add(item.file));
+                hiddenPhotosField.files = dt.files;
+            }
+
+            function formatSize(bytes) {
+                if (bytes >= 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+                return Math.max(1, Math.round(bytes / 1024)) + ' KB';
+            }
+
+            function renderPreviews() {
+                if (!previewGrid || !countTag) return;
+                countTag.textContent = selectedFiles.length + ' Selected';
+                previewGrid.innerHTML = '';
+                selectedFiles.forEach((entry, idx) => {
+                    const card = document.createElement('div');
+                    card.className = 'mp-thumb';
+
+                    const img = document.createElement('img');
+                    img.src = entry.url;
+                    img.alt = entry.file.name;
+
+                    const rm = document.createElement('button');
+                    rm.type = 'button';
+                    rm.className = 'mp-thumb-remove';
+                    rm.setAttribute('aria-label', 'Remove photo');
+                    rm.textContent = '✕';
+                    rm.onclick = function () {
+                        URL.revokeObjectURL(entry.url);
+                        selectedFiles.splice(idx, 1);
+                        syncHiddenInput();
+                        renderPreviews();
+                    };
+
+                    const meta = document.createElement('div');
+                    meta.className = 'mp-thumb-meta';
+                    meta.textContent = entry.file.name + ' (' + formatSize(entry.file.size) + ')';
+
+                    card.appendChild(img);
+                    card.appendChild(rm);
+                    card.appendChild(meta);
+                    previewGrid.appendChild(card);
+                });
+            }
+
+            function addPickedFiles(fileList) {
+                if (!fileList || !fileList.length) return;
+                showError('');
+                for (let i = 0; i < fileList.length; i++) {
+                    const file = fileList[i];
+                    if (selectedFiles.length >= MAX_PHOTOS) {
+                        showError('Maximum ' + MAX_PHOTOS + ' photos allowed per submission.');
+                        break;
+                    }
+                    const ext = (file.name.split('.').pop() || '').toLowerCase();
+                    if (!ALLOWED_EXTS.has(ext) || (file.type && !ALLOWED_TYPES.has(file.type.toLowerCase()))) {
+                        showError('Unsupported image format: ' + file.name + '. Use JPG, PNG, WEBP, or GIF.');
+                        continue;
+                    }
+                    if (file.size <= 0 || file.size > MAX_BYTES) {
+                        showError('Photo "' + file.name + '" exceeds the 5 MB size limit.');
+                        continue;
+                    }
+                    selectedFiles.push({
+                        file: file,
+                        url: URL.createObjectURL(file)
+                    });
+                }
+                syncHiddenInput();
+                renderPreviews();
+            }
+
+            if (cameraInput) {
+                cameraInput.addEventListener('change', function () {
+                    addPickedFiles(cameraInput.files);
+                    cameraInput.value = '';
+                });
+            }
+            if (galleryInput) {
+                galleryInput.addEventListener('change', function () {
+                    addPickedFiles(galleryInput.files);
+                    galleryInput.value = '';
+                });
+            }
+
+            if (form) {
+                form.addEventListener('submit', function (e) {
+                    e.preventDefault();
+                    showError('');
+                    if (selectedFiles.length === 0) {
+                        showError('Please attach at least one site measurement photo before submitting.');
+                        return;
+                    }
+
+                    const fd = new FormData();
+                    const csrfVal = (document.getElementById('portalCsrfToken') || {}).value || '';
+                    const remarksVal = (document.getElementById('portalRemarks') || {}).value || '';
+                    fd.append('csrf_token', csrfVal);
+                    fd.append('remarks', remarksVal);
+                    selectedFiles.forEach(entry => fd.append('photos', entry.file, entry.file.name));
+
+                    submitBtn.disabled = true;
+                    submitBtn.textContent = 'Submitting...';
+                    progressWrap.style.display = 'block';
+                    progressFill.style.width = '0%';
+                    progressTxt.textContent = 'Uploading photos... 0%';
+
+                    const xhr = new XMLHttpRequest();
+                    xhr.open('POST', window.location.pathname, true);
+                    xhr.setRequestHeader('Accept', 'application/json');
+                    xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
+                    if (csrfVal) {
+                        xhr.setRequestHeader('X-CSRFToken', csrfVal);
+                    }
+
+                    xhr.upload.onprogress = function (ev) {
+                        if (ev.lengthComputable && ev.total > 0) {
+                            const pct = Math.min(100, Math.round((ev.loaded / ev.total) * 100));
+                            progressFill.style.width = pct + '%';
+                            progressTxt.textContent = 'Uploading photos... ' + pct + '%';
+                        }
+                    };
+
+                    xhr.onload = function () {
+                        let resp = null;
+                        try { resp = JSON.parse(xhr.responseText); } catch (_err) { resp = null; }
+                        if (xhr.status >= 200 && xhr.status < 300 && resp && resp.success) {
+                            progressFill.style.width = '100%';
+                            progressTxt.textContent = 'Upload complete! Redirecting...';
+                            window.location.href = resp.redirect_url || window.location.pathname;
+                            return;
+                        }
+                        const errMsg = (resp && resp.message) ? resp.message : 'Upload failed (HTTP ' + xhr.status + '). Please retry.';
+                        showError(errMsg);
+                        submitBtn.disabled = false;
+                        submitBtn.textContent = 'Submit Measurement ✓';
+                        progressWrap.style.display = 'none';
+                    };
+
+                    xhr.onerror = function () {
+                        showError('Network connection interrupted while uploading photos. Please retry.');
+                        submitBtn.disabled = false;
+                        submitBtn.textContent = 'Submit Measurement ✓';
+                        progressWrap.style.display = 'none';
+                    };
+
+                    xhr.send(fd);
+                });
+            }
+        })();
+    </script>
+    {% endif %}
+</body>
+
+</html>

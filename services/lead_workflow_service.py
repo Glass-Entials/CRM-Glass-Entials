@@ -190,6 +190,7 @@ class LeadWorkflowService:
         docs_by_cat: Dict[str, List[Dict[str, Any]]] = {
             "REQUIREMENT": [],
             "SIZE_SHEET": [],
+            "MEASUREMENT_PHOTO": [],
             "QUOTATION_PDF": [],
             "OTHER": [],
         }
@@ -197,7 +198,9 @@ class LeadWorkflowService:
             cat = (getattr(d, "workflow_category", None) or "").upper()
             if cat not in docs_by_cat:
                 desc_u = (d.description or "").upper()
-                if "[REQUIREMENT]" in desc_u or "REQUIREMENT" in desc_u:
+                if "[MEASUREMENT_PHOTO]" in desc_u:
+                    cat = "MEASUREMENT_PHOTO"
+                elif "[REQUIREMENT]" in desc_u or "REQUIREMENT" in desc_u:
                     cat = "REQUIREMENT"
                 elif "[SIZE" in desc_u or "[MEASUREMENT" in desc_u:
                     cat = "SIZE_SHEET"
@@ -352,6 +355,8 @@ class LeadWorkflowService:
         )
 
         from services.whatsmarketing_service import WhatsMarketingService
+        from services.measurement_portal_service import MeasurementPortalService
+
         wa_safe_cfg = WhatsMarketingService.get_safe_settings_view(org_id)
         wa_latest_log = WhatsMarketingService.get_latest_measurement_log(
             org_id,
@@ -360,6 +365,7 @@ class LeadWorkflowService:
             enforce_current_assignee=True,
             current_assignment_version=wf.measurement_assignment_version if wf else 0,
         )
+        portal_summary = MeasurementPortalService.get_crm_portal_summary(org_id, lead.id, wf)
 
         year = lead.created_at.year if lead.created_at else datetime.utcnow().year
         return {
@@ -462,6 +468,8 @@ class LeadWorkflowService:
             ],
             "whatsapp_enabled": bool(wa_safe_cfg.get("is_enabled") and wa_safe_cfg.get("has_webhook_url")),
             "whatsapp_log": wa_latest_log,
+            "portal_status": portal_summary["portal_status"],
+            "measurement_submissions": portal_summary["submissions"],
             "flags": {
                 "show_requirements_box": show_requirements_box,
                 "show_sizes_question": show_sizes_question,
@@ -516,8 +524,13 @@ class LeadWorkflowService:
         wf.requirement_uploaded = True
         wf.sizes_available = ans
         if ans == "YES":
+            from services.measurement_portal_service import MeasurementPortalService
+
             wf.measurement_status = "NOT_REQUIRED"
             wf.workflow_stage = "SIZE_RECEIVED"
+            MeasurementPortalService.revoke_active_tokens(
+                org_id, lead.id, reason="Sizes marked available — measurement not required"
+            )
             if prev_status == "SCHEDULED" and prev_assignee_id:
                 wf._measurement_dispatch_event = "measurement_cancelled"
                 wf._cancelled_assignee_id = prev_assignee_id
@@ -615,6 +628,21 @@ class LeadWorkflowService:
                     dispatch_event = "measurement_rescheduled"
         wf._measurement_dispatch_event = dispatch_event
 
+        from services.measurement_portal_service import MeasurementPortalService
+
+        db.session.flush()
+        if assignee_id:
+            rotate_tok = dispatch_event == "measurement_assignment"
+            _tok_row, raw_tok = MeasurementPortalService.issue_token_for_workflow(
+                org_id, lead, wf, actor_id=actor_id, rotate=rotate_tok
+            )
+            wf._portal_raw_token = raw_tok
+        else:
+            MeasurementPortalService.revoke_active_tokens(
+                org_id, lead.id, reason="Technician unassigned"
+            )
+            wf._portal_raw_token = None
+
         # Also create an actionable Site Visit follow-up log
         if actor_id:
             fu = LeadFollowUp(
@@ -675,6 +703,12 @@ class LeadWorkflowService:
         wf._cancelled_assignee_id = prev_assignee_id
         wf._cancelled_assignment_version = prev_gen
         wf._cancelled_reason = clean_reason or "Scheduled measurement visit cancelled."
+
+        from services.measurement_portal_service import MeasurementPortalService
+
+        MeasurementPortalService.revoke_active_tokens(
+            org_id, lead.id, reason=clean_reason or "Measurement cancelled"
+        )
 
         if actor_id:
             if prev_assignee_id and prev_assignee_id != actor_id:

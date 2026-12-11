@@ -372,6 +372,62 @@
                     </form>
                     {% endif %}
 
+                    {% if wf.portal_status and wf.portal_status.state != 'NOT_ISSUED' %}
+                    <div id="wm-portal-status" style="margin-top:0.85rem; padding:0.75rem 0.92rem; border-radius:10px; background:#f8fafc; border:1px solid #cbd5e1; display:flex; justify-content:space-between; align-items:center; gap:0.75rem; flex-wrap:wrap;">
+                        <div style="font-size:0.79rem; color:#0f172a;">
+                            <strong>📱 Technician Mobile Portal:</strong>
+                            <span class="wf-step-tag {{ 'is-done' if wf.portal_status.state == 'SUBMITTED' else ('is-err' if wf.portal_status.state in ('REVOKED', 'EXPIRED') else 'is-active') }}" style="margin-left:4px;">
+                                {{ wf.portal_status.label }}
+                            </span>
+                            {% if wf.portal_status.submitted_display %}
+                            · Submitted {{ wf.portal_status.submitted_display }}
+                            {% elif wf.portal_status.opened_display %}
+                            · Last opened {{ wf.portal_status.opened_display }}
+                            {% elif wf.portal_status.expires_display %}
+                            · Valid until {{ wf.portal_status.expires_display }}
+                            {% endif %}
+                        </div>
+                    </div>
+                    {% endif %}
+
+                    {% if wf.measurement_submissions %}
+                    <div id="wm-portal-submissions" style="margin-top:0.85rem; padding:0.85rem 0.95rem; border-radius:10px; background:#ffffff; border:1px solid #bbf7d0;">
+                        <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem; margin-bottom:0.65rem; flex-wrap:wrap;">
+                            <strong style="font-size:0.86rem; color:#14532d;">📸 Technician Measurement Submission</strong>
+                            <span class="wf-step-tag is-done">{{ wf.measurement_submissions|length }} Submission(s)</span>
+                        </div>
+                        {% for sub in wf.measurement_submissions %}
+                        <div style="padding:0.7rem 0.8rem; background:#f8fafc; border:1px solid #e2e8f0; border-radius:9px; margin-bottom:0.6rem;">
+                            <div style="font-size:0.78rem; color:#334155; display:flex; justify-content:space-between; flex-wrap:wrap; gap:0.4rem;">
+                                <span><strong>Technician:</strong> {{ sub.technician_name }} · <strong>Submitted:</strong> {{ sub.submitted_at_display }}</span>
+                                <span style="font-weight:700; color:#15803d;">{{ sub.photo_count }} Photo(s)</span>
+                            </div>
+                            {% if sub.remarks %}
+                            <div style="margin-top:0.45rem; font-size:0.8rem; color:#0f172a; background:#ffffff; border:1px solid #f1f5f9; border-radius:7px; padding:0.45rem 0.6rem;">
+                                <strong>Remarks:</strong> {{ sub.remarks }}
+                            </div>
+                            {% endif %}
+                            {% if sub.photos %}
+                            <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(110px, 1fr)); gap:0.55rem; margin-top:0.6rem;">
+                                {% for p in sub.photos %}
+                                <div style="background:#ffffff; border:1px solid #cbd5e1; border-radius:8px; overflow:hidden;">
+                                    <a href="{{ url_for('documents.view_document', doc_id=p.id, filename=p.name) }}" target="_blank" rel="noopener">
+                                        <img src="{{ url_for('documents.view_document', doc_id=p.id, filename=p.name) }}" alt="{{ p.name }}"
+                                            style="width:100%; height:84px; object-fit:cover; display:block; background:#f1f5f9;">
+                                    </a>
+                                    <div style="padding:0.35rem 0.45rem; display:flex; justify-content:space-between; align-items:center; gap:4px;">
+                                        <span style="font-size:0.67rem; color:#475569; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="{{ p.name }}">{{ p.name }}</span>
+                                        <a href="{{ url_for('documents.download_document', doc_id=p.id) }}" style="font-size:0.7rem; text-decoration:none; font-weight:700; color:#1d4ed8;" title="Download">↓</a>
+                                    </div>
+                                </div>
+                                {% endfor %}
+                            </div>
+                            {% endif %}
+                        </div>
+                        {% endfor %}
+                    </div>
+                    {% endif %}
+
                     {% if wf.measurement_status in ('REQUIRED', 'SCHEDULED') %}
                     <form action="{{ url_for('leads.lead_workflow_complete_measurement', lead_id=lead.id) }}" method="POST" enctype="multipart/form-data"
                         style="margin-top:0.9rem; padding-top:0.9rem; border-top:1px dashed #cbd5e1;">

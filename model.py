@@ -1268,6 +1268,113 @@ class WhatsAppNotificationLog(db.Model):
         )
 
 
+class MeasurementPortalToken(db.Model):
+    """Expiring, revocable single-assignment access token hash for Technician Mobile Measurement Portal."""
+
+    __tablename__ = "measurement_portal_token"
+
+    id = db.Column(db.Integer, primary_key=True)
+    organization_id = db.Column(
+        db.Integer, db.ForeignKey("organization.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    lead_id = db.Column(
+        db.Integer, db.ForeignKey("lead.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    workflow_id = db.Column(
+        db.Integer, db.ForeignKey("lead_workflow.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    employee_id = db.Column(
+        db.Integer, db.ForeignKey("employee.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    assignment_generation = db.Column(db.Integer, nullable=False, default=1)
+    token_hash = db.Column(db.String(128), nullable=False, unique=True, index=True)
+    expires_at = db.Column(db.DateTime, nullable=False, index=True)
+    is_revoked = db.Column(db.Boolean, default=False, nullable=False, index=True)
+    revoked_at = db.Column(db.DateTime, nullable=True)
+    revoked_reason = db.Column(db.String(200), nullable=True)
+    first_opened_at = db.Column(db.DateTime, nullable=True)
+    last_opened_at = db.Column(db.DateTime, nullable=True)
+    submitted_at = db.Column(db.DateTime, nullable=True, index=True)
+    created_by_id = db.Column(
+        db.Integer, db.ForeignKey("employee.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    __table_args__ = (
+        Index("ix_meas_portal_tok_org_lead_gen", "organization_id", "lead_id", "assignment_generation"),
+        Index("ix_meas_portal_tok_org_emp_active", "organization_id", "employee_id", "is_revoked"),
+    )
+
+    organization = db.relationship("Organization", backref="measurement_portal_tokens")
+    lead = db.relationship(
+        "Lead",
+        backref=db.backref("measurement_portal_tokens", lazy="dynamic", cascade="all, delete-orphan"),
+    )
+    workflow = db.relationship(
+        "LeadWorkflow",
+        backref=db.backref("portal_tokens", lazy="dynamic", cascade="all, delete-orphan"),
+    )
+    employee = db.relationship("Employee", foreign_keys=[employee_id])
+    created_by = db.relationship("Employee", foreign_keys=[created_by_id])
+
+    def __repr__(self):
+        return (
+            f"<MeasurementPortalToken id={self.id} lead={self.lead_id} "
+            f"emp={self.employee_id} gen={self.assignment_generation} revoked={self.is_revoked}>"
+        )
+
+
+class MeasurementSubmission(db.Model):
+    """Audit record of field technician measurement photos and remarks submitted via Mobile Portal."""
+
+    __tablename__ = "measurement_submission"
+
+    id = db.Column(db.Integer, primary_key=True)
+    organization_id = db.Column(
+        db.Integer, db.ForeignKey("organization.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    lead_id = db.Column(
+        db.Integer, db.ForeignKey("lead.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    workflow_id = db.Column(
+        db.Integer, db.ForeignKey("lead_workflow.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    employee_id = db.Column(
+        db.Integer, db.ForeignKey("employee.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    portal_token_id = db.Column(
+        db.Integer,
+        db.ForeignKey("measurement_portal_token.id", ondelete="SET NULL"),
+        nullable=True,
+        unique=True,
+        index=True,
+    )
+    assignment_generation = db.Column(db.Integer, nullable=False, default=1)
+    remarks = db.Column(db.Text, nullable=True)
+    photo_count = db.Column(db.Integer, nullable=False, default=0)
+    source = db.Column(db.String(30), nullable=False, default="MOBILE_PORTAL")
+    submitted_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False, index=True)
+
+    __table_args__ = (
+        Index("ix_meas_sub_org_lead", "organization_id", "lead_id", "submitted_at"),
+    )
+
+    organization = db.relationship("Organization", backref="measurement_submissions")
+    lead = db.relationship(
+        "Lead",
+        backref=db.backref("measurement_submissions", lazy="dynamic", cascade="all, delete-orphan"),
+    )
+    workflow = db.relationship(
+        "LeadWorkflow",
+        backref=db.backref("measurement_submissions", lazy="dynamic", cascade="all, delete-orphan"),
+    )
+    employee = db.relationship("Employee", foreign_keys=[employee_id])
+    portal_token = db.relationship("MeasurementPortalToken", foreign_keys=[portal_token_id])
+
+    def __repr__(self):
+        return f"<MeasurementSubmission id={self.id} lead={self.lead_id} emp={self.employee_id} photos={self.photo_count}>"
+
+
 class TaskActivity(db.Model):
     """Per-task collaborative activity timeline — never overwrites description."""
 
@@ -2445,6 +2552,12 @@ class CRMDocument(db.Model):
     task_activity_id = db.Column(
         db.Integer, db.ForeignKey("task_activity.id"), nullable=True, index=True
     )
+    measurement_submission_id = db.Column(
+        db.Integer,
+        db.ForeignKey("measurement_submission.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
 
     # File details
     filename = db.Column(db.String(255), nullable=False)  # Unique stored name
@@ -2468,6 +2581,11 @@ class CRMDocument(db.Model):
         "Employee", foreign_keys=[uploaded_by], backref="uploaded_docs"
     )
     organization = db.relationship("Organization", backref="crm_documents")
+    measurement_submission = db.relationship(
+        "MeasurementSubmission",
+        foreign_keys=[measurement_submission_id],
+        backref=db.backref("documents", order_by="CRMDocument.uploaded_at.asc(), CRMDocument.id.asc()"),
+    )
 
     def __repr__(self):
         return f"<CRMDocument {self.original_name}>"

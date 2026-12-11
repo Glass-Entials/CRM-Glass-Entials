@@ -47,6 +47,7 @@ from routes.org_customers import org_customers_bp
 from routes.vendors import vendors_bp
 from routes.orders import orders_bp
 from routes.drivers import drivers_bp
+from routes.measurement_portal import measurement_portal_bp
 
 from dotenv import load_dotenv
 load_dotenv()
@@ -348,6 +349,7 @@ app.register_blueprint(vendors_bp)
 app.register_blueprint(messages_bp)
 app.register_blueprint(orders_bp)
 app.register_blueprint(drivers_bp)
+app.register_blueprint(measurement_portal_bp)
 # Exempt the Android device API from CSRF (uses Bearer token auth instead)
 csrf.exempt(call_logger_api_bp)
 # Specific external webhook/callback endpoints in saas_bp are exempted individually via @csrf.exempt.
@@ -381,6 +383,7 @@ def enforce_org_active():
         'org.switch_organization', 'org.join_organization', 'org.create_organization',
         'org.organization_settings',
         'call_logger_api.receive_call_log', 'call_logger_api.ping',
+        'measurement_portal.view_portal', 'measurement_portal.submit_portal',
     }
     if request.endpoint in exempt_endpoints:
         return None

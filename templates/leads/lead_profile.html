@@ -984,6 +984,39 @@
                     <button class="btn-action gold" onclick="document.getElementById('docUploadModal').style.display='flex'">+ Upload Document</button>
                 </div>
 
+                {% if portal_summary is defined and portal_summary and portal_summary.submissions %}
+                <div style="margin-bottom: 1.5rem; padding: 1rem 1.15rem; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 10px;">
+                    <h4 style="margin: 0 0 0.75rem; color: var(--primary-color); font-size: 0.96rem;">📸 Technician Measurement Submissions</h4>
+                    {% for sub in portal_summary.submissions %}
+                    <div style="background: white; border: 1px solid #e2e8f0; border-radius: 8px; padding: 0.75rem; margin-bottom: 0.75rem;">
+                        <div style="font-size: 0.82rem; color: #334155; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem;">
+                            <span><strong>Technician:</strong> {{ sub.technician_name }} · <strong>Submitted:</strong> {{ sub.submitted_at_display }}</span>
+                            <span style="font-weight: 700; color: #15803d;">{{ sub.photo_count }} Photo(s)</span>
+                        </div>
+                        {% if sub.remarks %}
+                        <p style="margin: 0.45rem 0 0; font-size: 0.83rem; color: #0f172a;"><strong>Remarks:</strong> {{ sub.remarks }}</p>
+                        {% endif %}
+                        {% if sub.photos %}
+                        <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 0.65rem; margin-top: 0.65rem;">
+                            {% for p in sub.photos %}
+                            <div style="border: 1px solid #cbd5e1; border-radius: 8px; overflow: hidden; background: #fff;">
+                                <a href="{{ url_for('documents.view_document', doc_id=p.id, filename=p.name) }}" target="_blank" rel="noopener">
+                                    <img src="{{ url_for('documents.view_document', doc_id=p.id, filename=p.name) }}" alt="{{ p.name }}"
+                                        style="width: 100%; height: 90px; object-fit: cover; display: block;">
+                                </a>
+                                <div style="padding: 4px 6px; font-size: 0.72rem; display: flex; justify-content: space-between; align-items: center;">
+                                    <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{{ p.name }}</span>
+                                    <a href="{{ url_for('documents.download_document', doc_id=p.id) }}" title="Download" style="text-decoration: none; font-weight: 700;">↓</a>
+                                </div>
+                            </div>
+                            {% endfor %}
+                        </div>
+                        {% endif %}
+                    </div>
+                    {% endfor %}
+                </div>
+                {% endif %}
+
                 {% if docs is defined %}
                     {% set docs = docs %}
                 {% elif lead.documents is defined %}

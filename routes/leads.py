@@ -473,6 +473,11 @@ def view_lead(lead_id):
         .limit(100)
         .all()
     )
+    from services.measurement_portal_service import MeasurementPortalService
+
+    portal_summary = MeasurementPortalService.get_crm_portal_summary(
+        current_user.organization_id, lead.id, getattr(lead, "workflow", None)
+    )
     return render_template(
         "leads/lead_profile.html",
         lead=lead,
@@ -486,6 +491,7 @@ def view_lead(lead_id):
         is_manager=is_manager,
         comments=comments,
         system_logs=system_logs,
+        portal_summary=portal_summary,
     )
 
 
