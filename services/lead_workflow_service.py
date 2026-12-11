@@ -42,6 +42,7 @@ class LeadWorkflowService:
         "SIZE_AVAILABILITY_CHECK": {"label": "Sizes Available?", "step": 3},
         "MEASUREMENT_REQUIRED": {"label": "Measurement Required", "step": 3},
         "MEASUREMENT_SCHEDULED": {"label": "Site Visit Scheduled", "step": 3},
+        "MEASUREMENT_CANCELLED": {"label": "Measurement Cancelled", "step": 3},
         "MEASUREMENT_COMPLETED": {"label": "Measurement Completed", "step": 4},
         "SIZE_RECEIVED": {"label": "Size Received", "step": 4},
         "SIZE_VERIFIED": {"label": "Size / Requirement Verified", "step": 4},
@@ -287,6 +288,8 @@ class LeadWorkflowService:
             current_stage = "MEASUREMENT_COMPLETED"
         elif sizes_available == "NO" and measurement_status == "SCHEDULED":
             current_stage = "MEASUREMENT_SCHEDULED"
+        elif sizes_available == "NO" and measurement_status == "CANCELLED":
+            current_stage = "MEASUREMENT_CANCELLED"
         elif sizes_available == "NO":
             current_stage = "MEASUREMENT_REQUIRED"
         elif sizes_available == "YES":
@@ -506,12 +509,24 @@ class LeadWorkflowService:
         if ans not in ("YES", "NO"):
             raise ValueError("Sizes available answer must be YES or NO.")
         wf = cls.get_or_create_workflow(org_id, lead.id, actor_id=actor_id)
+        prev_status = wf.measurement_status
+        prev_assignee_id = wf.measurement_assigned_to_id
+        prev_gen = wf.measurement_assignment_version or 1
+
         wf.requirement_uploaded = True
         wf.sizes_available = ans
         if ans == "YES":
             wf.measurement_status = "NOT_REQUIRED"
             wf.workflow_stage = "SIZE_RECEIVED"
+            if prev_status == "SCHEDULED" and prev_assignee_id:
+                wf._measurement_dispatch_event = "measurement_cancelled"
+                wf._cancelled_assignee_id = prev_assignee_id
+                wf._cancelled_assignment_version = prev_gen
+                wf._cancelled_reason = "Sizes marked available — scheduled site measurement cancelled."
+            else:
+                wf._measurement_dispatch_event = None
         else:
+            wf._measurement_dispatch_event = None
             if wf.measurement_status not in ("SCHEDULED", "COMPLETED"):
                 wf.measurement_status = "REQUIRED"
                 wf.workflow_stage = "MEASUREMENT_REQUIRED"
@@ -570,19 +585,23 @@ class LeadWorkflowService:
         if lead.status in (LeadStatus.NEW, LeadStatus.ACTIVE):
             lead.status = LeadStatus.PROSPECT
 
-        # Track assignment version independently of WhatsApp logs (handles A -> B -> A when disabled)
-        if prev_assignee_id != assignee_id:
+        # Track assignment version independently of WhatsApp logs (handles A -> B -> A and re-scheduling after CANCELLED/reset)
+        if prev_assignee_id != assignee_id or (
+            assignee_id and prev_status in ("CANCELLED", "NOT_REQUIRED", "REQUIRED")
+        ):
             wf.measurement_assignment_version = (wf.measurement_assignment_version or 0) + 1
         elif not wf.measurement_assignment_version and assignee_id:
             wf.measurement_assignment_version = 1
 
-        # Classify assignment transition for post-commit WhatsMarketing dispatch
+        # Classify transition strictly into canonical WhatsMarketing event types
         dispatch_event = None
         if assignee_id:
-            if prev_assignee_id is None:
-                dispatch_event = "INITIAL_ASSIGNMENT"
-            elif prev_assignee_id != assignee_id:
-                dispatch_event = "REASSIGNMENT"
+            if (
+                prev_assignee_id is None
+                or prev_assignee_id != assignee_id
+                or prev_status in ("CANCELLED", "NOT_REQUIRED", "REQUIRED")
+            ):
+                dispatch_event = "measurement_assignment"
             else:
                 new_addr = (wf.measurement_site_address or "").strip()
                 new_rem = (wf.measurement_remarks or "").strip()
@@ -593,7 +612,7 @@ class LeadWorkflowService:
                     or new_rem != prev_remarks
                 )
                 if details_changed:
-                    dispatch_event = "RESCHEDULED"
+                    dispatch_event = "measurement_rescheduled"
         wf._measurement_dispatch_event = dispatch_event
 
         # Also create an actionable Site Visit follow-up log
@@ -629,6 +648,55 @@ class LeadWorkflowService:
         return wf
 
     @classmethod
+    def cancel_measurement(
+        cls,
+        org_id: int,
+        lead: Lead,
+        reason: str,
+        actor_id: Optional[int],
+    ) -> LeadWorkflow:
+        wf = cls.get_or_create_workflow(org_id, lead.id, actor_id=actor_id)
+        if wf.measurement_status != "SCHEDULED":
+            raise ValueError("Only an active scheduled measurement appointment can be cancelled.")
+
+        clean_reason = (reason or "").strip()
+        prev_assignee_id = wf.measurement_assigned_to_id
+        prev_gen = wf.measurement_assignment_version or 1
+
+        wf.sizes_available = "NO"
+        wf.measurement_status = "CANCELLED"
+        wf.workflow_stage = "MEASUREMENT_CANCELLED"
+        if clean_reason:
+            wf.measurement_remarks = clean_reason
+        wf.updated_by_id = actor_id
+        wf.updated_at = datetime.utcnow()
+
+        wf._measurement_dispatch_event = "measurement_cancelled" if prev_assignee_id else None
+        wf._cancelled_assignee_id = prev_assignee_id
+        wf._cancelled_assignment_version = prev_gen
+        wf._cancelled_reason = clean_reason or "Scheduled measurement visit cancelled."
+
+        if actor_id:
+            if prev_assignee_id and prev_assignee_id != actor_id:
+                create_notification(
+                    recipient_id=prev_assignee_id,
+                    title="Site Measurement Cancelled",
+                    message=f"Site measurement for lead '{lead.name}' was cancelled.",
+                    link=f"/leads/{lead.id}/workflow",
+                    sender_id=actor_id,
+                    organization_id=org_id,
+                )
+            log_lead_event(
+                lead.id,
+                "measurement_cancelled",
+                f"Site measurement appointment cancelled. {clean_reason}".strip(),
+                "🚫",
+                actor_id,
+                org_id,
+            )
+        return wf
+
+    @classmethod
     def complete_measurement(
         cls,
         org_id: int,
@@ -638,6 +706,7 @@ class LeadWorkflowService:
         actor_id: Optional[int],
     ) -> LeadWorkflow:
         wf = cls.get_or_create_workflow(org_id, lead.id, actor_id=actor_id)
+        prev_status = wf.measurement_status
         wf.sizes_available = "NO"
         wf.measurement_status = "COMPLETED"
         wf.measurement_completed_at = datetime.utcnow()
@@ -648,6 +717,11 @@ class LeadWorkflowService:
         wf.updated_at = datetime.utcnow()
         cls._save_uploaded_files(
             files, lead.id, org_id, actor_id, "SIZE_SHEET", "[MEASUREMENT]"
+        )
+        wf._measurement_dispatch_event = (
+            "measurement_completed"
+            if (prev_status != "COMPLETED" and wf.measurement_assigned_to_id)
+            else None
         )
         if actor_id:
             log_lead_event(

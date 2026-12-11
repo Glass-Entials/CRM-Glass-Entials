@@ -300,7 +300,8 @@
                             </strong>
                             · Technician: <strong>{{ wf.whatsapp_log.recipient_name }}</strong>
                             {% if wf.whatsapp_log.recipient_phone %}({{ wf.whatsapp_log.recipient_phone }}){% endif %}
-                            · {{ wf.whatsapp_log.event_type|replace('_', ' ')|title }}
+                            · {{ wf.whatsapp_log.event_label or (wf.whatsapp_log.event_type|replace('_', ' ')|title) }}
+                            {% if wf.whatsapp_log.webhook_name %}· Webhook: {{ wf.whatsapp_log.webhook_name }}{% endif %}
                             · {{ wf.whatsapp_log.timestamp_display }}
                             {% if d_status == 'RETRY_IN_PROGRESS' and wf.whatsapp_log.lease_expires_display %}
                             <div style="margin-top:3px; font-weight:500;">Active worker claim lease valid until {{ wf.whatsapp_log.lease_expires_display }}.</div>
@@ -355,6 +356,20 @@
                             {% endif %}
                         </div>
                     </div>
+                    {% endif %}
+
+                    {% if wf.measurement_status == 'SCHEDULED' %}
+                    <form action="{{ url_for('leads.lead_workflow_cancel_measurement', lead_id=lead.id) }}" method="POST"
+                        style="margin-top:0.85rem; padding-top:0.75rem; border-top:1px dashed #fecaca; display:flex; gap:0.55rem; align-items:center; flex-wrap:wrap; justify-content:flex-end;">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <input type="text" name="cancellation_reason" class="wf-input"
+                            placeholder="Optional cancellation reason (e.g. Client requested postponement)"
+                            style="flex:1; min-width:220px;">
+                        <button type="submit" class="lc-btn lc-btn-danger"
+                            data-confirm="Cancel this scheduled site measurement appointment? If configured, WhatsApp will notify the assigned technician.">
+                            ✕ Cancel Scheduled Measurement
+                        </button>
+                    </form>
                     {% endif %}
 
                     {% if wf.measurement_status in ('REQUIRED', 'SCHEDULED') %}

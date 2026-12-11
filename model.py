@@ -1088,7 +1088,7 @@ class LeadWorkflow(db.Model):
 
 
 class WhatsMarketingSettings(db.Model):
-    """Per-organization WhatsMarketing webhook configuration."""
+    """Legacy Phase 1 single-webhook configuration (retained for backward-compatible migration)."""
 
     __tablename__ = "whatsmarketing_settings"
 
@@ -1101,6 +1101,9 @@ class WhatsMarketingSettings(db.Model):
     )
     webhook_url = db.Column(db.Text, nullable=True)
     is_enabled = db.Column(db.Boolean, default=False, nullable=False)
+    migration_status = db.Column(db.String(32), nullable=True)
+    migrated_event_type = db.Column(db.String(64), nullable=True)
+    migrated_at = db.Column(db.DateTime, nullable=True)
     updated_by_id = db.Column(
         db.Integer, db.ForeignKey("employee.id", ondelete="SET NULL"), nullable=True
     )
@@ -1124,11 +1127,76 @@ class WhatsMarketingSettings(db.Model):
         raw = (self.webhook_url or "").strip()
         if not raw:
             return ""
+        scheme = "https" if raw.lower().startswith("https://") else "http"
         tail = raw[-4:] if len(raw) >= 4 else "****"
-        return f"https://••••••••/{tail}"
+        return f"{scheme}://••••••••/{tail}"
 
     def __repr__(self):
         return f"<WhatsMarketingSettings org={self.organization_id} enabled={self.is_enabled}>"
+
+
+class WhatsMarketingWebhookConfig(db.Model):
+    """Per-organization, event-scoped WhatsMarketing webhook endpoint configuration."""
+
+    __tablename__ = "whatsmarketing_webhook_config"
+
+    id = db.Column(db.Integer, primary_key=True)
+    organization_id = db.Column(
+        db.Integer,
+        db.ForeignKey("organization.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    name = db.Column(db.String(120), nullable=False)
+    event_type = db.Column(db.String(64), nullable=False, index=True)
+    webhook_url = db.Column(db.Text, nullable=False)
+    is_enabled = db.Column(db.Boolean, default=True, nullable=False, index=True)
+    created_by_id = db.Column(
+        db.Integer, db.ForeignKey("employee.id", ondelete="SET NULL"), nullable=True
+    )
+    updated_by_id = db.Column(
+        db.Integer, db.ForeignKey("employee.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = db.Column(
+        db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False
+    )
+
+    __table_args__ = (
+        UniqueConstraint("organization_id", "event_type", name="uq_wm_webhook_cfg_org_event"),
+        Index(
+            "ix_wm_webhook_cfg_org_event_enabled",
+            "organization_id",
+            "event_type",
+            "is_enabled",
+        ),
+    )
+
+    organization = db.relationship(
+        "Organization",
+        backref=db.backref("whatsmarketing_webhooks", cascade="all, delete-orphan"),
+    )
+    created_by = db.relationship("Employee", foreign_keys=[created_by_id])
+    updated_by = db.relationship("Employee", foreign_keys=[updated_by_id])
+
+    @property
+    def has_webhook_url(self) -> bool:
+        return bool((self.webhook_url or "").strip())
+
+    def masked_webhook_hint(self) -> str:
+        """Return a non-sensitive masked hint for UI without exposing the real webhook URL."""
+        raw = (self.webhook_url or "").strip()
+        if not raw:
+            return ""
+        scheme = "https" if raw.lower().startswith("https://") else "http"
+        tail = raw[-4:] if len(raw) >= 4 else "****"
+        return f"{scheme}://••••••••/{tail}"
+
+    def __repr__(self):
+        return (
+            f"<WhatsMarketingWebhookConfig id={self.id} org={self.organization_id} "
+            f"event={self.event_type} enabled={self.is_enabled}>"
+        )
 
 
 class WhatsAppNotificationLog(db.Model):
@@ -1145,6 +1213,12 @@ class WhatsAppNotificationLog(db.Model):
     )
     employee_id = db.Column(
         db.Integer, db.ForeignKey("employee.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    webhook_config_id = db.Column(
+        db.Integer,
+        db.ForeignKey("whatsmarketing_webhook_config.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
     )
     recipient_phone = db.Column(db.String(30), nullable=False)
     event_type = db.Column(db.String(50), nullable=False, index=True)
@@ -1180,6 +1254,11 @@ class WhatsAppNotificationLog(db.Model):
         backref=db.backref("whatsapp_logs", lazy="dynamic", cascade="all, delete-orphan"),
     )
     employee = db.relationship("Employee", foreign_keys=[employee_id])
+    webhook_config = db.relationship(
+        "WhatsMarketingWebhookConfig",
+        foreign_keys=[webhook_config_id],
+        backref=db.backref("notification_logs", lazy="dynamic"),
+    )
     created_by = db.relationship("Employee", foreign_keys=[created_by_id])
 
     def __repr__(self):

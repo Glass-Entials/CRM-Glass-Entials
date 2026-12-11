@@ -81,57 +81,261 @@
                 {% endif %}
             </div>
 
-            {% if active_org %}
-            <div id="whatsmarketing-settings-card" style="background: white; padding: 20px; border-radius: 12px; border: 1px solid rgba(13,27,42,0.08); box-shadow: 0 4px 15px rgba(0,0,0,0.03);">
-                <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px; flex-wrap: wrap;">
-                    <div>
-                        <h3 style="color: var(--primary-color); margin: 0;">WhatsMarketing Integration</h3>
-                        <p style="font-size: 0.82rem; color: var(--text-muted); margin: 4px 0 0;">Send automated WhatsApp measurement alerts to assigned technicians via your organization's webhook.</p>
-                    </div>
-                    {% if wa_settings and wa_settings.is_enabled %}
-                    <span style="background: #dcfce7; color: #15803d; padding: 4px 10px; border-radius: 20px; font-size: 0.75rem; font-weight: 700;">Enabled</span>
-                    {% else %}
-                    <span style="background: #f1f5f9; color: #475569; padding: 4px 10px; border-radius: 20px; font-size: 0.75rem; font-weight: 700;">Disabled</span>
-                    {% endif %}
-                </div>
-
-                {% if is_org_admin %}
-                <form action="{{ url_for('org.save_whatsmarketing_settings') }}" method="POST" autocomplete="off">
-                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-
-                    <div style="padding: 10px 12px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; margin-bottom: 12px; font-size: 0.82rem; color: #334155;">
-                        {% if wa_settings and wa_settings.has_webhook_url %}
-                        Webhook URL status: <strong style="color: #15803d;">Configured ({{ wa_settings.masked_hint }})</strong>
-                        {% if wa_settings.updated_at_display %}<span style="color: #64748b;"> · Updated {{ wa_settings.updated_at_display }}</span>{% endif %}
-                        {% else %}
-                        Webhook URL status: <strong style="color: #b45309;">Not configured</strong>
-                        {% endif %}
-                    </div>
-
-                    <div class="form-group" style="margin-bottom: 12px;">
-                        <label for="wm_webhook_url" style="font-weight: 600; font-size: 0.85rem;">
-                            {{ 'Rotate / Replace Webhook Callback URL' if (wa_settings and wa_settings.has_webhook_url) else 'Webhook Callback URL' }}
-                        </label>
-                        <input type="password" id="wm_webhook_url" name="webhook_url" class="form-control" autocomplete="new-password"
-                            placeholder="{{ 'Leave blank to keep existing webhook URL' if (wa_settings and wa_settings.has_webhook_url) else 'https://your-whatsmarketing-webhook-endpoint' }}">
-                        <small style="color: #64748b; display: block; margin-top: 4px;">For security, saved webhook URLs are never displayed back in page responses.</small>
-                    </div>
-
-                    <label style="display: flex; align-items: center; gap: 8px; font-size: 0.88rem; font-weight: 600; cursor: pointer; margin-bottom: 14px;">
-                        <input type="checkbox" name="is_enabled" value="1" {{ 'checked' if (wa_settings and wa_settings.is_enabled) }}>
-                        Enable WhatsMarketing webhook dispatch for site measurement scheduling
-                    </label>
-
-                    <button type="submit" class="btn-primary" style="padding: 8px 16px;">Save WhatsMarketing Settings</button>
-                </form>
-                {% else %}
-                <div style="font-size: 0.84rem; color: #64748b;">
-                    Only organization Admins can configure WhatsMarketing webhook credentials.
-                </div>
-                {% endif %}
-            </div>
-            {% endif %}
         </div>
     </div>
+
+    {% if active_org %}
+    <div id="whatsmarketing-settings-card" style="margin-top: 20px; background: white; padding: 22px; border-radius: 12px; border: 1px solid rgba(13,27,42,0.08); box-shadow: 0 4px 15px rgba(0,0,0,0.03);">
+        <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 16px; flex-wrap: wrap;">
+            <div>
+                <h3 style="color: var(--primary-color); margin: 0;">WhatsMarketing Webhook Management</h3>
+                <p style="font-size: 0.85rem; color: var(--text-muted); margin: 4px 0 0;">
+                    Configure separate WhatsMarketing webhook endpoints for different CRM notification events.
+                </p>
+            </div>
+            <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+                {% if wa_settings and wa_settings.enabled_count %}
+                <span style="background: #dcfce7; color: #15803d; padding: 5px 12px; border-radius: 20px; font-size: 0.76rem; font-weight: 700;">
+                    {{ wa_settings.enabled_count }} Active Webhook{{ 's' if wa_settings.enabled_count != 1 else '' }}
+                </span>
+                {% else %}
+                <span style="background: #f1f5f9; color: #475569; padding: 5px 12px; border-radius: 20px; font-size: 0.76rem; font-weight: 700;">
+                    No Active Webhooks
+                </span>
+                {% endif %}
+                {% if is_org_admin %}
+                <button type="button" id="wmOpenAddBtn" class="btn-primary" style="padding: 8px 14px; font-size: 0.84rem;" onclick="openWmWebhookForm('add')">
+                    + Add Webhook
+                </button>
+                {% endif %}
+            </div>
+        </div>
+
+        {% if is_org_admin and wa_legacy %}
+        <div id="wm-legacy-migration-banner" style="background: #fffbeb; border: 1px solid #fde68a; border-radius: 10px; padding: 14px 16px; margin-bottom: 16px;">
+            <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap;">
+                <div style="flex: 1; min-width: 240px;">
+                    <div style="font-weight: 700; color: #92400e; font-size: 0.88rem;">
+                        Legacy Single Webhook Detected ({{ wa_legacy.masked_hint }}) — Admin Confirmation Required
+                    </div>
+                    <p style="font-size: 0.8rem; color: #78350f; margin: 4px 0 0;">
+                        To prevent routing unrelated events to the wrong WhatsMarketing workflow, confirm which CRM event this existing webhook belongs to (the saved callback URL remains masked on the server).
+                    </p>
+                </div>
+                <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+                    <form action="{{ url_for('org.migrate_legacy_whatsmarketing') }}" method="POST" style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <input type="hidden" name="action" value="MIGRATE">
+                        <select name="target_event_type" class="form-control" style="padding: 6px 10px; font-size: 0.82rem; width: auto;" required>
+                            <option value="">Select target event...</option>
+                            {% for ev in wa_events %}
+                            <option value="{{ ev.value }}">{{ ev.label }}</option>
+                            {% endfor %}
+                        </select>
+                        <button type="submit" class="btn-primary" style="padding: 6px 12px; font-size: 0.82rem;">Confirm &amp; Migrate</button>
+                    </form>
+                    <form action="{{ url_for('org.migrate_legacy_whatsmarketing') }}" method="POST" style="display: inline;">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <input type="hidden" name="action" value="DISMISS">
+                        <button type="submit" style="padding: 6px 10px; font-size: 0.8rem; background: white; border: 1px solid #cbd5e1; border-radius: 6px; cursor: pointer; color: #475569;">Dismiss</button>
+                    </form>
+                </div>
+            </div>
+        </div>
+        {% endif %}
+
+        {% if is_org_admin %}
+        <div id="wmWebhookFormPanel" style="display: none; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 10px; padding: 16px; margin-bottom: 18px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+                <h4 id="wmFormTitle" style="margin: 0; color: var(--primary-color); font-size: 0.98rem;">Add Webhook Configuration</h4>
+                <button type="button" onclick="closeWmWebhookForm()" style="background: none; border: none; font-size: 0.85rem; color: #64748b; cursor: pointer; font-weight: 600;">Cancel ✕</button>
+            </div>
+            <form id="wmWebhookForm" action="{{ url_for('org.create_whatsmarketing_webhook') }}" method="POST" autocomplete="off">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px;">
+                    <div class="form-group">
+                        <label for="wm_name" style="font-weight: 600; font-size: 0.83rem;">Webhook Name</label>
+                        <input type="text" id="wm_name" name="name" class="form-control" maxlength="120" required
+                            placeholder="e.g. Technician Assignment Flow">
+                    </div>
+                    <div class="form-group">
+                        <label for="wm_event_type" style="font-weight: 600; font-size: 0.83rem;">Event Type</label>
+                        <select id="wm_event_type" name="event_type" class="form-control" required>
+                            <option value="">Select CRM Event...</option>
+                            {% for ev in wa_events %}
+                            <option value="{{ ev.value }}">{{ ev.label }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="form-group" style="grid-column: 1 / -1;">
+                        <label for="wm_webhook_url" id="wmUrlLabel" style="font-weight: 600; font-size: 0.83rem;">Webhook Callback URL</label>
+                        <input type="password" id="wm_webhook_url" name="webhook_url" class="form-control" autocomplete="new-password"
+                            placeholder="https://your-whatsmarketing-webhook-endpoint">
+                        <small id="wmUrlHelp" style="color: #64748b; display: block; margin-top: 4px;">
+                            Saved callback URLs are write-only and never displayed back in responses or logs. Public https:// or http:// endpoints only (private/local IPs blocked).
+                        </small>
+                    </div>
+                </div>
+                <label style="display: flex; align-items: center; gap: 8px; font-size: 0.86rem; font-weight: 600; cursor: pointer; margin: 10px 0 14px;">
+                    <input type="checkbox" id="wm_is_enabled" name="is_enabled" value="1" checked>
+                    Enable this webhook endpoint for dispatching events
+                </label>
+                <div style="display: flex; gap: 10px; justify-content: flex-end;">
+                    <button type="button" onclick="closeWmWebhookForm()" style="padding: 8px 14px; border-radius: 8px; border: 1px solid #cbd5e1; background: white; color: #334155; font-weight: 600; cursor: pointer;">Cancel</button>
+                    <button type="submit" id="wmSubmitBtn" class="btn-primary" style="padding: 8px 18px;">Save Webhook</button>
+                </div>
+            </form>
+        </div>
+        {% endif %}
+
+        {% if wa_configs %}
+        <div style="overflow-x: auto;">
+            <table style="width: 100%; border-collapse: collapse; font-size: 0.85rem;">
+                <thead>
+                    <tr style="background: #f8fafc; border-bottom: 2px solid #e2e8f0; text-align: left; color: #475569;">
+                        <th style="padding: 10px 12px; font-weight: 700;">Webhook Name</th>
+                        <th style="padding: 10px 12px; font-weight: 700;">Event</th>
+                        <th style="padding: 10px 12px; font-weight: 700;">Webhook Status</th>
+                        <th style="padding: 10px 12px; font-weight: 700;">Last Delivery Status</th>
+                        <th style="padding: 10px 12px; font-weight: 700;">Last Successful Delivery</th>
+                        {% if is_org_admin %}
+                        <th style="padding: 10px 12px; font-weight: 700; text-align: right;">Actions</th>
+                        {% endif %}
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for cfg in wa_configs %}
+                    <tr style="border-bottom: 1px solid #f1f5f9;" data-webhook-row="{{ cfg.id }}">
+                        <td style="padding: 12px;">
+                            <div style="font-weight: 700; color: #0f172a;">{{ cfg.name }}</div>
+                            <div style="font-size: 0.76rem; color: #64748b; font-family: monospace;">{{ cfg.masked_hint }}</div>
+                        </td>
+                        <td style="padding: 12px;">
+                            <span style="background: #eff6ff; color: #1d4ed8; padding: 3px 9px; border-radius: 6px; font-weight: 600; font-size: 0.78rem; display: inline-block;">
+                                {{ cfg.event_label }}
+                            </span>
+                            <div style="font-size: 0.72rem; color: #64748b; margin-top: 2px; font-family: monospace;">{{ cfg.event_type }}</div>
+                        </td>
+                        <td style="padding: 12px;">
+                            {% if cfg.is_enabled %}
+                            <span style="background: #dcfce7; color: #15803d; padding: 3px 9px; border-radius: 20px; font-size: 0.75rem; font-weight: 700;">Enabled</span>
+                            {% else %}
+                            <span style="background: #f1f5f9; color: #475569; padding: 3px 9px; border-radius: 20px; font-size: 0.75rem; font-weight: 700;">Disabled</span>
+                            {% endif %}
+                        </td>
+                        <td style="padding: 12px;">
+                            {% set st = cfg.last_delivery_status %}
+                            {% if st == 'SENT' %}
+                            <span style="background: #dcfce7; color: #15803d; padding: 3px 8px; border-radius: 6px; font-size: 0.75rem; font-weight: 700;">SENT</span>
+                            {% elif st == 'FAILED' %}
+                            <span style="background: #fee2e2; color: #b91c1c; padding: 3px 8px; border-radius: 6px; font-size: 0.75rem; font-weight: 700;">FAILED</span>
+                            {% elif st in ('UNKNOWN', 'RECOVERY_REQUIRED', 'RETRY_IN_PROGRESS') %}
+                            <span style="background: #fef3c7; color: #92400e; padding: 3px 8px; border-radius: 6px; font-size: 0.75rem; font-weight: 700;">{{ cfg.last_delivery_status_display }}</span>
+                            {% else %}
+                            <span style="color: #64748b; font-size: 0.78rem;">{{ cfg.last_delivery_status_display }}</span>
+                            {% endif %}
+                        </td>
+                        <td style="padding: 12px; color: #334155; font-size: 0.8rem;">
+                            {{ cfg.last_successful_delivery_display }}
+                        </td>
+                        {% if is_org_admin %}
+                        <td style="padding: 12px; text-align: right;">
+                            <div style="display: inline-flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end;">
+                                <button type="button"
+                                    onclick='openWmWebhookForm("edit", {{ {"id": cfg.id, "name": cfg.name, "event_type": cfg.event_type, "is_enabled": cfg.is_enabled}|tojson }})'
+                                    style="padding: 4px 10px; font-size: 0.76rem; border-radius: 6px; border: 1px solid #cbd5e1; background: white; color: #0f172a; font-weight: 600; cursor: pointer;">
+                                    Edit
+                                </button>
+                                <form action="{{ url_for('org.toggle_whatsmarketing_webhook', config_id=cfg.id) }}" method="POST" style="display: inline;">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                    <input type="hidden" name="is_enabled" value="{{ '0' if cfg.is_enabled else '1' }}">
+                                    <button type="submit"
+                                        style="padding: 4px 10px; font-size: 0.76rem; border-radius: 6px; border: 1px solid #cbd5e1; background: {{ '#fffbeb' if cfg.is_enabled else '#f0fdf4' }}; color: {{ '#92400e' if cfg.is_enabled else '#15803d' }}; font-weight: 600; cursor: pointer;">
+                                        {{ 'Disable' if cfg.is_enabled else 'Enable' }}
+                                    </button>
+                                </form>
+                                <form action="{{ url_for('org.verify_whatsmarketing_webhook', config_id=cfg.id) }}" method="POST" style="display: inline;">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                    <button type="submit"
+                                        title="Validate endpoint security and DNS readiness without sending a WhatsApp message"
+                                        style="padding: 4px 10px; font-size: 0.76rem; border-radius: 6px; border: 1px solid #bfdbfe; background: #eff6ff; color: #1d4ed8; font-weight: 600; cursor: pointer;">
+                                        Check
+                                    </button>
+                                </form>
+                                <form action="{{ url_for('org.delete_whatsmarketing_webhook', config_id=cfg.id) }}" method="POST" style="display: inline;"
+                                    data-webhook-name="{{ cfg.name }}"
+                                    onsubmit="return confirm('Delete webhook configuration ' + JSON.stringify(this.dataset.webhookName) + '? Historical notification logs will be preserved.');">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                    <button type="submit"
+                                        style="padding: 4px 10px; font-size: 0.76rem; border-radius: 6px; border: 1px solid #fecaca; background: #fef2f2; color: #b91c1c; font-weight: 600; cursor: pointer;">
+                                        Delete
+                                    </button>
+                                </form>
+                            </div>
+                        </td>
+                        {% endif %}
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <div style="padding: 18px; background: #f8fafc; border: 1px dashed #cbd5e1; border-radius: 10px; text-align: center; color: #64748b; font-size: 0.85rem;">
+            No event webhooks configured yet. {% if is_org_admin %}Click <strong>+ Add Webhook</strong> to connect WhatsMarketing endpoints for measurement assignment, rescheduling, cancellation, or completion.{% else %}Contact your organization Admin to configure event webhooks.{% endif %}
+        </div>
+        {% endif %}
+
+        {% if not is_org_admin %}
+        <div style="font-size: 0.82rem; color: #64748b; margin-top: 10px;">
+            Only organization Admins can create, edit, toggle, or delete WhatsMarketing webhook configurations.
+        </div>
+        {% endif %}
+    </div>
+    {% endif %}
 </div>
+
+<script>
+function openWmWebhookForm(mode, cfg) {
+    const panel = document.getElementById('wmWebhookFormPanel');
+    const form = document.getElementById('wmWebhookForm');
+    const title = document.getElementById('wmFormTitle');
+    const nameEl = document.getElementById('wm_name');
+    const evEl = document.getElementById('wm_event_type');
+    const urlEl = document.getElementById('wm_webhook_url');
+    const urlLbl = document.getElementById('wmUrlLabel');
+    const enabledEl = document.getElementById('wm_is_enabled');
+    const btn = document.getElementById('wmSubmitBtn');
+    if (!panel || !form) return;
+
+    urlEl.value = '';
+    if (mode === 'edit' && cfg) {
+        title.textContent = 'Edit Webhook Configuration';
+        form.action = '/org/settings/whatsmarketing/webhooks/' + cfg.id + '/edit';
+        nameEl.value = cfg.name || '';
+        evEl.value = cfg.event_type || '';
+        enabledEl.checked = !!cfg.is_enabled;
+        urlLbl.textContent = 'Rotate / Replace Webhook Callback URL';
+        urlEl.placeholder = 'Leave blank to keep existing webhook URL';
+        urlEl.required = false;
+        btn.textContent = 'Update Webhook';
+    } else {
+        title.textContent = 'Add Webhook Configuration';
+        form.action = '{{ url_for("org.create_whatsmarketing_webhook") }}';
+        nameEl.value = '';
+        evEl.value = '';
+        enabledEl.checked = true;
+        urlLbl.textContent = 'Webhook Callback URL';
+        urlEl.placeholder = 'https://your-whatsmarketing-webhook-endpoint';
+        urlEl.required = true;
+        btn.textContent = 'Save Webhook';
+    }
+    panel.style.display = 'block';
+    nameEl.focus();
+}
+
+function closeWmWebhookForm() {
+    const panel = document.getElementById('wmWebhookFormPanel');
+    if (panel) panel.style.display = 'none';
+}
+</script>
 {% endblock %}

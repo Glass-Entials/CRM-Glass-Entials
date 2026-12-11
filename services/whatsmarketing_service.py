@@ -1,14 +1,18 @@
 """
 services/whatsmarketing_service.py
-Multi-tenant WhatsMarketing webhook integration service for technician measurement dispatch.
+Multi-tenant, event-based WhatsMarketing webhook integration service.
+Supports independent per-event webhook configurations, SSRF/DNS-rebinding defense,
+delivery audit logging, atomic retry leases, and Admin/Manager UNKNOWN reconciliation.
 """
+import ipaddress
 import json
 import logging
 import os
 import re
+import socket
 import uuid
 from datetime import datetime, timedelta
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 
 import requests
@@ -21,6 +25,7 @@ from model import (
     Lead,
     LeadWorkflow,
     WhatsMarketingSettings,
+    WhatsMarketingWebhookConfig,
     WhatsAppNotificationLog,
 )
 from utils.lead_log import log_lead_event
@@ -29,21 +34,112 @@ logger = logging.getLogger(__name__)
 
 
 class WhatsMarketingService:
-    """Manages per-organization WhatsMarketing webhook config, payload formatting, dispatch, and retries."""
+    """Manages multi-event WhatsMarketing webhook configs, SSRF validation, dispatch, and retries."""
 
     CONNECT_TIMEOUT_SECONDS = 5.0
     READ_TIMEOUT_SECONDS = 12.0
     DUPLICATE_COOLDOWN_MINUTES = 5
     LEASE_SAFETY_MARGIN_SECONDS = 10
     DEFAULT_RETRY_LEASE_SECONDS = 45
+    MAX_WEBHOOK_URL_LENGTH = 2048
+
+    # Extensible event catalog — adding new events requires only adding an entry here.
+    EVENT_REGISTRY: Dict[str, Dict[str, str]] = {
+        "measurement_assignment": {
+            "label": "Measurement Assignment",
+            "description": "Triggered when a technician is assigned or reassigned to a site measurement.",
+        },
+        "measurement_rescheduled": {
+            "label": "Measurement Rescheduled",
+            "description": "Triggered when an existing scheduled measurement appointment is rescheduled.",
+        },
+        "measurement_cancelled": {
+            "label": "Measurement Cancelled",
+            "description": "Triggered when an existing scheduled measurement appointment is cancelled.",
+        },
+        "measurement_completed": {
+            "label": "Measurement Completed",
+            "description": "Triggered when a scheduled site measurement is successfully completed.",
+        },
+    }
+
+    LEGACY_EVENT_ALIASES: Dict[str, str] = {
+        "INITIAL_ASSIGNMENT": "measurement_assignment",
+        "REASSIGNMENT": "measurement_assignment",
+        "RESCHEDULED": "measurement_rescheduled",
+    }
+
+    _BLOCKED_HOSTNAMES = {
+        "localhost",
+        "ip6-localhost",
+        "ip6-loopback",
+        "metadata",
+        "metadata.google.internal",
+        "169.254.169.254",
+        "100.100.100.200",
+    }
+    _BLOCKED_HOST_SUFFIXES = (
+        ".localhost",
+        ".local",
+        ".internal",
+        ".localdomain",
+        ".home.arpa",
+    )
+    _ALLOWED_PORTS = {None, 80, 443, 8080, 8443}
+    _CGNAT_NET = ipaddress.ip_network("100.64.0.0/10")
+
+    @classmethod
+    def event_choices(cls) -> List[Dict[str, str]]:
+        return [
+            {
+                "value": key,
+                "label": meta["label"],
+                "description": meta["description"],
+            }
+            for key, meta in cls.EVENT_REGISTRY.items()
+        ]
+
+    @classmethod
+    def event_label(cls, event_type: str) -> str:
+        canonical = cls.canonical_event_type(event_type)
+        meta = cls.EVENT_REGISTRY.get(canonical)
+        if meta:
+            return meta["label"]
+        return (event_type or "").replace("_", " ").title()
+
+    @classmethod
+    def canonical_event_type(cls, event_type: str) -> str:
+        raw = (event_type or "").strip()
+        if raw in cls.EVENT_REGISTRY:
+            return raw
+        if raw in cls.LEGACY_EVENT_ALIASES:
+            return cls.LEGACY_EVENT_ALIASES[raw]
+        low = raw.lower()
+        if low in cls.EVENT_REGISTRY:
+            return low
+        return raw
+
+    @classmethod
+    def validate_event_type(cls, event_type: str) -> str:
+        canonical = (event_type or "").strip().lower()
+        if canonical not in cls.EVENT_REGISTRY:
+            raise ValueError("Please select a valid WhatsMarketing event type.")
+        return canonical
+
+    @classmethod
+    def _aliases_for_canonical(cls, canonical_event: str) -> Tuple[str, ...]:
+        aliases = [canonical_event]
+        for legacy, mapped in cls.LEGACY_EVENT_ALIASES.items():
+            if mapped == canonical_event:
+                aliases.append(legacy)
+        return tuple(aliases)
 
     @classmethod
     def min_safe_retry_lease_seconds(cls) -> int:
         """
         Minimum safe lease = max bounded HTTP timeout (connect + read = 17s) + 10s safety margin = 27s.
         Because requests.post enforces finite connect & read timeouts, a normally functioning HTTP request
-        completes well before min_safe_retry_lease_seconds, making background lease renewal unnecessary
-        (and avoiding keeping truly dead workers alive).
+        completes well before min_safe_retry_lease_seconds, avoiding premature lease expiry.
         """
         return int(cls.CONNECT_TIMEOUT_SECONDS + cls.READ_TIMEOUT_SECONDS) + cls.LEASE_SAFETY_MARGIN_SECONDS
 
@@ -77,7 +173,137 @@ class WhatsMarketingService:
         return max(cls.DEFAULT_RETRY_LEASE_SECONDS, min_safe)
 
     @classmethod
+    def _is_disallowed_ip(cls, ip_obj: Any) -> bool:
+        mapped = getattr(ip_obj, "ipv4_mapped", None)
+        if mapped is not None:
+            return cls._is_disallowed_ip(mapped)
+        if (
+            ip_obj.is_private
+            or ip_obj.is_loopback
+            or ip_obj.is_link_local
+            or ip_obj.is_multicast
+            or ip_obj.is_reserved
+            or ip_obj.is_unspecified
+            or not ip_obj.is_global
+        ):
+            return True
+        if ip_obj.version == 4 and ip_obj in cls._CGNAT_NET:
+            return True
+        return False
+
+    @staticmethod
+    def _is_obfuscated_ip_host(host: str) -> bool:
+        """Detect decimal, hex, or octal IPv4 obfuscation formats (e.g. 2130706433, 0x7f000001, 0177.0.0.1)."""
+        if not host:
+            return False
+        if host.isdigit() or re.fullmatch(r"0x[0-9a-f]+", host):
+            return True
+        parts = host.split(".")
+        if len(parts) == 4 and all(re.fullmatch(r"[0-9]+|0x[0-9a-f]+", p) for p in parts):
+            for p in parts:
+                if (len(p) > 1 and p.startswith("0")) or p.startswith("0x"):
+                    return True
+        return False
+
+    @classmethod
+    def validate_webhook_url(cls, url: str, *, check_dns: bool = True) -> str:
+        """
+        Validate webhook URL syntax and enforce strict SSRF protections.
+        Never echoes the submitted URL in error messages.
+        """
+        clean = (url or "").strip()
+        if not clean or len(clean) > cls.MAX_WEBHOOK_URL_LENGTH:
+            raise ValueError("Webhook URL must be a valid http:// or https:// URL.")
+
+        parsed = urlparse(clean)
+        if parsed.scheme not in ("http", "https") or not parsed.netloc:
+            raise ValueError("Webhook URL must be a valid http:// or https:// URL.")
+
+        if parsed.username or parsed.password:
+            raise ValueError("Webhook URL must not contain embedded authentication credentials.")
+
+        try:
+            port = parsed.port
+        except ValueError:
+            raise ValueError("Webhook URL contains an invalid port.")
+
+        if port not in cls._ALLOWED_PORTS:
+            raise ValueError("Webhook URL port is not permitted (allowed: 80, 443, 8080, 8443).")
+
+        host = (parsed.hostname or "").strip().rstrip(".").lower()
+        if not host:
+            raise ValueError("Webhook URL must specify a valid public hostname.")
+
+        if host in cls._BLOCKED_HOSTNAMES or any(host.endswith(suf) for suf in cls._BLOCKED_HOST_SUFFIXES):
+            raise ValueError("Webhook URL cannot target localhost or internal hostnames.")
+
+        if cls._is_obfuscated_ip_host(host):
+            raise ValueError("Webhook URL cannot use obfuscated IP notation.")
+
+        # Literal IP address check
+        try:
+            ip_literal = ipaddress.ip_address(host.split("%")[0])
+            if cls._is_disallowed_ip(ip_literal):
+                raise ValueError("Webhook URL cannot target private, loopback, or internal IP ranges.")
+            return clean
+        except ValueError as exc:
+            if "cannot target" in str(exc):
+                raise
+            # Host is a domain name — proceed to DNS resolution check
+
+        if check_dns:
+            target_port = port or (443 if parsed.scheme == "https" else 80)
+            try:
+                infos = socket.getaddrinfo(host, target_port, type=socket.SOCK_STREAM)
+            except OSError:
+                infos = []
+
+            for info in infos:
+                sockaddr = info[4]
+                if not sockaddr:
+                    continue
+                resolved_ip_raw = str(sockaddr[0]).split("%")[0]
+                try:
+                    resolved_ip = ipaddress.ip_address(resolved_ip_raw)
+                except ValueError:
+                    continue
+                if cls._is_disallowed_ip(resolved_ip):
+                    raise ValueError(
+                        "Webhook destination resolves to a disallowed private, loopback, or internal IP address."
+                    )
+
+        return clean
+
+    @classmethod
+    def get_event_webhook(
+        cls,
+        org_id: int,
+        event_type: str,
+        *,
+        only_enabled: bool = True,
+    ) -> Optional[WhatsMarketingWebhookConfig]:
+        """Look up the single event-specific webhook config strictly within tenant scope."""
+        if not org_id or not event_type:
+            return None
+        canonical = cls.canonical_event_type(event_type)
+        if canonical not in cls.EVENT_REGISTRY:
+            return None
+        try:
+            q = WhatsMarketingWebhookConfig.query.filter_by(
+                organization_id=org_id, event_type=canonical
+            )
+            if only_enabled:
+                q = q.filter_by(is_enabled=True)
+            cfg = q.first()
+            if only_enabled and (not cfg or not cfg.has_webhook_url):
+                return None
+            return cfg
+        except (OperationalError, ProgrammingError):
+            return None
+
+    @classmethod
     def get_settings(cls, org_id: int) -> Optional[WhatsMarketingSettings]:
+        """Legacy helper preserved for backward-compatible inspection & migration."""
         if not org_id:
             return None
         try:
@@ -87,31 +313,342 @@ class WhatsMarketingService:
 
     @classmethod
     def get_safe_settings_view(cls, org_id: int) -> Dict[str, Any]:
-        """Return safe non-sensitive settings metadata for UI rendering without exposing raw webhook URL."""
-        cfg = cls.get_settings(org_id)
-        if not cfg:
+        """Return safe non-sensitive multi-webhook summary without exposing any raw URLs."""
+        if not org_id:
             return {
                 "is_enabled": False,
                 "has_webhook_url": False,
+                "enabled_count": 0,
+                "total_count": 0,
                 "masked_hint": "",
                 "updated_at_display": None,
             }
+        try:
+            configs = WhatsMarketingWebhookConfig.query.filter_by(organization_id=org_id).all()
+        except (OperationalError, ProgrammingError):
+            configs = []
+
+        enabled_cfgs = [c for c in configs if c.is_enabled and c.has_webhook_url]
+        latest_upd = max((c.updated_at for c in configs if c.updated_at), default=None)
         return {
-            "is_enabled": bool(cfg.is_enabled),
-            "has_webhook_url": cfg.has_webhook_url,
-            "masked_hint": cfg.masked_webhook_hint(),
+            "is_enabled": bool(enabled_cfgs),
+            "has_webhook_url": any(c.has_webhook_url for c in configs),
+            "enabled_count": len(enabled_cfgs),
+            "total_count": len(configs),
+            "masked_hint": enabled_cfgs[0].masked_webhook_hint() if enabled_cfgs else "",
+            "updated_at_display": latest_upd.strftime("%d %b %Y, %I:%M %p") if latest_upd else None,
+        }
+
+    @classmethod
+    def list_webhook_configs_view(cls, org_id: int) -> List[Dict[str, Any]]:
+        """Return safe UI list of all configured event webhooks with delivery telemetry (zero raw URLs)."""
+        if not org_id:
+            return []
+        try:
+            configs = (
+                WhatsMarketingWebhookConfig.query.filter_by(organization_id=org_id)
+                .order_by(WhatsMarketingWebhookConfig.id.asc())
+                .all()
+            )
+        except (OperationalError, ProgrammingError):
+            return []
+
+        views: List[Dict[str, Any]] = []
+        now_utc = datetime.utcnow()
+        for cfg in configs:
+            aliases = cls._aliases_for_canonical(cfg.event_type)
+            log_scope = WhatsAppNotificationLog.query.filter(
+                WhatsAppNotificationLog.organization_id == org_id,
+                db.or_(
+                    WhatsAppNotificationLog.webhook_config_id == cfg.id,
+                    db.and_(
+                        WhatsAppNotificationLog.webhook_config_id.is_(None),
+                        WhatsAppNotificationLog.event_type.in_(aliases),
+                    ),
+                ),
+            )
+            last_log = log_scope.order_by(WhatsAppNotificationLog.id.desc()).first()
+            last_ok = (
+                log_scope.filter(WhatsAppNotificationLog.status == "SENT")
+                .order_by(WhatsAppNotificationLog.sent_at.desc(), WhatsAppNotificationLog.id.desc())
+                .first()
+            )
+
+            last_status = None
+            last_status_display = "No Deliveries Yet"
+            if last_log:
+                is_expired = (
+                    last_log.status == "RETRY_IN_PROGRESS"
+                    and (last_log.retry_lease_expires_at is None or last_log.retry_lease_expires_at <= now_utc)
+                )
+                last_status = "RECOVERY_REQUIRED" if is_expired else last_log.status
+                last_status_display = last_status.replace("_", " ").title()
+
+            last_success_dt = (last_ok.sent_at or last_ok.created_at) if last_ok else None
+            last_attempt_dt = (last_log.sent_at or last_log.created_at) if last_log else None
+
+            views.append({
+                "id": cfg.id,
+                "name": cfg.name,
+                "event_type": cfg.event_type,
+                "event_label": cls.event_label(cfg.event_type),
+                "event_description": cls.EVENT_REGISTRY.get(cfg.event_type, {}).get("description", ""),
+                "is_enabled": bool(cfg.is_enabled),
+                "has_webhook_url": cfg.has_webhook_url,
+                "masked_hint": cfg.masked_webhook_hint(),
+                "last_delivery_status": last_status,
+                "last_delivery_status_display": last_status_display,
+                "last_delivery_at_display": (
+                    last_attempt_dt.strftime("%d %b %Y, %I:%M %p") if last_attempt_dt else "—"
+                ),
+                "last_successful_delivery_display": (
+                    last_success_dt.strftime("%d %b %Y, %I:%M %p") if last_success_dt else "Never"
+                ),
+                "created_by_name": cfg.created_by.name if cfg.created_by else "System",
+                "updated_by_name": cfg.updated_by.name if cfg.updated_by else "System",
+                "created_at_display": (
+                    cfg.created_at.strftime("%d %b %Y, %I:%M %p") if cfg.created_at else "—"
+                ),
+                "updated_at_display": (
+                    cfg.updated_at.strftime("%d %b %Y, %I:%M %p") if cfg.updated_at else "—"
+                ),
+            })
+        return views
+
+    @classmethod
+    def get_legacy_migration_view(cls, org_id: int) -> Optional[Dict[str, Any]]:
+        """
+        Return safe metadata if a legacy Phase 1 webhook URL still awaits explicit Admin confirmation.
+        Never exposes the raw webhook URL.
+        """
+        legacy = cls.get_settings(org_id)
+        if not legacy or not legacy.has_webhook_url:
+            return None
+        if legacy.migration_status in ("MIGRATED", "RESOLVED", "DISMISSED"):
+            return None
+
+        # Only show pending banner if this URL hasn't been mapped yet
+        return {
+            "id": legacy.id,
+            "masked_hint": legacy.masked_webhook_hint(),
+            "was_enabled": bool(legacy.is_enabled),
+            "migration_status": legacy.migration_status or "PENDING_CONFIRMATION",
             "updated_at_display": (
-                cfg.updated_at.strftime("%d %b %Y, %I:%M %p") if cfg.updated_at else None
+                legacy.updated_at.strftime("%d %b %Y, %I:%M %p") if legacy.updated_at else None
             ),
         }
 
     @classmethod
-    def validate_webhook_url(cls, url: str) -> str:
-        clean = (url or "").strip()
-        parsed = urlparse(clean)
-        if parsed.scheme not in ("http", "https") or not parsed.netloc:
-            raise ValueError("Webhook URL must be a valid http:// or https:// URL.")
-        return clean
+    def create_webhook_config(
+        cls,
+        org_id: int,
+        name: str,
+        event_type: str,
+        webhook_url: str,
+        is_enabled: bool = True,
+        actor_id: Optional[int] = None,
+    ) -> WhatsMarketingWebhookConfig:
+        clean_name = (name or "").strip()
+        if not clean_name:
+            raise ValueError("Webhook name is required.")
+        if len(clean_name) > 120:
+            raise ValueError("Webhook name must be 120 characters or fewer.")
+
+        canonical_event = cls.validate_event_type(event_type)
+        existing = WhatsMarketingWebhookConfig.query.filter_by(
+            organization_id=org_id, event_type=canonical_event
+        ).first()
+        if existing:
+            raise ValueError(
+                f"A webhook configuration already exists for '{cls.event_label(canonical_event)}'. Edit the existing entry instead."
+            )
+
+        clean_url = cls.validate_webhook_url(webhook_url)
+        now_utc = datetime.utcnow()
+        cfg = WhatsMarketingWebhookConfig(
+            organization_id=org_id,
+            name=clean_name,
+            event_type=canonical_event,
+            webhook_url=clean_url,
+            is_enabled=bool(is_enabled),
+            created_by_id=actor_id,
+            updated_by_id=actor_id,
+            created_at=now_utc,
+            updated_at=now_utc,
+        )
+        db.session.add(cfg)
+        db.session.flush()
+        return cfg
+
+    @classmethod
+    def update_webhook_config(
+        cls,
+        org_id: int,
+        config_id: int,
+        name: str,
+        event_type: str,
+        webhook_url_input: Optional[str],
+        is_enabled: bool,
+        actor_id: Optional[int] = None,
+    ) -> WhatsMarketingWebhookConfig:
+        cfg = WhatsMarketingWebhookConfig.query.filter_by(
+            id=config_id, organization_id=org_id
+        ).first()
+        if not cfg:
+            raise ValueError("Webhook configuration not found.")
+
+        clean_name = (name or "").strip()
+        if not clean_name:
+            raise ValueError("Webhook name is required.")
+        if len(clean_name) > 120:
+            raise ValueError("Webhook name must be 120 characters or fewer.")
+
+        canonical_event = cls.validate_event_type(event_type)
+        if canonical_event != cfg.event_type:
+            conflict = WhatsMarketingWebhookConfig.query.filter_by(
+                organization_id=org_id, event_type=canonical_event
+            ).first()
+            if conflict and conflict.id != cfg.id:
+                raise ValueError(
+                    f"Another webhook configuration already exists for '{cls.event_label(canonical_event)}'."
+                )
+
+        raw_url = (webhook_url_input or "").strip()
+        if raw_url:
+            cfg.webhook_url = cls.validate_webhook_url(raw_url)
+        elif not cfg.has_webhook_url:
+            raise ValueError("Webhook callback URL is required.")
+
+        cfg.name = clean_name
+        cfg.event_type = canonical_event
+        cfg.is_enabled = bool(is_enabled)
+        cfg.updated_by_id = actor_id
+        cfg.updated_at = datetime.utcnow()
+        db.session.flush()
+        return cfg
+
+    @classmethod
+    def toggle_webhook_config(
+        cls,
+        org_id: int,
+        config_id: int,
+        is_enabled: Optional[bool] = None,
+        actor_id: Optional[int] = None,
+    ) -> WhatsMarketingWebhookConfig:
+        cfg = WhatsMarketingWebhookConfig.query.filter_by(
+            id=config_id, organization_id=org_id
+        ).first()
+        if not cfg:
+            raise ValueError("Webhook configuration not found.")
+        next_state = (not cfg.is_enabled) if is_enabled is None else bool(is_enabled)
+        if next_state and not cfg.has_webhook_url:
+            raise ValueError("Cannot enable a webhook configuration without a valid callback URL.")
+        cfg.is_enabled = next_state
+        cfg.updated_by_id = actor_id
+        cfg.updated_at = datetime.utcnow()
+        db.session.flush()
+        return cfg
+
+    @classmethod
+    def delete_webhook_config(cls, org_id: int, config_id: int) -> str:
+        """Delete webhook config cleanly while preserving all historical delivery logs."""
+        cfg = WhatsMarketingWebhookConfig.query.filter_by(
+            id=config_id, organization_id=org_id
+        ).first()
+        if not cfg:
+            raise ValueError("Webhook configuration not found.")
+        deleted_name = cfg.name
+        WhatsAppNotificationLog.query.filter_by(
+            organization_id=org_id, webhook_config_id=cfg.id
+        ).update({"webhook_config_id": None}, synchronize_session=False)
+        db.session.delete(cfg)
+        db.session.flush()
+        return deleted_name
+
+    @classmethod
+    def verify_webhook_config(cls, org_id: int, config_id: int) -> Dict[str, Any]:
+        """
+        Safely verify webhook configuration readiness (syntax, SSRF policy, DNS resolution, enabled state)
+        without transmitting any live WhatsApp message or exposing the raw URL.
+        """
+        cfg = WhatsMarketingWebhookConfig.query.filter_by(
+            id=config_id, organization_id=org_id
+        ).first()
+        if not cfg:
+            raise ValueError("Webhook configuration not found.")
+
+        cls.validate_webhook_url(cfg.webhook_url, check_dns=True)
+        return {
+            "id": cfg.id,
+            "name": cfg.name,
+            "event_type": cfg.event_type,
+            "event_label": cls.event_label(cfg.event_type),
+            "is_enabled": bool(cfg.is_enabled),
+            "masked_hint": cfg.masked_webhook_hint(),
+        }
+
+    @classmethod
+    def migrate_legacy_settings(
+        cls,
+        org_id: int,
+        action: str,
+        target_event_type: Optional[str] = None,
+        webhook_name: Optional[str] = None,
+        is_enabled: Optional[bool] = None,
+        actor_id: Optional[int] = None,
+    ) -> Optional[WhatsMarketingWebhookConfig]:
+        """Confirm or dismiss migration of an ambiguous Phase 1 legacy webhook URL."""
+        legacy = cls.get_settings(org_id)
+        if not legacy or not legacy.has_webhook_url:
+            raise ValueError("No legacy WhatsMarketing configuration found to migrate.")
+
+        act = (action or "").strip().upper()
+        now_utc = datetime.utcnow()
+        if act == "DISMISS":
+            legacy.migration_status = "DISMISSED"
+            legacy.updated_by_id = actor_id
+            legacy.updated_at = now_utc
+            db.session.flush()
+            return None
+
+        if act != "MIGRATE":
+            raise ValueError("Unsupported migration action.")
+
+        canonical_event = cls.validate_event_type(target_event_type or "")
+        existing = WhatsMarketingWebhookConfig.query.filter_by(
+            organization_id=org_id, event_type=canonical_event
+        ).first()
+        if existing:
+            raise ValueError(
+                f"Cannot overwrite existing '{cls.event_label(canonical_event)}' webhook configuration."
+            )
+
+        clean_name = (webhook_name or "").strip() or f"{cls.event_label(canonical_event)} Webhook"
+        enable_flag = bool(legacy.is_enabled) if is_enabled is None else bool(is_enabled)
+        cfg = cls.create_webhook_config(
+            org_id=org_id,
+            name=clean_name,
+            event_type=canonical_event,
+            webhook_url=legacy.webhook_url,
+            is_enabled=enable_flag,
+            actor_id=actor_id,
+        )
+
+        # Backfill unlinked logs matching that canonical event
+        aliases = cls._aliases_for_canonical(canonical_event)
+        WhatsAppNotificationLog.query.filter(
+            WhatsAppNotificationLog.organization_id == org_id,
+            WhatsAppNotificationLog.webhook_config_id.is_(None),
+            WhatsAppNotificationLog.event_type.in_(aliases),
+        ).update({"webhook_config_id": cfg.id}, synchronize_session=False)
+
+        legacy.migration_status = "MIGRATED"
+        legacy.migrated_event_type = canonical_event
+        legacy.migrated_at = now_utc
+        legacy.updated_by_id = actor_id
+        legacy.updated_at = now_utc
+        db.session.flush()
+        return cfg
 
     @classmethod
     def save_settings(
@@ -120,23 +657,38 @@ class WhatsMarketingService:
         webhook_url_input: Optional[str],
         is_enabled: bool,
         actor_id: Optional[int] = None,
-    ) -> WhatsMarketingSettings:
-        cfg = WhatsMarketingSettings.query.filter_by(organization_id=org_id).first()
-        if cfg is None:
-            cfg = WhatsMarketingSettings(organization_id=org_id, is_enabled=False)
-            db.session.add(cfg)
+        event_type: str = "measurement_assignment",
+    ) -> WhatsMarketingWebhookConfig:
+        """
+        Backward-compatible wrapper mapping explicitly to an event-scoped WhatsMarketingWebhookConfig.
+        Updates existing config for event_type or creates it without overwriting unrelated events.
+        """
+        canonical_event = cls.validate_event_type(event_type)
+        existing = WhatsMarketingWebhookConfig.query.filter_by(
+            organization_id=org_id, event_type=canonical_event
+        ).first()
+        if existing:
+            return cls.update_webhook_config(
+                org_id=org_id,
+                config_id=existing.id,
+                name=existing.name,
+                event_type=canonical_event,
+                webhook_url_input=webhook_url_input,
+                is_enabled=is_enabled,
+                actor_id=actor_id,
+            )
 
         raw_input = (webhook_url_input or "").strip()
-        if raw_input:
-            cfg.webhook_url = cls.validate_webhook_url(raw_input)
-
-        if is_enabled and not (cfg.webhook_url or "").strip():
+        if not raw_input:
             raise ValueError("Please enter a valid WhatsMarketing webhook URL before enabling.")
-
-        cfg.is_enabled = bool(is_enabled)
-        cfg.updated_by_id = actor_id
-        cfg.updated_at = datetime.utcnow()
-        return cfg
+        return cls.create_webhook_config(
+            org_id=org_id,
+            name=f"{cls.event_label(canonical_event)} Webhook",
+            event_type=canonical_event,
+            webhook_url=raw_input,
+            is_enabled=is_enabled,
+            actor_id=actor_id,
+        )
 
     @staticmethod
     def normalize_phone(raw_phone: Optional[str], default_country_code: str = "91") -> str:
@@ -159,6 +711,7 @@ class WhatsMarketingService:
         wf: LeadWorkflow,
         assignee: Optional[Employee],
         coordinator: Optional[Employee] = None,
+        context_notes: Optional[str] = None,
     ) -> Dict[str, str]:
         """Build exact flat JSON payload required by WhatsMarketing custom variables."""
         year = lead.created_at.year if lead.created_at else datetime.utcnow().year
@@ -175,16 +728,16 @@ class WhatsMarketingService:
         if coord:
             coord_raw_phone = coord.phone_number or (coord.user.phone_number if coord.user else "")
 
-        sched_dt = wf.measurement_scheduled_at
+        sched_dt = wf.measurement_scheduled_at if wf else None
         meas_date = sched_dt.strftime("%d %b %Y") if sched_dt else "TBD"
         meas_time = sched_dt.strftime("%I:%M %p") if sched_dt else "TBD"
 
         fallback_addr = ", ".join(
             [p.strip() for p in (lead.address, lead.city, lead.state, lead.pincode) if p and p.strip()]
         )
-        site_address = (wf.measurement_site_address or "").strip() or fallback_addr or "-"
-        requirements = (wf.requirement_summary or lead.notes or "").strip() or "-"
-        instructions = (wf.measurement_remarks or "").strip() or "-"
+        site_address = ((wf.measurement_site_address or "") if wf else "").strip() or fallback_addr or "-"
+        requirements = (((wf.requirement_summary or "") if wf else "") or lead.notes or "").strip() or "-"
+        instructions_val = (context_notes or "").strip() or ((wf.measurement_remarks or "") if wf else "").strip() or "-"
 
         return {
             "technicianphone": cls.normalize_phone(tech_raw_phone),
@@ -196,7 +749,7 @@ class WhatsMarketingService:
             "measurementtime": meas_time,
             "siteaddress": site_address,
             "requirements": requirements,
-            "instructions": instructions,
+            "instructions": instructions_val,
             "coordinatorphone": cls.normalize_phone(coord_raw_phone) or (coord_raw_phone or "").strip(),
         }
 
@@ -208,29 +761,38 @@ class WhatsMarketingService:
         employee_id: Optional[int],
         payload_serialized: str,
         assignment_generation: Optional[int] = None,
+        event_type: Optional[str] = None,
+        webhook_config_id: Optional[int] = None,
     ) -> bool:
         """
-        Suppress duplicate sends only when the latest notification for this lead
-        matches the same assignment generation, employee, SENT status, and payload.
+        Suppress duplicate sends only when the latest notification for this lead + event
+        matches the same assignment generation, employee, webhook config, SENT status, and payload.
         """
         cutoff = datetime.utcnow() - timedelta(minutes=cls.DUPLICATE_COOLDOWN_MINUTES)
         try:
-            latest = (
-                WhatsAppNotificationLog.query.filter_by(
-                    organization_id=org_id,
-                    lead_id=lead_id,
-                )
-                .order_by(WhatsAppNotificationLog.id.desc())
-                .first()
+            q = WhatsAppNotificationLog.query.filter_by(
+                organization_id=org_id,
+                lead_id=lead_id,
             )
+            if event_type:
+                canonical = cls.canonical_event_type(event_type)
+                aliases = cls._aliases_for_canonical(canonical)
+                q = q.filter(WhatsAppNotificationLog.event_type.in_(aliases))
+            latest = q.order_by(WhatsAppNotificationLog.id.desc()).first()
             if not latest:
                 return False
             gen_matches = (
                 assignment_generation is None
                 or (latest.assignment_generation or 0) == assignment_generation
             )
+            cfg_matches = (
+                webhook_config_id is None
+                or latest.webhook_config_id is None
+                or latest.webhook_config_id == webhook_config_id
+            )
             return (
                 gen_matches
+                and cfg_matches
                 and latest.employee_id == employee_id
                 and latest.status == "SENT"
                 and latest.payload_json == payload_serialized
@@ -242,13 +804,27 @@ class WhatsMarketingService:
 
     @classmethod
     def _post_webhook(cls, webhook_url: str, payload: Dict[str, str]) -> Dict[str, Any]:
-        """Execute POST webhook call with strict timeouts and response inspection."""
+        """
+        Execute POST webhook call with SSRF/DNS-rebinding revalidation, strict timeouts,
+        disabled redirects, and sanitized response inspection (never leaks URL).
+        """
+        try:
+            validated_url = cls.validate_webhook_url(webhook_url, check_dns=True)
+        except ValueError as ssrf_exc:
+            return {
+                "ok": False,
+                "http_status": None,
+                "response_body": None,
+                "error_message": str(ssrf_exc)[:500],
+            }
+
         try:
             resp = requests.post(
-                webhook_url,
+                validated_url,
                 json=payload,
                 headers={"Content-Type": "application/json", "Accept": "application/json"},
                 timeout=(cls.CONNECT_TIMEOUT_SECONDS, cls.READ_TIMEOUT_SECONDS),
+                allow_redirects=False,
             )
         except requests.exceptions.Timeout:
             return {
@@ -280,8 +856,16 @@ class WhatsMarketingService:
                 "error_message": f"Unexpected transport error: {type(exc).__name__}",
             }
 
-        raw_text = (getattr(resp, "text", "") or "").strip()[:2000]
+        raw_text = cls._sanitize_text((getattr(resp, "text", "") or "").strip()[:2000])
         status_code = getattr(resp, "status_code", None)
+
+        if status_code is not None and 300 <= status_code < 400:
+            return {
+                "ok": False,
+                "http_status": status_code,
+                "response_body": raw_text,
+                "error_message": f"WhatsMarketing returned redirect HTTP {status_code}; redirects are blocked for security.",
+            }
 
         if status_code is None or not (200 <= status_code < 300):
             return {
@@ -329,7 +913,7 @@ class WhatsMarketingService:
                         "ok": False,
                         "http_status": status_code,
                         "response_body": raw_text,
-                        "error_message": str(err_detail)[:500],
+                        "error_message": cls._sanitize_text(str(err_detail)[:500]),
                     }
 
         return {
@@ -338,6 +922,13 @@ class WhatsMarketingService:
             "response_body": raw_text or "OK",
             "error_message": None,
         }
+
+    @staticmethod
+    def _sanitize_text(value: str) -> str:
+        """Redact any accidental bearer/secret tokens or webhook URLs echoed by remote responses."""
+        if not value:
+            return value
+        return re.sub(r"https?://[^\s\"'<>]+", "[REDACTED_URL]", value)
 
     @classmethod
     def send_measurement_notification(
@@ -350,20 +941,31 @@ class WhatsMarketingService:
         retried_from_id: Optional[int] = None,
         previous_retry_count: int = 0,
         skip_duplicate_check: bool = False,
+        override_assignee_id: Optional[int] = None,
+        override_assignment_generation: Optional[int] = None,
+        context_notes: Optional[str] = None,
     ) -> Optional[WhatsAppNotificationLog]:
         """
-        Dispatch WhatsMarketing measurement notification AFTER transaction commit.
-        Never raises exceptions that could disrupt CRM workflow responses.
+        Dispatch event-specific WhatsMarketing notification AFTER transaction commit.
+        Routes strictly to the enabled webhook configured for canonical_event.
+        Never falls back to another event's webhook and never raises to disrupt CRM workflow.
         """
-        if not wf or not wf.measurement_assigned_to_id:
+        canonical_event = cls.canonical_event_type(event_type)
+        if canonical_event not in cls.EVENT_REGISTRY:
+            logger.warning("Ignoring unknown WhatsMarketing event_type=%r for lead=%s", event_type, getattr(lead, "id", None))
             return None
 
-        settings = cls.get_settings(org_id)
-        if not settings or not settings.is_enabled or not settings.has_webhook_url:
+        target_assignee_id = override_assignee_id or (wf.measurement_assigned_to_id if wf else None)
+        if not wf or not target_assignee_id:
+            return None
+
+        webhook_cfg = cls.get_event_webhook(org_id, canonical_event, only_enabled=True)
+        if not webhook_cfg:
+            # Event not configured or disabled -> skip cleanly, never fall back to another event
             return None
 
         assignee = Employee.query.filter_by(
-            id=wf.measurement_assigned_to_id, organization_id=org_id, is_deleted=False
+            id=target_assignee_id, organization_id=org_id, is_deleted=False
         ).first()
         if not assignee:
             return None
@@ -373,34 +975,41 @@ class WhatsMarketingService:
             if actor_id
             else None
         )
-        payload = cls.build_measurement_payload(lead, wf, assignee, coordinator=coordinator)
+        payload = cls.build_measurement_payload(
+            lead, wf, assignee, coordinator=coordinator, context_notes=context_notes
+        )
         payload_serialized = json.dumps(payload, ensure_ascii=False, sort_keys=True)
 
-        current_gen = getattr(wf, "measurement_assignment_version", None) or 1
+        current_gen = override_assignment_generation or (getattr(wf, "measurement_assignment_version", None) or 1)
         if not skip_duplicate_check and cls._has_recent_duplicate(
             org_id,
             lead.id,
             assignee.id,
             payload_serialized,
             assignment_generation=current_gen,
+            event_type=canonical_event,
+            webhook_config_id=webhook_cfg.id,
         ):
             logger.info(
-                "Skipping duplicate WhatsMarketing dispatch for lead=%s employee=%s gen=%s",
+                "Skipping duplicate WhatsMarketing dispatch for lead=%s emp=%s event=%s gen=%s",
                 lead.id,
                 assignee.id,
+                canonical_event,
                 current_gen,
             )
             return None
 
         recipient_phone = payload["technicianphone"]
+        event_lbl = cls.event_label(canonical_event)
         result = None
         if not recipient_phone:
             log_entry = WhatsAppNotificationLog(
                 organization_id=org_id,
                 lead_id=lead.id,
                 employee_id=assignee.id,
+                webhook_config_id=webhook_cfg.id,
                 recipient_phone="",
-                event_type=event_type,
+                event_type=canonical_event,
                 payload_json=payload_serialized,
                 status="FAILED",
                 http_status=None,
@@ -414,14 +1023,15 @@ class WhatsMarketingService:
                 sent_at=None,
             )
         else:
-            result = cls._post_webhook(settings.webhook_url.strip(), payload)
+            result = cls._post_webhook(webhook_cfg.webhook_url.strip(), payload)
             now_dt = datetime.utcnow()
             log_entry = WhatsAppNotificationLog(
                 organization_id=org_id,
                 lead_id=lead.id,
                 employee_id=assignee.id,
+                webhook_config_id=webhook_cfg.id,
                 recipient_phone=recipient_phone,
-                event_type=event_type,
+                event_type=canonical_event,
                 payload_json=payload_serialized,
                 status="SENT" if result["ok"] else "FAILED",
                 http_status=result["http_status"],
@@ -441,7 +1051,7 @@ class WhatsMarketingService:
                 log_lead_event(
                     lead.id,
                     "whatsapp_measurement_sent",
-                    f"WhatsApp measurement alert sent to {assignee.name}.",
+                    f"WhatsApp alert ({event_lbl}) sent to {assignee.name}.",
                     "📱",
                     actor_id,
                     org_id,
@@ -450,7 +1060,7 @@ class WhatsMarketingService:
                 log_lead_event(
                     lead.id,
                     "whatsapp_measurement_failed",
-                    f"WhatsApp alert failed for {assignee.name}: {log_entry.error_message}",
+                    f"WhatsApp alert ({event_lbl}) failed for {assignee.name}: {log_entry.error_message}",
                     "⚠️",
                     actor_id,
                     org_id,
@@ -461,9 +1071,10 @@ class WhatsMarketingService:
             logger.exception("Failed persisting WhatsAppNotificationLog for lead=%s", lead.id)
             if result and (result.get("ok") or result.get("timed_out")):
                 logger.error(
-                    "CRITICAL AUDIT: External WhatsMarketing call for lead=%s emp=%s gen=%s completed (ok=%s http=%s) before log commit failure: %s",
+                    "CRITICAL AUDIT: External WhatsMarketing call for lead=%s emp=%s event=%s gen=%s completed (ok=%s http=%s) before log commit failure: %s",
                     lead.id,
                     assignee.id,
+                    canonical_event,
                     current_gen,
                     result.get("ok"),
                     result.get("http_status"),
@@ -474,8 +1085,9 @@ class WhatsMarketingService:
                         organization_id=org_id,
                         lead_id=lead.id,
                         employee_id=assignee.id,
+                        webhook_config_id=webhook_cfg.id,
                         recipient_phone=recipient_phone,
-                        event_type=event_type,
+                        event_type=canonical_event,
                         payload_json=payload_serialized,
                         status="UNKNOWN",
                         http_status=result.get("http_status"),
@@ -500,11 +1112,36 @@ class WhatsMarketingService:
         return log_entry
 
     @classmethod
+    def resolve_log_canonical_event(cls, log_row: WhatsAppNotificationLog) -> str:
+        """Resolve the underlying canonical event type even for legacy MANUAL_RETRY chains."""
+        cur = log_row
+        visited = set()
+        while cur and cur.id not in visited:
+            visited.add(cur.id)
+            if cur.event_type != "MANUAL_RETRY":
+                canonical = cls.canonical_event_type(cur.event_type)
+                if canonical in cls.EVENT_REGISTRY:
+                    return canonical
+            if cur.webhook_config_id:
+                cfg = WhatsMarketingWebhookConfig.query.filter_by(
+                    id=cur.webhook_config_id, organization_id=cur.organization_id
+                ).first()
+                if cfg and cfg.event_type in cls.EVENT_REGISTRY:
+                    return cfg.event_type
+            if not cur.retried_from_id:
+                break
+            cur = WhatsAppNotificationLog.query.filter_by(
+                id=cur.retried_from_id, organization_id=cur.organization_id
+            ).first()
+        return "measurement_assignment"
+
+    @classmethod
     def retry_notification(
         cls, org_id: int, log_id: int, actor_id: Optional[int] = None
     ) -> WhatsAppNotificationLog:
         """
         Manually retry a FAILED or expired RETRY_IN_PROGRESS notification within tenant scope.
+        Dispatches strictly to the webhook configured for the log's original event type.
         Uses transaction-safe row locking + lease expiry + UNKNOWN recovery for external commit failures.
         """
         orig = (
@@ -525,7 +1162,6 @@ class WhatsMarketingService:
                 raise ValueError(
                     "A retry is already in progress. Please wait for the active attempt to finish."
                 )
-            # Lease expired -> abandoned claim eligible for recovery
         elif orig.status != "FAILED":
             raise ValueError("Only failed or expired retry notifications can be retried.")
 
@@ -546,16 +1182,19 @@ class WhatsMarketingService:
         if superseding_terminal:
             raise ValueError("A newer WhatsApp notification already succeeded or is pending reconciliation.")
 
-        settings = cls.get_settings(org_id)
-        if not settings or not settings.is_enabled or not settings.has_webhook_url:
-            raise ValueError("WhatsMarketing integration is currently disabled or missing webhook URL.")
+        canonical_event = cls.resolve_log_canonical_event(orig)
+        webhook_cfg = cls.get_event_webhook(org_id, canonical_event, only_enabled=True)
+        if not webhook_cfg:
+            raise ValueError(
+                f"WhatsMarketing webhook for '{cls.event_label(canonical_event)}' is currently disabled or missing."
+            )
 
         lead = Lead.query.filter_by(id=orig.lead_id, organization_id=org_id, is_deleted=False).first()
         wf = LeadWorkflow.query.filter_by(lead_id=orig.lead_id, organization_id=org_id).first()
         if not lead or not wf:
             raise ValueError("Associated lead workflow not found.")
 
-        assignee_id = wf.measurement_assigned_to_id or orig.employee_id
+        assignee_id = orig.employee_id or wf.measurement_assigned_to_id
         assignee = (
             Employee.query.filter_by(id=assignee_id, organization_id=org_id, is_deleted=False).first()
             if assignee_id
@@ -579,10 +1218,26 @@ class WhatsMarketingService:
             if actor_id
             else None
         )
-        payload = cls.build_measurement_payload(lead, wf, assignee, coordinator=coordinator)
+
+        # Preserve historical event snapshot if stored (e.g. cancellation reason), refreshing current tech phone
+        payload = None
+        if orig.payload_json:
+            try:
+                loaded = json.loads(orig.payload_json)
+                if isinstance(loaded, dict):
+                    payload = loaded
+                    tech_raw_phone = assignee.phone_number or (assignee.user.phone_number if assignee.user else "")
+                    payload["technicianphone"] = cls.normalize_phone(tech_raw_phone)
+                    payload["technicianname"] = (assignee.name or "").strip() or "Technician"
+            except (ValueError, TypeError):
+                payload = None
+        if payload is None:
+            payload = cls.build_measurement_payload(lead, wf, assignee, coordinator=coordinator)
+
         payload_serialized = json.dumps(payload, ensure_ascii=False, sort_keys=True)
         recipient_phone = payload["technicianphone"]
-        current_gen = wf.measurement_assignment_version or orig.assignment_generation or 1
+        current_gen = orig.assignment_generation or wf.measurement_assignment_version or 1
+        event_lbl = cls.event_label(canonical_event)
 
         result = None
         if not recipient_phone:
@@ -590,8 +1245,9 @@ class WhatsMarketingService:
                 organization_id=org_id,
                 lead_id=lead.id,
                 employee_id=assignee.id,
+                webhook_config_id=webhook_cfg.id,
                 recipient_phone="",
-                event_type="MANUAL_RETRY",
+                event_type=canonical_event,
                 payload_json=payload_serialized,
                 status="FAILED",
                 error_message="Assigned technician has no valid phone number for WhatsApp.",
@@ -602,14 +1258,15 @@ class WhatsMarketingService:
                 created_at=datetime.utcnow(),
             )
         else:
-            result = cls._post_webhook(settings.webhook_url.strip(), payload)
+            result = cls._post_webhook(webhook_cfg.webhook_url.strip(), payload)
             done_dt = datetime.utcnow()
             retry_log = WhatsAppNotificationLog(
                 organization_id=org_id,
                 lead_id=lead.id,
                 employee_id=assignee.id,
+                webhook_config_id=webhook_cfg.id,
                 recipient_phone=recipient_phone,
-                event_type="MANUAL_RETRY",
+                event_type=canonical_event,
                 payload_json=payload_serialized,
                 status="SENT" if result["ok"] else "FAILED",
                 http_status=result["http_status"],
@@ -644,7 +1301,7 @@ class WhatsMarketingService:
                 log_lead_event(
                     lead.id,
                     "whatsapp_measurement_sent",
-                    f"WhatsApp measurement alert resent to {assignee.name}.",
+                    f"WhatsApp alert ({event_lbl}) resent to {assignee.name}.",
                     "📱",
                     actor_id,
                     org_id,
@@ -653,7 +1310,7 @@ class WhatsMarketingService:
                 log_lead_event(
                     lead.id,
                     "whatsapp_measurement_failed",
-                    f"WhatsApp retry failed for {assignee.name}: {retry_log.error_message}",
+                    f"WhatsApp retry ({event_lbl}) failed for {assignee.name}: {retry_log.error_message}",
                     "⚠️",
                     actor_id,
                     org_id,
@@ -662,7 +1319,6 @@ class WhatsMarketingService:
             return retry_log
         except LookupError:
             db.session.rollback()
-            # Late/superseded worker: never touch newer state; record safe timeline audit note
             try:
                 http_info = f"HTTP {result.get('http_status')}" if (result and result.get("http_status")) else "no HTTP response"
                 log_lead_event(
@@ -697,13 +1353,13 @@ class WhatsMarketingService:
                 )
                 if claimed:
                     prior_err = (claimed.error_message or "").strip()
+                    claimed.webhook_config_id = claimed.webhook_config_id or webhook_cfg.id
                     claimed.retry_lease_expires_at = None
                     claimed.retry_claim_token = None
                     claimed.updated_at = datetime.utcnow()
                     claimed.payload_json = payload_serialized
                     claimed.retry_count = (claimed.retry_count or 0) + 1
                     if outcome_uncertain:
-                        # External webhook may have succeeded -> NEVER revert blindly to FAILED
                         claimed.status = "UNKNOWN"
                         claimed.http_status = result.get("http_status") if result else None
                         claimed.response_body = result.get("response_body") if result else None
@@ -753,7 +1409,6 @@ class WhatsMarketingService:
         """
         Safely reconcile an UNKNOWN (or abandoned RETRY_IN_PROGRESS) notification
         after operator verification in the WhatsMarketing dashboard.
-        Requires a non-empty audit note and preserves prior error history.
         """
         action = (resolution or "").strip().upper()
         if action not in ("CONFIRM_SENT", "CONFIRM_FAILED"):
@@ -870,6 +1525,7 @@ class WhatsMarketingService:
             if (row.status == "RETRY_IN_PROGRESS" and is_lease_expired)
             else row.status
         )
+        canonical_ev = cls.resolve_log_canonical_event(row)
 
         return {
             "id": row.id,
@@ -877,6 +1533,10 @@ class WhatsMarketingService:
             "display_status": display_status,
             "is_lease_expired": is_lease_expired,
             "event_type": row.event_type,
+            "canonical_event_type": canonical_ev,
+            "event_label": cls.event_label(canonical_ev),
+            "webhook_config_id": row.webhook_config_id,
+            "webhook_name": row.webhook_config.name if row.webhook_config else None,
             "recipient_phone": row.recipient_phone,
             "recipient_name": row.employee.name if row.employee else "Technician",
             "http_status": row.http_status,

@@ -56,6 +56,7 @@ class WhatsMarketingMySQLConcurrencyTestCase(unittest.TestCase):
             Lead,
             LeadWorkflow,
             WhatsMarketingSettings,
+            WhatsMarketingWebhookConfig,
         )
         from werkzeug.security import generate_password_hash
 
@@ -132,13 +133,16 @@ class WhatsMarketingMySQLConcurrencyTestCase(unittest.TestCase):
                 measurement_scheduled_at=datetime.utcnow() + timedelta(days=1),
                 measurement_assignment_version=1,
             )
-            cfg = WhatsMarketingSettings(
+            cfg = WhatsMarketingWebhookConfig(
                 organization_id=org.id,
+                name="InnoDB Assignment Webhook",
+                event_type="measurement_assignment",
                 webhook_url=f"https://hooks.whatsmarketing.example/mysql-{uid[:8]}",
                 is_enabled=True,
             )
             db.session.add_all([wf, cfg])
             db.session.commit()
+            cls.webhook_config_id = cfg.id
 
     @classmethod
     def tearDownClass(cls):
@@ -153,6 +157,7 @@ class WhatsMarketingMySQLConcurrencyTestCase(unittest.TestCase):
             LeadSystemLog,
             LeadWorkflow,
             WhatsMarketingSettings,
+            WhatsMarketingWebhookConfig,
             WhatsAppNotificationLog,
         )
 
@@ -171,6 +176,9 @@ class WhatsMarketingMySQLConcurrencyTestCase(unittest.TestCase):
                     synchronize_session=False
                 )
                 WhatsMarketingSettings.query.filter_by(organization_id=cls.org_id).delete(
+                    synchronize_session=False
+                )
+                WhatsMarketingWebhookConfig.query.filter_by(organization_id=cls.org_id).delete(
                     synchronize_session=False
                 )
                 if cls.lead_ids:
@@ -240,7 +248,8 @@ class WhatsMarketingMySQLConcurrencyTestCase(unittest.TestCase):
                 lead_id=self.lead_id,
                 employee_id=self.emp_id,
                 recipient_phone="919822200099",
-                event_type="INITIAL_ASSIGNMENT",
+                event_type="measurement_assignment",
+                webhook_config_id=self.webhook_config_id,
                 status="FAILED",
                 error_message="Initial timeout",
                 assignment_generation=1,
@@ -264,7 +273,8 @@ class WhatsMarketingMySQLConcurrencyTestCase(unittest.TestCase):
                 lead_id=self.lead_id,
                 employee_id=self.emp_id,
                 recipient_phone="919822200099",
-                event_type="INITIAL_ASSIGNMENT",
+                event_type="measurement_assignment",
+                webhook_config_id=self.webhook_config_id,
                 status="RETRY_IN_PROGRESS",
                 error_message="Worker died mid-retry",
                 assignment_generation=1,

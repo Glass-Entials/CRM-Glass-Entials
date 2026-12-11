@@ -1574,6 +1574,45 @@ def lead_workflow_requirements(lead_id):
         return _wf_response(lead, f"Error saving requirements: {e}", ok=False, status_code=400)
 
 
+def _dispatch_measurement_whatsapp(
+    org_id: int,
+    lead: Lead,
+    wf,
+    event_type: str,
+    actor_id,
+    base_msg: str,
+    *,
+    override_assignee_id=None,
+    override_assignment_generation=None,
+    context_notes=None,
+):
+    """Post-commit WhatsMarketing dispatch helper; never raises to break CRM workflow."""
+    if not event_type:
+        return base_msg, "success"
+    try:
+        from services.whatsmarketing_service import WhatsMarketingService
+
+        wa_log = WhatsMarketingService.send_measurement_notification(
+            org_id=org_id,
+            lead=lead,
+            wf=wf,
+            event_type=event_type,
+            actor_id=actor_id,
+            override_assignee_id=override_assignee_id,
+            override_assignment_generation=override_assignment_generation,
+            context_notes=context_notes,
+        )
+        if wa_log:
+            tech_name = wa_log.employee.name if wa_log.employee else "technician"
+            ev_lbl = WhatsMarketingService.event_label(event_type)
+            if wa_log.status == "SENT":
+                return f"{base_msg} WhatsApp ({ev_lbl}) sent to {tech_name}.", "success"
+            return f"{base_msg} (WhatsApp failed: {wa_log.error_message})", "warning"
+    except Exception:
+        current_app.logger.exception("Post-commit WhatsMarketing dispatch raised unexpectedly")
+    return base_msg, "success"
+
+
 @leads_bp.route("/leads/<int:lead_id>/workflow/sizes-available", methods=["POST"])
 @login_required
 def lead_workflow_sizes_available(lead_id):
@@ -1583,17 +1622,29 @@ def lead_workflow_sizes_available(lead_id):
     data = request.get_json(silent=True) if request.is_json else request.form
     answer = (data.get("sizes_available") or "").strip().upper()
     try:
-        LeadWorkflowService.set_sizes_available(org_id, lead, answer, actor_id)
+        wf = LeadWorkflowService.set_sizes_available(org_id, lead, answer, actor_id)
         db.session.commit()
-        msg = (
-            "Sizes marked available — upload and verify size sheets below."
-            if answer == "YES"
-            else "Measurement required — fill out the site visit schedule below."
-        )
-        return _wf_response(lead, msg)
     except Exception as e:
         db.session.rollback()
         return _wf_response(lead, str(e), ok=False, status_code=400)
+
+    msg = (
+        "Sizes marked available — upload and verify size sheets below."
+        if answer == "YES"
+        else "Measurement required — fill out the site visit schedule below."
+    )
+    msg, tone = _dispatch_measurement_whatsapp(
+        org_id=org_id,
+        lead=lead,
+        wf=wf,
+        event_type=getattr(wf, "_measurement_dispatch_event", None),
+        actor_id=actor_id,
+        base_msg=msg,
+        override_assignee_id=getattr(wf, "_cancelled_assignee_id", None),
+        override_assignment_generation=getattr(wf, "_cancelled_assignment_version", None),
+        context_notes=getattr(wf, "_cancelled_reason", None),
+    )
+    return _wf_response(lead, msg, tone=tone)
 
 
 @leads_bp.route("/leads/<int:lead_id>/workflow/measurement/schedule", methods=["POST"])
@@ -1622,30 +1673,48 @@ def lead_workflow_schedule_measurement(lead_id):
         current_app.logger.exception("Failed scheduling measurement")
         return _wf_response(lead, str(e), ok=False, status_code=400)
 
-    msg = "Measurement visit scheduled successfully."
-    resp_tone = "success"
-    dispatch_event = getattr(wf, "_measurement_dispatch_event", None)
-    if dispatch_event:
-        try:
-            from services.whatsmarketing_service import WhatsMarketingService
+    msg, resp_tone = _dispatch_measurement_whatsapp(
+        org_id=org_id,
+        lead=lead,
+        wf=wf,
+        event_type=getattr(wf, "_measurement_dispatch_event", None),
+        actor_id=actor_id,
+        base_msg="Measurement visit scheduled successfully.",
+    )
+    return _wf_response(lead, msg, tone=resp_tone)
 
-            wa_log = WhatsMarketingService.send_measurement_notification(
-                org_id=org_id,
-                lead=lead,
-                wf=wf,
-                event_type=dispatch_event,
-                actor_id=actor_id,
-            )
-            if wa_log:
-                tech_name = wa_log.employee.name if wa_log.employee else "technician"
-                if wa_log.status == "SENT":
-                    msg = f"Measurement scheduled & WhatsApp alert sent to {tech_name}."
-                else:
-                    msg = f"Measurement scheduled (WhatsApp failed: {wa_log.error_message})."
-                    resp_tone = "warning"
-        except Exception:
-            current_app.logger.exception("Post-commit WhatsMarketing dispatch raised unexpectedly")
 
+@leads_bp.route("/leads/<int:lead_id>/workflow/measurement/cancel", methods=["POST"])
+@login_required
+def lead_workflow_cancel_measurement(lead_id):
+    org_id = current_user.organization_id
+    lead = Lead.query.filter_by(id=lead_id, organization_id=org_id, is_deleted=False).first_or_404()
+    actor_id = current_user.employee.id if current_user.employee else None
+    data = request.get_json(silent=True) if request.is_json else request.form
+    reason = data.get("cancellation_reason", "")
+    try:
+        wf = LeadWorkflowService.cancel_measurement(
+            org_id=org_id,
+            lead=lead,
+            reason=reason,
+            actor_id=actor_id,
+        )
+        db.session.commit()
+    except Exception as e:
+        db.session.rollback()
+        return _wf_response(lead, str(e), ok=False, status_code=400)
+
+    msg, resp_tone = _dispatch_measurement_whatsapp(
+        org_id=org_id,
+        lead=lead,
+        wf=wf,
+        event_type=getattr(wf, "_measurement_dispatch_event", None),
+        actor_id=actor_id,
+        base_msg="Scheduled measurement visit cancelled.",
+        override_assignee_id=getattr(wf, "_cancelled_assignee_id", None),
+        override_assignment_generation=getattr(wf, "_cancelled_assignment_version", None),
+        context_notes=getattr(wf, "_cancelled_reason", None),
+    )
     return _wf_response(lead, msg, tone=resp_tone)
 
 
@@ -1753,7 +1822,7 @@ def lead_workflow_complete_measurement(lead_id):
     data = request.get_json(silent=True) if request.is_json else request.form
     files = request.files.getlist("measurement_files") if "measurement_files" in request.files else []
     try:
-        LeadWorkflowService.complete_measurement(
+        wf = LeadWorkflowService.complete_measurement(
             org_id=org_id,
             lead=lead,
             remarks=data.get("measurement_remarks", ""),
@@ -1761,10 +1830,19 @@ def lead_workflow_complete_measurement(lead_id):
             actor_id=actor_id,
         )
         db.session.commit()
-        return _wf_response(lead, "Measurement completed! Upload & confirm final sizes below.")
     except Exception as e:
         db.session.rollback()
         return _wf_response(lead, str(e), ok=False, status_code=400)
+
+    msg, resp_tone = _dispatch_measurement_whatsapp(
+        org_id=org_id,
+        lead=lead,
+        wf=wf,
+        event_type=getattr(wf, "_measurement_dispatch_event", None),
+        actor_id=actor_id,
+        base_msg="Measurement completed! Upload & confirm final sizes below.",
+    )
+    return _wf_response(lead, msg, tone=resp_tone)
 
 
 @leads_bp.route("/leads/<int:lead_id>/workflow/sizes-verify", methods=["POST"])
