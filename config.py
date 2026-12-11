@@ -6,6 +6,20 @@ import logging
 basedir = os.path.abspath(os.path.dirname(__file__))
 load_dotenv(os.path.join(basedir, ".env"))
 
+DEFAULT_PUBLIC_BASE_URL = "https://glassentials.in"
+
+
+def resolve_public_base_url(secrets: dict | None = None) -> str:
+    """Resolve and normalize the configured public CRM base URL."""
+    raw = None
+    if isinstance(secrets, dict):
+        raw = secrets.get("PUBLIC_BASE_URL")
+    if not raw:
+        raw = os.environ.get("PUBLIC_BASE_URL")
+    candidate = str(raw or DEFAULT_PUBLIC_BASE_URL).strip().rstrip("/")
+    return candidate or DEFAULT_PUBLIC_BASE_URL
+
+
 def get_aws_secret(secret_name, region_name):
     import boto3
     from botocore.exceptions import ClientError
@@ -52,6 +66,7 @@ class Config:
             _default_v3 = "false" if _is_prod_env else "true"
             ENABLE_PHONEPE_V3_WEBHOOK = str(secrets.get("ENABLE_PHONEPE_V3_WEBHOOK") or os.environ.get("ENABLE_PHONEPE_V3_WEBHOOK", _default_v3)).strip().lower() == "true"
             ALLOW_LEGACY_PHONEPE_V3 = str(secrets.get("ALLOW_LEGACY_PHONEPE_V3") or os.environ.get("ALLOW_LEGACY_PHONEPE_V3", "false")).strip().lower() == "true"
+            PUBLIC_BASE_URL = resolve_public_base_url(secrets)
         except Exception as e:
             logging.error("Could not load AWS secrets, falling back to env")
             SECRET_KEY = os.environ.get("SECRET_KEY")
@@ -79,6 +94,7 @@ class Config:
             _default_v3 = "false" if _is_prod_env else "true"
             ENABLE_PHONEPE_V3_WEBHOOK = os.environ.get("ENABLE_PHONEPE_V3_WEBHOOK", _default_v3).strip().lower() == "true"
             ALLOW_LEGACY_PHONEPE_V3 = os.environ.get("ALLOW_LEGACY_PHONEPE_V3", "false").strip().lower() == "true"
+            PUBLIC_BASE_URL = resolve_public_base_url()
     else:
         SECRET_KEY = os.environ.get("SECRET_KEY")
         SQLALCHEMY_DATABASE_URI = os.environ.get("DATABASE_URL")
@@ -105,6 +121,7 @@ class Config:
         _default_v3 = "false" if _is_prod_env else "true"
         ENABLE_PHONEPE_V3_WEBHOOK = os.environ.get("ENABLE_PHONEPE_V3_WEBHOOK", _default_v3).strip().lower() == "true"
         ALLOW_LEGACY_PHONEPE_V3 = os.environ.get("ALLOW_LEGACY_PHONEPE_V3", "false").strip().lower() == "true"
+        PUBLIC_BASE_URL = resolve_public_base_url()
 
     FLASK_ENV = os.environ.get("FLASK_ENV", "development")
 

@@ -11,8 +11,9 @@ import secrets
 import uuid
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
+from urllib.parse import urlparse
 
-from flask import current_app, has_app_context
+from flask import current_app, has_app_context, url_for
 from sqlalchemy.exc import IntegrityError, OperationalError, ProgrammingError
 from werkzeug.utils import secure_filename
 
@@ -76,6 +77,80 @@ class MeasurementPortalService:
     @staticmethod
     def hash_token(raw_token: str) -> str:
         return hashlib.sha256((raw_token or "").encode("utf-8")).hexdigest()
+
+    @classmethod
+    def get_public_base_url(cls) -> str:
+        """Return validated, normalized public CRM origin from config/environment."""
+        from config import Config
+
+        raw = None
+        if has_app_context():
+            raw = current_app.config.get("PUBLIC_BASE_URL")
+        if not raw:
+            raw = os.environ.get("PUBLIC_BASE_URL") or getattr(Config, "PUBLIC_BASE_URL", None)
+        cleaned = str(raw or "").strip().rstrip("/")
+        parsed = urlparse(cleaned)
+        if parsed.scheme not in ("http", "https") or not parsed.netloc:
+            raise ValueError("Invalid PUBLIC_BASE_URL configuration.")
+        return f"{parsed.scheme}://{parsed.netloc}{parsed.path}".rstrip("/")
+
+    @classmethod
+    def build_portal_url(cls, raw_token: str) -> str:
+        """Build complete absolute technician portal URL without exposing tokens in logs."""
+        clean_tok = (raw_token or "").strip()
+        if not _TOKEN_PATTERN.match(clean_tok):
+            raise ValueError("Invalid measurement portal token for URL generation.")
+        if has_app_context():
+            try:
+                rel_path = url_for("measurement_portal.view_portal", token=clean_tok, _external=False)
+            except Exception:
+                rel_path = f"/measurement-portal/{clean_tok}"
+        else:
+            rel_path = f"/measurement-portal/{clean_tok}"
+        if not rel_path.startswith("/"):
+            rel_path = "/" + rel_path
+        return f"{cls.get_public_base_url()}{rel_path}"
+
+    @classmethod
+    def issue_token_for_assignment(
+        cls,
+        org_id: int,
+        lead: Lead,
+        wf: LeadWorkflow,
+        *,
+        expected_employee_id: int,
+        expected_generation: int,
+        actor_id: Optional[int] = None,
+        rotate: bool = True,
+    ) -> Tuple[Optional[MeasurementPortalToken], Optional[str]]:
+        """
+        Issue or rotate a portal token only if wf still matches the active expected assignment
+        and no submission has already been recorded for this assignment generation.
+        """
+        if not wf or wf.measurement_status != "SCHEDULED":
+            return None, None
+        wf_gen = wf.measurement_assignment_version or 1
+        if wf.measurement_assigned_to_id != expected_employee_id or wf_gen != expected_generation:
+            return None, None
+
+        try:
+            submitted = (
+                MeasurementPortalToken.query.filter(
+                    MeasurementPortalToken.organization_id == org_id,
+                    MeasurementPortalToken.lead_id == lead.id,
+                    MeasurementPortalToken.assignment_generation == expected_generation,
+                    MeasurementPortalToken.submitted_at.isnot(None),
+                )
+                .first()
+            )
+            if submitted:
+                return None, None
+        except (OperationalError, ProgrammingError):
+            return None, None
+
+        return cls.issue_token_for_workflow(
+            org_id, lead, wf, actor_id=actor_id, rotate=rotate
+        )
 
     @classmethod
     def get_token_ttl_hours(cls) -> int:

@@ -42,6 +42,7 @@ class WhatsMarketingService:
     LEASE_SAFETY_MARGIN_SECONDS = 10
     DEFAULT_RETRY_LEASE_SECONDS = 45
     MAX_WEBHOOK_URL_LENGTH = 2048
+    REDACTED_PORTAL_URL = "[REDACTED_PORTAL_URL]"
 
     # Extensible event catalog — adding new events requires only adding an entry here.
     EVENT_REGISTRY: Dict[str, Dict[str, str]] = {
@@ -712,6 +713,8 @@ class WhatsMarketingService:
         assignee: Optional[Employee],
         coordinator: Optional[Employee] = None,
         context_notes: Optional[str] = None,
+        portal_url: Optional[str] = None,
+        include_portal_url: bool = False,
     ) -> Dict[str, str]:
         """Build exact flat JSON payload required by WhatsMarketing custom variables."""
         year = lead.created_at.year if lead.created_at else datetime.utcnow().year
@@ -739,7 +742,7 @@ class WhatsMarketingService:
         requirements = (((wf.requirement_summary or "") if wf else "") or lead.notes or "").strip() or "-"
         instructions_val = (context_notes or "").strip() or ((wf.measurement_remarks or "") if wf else "").strip() or "-"
 
-        return {
+        payload = {
             "technicianphone": cls.normalize_phone(tech_raw_phone),
             "technicianname": tech_name or "Technician",
             "leadid": lead_code,
@@ -752,6 +755,17 @@ class WhatsMarketingService:
             "instructions": instructions_val,
             "coordinatorphone": cls.normalize_phone(coord_raw_phone) or (coord_raw_phone or "").strip(),
         }
+        if include_portal_url:
+            payload["portalurl"] = (portal_url or "").strip()
+        return payload
+
+    @classmethod
+    def _redact_payload_for_storage(cls, payload: Dict[str, str]) -> Dict[str, str]:
+        """Return a shallow copy safe to store in notification logs without raw portal tokens."""
+        redacted = dict(payload or {})
+        if "portalurl" in redacted and (redacted["portalurl"] or "").strip():
+            redacted["portalurl"] = cls.REDACTED_PORTAL_URL
+        return redacted
 
     @classmethod
     def _has_recent_duplicate(
@@ -925,10 +939,11 @@ class WhatsMarketingService:
 
     @staticmethod
     def _sanitize_text(value: str) -> str:
-        """Redact any accidental bearer/secret tokens or webhook URLs echoed by remote responses."""
+        """Redact any accidental bearer/secret tokens, portal URLs, or webhook URLs echoed by remote responses."""
         if not value:
             return value
-        return re.sub(r"https?://[^\s\"'<>]+", "[REDACTED_URL]", value)
+        cleaned = re.sub(r"https?://[^\s\"'<>]+", "[REDACTED_URL]", value)
+        return re.sub(r"/measurement-portal/[A-Za-z0-9_-]{20,}", "/measurement-portal/[REDACTED_TOKEN]", cleaned)
 
     @classmethod
     def send_measurement_notification(
@@ -975,10 +990,19 @@ class WhatsMarketingService:
             if actor_id
             else None
         )
-        payload = cls.build_measurement_payload(
-            lead, wf, assignee, coordinator=coordinator, context_notes=context_notes
+        is_assignment_event = canonical_event == "measurement_assignment"
+        stored_payload = cls._redact_payload_for_storage(
+            cls.build_measurement_payload(
+                lead,
+                wf,
+                assignee,
+                coordinator=coordinator,
+                context_notes=context_notes,
+                portal_url=(cls.REDACTED_PORTAL_URL if is_assignment_event else None),
+                include_portal_url=is_assignment_event,
+            )
         )
-        payload_serialized = json.dumps(payload, ensure_ascii=False, sort_keys=True)
+        payload_serialized = json.dumps(stored_payload, ensure_ascii=False, sort_keys=True)
 
         current_gen = override_assignment_generation or (getattr(wf, "measurement_assignment_version", None) or 1)
         if not skip_duplicate_check and cls._has_recent_duplicate(
@@ -999,7 +1023,7 @@ class WhatsMarketingService:
             )
             return None
 
-        recipient_phone = payload["technicianphone"]
+        recipient_phone = stored_payload["technicianphone"]
         event_lbl = cls.event_label(canonical_event)
         result = None
         if not recipient_phone:
@@ -1023,7 +1047,34 @@ class WhatsMarketingService:
                 sent_at=None,
             )
         else:
-            result = cls._post_webhook(webhook_cfg.webhook_url.strip(), payload)
+            outbound_payload = dict(stored_payload)
+            if is_assignment_event:
+                from services.measurement_portal_service import MeasurementPortalService
+
+                raw_tok = (getattr(wf, "_portal_raw_token", None) or "").strip() or None
+                if not raw_tok:
+                    _tok_row, raw_tok = MeasurementPortalService.issue_token_for_assignment(
+                        org_id=org_id,
+                        lead=lead,
+                        wf=wf,
+                        expected_employee_id=assignee.id,
+                        expected_generation=current_gen,
+                        actor_id=actor_id,
+                        rotate=True,
+                    )
+                    if raw_tok:
+                        wf._portal_raw_token = raw_tok
+                        try:
+                            db.session.commit()
+                        except Exception:
+                            db.session.rollback()
+                            raw_tok = None
+                if raw_tok:
+                    outbound_payload["portalurl"] = MeasurementPortalService.build_portal_url(raw_tok)
+                else:
+                    outbound_payload["portalurl"] = ""
+
+            result = cls._post_webhook(webhook_cfg.webhook_url.strip(), outbound_payload)
             now_dt = datetime.utcnow()
             log_entry = WhatsAppNotificationLog(
                 organization_id=org_id,
@@ -1203,7 +1254,20 @@ class WhatsMarketingService:
         if not assignee:
             raise ValueError("No valid technician assigned to retry WhatsApp delivery.")
 
-        # Atomically claim this record with an expiring lease before calling the external webhook
+        is_assignment_event = canonical_event == "measurement_assignment"
+        current_gen = orig.assignment_generation or wf.measurement_assignment_version or 1
+        if is_assignment_event:
+            wf_gen = wf.measurement_assignment_version or 1
+            if (
+                wf.measurement_status != "SCHEDULED"
+                or wf.measurement_assigned_to_id != assignee.id
+                or wf_gen != current_gen
+            ):
+                raise ValueError(
+                    "Cannot retry measurement assignment alert: assignment is no longer active or has been superseded."
+                )
+
+        # Atomically claim this record with an expiring lease (and rotate active portal token if needed)
         claim_token = uuid.uuid4().hex
         lease_secs = cls.get_retry_lease_seconds()
         orig.status = "RETRY_IN_PROGRESS"
@@ -1211,6 +1275,29 @@ class WhatsMarketingService:
         orig.retry_lease_expires_at = now_utc + timedelta(seconds=lease_secs)
         orig.retry_claim_token = claim_token
         orig.updated_at = now_utc
+
+        tech_raw_phone = assignee.phone_number or (assignee.user.phone_number if assignee.user else "")
+        normalized_tech_phone = cls.normalize_phone(tech_raw_phone)
+        fresh_portal_url = ""
+        if is_assignment_event and normalized_tech_phone:
+            from services.measurement_portal_service import MeasurementPortalService
+
+            _tok_row, fresh_raw_tok = MeasurementPortalService.issue_token_for_assignment(
+                org_id=org_id,
+                lead=lead,
+                wf=wf,
+                expected_employee_id=assignee.id,
+                expected_generation=current_gen,
+                actor_id=actor_id,
+                rotate=True,
+            )
+            if not _tok_row or not fresh_raw_tok:
+                db.session.rollback()
+                raise ValueError(
+                    "Cannot retry measurement assignment alert: portal submission already completed or assignment is inactive."
+                )
+            fresh_portal_url = MeasurementPortalService.build_portal_url(fresh_raw_tok)
+
         db.session.commit()
 
         coordinator = (
@@ -1219,24 +1306,34 @@ class WhatsMarketingService:
             else None
         )
 
-        # Preserve historical event snapshot if stored (e.g. cancellation reason), refreshing current tech phone
+        # Preserve historical event snapshot if stored (e.g. cancellation reason); NEVER reuse logged tokens
         payload = None
         if orig.payload_json:
             try:
                 loaded = json.loads(orig.payload_json)
                 if isinstance(loaded, dict):
                     payload = loaded
-                    tech_raw_phone = assignee.phone_number or (assignee.user.phone_number if assignee.user else "")
-                    payload["technicianphone"] = cls.normalize_phone(tech_raw_phone)
+                    payload["technicianphone"] = normalized_tech_phone
                     payload["technicianname"] = (assignee.name or "").strip() or "Technician"
+                    if is_assignment_event:
+                        payload["portalurl"] = cls.REDACTED_PORTAL_URL
+                    else:
+                        payload.pop("portalurl", None)
             except (ValueError, TypeError):
                 payload = None
         if payload is None:
-            payload = cls.build_measurement_payload(lead, wf, assignee, coordinator=coordinator)
+            payload = cls.build_measurement_payload(
+                lead,
+                wf,
+                assignee,
+                coordinator=coordinator,
+                portal_url=(cls.REDACTED_PORTAL_URL if is_assignment_event else None),
+                include_portal_url=is_assignment_event,
+            )
 
-        payload_serialized = json.dumps(payload, ensure_ascii=False, sort_keys=True)
-        recipient_phone = payload["technicianphone"]
-        current_gen = orig.assignment_generation or wf.measurement_assignment_version or 1
+        stored_payload = cls._redact_payload_for_storage(payload)
+        payload_serialized = json.dumps(stored_payload, ensure_ascii=False, sort_keys=True)
+        recipient_phone = stored_payload["technicianphone"]
         event_lbl = cls.event_label(canonical_event)
 
         result = None
@@ -1258,7 +1355,13 @@ class WhatsMarketingService:
                 created_at=datetime.utcnow(),
             )
         else:
-            result = cls._post_webhook(webhook_cfg.webhook_url.strip(), payload)
+            outbound_payload = dict(stored_payload)
+            if is_assignment_event:
+                outbound_payload["portalurl"] = fresh_portal_url
+            else:
+                outbound_payload.pop("portalurl", None)
+
+            result = cls._post_webhook(webhook_cfg.webhook_url.strip(), outbound_payload)
             done_dt = datetime.utcnow()
             retry_log = WhatsAppNotificationLog(
                 organization_id=org_id,

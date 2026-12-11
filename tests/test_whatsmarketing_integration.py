@@ -321,8 +321,10 @@ class WhatsMarketingIntegrationTestCase(unittest.TestCase):
                 "requirements",
                 "instructions",
                 "coordinatorphone",
+                "portalurl",
             },
         )
+        self.assertTrue(payload["portalurl"].startswith("https://glassentials.in/measurement-portal/"))
         self.assertEqual(payload["technicianphone"], "919822200001")
         self.assertEqual(payload["technicianname"], "Ramesh Tech")
         self.assertEqual(payload["customername"], "Oberoi Penthouse")
@@ -363,6 +365,7 @@ class WhatsMarketingIntegrationTestCase(unittest.TestCase):
         )
         self.assertEqual(mock_post.call_count, 2)
         self.assertEqual(mock_post.call_args.args[0], resched_hook)
+        self.assertNotIn("portalurl", mock_post.call_args.kwargs["json"])
         latest_resched = (
             WhatsAppNotificationLog.query.filter_by(lead_id=lead.id)
             .order_by(WhatsAppNotificationLog.id.desc())
@@ -1565,6 +1568,218 @@ class WhatsMarketingIntegrationTestCase(unittest.TestCase):
             self.assertEqual(remaining_logs, 3)
             remaining_legacy = conn.execute(text("SELECT COUNT(*) FROM whatsmarketing_settings")).scalar()
             self.assertEqual(remaining_legacy, 2)
+
+    @patch("services.whatsmarketing_service.requests.post")
+    def test_11_portal_url_assignment_payload_redaction_retry_and_non_assignment_events(self, mock_post):
+        from model import MeasurementPortalToken
+        from services.measurement_portal_service import MeasurementPortalService
+        from services.whatsmarketing_service import WhatsMarketingService
+
+        admin_client = self._login(self.u_admin1_id)
+        for ev, url in (
+            ("measurement_assignment", "https://hooks.whatsmarketing.example/p11-assign"),
+            ("measurement_rescheduled", "https://hooks.whatsmarketing.example/p11-resched"),
+            ("measurement_cancelled", "https://hooks.whatsmarketing.example/p11-cancel"),
+            ("measurement_completed", "https://hooks.whatsmarketing.example/p11-done"),
+        ):
+            self._configure_event_webhook(
+                self.org1_id, ev, url, f"P11 {ev}", True, self.emp_admin1_id
+            )
+
+        lead = Lead(
+            name="Portal Webhook Bridge Lead",
+            phone_number="9812345670",
+            city="Mumbai",
+            address="Juhu Tara Road",
+            organization_id=self.org1_id,
+            created_by=self.emp_admin1_id,
+        )
+        db.session.add(lead)
+        db.session.commit()
+
+        headers = {"Accept": "application/json", "X-Requested-With": "XMLHttpRequest"}
+        dt1 = datetime.utcnow() + timedelta(days=2)
+        dt1_str = dt1.strftime("%Y-%m-%dT%H:%M")
+
+        # 1. Initial assignment timeout -> sends real portalurl in HTTP call, redacts log payload
+        mock_post.side_effect = requests.exceptions.Timeout("connect timed out")
+        r_fail = admin_client.post(
+            f"/leads/{lead.id}/workflow/measurement/schedule",
+            data={
+                "measurement_assigned_to_id": str(self.emp_tech1_id),
+                "measurement_scheduled_at": dt1_str,
+                "measurement_site_address": "Suite 402, Juhu Tara Road",
+                "measurement_remarks": "Carry laser distance meter",
+            },
+            headers=headers,
+        ).get_json()
+        self.assertTrue(r_fail["success"])
+        self.assertEqual(mock_post.call_count, 1)
+
+        sent_payload_1 = mock_post.call_args.kwargs["json"]
+        portal_url_1 = sent_payload_1.get("portalurl", "")
+        self.assertTrue(portal_url_1.startswith("https://glassentials.in/measurement-portal/"))
+        raw_tok_1 = portal_url_1.rsplit("/measurement-portal/", 1)[1]
+        tok_row_1 = MeasurementPortalToken.query.filter_by(
+            token_hash=MeasurementPortalService.hash_token(raw_tok_1)
+        ).first()
+        self.assertIsNotNone(tok_row_1)
+        self.assertEqual(tok_row_1.lead_id, lead.id)
+        self.assertEqual(tok_row_1.employee_id, self.emp_tech1_id)
+
+        # Persisted notification log MUST NOT contain raw token or complete URL
+        failed_log_id = r_fail["workflow"]["whatsapp_log"]["id"]
+        failed_log = db.session.get(WhatsAppNotificationLog, failed_log_id)
+        self.assertNotIn(raw_tok_1, failed_log.payload_json)
+        self.assertNotIn(portal_url_1, failed_log.payload_json)
+        stored_json_1 = json.loads(failed_log.payload_json)
+        self.assertEqual(stored_json_1["portalurl"], WhatsMarketingService.REDACTED_PORTAL_URL)
+
+        # Workflow JSON/HTML must also never leak raw token or portal_url_1
+        self.assertNotIn(raw_tok_1, r_fail["html"])
+        self.assertNotIn(raw_tok_1, json.dumps(r_fail["workflow"]))
+
+        # 2. Retry failed assignment -> rotates fresh token WITHOUT reading logs; revokes tok_1
+        ok_resp = MagicMock(
+            status_code=200,
+            text=json.dumps({"ok": True, "echo": portal_url_1}),
+            headers={"Content-Type": "application/json"},
+        )
+        ok_resp.json.return_value = {"ok": True}
+        mock_post.side_effect = None
+        mock_post.return_value = ok_resp
+
+        r_retry = admin_client.post(
+            f"/leads/{lead.id}/workflow/measurement/whatsapp-retry",
+            data={"log_id": str(failed_log_id)},
+            headers=headers,
+        )
+        self.assertEqual(r_retry.status_code, 200)
+        self.assertEqual(mock_post.call_count, 2)
+        sent_payload_retry = mock_post.call_args.kwargs["json"]
+        portal_url_2 = sent_payload_retry.get("portalurl", "")
+        self.assertTrue(portal_url_2.startswith("https://glassentials.in/measurement-portal/"))
+        self.assertNotEqual(portal_url_1, portal_url_2)
+        raw_tok_2 = portal_url_2.rsplit("/measurement-portal/", 1)[1]
+
+        # Old token tok_1 is revoked (410), new token tok_2 opens portal cleanly (200)
+        self.assertEqual(self._login_and_get_portal(raw_tok_1).status_code, 410)
+        ok_portal = self._login_and_get_portal(raw_tok_2)
+        self.assertEqual(ok_portal.status_code, 200)
+        self.assertIn("Portal Webhook Bridge Lead", ok_portal.get_data(as_text=True))
+
+        # Retry log payload AND sanitized response body never store raw tokens or full portal URLs
+        retry_log = db.session.get(WhatsAppNotificationLog, r_retry.get_json()["workflow"]["whatsapp_log"]["id"])
+        self.assertNotIn(raw_tok_2, retry_log.payload_json)
+        self.assertNotIn(portal_url_2, retry_log.payload_json)
+        self.assertNotIn(raw_tok_1, retry_log.response_body or "")
+        self.assertNotIn(portal_url_1, retry_log.response_body or "")
+        self.assertEqual(json.loads(retry_log.payload_json)["portalurl"], WhatsMarketingService.REDACTED_PORTAL_URL)
+
+        # 3. Direct duplicate dispatch call for same assignment is still suppressed with redacted payload
+        wf = LeadWorkflow.query.filter_by(lead_id=lead.id).first()
+        dup_log = WhatsMarketingService.send_measurement_notification(
+            org_id=self.org1_id,
+            lead=lead,
+            wf=wf,
+            event_type="measurement_assignment",
+            actor_id=self.emp_admin1_id,
+        )
+        self.assertIsNone(dup_log)
+        self.assertEqual(mock_post.call_count, 2)
+
+        # 4. Configurable PUBLIC_BASE_URL override works for reassignment
+        prev_base = self.flask_app.config.get("PUBLIC_BASE_URL")
+        self.flask_app.config["PUBLIC_BASE_URL"] = "https://crm-staging.glassentials.in/"
+        try:
+            admin_client = self._login(self.u_admin1_id)
+            admin_client.post(
+                f"/leads/{lead.id}/workflow/measurement/schedule",
+                data={
+                    "measurement_assigned_to_id": str(self.emp_tech2_id),
+                    "measurement_scheduled_at": dt1_str,
+                    "measurement_site_address": "Suite 402, Juhu Tara Road",
+                    "measurement_remarks": "Carry laser distance meter",
+                },
+                headers=headers,
+            )
+            self.assertEqual(mock_post.call_count, 3)
+            reassigned_url = mock_post.call_args.kwargs["json"].get("portalurl", "")
+            self.assertTrue(reassigned_url.startswith("https://crm-staging.glassentials.in/measurement-portal/"))
+        finally:
+            self.flask_app.config["PUBLIC_BASE_URL"] = prev_base
+
+        # 5. Cancellation & completion payloads MUST NOT contain portalurl
+        dt2 = dt1 + timedelta(hours=3)
+        admin_client.post(
+            f"/leads/{lead.id}/workflow/measurement/schedule",
+            data={
+                "measurement_assigned_to_id": str(self.emp_tech2_id),
+                "measurement_scheduled_at": dt2.strftime("%Y-%m-%dT%H:%M"),
+                "measurement_site_address": "Suite 402, Juhu Tara Road",
+                "measurement_remarks": "Updated time",
+            },
+            headers=headers,
+        )
+        self.assertEqual(mock_post.call_count, 4)
+        self.assertNotIn("portalurl", mock_post.call_args.kwargs["json"])
+
+        admin_client.post(
+            f"/leads/{lead.id}/workflow/measurement/complete",
+            data={"measurement_remarks": "Measured completely"},
+            headers=headers,
+        )
+        self.assertEqual(mock_post.call_count, 5)
+        self.assertNotIn("portalurl", mock_post.call_args.kwargs["json"])
+
+        # Lead 2: Cancellation payload has no portalurl, and retrying failed assignment after cancellation is blocked!
+        lead2 = Lead(
+            name="Stale Assignment Retry Block Lead",
+            phone_number="9812345999",
+            organization_id=self.org1_id,
+            created_by=self.emp_admin1_id,
+        )
+        db.session.add(lead2)
+        db.session.commit()
+        mock_post.side_effect = requests.exceptions.Timeout("assign fail")
+        r_l2 = admin_client.post(
+            f"/leads/{lead2.id}/workflow/measurement/schedule",
+            data={
+                "measurement_assigned_to_id": str(self.emp_tech1_id),
+                "measurement_scheduled_at": dt1_str,
+                "measurement_site_address": "Plot 9",
+            },
+            headers=headers,
+        ).get_json()
+        stale_assign_log_id = r_l2["workflow"]["whatsapp_log"]["id"]
+
+        # Simulate failed cancel delivery so NO superseding SENT log exists; verify no portalurl AND stale assignment retry is blocked!
+        err_cancel = MagicMock(status_code=500, text="Gateway error", headers={"Content-Type": "text/plain"})
+        mock_post.side_effect = None
+        mock_post.return_value = err_cancel
+        admin_client.post(
+            f"/leads/{lead2.id}/workflow/measurement/cancel",
+            data={"cancellation_reason": "Client postponed"},
+            headers=headers,
+        )
+        self.assertNotIn("portalurl", mock_post.call_args.kwargs["json"])
+
+        # Attempting to retry stale FAILED assignment log after cancellation MUST fail safely (400) without sending HTTP
+        calls_before_stale = mock_post.call_count
+        stale_retry = admin_client.post(
+            f"/leads/{lead2.id}/workflow/measurement/whatsapp-retry",
+            data={"log_id": str(stale_assign_log_id)},
+            headers=headers,
+        )
+        self.assertEqual(stale_retry.status_code, 400)
+        self.assertIn("no longer active", stale_retry.get_json()["message"])
+        self.assertEqual(mock_post.call_count, calls_before_stale)
+
+    def _login_and_get_portal(self, raw_token):
+        from flask import g
+        g.pop("_login_user", None)
+        g.pop("csrf_token", None)
+        return self.flask_app.test_client().get(f"/measurement-portal/{raw_token}")
 
 
 if __name__ == "__main__":
