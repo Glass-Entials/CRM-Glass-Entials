@@ -5,6 +5,7 @@ Handles CSPRNG token issuance & SHA-256 hashing, strict assignment/expiry/revoca
 magic-byte verified private image uploads, atomic workflow completion, and CRM-side submission summaries.
 """
 import hashlib
+import logging
 import os
 import re
 import secrets
@@ -904,6 +905,24 @@ class MeasurementPortalService:
                 )
 
             db.session.commit()
+
+            # Post-commit WhatsMarketing notification to the assigning CRM user (best-effort; never affects submission)
+            try:
+                from services.whatsmarketing_service import WhatsMarketingService
+
+                WhatsMarketingService.send_measurement_photos_submitted_notification(
+                    org_id=tok.organization_id,
+                    lead=lead,
+                    wf=wf,
+                    submission=submission,
+                    portal_token=tok,
+                )
+            except Exception:
+                logging.getLogger(__name__).exception(
+                    "Post-commit WhatsMarketing assigner alert failed for lead=%s",
+                    getattr(lead, "id", None),
+                )
+
             return submission, lead, wf
         except IntegrityError:
             db.session.rollback()

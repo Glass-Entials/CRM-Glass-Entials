@@ -44,6 +44,10 @@ def organization_settings():
 
     wa_settings = WhatsMarketingService.get_safe_settings_view(active_org.id) if active_org else None
     wa_configs = WhatsMarketingService.list_webhook_configs_view(active_org.id) if active_org else []
+    wa_photo_cfg = next(
+        (c for c in wa_configs if c.get("event_type") == "measurement_photos_submitted"),
+        None,
+    )
     wa_events = WhatsMarketingService.event_choices()
     wa_legacy = WhatsMarketingService.get_legacy_migration_view(active_org.id) if active_org else None
     is_org_admin = role_value(current_user) == UserRole.ADMIN.value
@@ -56,6 +60,7 @@ def organization_settings():
         subscription=subscription,
         wa_settings=wa_settings,
         wa_configs=wa_configs,
+        wa_photo_cfg=wa_photo_cfg,
         wa_events=wa_events,
         wa_legacy=wa_legacy,
         is_org_admin=is_org_admin,

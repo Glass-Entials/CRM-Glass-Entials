@@ -1803,6 +1803,379 @@ class WhatsMarketingIntegrationTestCase(unittest.TestCase):
         self.assertIn("no longer active", stale_retry.get_json()["message"])
         self.assertEqual(mock_post.call_count, calls_before_stale)
 
+    def test_12_measurement_photos_submitted_org_settings_and_isolation(self):
+        admin_client = self._login(self.u_admin1_id)
+
+        # Configure assignment webhook separately first
+        assign_url = "https://hooks.whatsmarketing.example/assign-keep-separate"
+        self._configure_event_webhook(
+            self.org1_id,
+            "measurement_assignment",
+            assign_url,
+            "Assign Hook Keep",
+            True,
+            self.emp_admin1_id,
+        )
+
+        # Remove any pre-existing photo submission webhook config
+        WhatsMarketingWebhookConfig.query.filter_by(
+            organization_id=self.org1_id,
+            event_type="measurement_photos_submitted",
+        ).delete()
+        db.session.commit()
+
+        settings_html = admin_client.get("/org/settings").get_data(as_text=True)
+        self.assertIn("Measurement Photo Submission Notification", settings_html)
+        self.assertIn("Measurement Photo Submission Webhook URL", settings_html)
+        self.assertIn("Enable Measurement Photo Submission Notifications", settings_html)
+
+        # Save dedicated measurement_photos_submitted webhook URL via Org Settings
+        photo_hook_url = "https://hooks.whatsmarketing.example/photo-submit-secret-9988"
+        save_res = admin_client.post(
+            "/org/settings/whatsmarketing",
+            data={
+                "event_type": "measurement_photos_submitted",
+                "webhook_url": photo_hook_url,
+                "is_enabled": "1",
+            },
+            follow_redirects=True,
+        )
+        self.assertEqual(save_res.status_code, 200)
+        saved_html = save_res.get_data(as_text=True)
+        self.assertNotIn(photo_hook_url, saved_html)
+        self.assertIn("https://••••••••/9988", saved_html)
+
+        # Disabling photo submission webhook does NOT modify measurement_assignment webhook
+        toggle_off = admin_client.post(
+            "/org/settings/whatsmarketing",
+            data={
+                "event_type": "measurement_photos_submitted",
+                "webhook_url": "",
+            },
+            follow_redirects=True,
+        )
+        self.assertEqual(toggle_off.status_code, 200)
+        photo_cfg = WhatsMarketingWebhookConfig.query.filter_by(
+            organization_id=self.org1_id, event_type="measurement_photos_submitted"
+        ).first()
+        assign_cfg = WhatsMarketingWebhookConfig.query.filter_by(
+            organization_id=self.org1_id, event_type="measurement_assignment"
+        ).first()
+        self.assertIsNotNone(photo_cfg)
+        self.assertFalse(photo_cfg.is_enabled)
+        self.assertEqual(photo_cfg.webhook_url, photo_hook_url)
+        self.assertTrue(assign_cfg.is_enabled)
+        self.assertEqual(assign_cfg.webhook_url, assign_url)
+
+        # Non-admin employee cannot change photo submission settings (403)
+        emp_client = self._login(self.u_tech1_id)
+        self.assertEqual(
+            emp_client.post(
+                "/org/settings/whatsmarketing",
+                data={
+                    "event_type": "measurement_photos_submitted",
+                    "webhook_url": "https://hooks.whatsmarketing.example/unauth",
+                    "is_enabled": "1",
+                },
+            ).status_code,
+            403,
+        )
+
+        # Tenant isolation: Org 2 admin never sees Org 1 photo webhook masked hint
+        org2_html = self._login(self.u_admin2_id).get("/org/settings").get_data(as_text=True)
+        self.assertNotIn("9988", org2_html)
+        self.assertNotIn(photo_hook_url, org2_html)
+
+    @patch("services.whatsmarketing_service.requests.post")
+    def test_13_measurement_photos_submitted_assigner_dispatch_failures_and_dedup(self, mock_post):
+        import io
+        import shutil
+        import tempfile
+        from PIL import Image
+        from model import MeasurementPortalToken, MeasurementSubmission
+        from services.lead_workflow_service import LeadWorkflowService
+        from services.whatsmarketing_service import WhatsMarketingService
+
+        def _png_bytes():
+            buf = io.BytesIO()
+            Image.new("RGB", (6, 6), (25, 110, 190)).save(buf, format="PNG")
+            return buf.getvalue()
+
+        png_data = _png_bytes()
+        tmp_dir = tempfile.mkdtemp(prefix="wm_photo_notify_")
+        prev_priv = self.flask_app.config.get("PRIVATE_UPLOAD_FOLDER")
+        prev_up = self.flask_app.config.get("UPLOAD_FOLDER")
+        self.flask_app.config["PRIVATE_UPLOAD_FOLDER"] = tmp_dir
+        self.flask_app.config["UPLOAD_FOLDER"] = tmp_dir
+
+        try:
+            # Create a Coordinator CRM user distinct from both emp_admin1 (lead.assigned_to) and emp_tech1
+            u_coord = User(
+                username="wm_coord_assigner",
+                email="wm_coord@glass.test",
+                phone_number="9855500009",
+                password=generate_password_hash("Pass123!"),
+                role=UserRole.EMPLOYEE,
+                organization_id=self.org1_id,
+            )
+            db.session.add(u_coord)
+            db.session.flush()
+            db.session.add(
+                OrganizationMember(
+                    organization_id=self.org1_id,
+                    user_id=u_coord.id,
+                    role=OrgMemberRole.MEMBER,
+                    status="active",
+                )
+            )
+            emp_coord = Employee(
+                user_id=u_coord.id,
+                name="Priya Scheduler",
+                phone_number="9855500009",
+                position="Coordinator",
+                organization_id=self.org1_id,
+            )
+            db.session.add(emp_coord)
+            db.session.commit()
+
+            # Reset webhooks for Org 1
+            WhatsMarketingWebhookConfig.query.filter_by(organization_id=self.org1_id).delete()
+            db.session.commit()
+
+            assign_hook = "https://hooks.whatsmarketing.example/assign-A"
+            photo_hook = "https://hooks.whatsmarketing.example/photos-submitted-E"
+            self._configure_event_webhook(
+                self.org1_id, "measurement_assignment", assign_hook, "Assign Hook", True, self.emp_admin1_id
+            )
+            self._configure_event_webhook(
+                self.org1_id, "measurement_photos_submitted", photo_hook, "Photo Alert Hook", True, self.emp_admin1_id
+            )
+
+            mock_ok = MagicMock(status_code=200, text='{"ok": true}', headers={"Content-Type": "application/json"})
+            mock_ok.json.return_value = {"ok": True}
+            mock_post.return_value = mock_ok
+
+            lead_seq = {"n": 0}
+
+            def _new_scheduled_lead(title, *, assigner_emp_id, lead_owner_id=None, tech_id=None):
+                lead_seq["n"] += 1
+                lead = Lead(
+                    name=title,
+                    phone_number=f"98777{10000 + lead_seq['n']:05d}",
+                    city="Mumbai",
+                    address="Bandra West",
+                    organization_id=self.org1_id,
+                    assigned_to=lead_owner_id if lead_owner_id is not None else self.emp_admin1_id,
+                    created_by=self.emp_admin1_id,
+                )
+                db.session.add(lead)
+                db.session.flush()
+                LeadWorkflowService.save_requirements(self.org1_id, lead, "Toughened glass", [], assigner_emp_id)
+                sched_str = (datetime.utcnow() + timedelta(days=1)).strftime("%Y-%m-%dT%H:%M")
+                wf = LeadWorkflowService.schedule_measurement(
+                    org_id=self.org1_id,
+                    lead=lead,
+                    assignee_id=tech_id or self.emp_tech1_id,
+                    scheduled_at_str=sched_str,
+                    site_address="Bandra Site",
+                    remarks="Measure balcony",
+                    actor_id=assigner_emp_id,
+                )
+                raw_tok = getattr(wf, "_portal_raw_token", None)
+                db.session.commit()
+                return lead, wf, raw_tok
+
+            # 1. Assigner = emp_coord (NOT emp_admin1 who owns lead, NOT emp_tech1 technician);
+            #    failed portal upload must NOT trigger photo alert; valid submission dispatches once!
+            lead1, wf1, tok1 = _new_scheduled_lead(
+                "Assigner Alert Lead",
+                assigner_emp_id=emp_coord.id,
+                lead_owner_id=self.emp_admin1_id,
+                tech_id=self.emp_tech1_id,
+            )
+
+            bad_upload = self._anon_client().post(
+                f"/measurement-portal/{tok1}",
+                data={"remarks": "Bad extension", "photos": (io.BytesIO(b"<?php echo 1;"), "bad.php", "application/x-php")},
+                content_type="multipart/form-data",
+                headers={"Accept": "application/json", "X-Requested-With": "XMLHttpRequest"},
+            )
+            self.assertEqual(bad_upload.status_code, 400)
+            self.assertEqual(mock_post.call_count, 0)
+
+            good_upload = self._anon_client().post(
+                f"/measurement-portal/{tok1}",
+                data={
+                    "remarks": "All 4 panels measured cleanly",
+                    "photos": [
+                        (io.BytesIO(png_data), "panel1.png", "image/png"),
+                        (io.BytesIO(png_data), "panel2.png", "image/png"),
+                    ],
+                },
+                content_type="multipart/form-data",
+                headers={"Accept": "application/json", "X-Requested-With": "XMLHttpRequest"},
+            )
+            self.assertEqual(good_upload.status_code, 200, good_upload.get_data(as_text=True))
+            self.assertEqual(mock_post.call_count, 1)
+            self.assertEqual(mock_post.call_args.args[0], photo_hook)
+
+            sent_payload = mock_post.call_args.kwargs["json"]
+            year = lead1.created_at.year if lead1.created_at else datetime.utcnow().year
+            expected_ref = f"GLS-LEAD-{year}-{lead1.id:05d}"
+            self.assertEqual(sent_payload["event"], "measurement_photos_submitted")
+            self.assertEqual(sent_payload["assignerphone"], "919855500009")
+            self.assertNotEqual(sent_payload["assignerphone"], "919822200001")  # Not technician
+            self.assertNotEqual(sent_payload["assignerphone"], "919811100001")  # Original scheduler, not lead.assigned_to
+            self.assertEqual(sent_payload["assignername"], "Priya Scheduler")
+            self.assertEqual(sent_payload["technicianname"], "Ramesh Tech")
+            self.assertEqual(sent_payload["customername"], "Assigner Alert Lead")
+            self.assertEqual(sent_payload["referencenumber"], expected_ref)
+            self.assertEqual(sent_payload["leadid"], expected_ref)
+            self.assertEqual(sent_payload["photocount"], "2")
+            self.assertIn(f"/leads/{lead1.id}/workflow", sent_payload["leadurl"])
+            self.assertNotIn(tok1, sent_payload["leadurl"])
+
+            # 2. Duplicate POST (409) AND repeated direct service call do NOT trigger another WhatsApp send!
+            dup_upload = self._anon_client().post(
+                f"/measurement-portal/{tok1}",
+                data={"remarks": "Retry", "photos": (io.BytesIO(png_data), "dup.png", "image/png")},
+                content_type="multipart/form-data",
+                headers={"Accept": "application/json", "X-Requested-With": "XMLHttpRequest"},
+            )
+            self.assertEqual(dup_upload.status_code, 409)
+            sub1 = MeasurementSubmission.query.filter_by(lead_id=lead1.id).first()
+            dup_res = WhatsMarketingService.send_measurement_photos_submitted_notification(
+                self.org1_id, lead1, wf1, sub1
+            )
+            self.assertIsNone(dup_res)
+            self.assertEqual(mock_post.call_count, 1)
+
+            # 3. Disabled notification setting skips dispatch safely while portal submission still succeeds
+            self._configure_event_webhook(
+                self.org1_id, "measurement_photos_submitted", photo_hook, "Photo Alert Hook", False, self.emp_admin1_id
+            )
+            lead2, _wf2, tok2 = _new_scheduled_lead("Disabled Hook Lead", assigner_emp_id=emp_coord.id)
+            r2 = self._anon_client().post(
+                f"/measurement-portal/{tok2}",
+                data={"remarks": "Done", "photos": (io.BytesIO(png_data), "p2.png", "image/png")},
+                content_type="multipart/form-data",
+                headers={"Accept": "application/json", "X-Requested-With": "XMLHttpRequest"},
+            )
+            self.assertEqual(r2.status_code, 200)
+            self.assertEqual(mock_post.call_count, 1)
+
+            # 4. Missing webhook URL / deleted config handles submission cleanly
+            WhatsMarketingWebhookConfig.query.filter_by(
+                organization_id=self.org1_id, event_type="measurement_photos_submitted"
+            ).delete()
+            db.session.commit()
+            lead3, _wf3, tok3 = _new_scheduled_lead("Missing Hook Lead", assigner_emp_id=emp_coord.id)
+            r3 = self._anon_client().post(
+                f"/measurement-portal/{tok3}",
+                data={"remarks": "Done", "photos": (io.BytesIO(png_data), "p3.png", "image/png")},
+                content_type="multipart/form-data",
+                headers={"Accept": "application/json", "X-Requested-With": "XMLHttpRequest"},
+            )
+            self.assertEqual(r3.status_code, 200)
+            self.assertEqual(mock_post.call_count, 1)
+
+            # Re-enable webhook for remaining edge cases
+            self._configure_event_webhook(
+                self.org1_id, "measurement_photos_submitted", photo_hook, "Photo Alert Hook", True, self.emp_admin1_id
+            )
+
+            # 5. Missing/invalid assigner phone number -> NO HTTP call, logs FAILED cleanly, submission still 200,
+            #    and retry after updating assigner's mobile number succeeds cleanly!
+            prev_phone = emp_coord.phone_number
+            prev_u_phone = u_coord.phone_number
+            try:
+                emp_coord.phone_number = "123"
+                u_coord.phone_number = None
+                db.session.commit()
+
+                lead4, _wf4, tok4 = _new_scheduled_lead("Bad Assigner Phone Lead", assigner_emp_id=emp_coord.id)
+                r4 = self._anon_client().post(
+                    f"/measurement-portal/{tok4}",
+                    data={"remarks": "No phone test", "photos": (io.BytesIO(png_data), "p4.png", "image/png")},
+                    content_type="multipart/form-data",
+                    headers={"Accept": "application/json", "X-Requested-With": "XMLHttpRequest"},
+                )
+                self.assertEqual(r4.status_code, 200)
+                self.assertEqual(mock_post.call_count, 1)  # No HTTP call sent
+                fail_log = WhatsAppNotificationLog.query.filter_by(
+                    lead_id=lead4.id, event_type="measurement_photos_submitted"
+                ).first()
+                self.assertIsNotNone(fail_log)
+                self.assertEqual(fail_log.status, "FAILED")
+                self.assertIn("no valid registered mobile number", fail_log.error_message.lower())
+
+                emp_coord.phone_number = "9855500009"
+                db.session.commit()
+                retried = WhatsMarketingService.retry_notification(
+                    self.org1_id, fail_log.id, actor_id=self.emp_admin1_id
+                )
+                self.assertEqual(retried.status, "SENT")
+                self.assertEqual(retried.recipient_phone, "919855500009")
+                self.assertEqual(mock_post.call_count, 2)
+                self.assertEqual(mock_post.call_args.kwargs["json"]["technicianname"], "Ramesh Tech")
+            finally:
+                emp_coord.phone_number = prev_phone
+                u_coord.phone_number = prev_u_phone
+                db.session.commit()
+
+            # 6. Technician must NEVER receive the assigner notification (even if scheduled by technician / matching phone)
+            lead5, _wf5, tok5 = _new_scheduled_lead(
+                "Self Scheduled Tech Lead",
+                assigner_emp_id=self.emp_tech1_id,
+                lead_owner_id=self.emp_tech1_id,
+                tech_id=self.emp_tech1_id,
+            )
+            lead5.created_by = self.emp_tech1_id
+            db.session.commit()
+            r5 = self._anon_client().post(
+                f"/measurement-portal/{tok5}",
+                data={"remarks": "Tech self scheduled", "photos": (io.BytesIO(png_data), "p5.png", "image/png")},
+                content_type="multipart/form-data",
+                headers={"Accept": "application/json", "X-Requested-With": "XMLHttpRequest"},
+            )
+            self.assertEqual(r5.status_code, 200)
+            self.assertEqual(mock_post.call_count, 2)  # No HTTP request to technician!
+            tech_skip_log = WhatsAppNotificationLog.query.filter_by(
+                lead_id=lead5.id, event_type="measurement_photos_submitted"
+            ).first()
+            self.assertIsNotNone(tech_skip_log)
+            self.assertEqual(tech_skip_log.status, "FAILED")
+
+            # 7. WhatsMarketing timeout / API failure must NEVER roll back or fail measurement submission
+            mock_post.side_effect = requests.exceptions.Timeout("Gateway timeout")
+            lead6, wf6, tok6 = _new_scheduled_lead("Timeout Resilient Lead", assigner_emp_id=emp_coord.id)
+            r6 = self._anon_client().post(
+                f"/measurement-portal/{tok6}",
+                data={"remarks": "Timeout check", "photos": (io.BytesIO(png_data), "p6.png", "image/png")},
+                content_type="multipart/form-data",
+                headers={"Accept": "application/json", "X-Requested-With": "XMLHttpRequest"},
+            )
+            self.assertEqual(r6.status_code, 200)
+            self.assertTrue(r6.get_json()["success"])
+            db.session.refresh(wf6)
+            self.assertEqual(wf6.measurement_status, "COMPLETED")
+            self.assertEqual(MeasurementSubmission.query.filter_by(lead_id=lead6.id).count(), 1)
+            timeout_log = WhatsAppNotificationLog.query.filter_by(
+                lead_id=lead6.id, event_type="measurement_photos_submitted"
+            ).first()
+            self.assertIsNotNone(timeout_log)
+            self.assertEqual(timeout_log.status, "FAILED")
+        finally:
+            self.flask_app.config["PRIVATE_UPLOAD_FOLDER"] = prev_priv
+            self.flask_app.config["UPLOAD_FOLDER"] = prev_up
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
+    def _anon_client(self):
+        from flask import g
+        g.pop("_login_user", None)
+        g.pop("csrf_token", None)
+        return self.flask_app.test_client()
+
     def _login_and_get_portal(self, raw_token):
         from flask import g
         g.pop("_login_user", None)

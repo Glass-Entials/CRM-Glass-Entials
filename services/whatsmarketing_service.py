@@ -62,6 +62,10 @@ class WhatsMarketingService:
             "label": "Measurement Completed",
             "description": "Triggered when a scheduled site measurement is successfully completed.",
         },
+        "measurement_photos_submitted": {
+            "label": "Measurement Photo Submission (Assigner Alert)",
+            "description": "Notifies the CRM user who assigned the measurement when site photos are uploaded via the portal.",
+        },
     }
 
     LEGACY_EVENT_ALIASES: Dict[str, str] = {
@@ -760,6 +764,159 @@ class WhatsMarketingService:
         return payload
 
     @classmethod
+    def resolve_measurement_assigner(
+        cls,
+        org_id: int,
+        lead: Lead,
+        wf: Optional[LeadWorkflow],
+        technician_id: Optional[int],
+        portal_token: Optional[Any] = None,
+        submission: Optional[Any] = None,
+    ) -> Optional[Employee]:
+        """
+        Identify the CRM employee who originally assigned/scheduled the technician for this measurement.
+        Checks token issuance, assignment notification logs, scheduling activity logs, and lead ownership
+        within organization scope, while guaranteeing the assigned technician is never selected.
+        """
+        if not org_id or not lead:
+            return None
+
+        from model import LeadSystemLog, MeasurementPortalToken
+
+        gen = (
+            (getattr(submission, "assignment_generation", None) if submission else None)
+            or (getattr(wf, "measurement_assignment_version", None) if wf else None)
+            or 1
+        )
+        candidate_ids: List[int] = []
+
+        # 1. Earliest portal token for this assignment generation preserves the original scheduler even after retry rotations
+        try:
+            orig_tok = (
+                MeasurementPortalToken.query.filter_by(
+                    organization_id=org_id,
+                    lead_id=lead.id,
+                    assignment_generation=gen,
+                )
+                .filter(MeasurementPortalToken.created_by_id.isnot(None))
+                .order_by(MeasurementPortalToken.id.asc())
+                .first()
+            )
+            if orig_tok and orig_tok.created_by_id:
+                candidate_ids.append(orig_tok.created_by_id)
+        except (OperationalError, ProgrammingError):
+            pass
+
+        if portal_token and getattr(portal_token, "created_by_id", None):
+            candidate_ids.append(portal_token.created_by_id)
+
+        # 2. Assignment/rescheduling WhatsApp notification log creator for this generation
+        try:
+            assign_log = (
+                WhatsAppNotificationLog.query.filter_by(
+                    organization_id=org_id,
+                    lead_id=lead.id,
+                    assignment_generation=gen,
+                )
+                .filter(
+                    WhatsAppNotificationLog.event_type.in_(
+                        ("measurement_assignment", "measurement_rescheduled", "INITIAL_ASSIGNMENT", "REASSIGNMENT")
+                    ),
+                    WhatsAppNotificationLog.created_by_id.isnot(None),
+                )
+                .order_by(WhatsAppNotificationLog.id.asc())
+                .first()
+            )
+            if assign_log and assign_log.created_by_id:
+                candidate_ids.append(assign_log.created_by_id)
+        except (OperationalError, ProgrammingError):
+            pass
+
+        # 3. Latest LeadSystemLog scheduling event actor
+        try:
+            sched_act = (
+                LeadSystemLog.query.filter_by(
+                    organization_id=org_id,
+                    lead_id=lead.id,
+                    event_type="measurement_scheduled",
+                )
+                .filter(LeadSystemLog.actor_id.isnot(None))
+                .order_by(LeadSystemLog.id.desc())
+                .first()
+            )
+            if sched_act and sched_act.actor_id:
+                candidate_ids.append(sched_act.actor_id)
+        except (OperationalError, ProgrammingError):
+            pass
+
+        # 4. Safe lead-owner / creator fallbacks (never technician)
+        if getattr(lead, "assigned_to", None):
+            candidate_ids.append(lead.assigned_to)
+        if getattr(lead, "created_by", None):
+            candidate_ids.append(lead.created_by)
+
+        seen = set()
+        for cand_id in candidate_ids:
+            if not cand_id or cand_id in seen or (technician_id and cand_id == technician_id):
+                continue
+            seen.add(cand_id)
+            emp = Employee.query.filter_by(
+                id=cand_id, organization_id=org_id, is_deleted=False
+            ).first()
+            if emp and (not technician_id or emp.id != technician_id):
+                return emp
+        return None
+
+    @classmethod
+    def build_photo_submission_payload(
+        cls,
+        lead: Lead,
+        wf: Optional[LeadWorkflow],
+        submission: Any,
+        assigner: Optional[Employee],
+        technician: Optional[Employee],
+    ) -> Dict[str, str]:
+        """Build flat WhatsMarketing custom-variable payload for measurement_photos_submitted alerts."""
+        from services.measurement_portal_service import MeasurementPortalService
+
+        year = lead.created_at.year if lead.created_at else datetime.utcnow().year
+        lead_code = f"GLS-LEAD-{year}-{lead.id:05d}"
+
+        assigner_raw_phone = ""
+        assigner_name = "Coordinator"
+        if assigner:
+            assigner_name = (assigner.name or "").strip() or "Coordinator"
+            assigner_raw_phone = assigner.phone_number or (
+                assigner.user.phone_number if assigner.user else ""
+            )
+
+        tech_name = ((technician.name or "").strip() if technician else "") or "Technician"
+        submitted_dt = getattr(submission, "submitted_at", None) or datetime.utcnow()
+        submitted_at_display = submitted_dt.strftime("%d %b %Y, %I:%M %p")
+        photo_count = getattr(submission, "photo_count", 0) or 0
+        remarks_val = ((getattr(submission, "remarks", None) or "").strip()) or "-"
+
+        try:
+            base_url = MeasurementPortalService.get_public_base_url()
+            crm_lead_url = f"{base_url}/leads/{lead.id}/workflow"
+        except Exception:
+            crm_lead_url = f"/leads/{lead.id}/workflow"
+
+        return {
+            "event": "measurement_photos_submitted",
+            "assignerphone": cls.normalize_phone(assigner_raw_phone),
+            "assignername": assigner_name,
+            "technicianname": tech_name,
+            "customername": (lead.name or "").strip() or "-",
+            "referencenumber": lead_code,
+            "leadid": lead_code,
+            "photocount": str(photo_count),
+            "submittedat": submitted_at_display,
+            "leadurl": crm_lead_url,
+            "remarks": remarks_val,
+        }
+
+    @classmethod
     def _redact_payload_for_storage(cls, payload: Dict[str, str]) -> Dict[str, str]:
         """Return a shallow copy safe to store in notification logs without raw portal tokens."""
         redacted = dict(payload or {})
@@ -1163,6 +1320,264 @@ class WhatsMarketingService:
         return log_entry
 
     @classmethod
+    def send_measurement_photos_submitted_notification(
+        cls,
+        org_id: int,
+        lead: Lead,
+        wf: Optional[LeadWorkflow],
+        submission: Any,
+        portal_token: Optional[Any] = None,
+        skip_duplicate_check: bool = False,
+        retried_from_id: Optional[int] = None,
+        previous_retry_count: int = 0,
+    ) -> Optional[WhatsAppNotificationLog]:
+        """
+        Dispatch WhatsMarketing alert to the assigning CRM user after measurement photos
+        are successfully committed via MeasurementPortalService.submit_portal_measurement().
+        Never sends to the assigned technician, never exposes webhook URLs/tokens in logs,
+        and never raises to interrupt or roll back the measurement submission.
+        """
+        if not org_id or not lead or not submission:
+            return None
+
+        canonical_event = "measurement_photos_submitted"
+        webhook_cfg = cls.get_event_webhook(org_id, canonical_event, only_enabled=True)
+        if not webhook_cfg:
+            # Event not configured or disabled -> skip silently without fallback
+            return None
+
+        tech_id = getattr(submission, "employee_id", None) or (
+            wf.measurement_assigned_to_id if wf else None
+        )
+        technician = (
+            Employee.query.filter_by(id=tech_id, organization_id=org_id).first()
+            if tech_id
+            else None
+        )
+        current_gen = (
+            getattr(submission, "assignment_generation", None)
+            or (getattr(wf, "measurement_assignment_version", None) if wf else None)
+            or 1
+        )
+
+        # Idempotent suppression: never send twice for the same submission/generation unless retried explicitly
+        if not skip_duplicate_check:
+            try:
+                existing_terminal = (
+                    WhatsAppNotificationLog.query.filter_by(
+                        organization_id=org_id,
+                        lead_id=lead.id,
+                        event_type=canonical_event,
+                        assignment_generation=current_gen,
+                    )
+                    .filter(
+                        WhatsAppNotificationLog.status.in_(("SENT", "UNKNOWN", "RETRY_IN_PROGRESS"))
+                    )
+                    .first()
+                )
+                if existing_terminal:
+                    logger.info(
+                        "Skipping duplicate measurement_photos_submitted alert for lead=%s sub=%s gen=%s",
+                        lead.id,
+                        getattr(submission, "id", None),
+                        current_gen,
+                    )
+                    return None
+            except (OperationalError, ProgrammingError):
+                pass
+
+        assigner = cls.resolve_measurement_assigner(
+            org_id=org_id,
+            lead=lead,
+            wf=wf,
+            technician_id=tech_id,
+            portal_token=portal_token,
+            submission=submission,
+        )
+        payload = cls.build_photo_submission_payload(
+            lead=lead,
+            wf=wf,
+            submission=submission,
+            assigner=assigner,
+            technician=technician,
+        )
+        payload_serialized = json.dumps(payload, ensure_ascii=False, sort_keys=True)
+        recipient_phone = payload["assignerphone"]
+        tech_raw_phone = (
+            (technician.phone_number or (technician.user.phone_number if technician.user else ""))
+            if technician
+            else ""
+        )
+        normalized_tech_phone = cls.normalize_phone(tech_raw_phone)
+
+        result = None
+        if not assigner or (tech_id and assigner.id == tech_id):
+            err_msg = "Assigning CRM user could not be identified (cannot route assigner alert to technician)."
+            logger.warning(
+                "Skipping measurement_photos_submitted dispatch for lead=%s sub=%s: missing non-technician assigner",
+                lead.id,
+                getattr(submission, "id", None),
+            )
+            log_entry = WhatsAppNotificationLog(
+                organization_id=org_id,
+                lead_id=lead.id,
+                employee_id=None,
+                webhook_config_id=webhook_cfg.id,
+                recipient_phone="",
+                event_type=canonical_event,
+                payload_json=payload_serialized,
+                status="FAILED",
+                http_status=None,
+                response_body=None,
+                error_message=err_msg,
+                assignment_generation=current_gen,
+                retry_count=previous_retry_count,
+                retried_from_id=retried_from_id,
+                created_by_id=None,
+                created_at=datetime.utcnow(),
+                sent_at=None,
+            )
+        elif not recipient_phone:
+            err_msg = "Assigning CRM user has no valid registered mobile number for WhatsApp."
+            logger.warning(
+                "Skipping measurement_photos_submitted dispatch for lead=%s assigner=%s: invalid or missing phone",
+                lead.id,
+                assigner.id,
+            )
+            log_entry = WhatsAppNotificationLog(
+                organization_id=org_id,
+                lead_id=lead.id,
+                employee_id=assigner.id,
+                webhook_config_id=webhook_cfg.id,
+                recipient_phone="",
+                event_type=canonical_event,
+                payload_json=payload_serialized,
+                status="FAILED",
+                http_status=None,
+                response_body=None,
+                error_message=err_msg,
+                assignment_generation=current_gen,
+                retry_count=previous_retry_count,
+                retried_from_id=retried_from_id,
+                created_by_id=assigner.id,
+                created_at=datetime.utcnow(),
+                sent_at=None,
+            )
+        elif normalized_tech_phone and recipient_phone == normalized_tech_phone:
+            err_msg = "Assigner mobile number matches the assigned technician; notification skipped to prevent notifying technician."
+            logger.warning(
+                "Skipping measurement_photos_submitted dispatch for lead=%s assigner=%s: matches technician phone",
+                lead.id,
+                assigner.id,
+            )
+            log_entry = WhatsAppNotificationLog(
+                organization_id=org_id,
+                lead_id=lead.id,
+                employee_id=assigner.id,
+                webhook_config_id=webhook_cfg.id,
+                recipient_phone="",
+                event_type=canonical_event,
+                payload_json=payload_serialized,
+                status="FAILED",
+                http_status=None,
+                response_body=None,
+                error_message=err_msg,
+                assignment_generation=current_gen,
+                retry_count=previous_retry_count,
+                retried_from_id=retried_from_id,
+                created_by_id=assigner.id,
+                created_at=datetime.utcnow(),
+                sent_at=None,
+            )
+        else:
+            result = cls._post_webhook(webhook_cfg.webhook_url.strip(), payload)
+            now_dt = datetime.utcnow()
+            logger.info(
+                "Dispatched measurement_photos_submitted alert lead=%s sub=%s assigner=%s ok=%s http=%s",
+                lead.id,
+                getattr(submission, "id", None),
+                assigner.id,
+                result.get("ok"),
+                result.get("http_status"),
+            )
+            log_entry = WhatsAppNotificationLog(
+                organization_id=org_id,
+                lead_id=lead.id,
+                employee_id=assigner.id,
+                webhook_config_id=webhook_cfg.id,
+                recipient_phone=recipient_phone,
+                event_type=canonical_event,
+                payload_json=payload_serialized,
+                status="SENT" if result["ok"] else "FAILED",
+                http_status=result["http_status"],
+                response_body=result["response_body"],
+                error_message=result["error_message"],
+                assignment_generation=current_gen,
+                retry_count=previous_retry_count,
+                retried_from_id=retried_from_id,
+                created_by_id=assigner.id,
+                created_at=now_dt,
+                sent_at=now_dt if result["ok"] else None,
+            )
+
+        target_label = assigner.name if assigner else "assigning user"
+        try:
+            db.session.add(log_entry)
+            if log_entry.status == "SENT":
+                log_lead_event(
+                    lead.id,
+                    "whatsapp_measurement_photos_sent",
+                    f"WhatsApp photo submission alert sent to {target_label}.",
+                    "📸",
+                    assigner.id if assigner else None,
+                    org_id,
+                )
+            else:
+                log_lead_event(
+                    lead.id,
+                    "whatsapp_measurement_photos_failed",
+                    f"WhatsApp photo submission alert failed for {target_label}: {log_entry.error_message}",
+                    "⚠️",
+                    assigner.id if assigner else None,
+                    org_id,
+                )
+            db.session.commit()
+        except Exception as commit_exc:
+            db.session.rollback()
+            logger.exception("Failed persisting measurement_photos_submitted log for lead=%s", lead.id)
+            if result and (result.get("ok") or result.get("timed_out")):
+                try:
+                    fallback_unknown = WhatsAppNotificationLog(
+                        organization_id=org_id,
+                        lead_id=lead.id,
+                        employee_id=assigner.id if assigner else None,
+                        webhook_config_id=webhook_cfg.id,
+                        recipient_phone=recipient_phone,
+                        event_type=canonical_event,
+                        payload_json=payload_serialized,
+                        status="UNKNOWN",
+                        http_status=result.get("http_status"),
+                        response_body=result.get("response_body"),
+                        error_message=(
+                            f"External delivery unconfirmed after DB log commit failure ({type(commit_exc).__name__}). "
+                            "Verify in WhatsMarketing before resending."
+                        ),
+                        assignment_generation=current_gen,
+                        retry_count=previous_retry_count,
+                        retried_from_id=retried_from_id,
+                        created_by_id=assigner.id if assigner else None,
+                        created_at=datetime.utcnow(),
+                    )
+                    db.session.add(fallback_unknown)
+                    db.session.commit()
+                    return fallback_unknown
+                except Exception:
+                    db.session.rollback()
+            return None
+
+        return log_entry
+
+    @classmethod
     def resolve_log_canonical_event(cls, log_row: WhatsAppNotificationLog) -> str:
         """Resolve the underlying canonical event type even for legacy MANUAL_RETRY chains."""
         cur = log_row
@@ -1224,16 +1639,18 @@ class WhatsMarketingService:
         if existing_child_terminal:
             raise ValueError("A retry for this notification already completed or requires reconciliation.")
 
+        canonical_event = cls.resolve_log_canonical_event(orig)
+        event_aliases = cls._aliases_for_canonical(canonical_event)
         superseding_terminal = WhatsAppNotificationLog.query.filter(
             WhatsAppNotificationLog.organization_id == org_id,
             WhatsAppNotificationLog.lead_id == orig.lead_id,
+            WhatsAppNotificationLog.event_type.in_(event_aliases),
             WhatsAppNotificationLog.id > orig.id,
             WhatsAppNotificationLog.status.in_(("SENT", "UNKNOWN")),
         ).first()
         if superseding_terminal:
             raise ValueError("A newer WhatsApp notification already succeeded or is pending reconciliation.")
 
-        canonical_event = cls.resolve_log_canonical_event(orig)
         webhook_cfg = cls.get_event_webhook(org_id, canonical_event, only_enabled=True)
         if not webhook_cfg:
             raise ValueError(
@@ -1245,16 +1662,20 @@ class WhatsMarketingService:
         if not lead or not wf:
             raise ValueError("Associated lead workflow not found.")
 
-        assignee_id = orig.employee_id or wf.measurement_assigned_to_id
+        is_assignment_event = canonical_event == "measurement_assignment"
+        is_photo_submit_event = canonical_event == "measurement_photos_submitted"
+        assignee_id = orig.employee_id if is_photo_submit_event else (orig.employee_id or wf.measurement_assigned_to_id)
         assignee = (
             Employee.query.filter_by(id=assignee_id, organization_id=org_id, is_deleted=False).first()
             if assignee_id
             else None
         )
         if not assignee:
-            raise ValueError("No valid technician assigned to retry WhatsApp delivery.")
-
-        is_assignment_event = canonical_event == "measurement_assignment"
+            raise ValueError(
+                "No valid assigning CRM user found to retry WhatsApp delivery."
+                if is_photo_submit_event
+                else "No valid technician assigned to retry WhatsApp delivery."
+            )
         current_gen = orig.assignment_generation or wf.measurement_assignment_version or 1
         if is_assignment_event:
             wf_gen = wf.measurement_assignment_version or 1
@@ -1276,10 +1697,10 @@ class WhatsMarketingService:
         orig.retry_claim_token = claim_token
         orig.updated_at = now_utc
 
-        tech_raw_phone = assignee.phone_number or (assignee.user.phone_number if assignee.user else "")
-        normalized_tech_phone = cls.normalize_phone(tech_raw_phone)
+        target_raw_phone = assignee.phone_number or (assignee.user.phone_number if assignee.user else "")
+        normalized_target_phone = cls.normalize_phone(target_raw_phone)
         fresh_portal_token = ""
-        if is_assignment_event and normalized_tech_phone:
+        if is_assignment_event and normalized_target_phone:
             from services.measurement_portal_service import MeasurementPortalService
 
             _tok_row, fresh_raw_tok = MeasurementPortalService.issue_token_for_assignment(
@@ -1313,8 +1734,12 @@ class WhatsMarketingService:
                 loaded = json.loads(orig.payload_json)
                 if isinstance(loaded, dict):
                     payload = loaded
-                    payload["technicianphone"] = normalized_tech_phone
-                    payload["technicianname"] = (assignee.name or "").strip() or "Technician"
+                    if is_photo_submit_event:
+                        payload["assignerphone"] = normalized_target_phone
+                        payload["assignername"] = (assignee.name or "").strip() or "Coordinator"
+                    else:
+                        payload["technicianphone"] = normalized_target_phone
+                        payload["technicianname"] = (assignee.name or "").strip() or "Technician"
                     if is_assignment_event:
                         payload["portalurl"] = cls.REDACTED_PORTAL_URL
                     else:
@@ -1322,18 +1747,41 @@ class WhatsMarketingService:
             except (ValueError, TypeError):
                 payload = None
         if payload is None:
-            payload = cls.build_measurement_payload(
-                lead,
-                wf,
-                assignee,
-                coordinator=coordinator,
-                portal_url=(cls.REDACTED_PORTAL_URL if is_assignment_event else None),
-                include_portal_url=is_assignment_event,
-            )
+            if is_photo_submit_event:
+                from model import MeasurementSubmission
+
+                sub = (
+                    MeasurementSubmission.query.filter_by(
+                        organization_id=org_id,
+                        lead_id=lead.id,
+                        assignment_generation=current_gen,
+                    )
+                    .order_by(MeasurementSubmission.id.desc())
+                    .first()
+                )
+                tech_emp = (
+                    Employee.query.filter_by(id=wf.measurement_assigned_to_id, organization_id=org_id).first()
+                    if wf.measurement_assigned_to_id
+                    else None
+                )
+                payload = cls.build_photo_submission_payload(lead, wf, sub, assignee, tech_emp)
+            else:
+                payload = cls.build_measurement_payload(
+                    lead,
+                    wf,
+                    assignee,
+                    coordinator=coordinator,
+                    portal_url=(cls.REDACTED_PORTAL_URL if is_assignment_event else None),
+                    include_portal_url=is_assignment_event,
+                )
 
         stored_payload = cls._redact_payload_for_storage(payload)
         payload_serialized = json.dumps(stored_payload, ensure_ascii=False, sort_keys=True)
-        recipient_phone = stored_payload["technicianphone"]
+        recipient_phone = (
+            stored_payload.get("assignerphone", "")
+            if is_photo_submit_event
+            else stored_payload.get("technicianphone", "")
+        )
         event_lbl = cls.event_label(canonical_event)
 
         result = None

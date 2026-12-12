@@ -836,9 +836,66 @@
         </div>
         {% else %}
         <div style="padding: 1.8rem 1.2rem; text-align: center; color: #64748b; font-size: 0.85rem;">
-            No event webhooks configured yet. {% if is_org_admin %}Click <strong>+ Add Webhook</strong> to connect WhatsMarketing endpoints for measurement assignment, rescheduling, cancellation, or completion.{% else %}Contact your organization Admin to configure event webhooks.{% endif %}
+            No event webhooks configured yet. {% if is_org_admin %}Click <strong>+ Add Webhook</strong> to connect WhatsMarketing endpoints for measurement assignment, rescheduling, cancellation, completion, or photo submission alerts.{% else %}Contact your organization Admin to configure event webhooks.{% endif %}
         </div>
         {% endif %}
+
+        <!-- Dedicated Measurement Photo Submission Notification Configuration -->
+        <div id="wm-photo-submission-settings" style="padding: 1.15rem 1.25rem; border-top: 1px solid #e2e8f0; background: #f8fafc;">
+            <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; flex-wrap: wrap; margin-bottom: 0.75rem;">
+                <div>
+                    <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                        <h3 style="margin: 0; font-size: 0.94rem; font-weight: 800; color: #0f172a;">
+                            Measurement Photo Submission Notification
+                        </h3>
+                        {% if wa_photo_cfg and wa_photo_cfg.is_enabled %}
+                        <span class="lc-stage-pill is-green">Enabled</span>
+                        {% elif wa_photo_cfg %}
+                        <span class="lc-stage-pill is-slate">Disabled</span>
+                        {% else %}
+                        <span class="lc-stage-pill is-slate">Not Configured</span>
+                        {% endif %}
+                    </div>
+                    <p style="margin: 4px 0 0; font-size: 0.78rem; color: #475569;">
+                        Notify the CRM user who assigned the technician via WhatsApp whenever site measurement photos are submitted (uses template <code style="font-size: 0.74rem;">measurement_photos_submitted</code>; managed independently of technician assignment alerts).
+                    </p>
+                </div>
+                {% if wa_photo_cfg and wa_photo_cfg.masked_hint %}
+                <div style="text-align: right; font-size: 0.74rem; color: #475569;">
+                    <div>Saved Endpoint: <span style="font-family: ui-monospace, monospace; font-weight: 700;">{{ wa_photo_cfg.masked_hint }}</span></div>
+                    <div>Last Delivery: <strong>{{ wa_photo_cfg.last_delivery_status_display }}</strong></div>
+                </div>
+                {% endif %}
+            </div>
+
+            {% if is_org_admin %}
+            <form action="{{ url_for('org.save_whatsmarketing_settings') }}" method="POST" autocomplete="off"
+                style="display: grid; grid-template-columns: minmax(240px, 1fr) auto; gap: 0.85rem; align-items: end;">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="event_type" value="measurement_photos_submitted">
+
+                <div class="lc-fg" style="margin-bottom: 0;">
+                    <label for="wm_photo_webhook_url">Measurement Photo Submission Webhook URL</label>
+                    <input type="password" id="wm_photo_webhook_url" name="webhook_url" class="lc-input" autocomplete="new-password"
+                        placeholder="{{ 'Leave blank to keep existing saved webhook URL' if (wa_photo_cfg and wa_photo_cfg.has_webhook_url) else 'https://your-whatsmarketing-photo-submission-webhook' }}">
+                    <small style="color: #64748b; display: block; margin-top: 4px; font-size: 0.72rem;">
+                        Stored server-side per organization and masked in all UI views. Public http/https endpoints only.
+                    </small>
+                </div>
+
+                <div style="display: flex; gap: 0.85rem; align-items: center; flex-wrap: wrap; padding-bottom: 18px;">
+                    <label style="display: inline-flex; align-items: center; gap: 7px; font-size: 0.82rem; font-weight: 600; color: #0f172a; cursor: pointer; white-space: nowrap;">
+                        <input type="checkbox" id="wm_photo_is_enabled" name="is_enabled" value="1"
+                            {{ 'checked' if (not wa_photo_cfg or wa_photo_cfg.is_enabled) else '' }}>
+                        Enable Measurement Photo Submission Notifications
+                    </label>
+                    <button type="submit" class="lc-btn lc-btn-primary" style="padding: 0.5rem 1rem; font-size: 0.82rem;">
+                        Save Photo Notification
+                    </button>
+                </div>
+            </form>
+            {% endif %}
+        </div>
 
         {% if not is_org_admin %}
         <div style="padding: 0.75rem 1.2rem; border-top: 1px solid #f1f5f9; background: #f8fafc; font-size: 0.79rem; color: #64748b;">
