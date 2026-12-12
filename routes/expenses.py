@@ -36,9 +36,12 @@ def allowed_file(filename):
 
 def save_uploaded_files(file_list):
     """Save a list of FileStorage objects; return comma-separated filenames string."""
-    upload_dir = os.path.join(
-        current_app.root_path, "static", "uploads", "receipts"
+    upload_root = (
+        current_app.config.get("UPLOAD_FOLDER")
+        or current_app.config.get("PRIVATE_UPLOAD_FOLDER")
+        or os.path.join(current_app.root_path, "var", "uploads")
     )
+    upload_dir = os.path.join(upload_root, "receipts")
     os.makedirs(upload_dir, exist_ok=True)
     saved = []
     for file in file_list:
@@ -326,6 +329,68 @@ def view_expense(expense_id):
         ExpenseStatus=ExpenseStatus,
         UserRole=UserRole,
     )
+
+
+@expenses_bp.route("/receipt/<int:expense_id>/<path:filename>")
+@login_required
+def view_receipt(expense_id, filename):
+    """Serve expense receipt privately with tenant, RBAC/owner, and allowlist enforcement."""
+    from flask import abort, make_response, send_from_directory
+
+    expense = Expense.query.filter_by(
+        id=expense_id,
+        organization_id=current_user.organization_id,
+        is_deleted=False,
+    ).first_or_404()
+
+    if current_user.role not in [UserRole.ADMIN, UserRole.MANAGER]:
+        if not current_user.employee or expense.employee_id != current_user.employee.id:
+            abort(403)
+
+    raw_name = (filename or "").strip()
+    clean_name = os.path.basename(raw_name)
+    if (
+        not clean_name
+        or clean_name != raw_name
+        or ".." in raw_name
+        or "/" in raw_name
+        or "\\" in raw_name
+        or "\x00" in raw_name
+    ):
+        abort(404)
+
+    allowed_files = {
+        item.strip()
+        for item in (expense.receipt_path or "").split(",")
+        if item.strip()
+    }
+    if clean_name not in allowed_files:
+        abort(404)
+
+    roots = [
+        current_app.config.get("UPLOAD_FOLDER"),
+        current_app.config.get("PRIVATE_UPLOAD_FOLDER"),
+        current_app.config.get("LEGACY_UPLOAD_FOLDER"),
+        os.path.join(current_app.root_path, "static", "uploads"),
+    ]
+    checked = set()
+    for root in roots:
+        if not root:
+            continue
+        directory = os.path.realpath(os.path.join(root, "receipts"))
+        if directory in checked:
+            continue
+        checked.add(directory)
+        candidate = os.path.realpath(os.path.join(directory, clean_name))
+        try:
+            if os.path.commonpath([candidate, directory]) == directory and os.path.isfile(candidate):
+                resp = make_response(send_from_directory(directory, clean_name, max_age=0))
+                resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+                return resp
+        except ValueError:
+            continue
+
+    abort(404)
 
 
 @expenses_bp.route("/edit/<int:expense_id>", methods=["GET", "POST"])

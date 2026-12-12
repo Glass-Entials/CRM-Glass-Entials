@@ -292,9 +292,9 @@
                             <div class="pdf-thumb-icon">📄</div>
                             <div class="thumb-name">{{ rf[-20:] }}</div>
                             {% else %}
-                            <img src="{{ url_for('static', filename='uploads/receipts/' + rf) }}" alt="Receipt">
+                            <img src="{{ url_for('expenses.view_receipt', expense_id=expense.id, filename=rf) }}" alt="Receipt">
                             {% endif %}
-                            <a href="{{ url_for('static', filename='uploads/receipts/' + rf) }}"
+                            <a href="{{ url_for('expenses.view_receipt', expense_id=expense.id, filename=rf) }}"
                                target="_blank" style="position:absolute;inset:0;z-index:5;" title="View"></a>
                         </div>
                         {% endif %}

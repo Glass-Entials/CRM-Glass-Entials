@@ -1003,12 +1003,12 @@
                                     📎 {{ rfiles|length }} Files
                                 </a>
                                 {% elif rfiles[0].lower().endswith('.pdf') %}
-                                <a href="{{ url_for('static', filename='uploads/receipts/' + rfiles[0]) }}" target="_blank" class="receipt-link" title="View PDF Proof">
-                                    📄 PDF
+                                <a href="{{ url_for('expenses.view_receipt', expense_id=exp.id, filename=rfiles[0]) }}" target="_blank" class="receipt-link" title="View PDF Proof">
+                                    📄 View PDF
                                 </a>
                                 {% else %}
-                                <a href="{{ url_for('static', filename='uploads/receipts/' + rfiles[0]) }}" target="_blank" class="receipt-link" title="View Receipt Image">
-                                    🖼️ Image
+                                <a href="{{ url_for('expenses.view_receipt', expense_id=exp.id, filename=rfiles[0]) }}" target="_blank" class="receipt-link" title="View Receipt Image">
+                                    🖼️ View Image
                                 </a>
                                 {% endif %}
                                 {% else %}

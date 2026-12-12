@@ -215,18 +215,68 @@ if upload_root:
         print("Upload folder creation failed:", e)
 
 
+def _resolve_upload_file(subdir: str, raw_filename: str):
+    """Safely resolve an upload file across configured private and legacy roots."""
+    raw = (raw_filename or "").strip()
+    clean_name = os.path.basename(raw)
+    if (
+        not clean_name
+        or clean_name != raw
+        or ".." in raw
+        or "/" in raw
+        or "\\" in raw
+        or "\x00" in raw
+    ):
+        return None, None
+    roots = [
+        app.config.get("UPLOAD_FOLDER"),
+        app.config.get("PRIVATE_UPLOAD_FOLDER"),
+        app.config.get("LEGACY_UPLOAD_FOLDER"),
+        os.path.join(app.root_path, "static", "uploads"),
+    ]
+    checked = set()
+    for root in roots:
+        if not root:
+            continue
+        directory = os.path.realpath(os.path.join(root, subdir))
+        if directory in checked:
+            continue
+        checked.add(directory)
+        candidate = os.path.realpath(os.path.join(directory, clean_name))
+        try:
+            if os.path.commonpath([candidate, directory]) == directory and os.path.isfile(candidate):
+                return directory, clean_name
+        except ValueError:
+            continue
+    return None, None
+
+
+@app.route("/media/profile/<int:employee_id>")
+@login_required
+def serve_employee_profile_pic(employee_id):
+    from flask import send_from_directory, abort
+    from model import Employee
+
+    employee = Employee.query.filter_by(
+        id=employee_id,
+        organization_id=current_user.organization_id,
+        is_deleted=False,
+    ).first_or_404()
+
+    directory, filename = _resolve_upload_file("profile_pics", employee.profile_pic)
+    if not directory or not filename:
+        abort(404)
+    return send_from_directory(directory, filename, max_age=0)
+
+
 # Context Processor for Avatars
 @app.context_processor
 def utility_processor():
     def get_profile_pic(employee):
-        if employee and employee.profile_pic:
-            file_path = os.path.join(
-                app.root_path, "static", "uploads", "profile_pics", employee.profile_pic
-            )
-            if os.path.exists(file_path):
-                return url_for(
-                    "static", filename="uploads/profile_pics/" + employee.profile_pic
-                )
+        if employee and employee.profile_pic and getattr(employee, "id", None):
+            directory, filename = _resolve_upload_file("profile_pics", employee.profile_pic)
+            if directory and filename:
+                return url_for("serve_employee_profile_pic", employee_id=employee.id)
         return url_for("static", filename="img/default_avatar.png")
 
     def time_ago(dt):

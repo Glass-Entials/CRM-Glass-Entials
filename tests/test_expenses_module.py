@@ -1,5 +1,8 @@
+import io
 import os
+import shutil
 import sys
+import tempfile
 import unittest
 from datetime import datetime
 
@@ -79,6 +82,8 @@ class ExpenseModuleFilterAndUITestCase(unittest.TestCase):
         db.session.flush()
         cls.u_admin_id = u_admin.id
         cls.u_emp1_id = u_emp1.id
+        cls.u_emp2_id = u_emp2.id
+        cls.u_foreign_id = u_foreign.id
 
         e_admin = Employee(user_id=u_admin.id, name="Rohan Mehta", position="Admin", organization_id=org1.id)
         e_emp1 = Employee(user_id=u_emp1.id, name="Asha Patel", position="Site Engineer", organization_id=org1.id)
@@ -201,6 +206,124 @@ class ExpenseModuleFilterAndUITestCase(unittest.TestCase):
         )
         self.assertEqual(resp_ext.status_code, 302)
         self.assertTrue(resp_ext.location.endswith("/expenses/"))
+
+    def test_04_private_receipt_storage_authorization_and_profile_pic_route(self):
+        tmp_dir = tempfile.mkdtemp(prefix="exp_priv_")
+        prev_up = self.flask_app.config.get("UPLOAD_FOLDER")
+        prev_priv = self.flask_app.config.get("PRIVATE_UPLOAD_FOLDER")
+        self.flask_app.config["UPLOAD_FOLDER"] = tmp_dir
+        self.flask_app.config["PRIVATE_UPLOAD_FOLDER"] = tmp_dir
+        try:
+            # 1. Saving receipt stores cleanly under PRIVATE_UPLOAD_FOLDER/receipts (outside static/)
+            from routes.expenses import save_uploaded_files
+            from werkzeug.datastructures import FileStorage
+
+            png_hdr = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"
+            fs = FileStorage(stream=io.BytesIO(png_hdr + b"receipt-body"), filename="cab_bill.png", content_type="image/png")
+            saved_name = save_uploaded_files([fs])
+            self.assertTrue(saved_name and saved_name.endswith(".png"))
+            priv_file = os.path.join(tmp_dir, "receipts", saved_name)
+            self.assertTrue(os.path.isfile(priv_file))
+
+            exp_no_proj = Expense(
+                title="Cab Proof Standalone",
+                amount=850.0,
+                date=datetime(2026, 11, 20, 11, 0),
+                category=ExpenseCategory.TRAVEL,
+                status=ExpenseStatus.PENDING,
+                organization_id=self.org1_id,
+                employee_id=self.e_emp1_id,
+                receipt_path=saved_name,
+            )
+            db.session.add(exp_no_proj)
+            db.session.commit()
+
+            # Reconciled templates render /expenses/receipt/<id>/<file> rather than static/uploads/receipts/
+            owner_client = self._login(self.u_emp1_id)
+            view_html = owner_client.get(f"/expenses/view/{exp_no_proj.id}").get_data(as_text=True)
+            self.assertIn(f"/expenses/receipt/{exp_no_proj.id}/{saved_name}", view_html)
+            self.assertNotIn("static/uploads/receipts", view_html)
+
+            list_html = owner_client.get("/expenses/").get_data(as_text=True)
+            self.assertIn(f"/expenses/receipt/{exp_no_proj.id}/{saved_name}", list_html)
+            self.assertNotIn("static/uploads/receipts", list_html)
+
+            edit_html = owner_client.get(f"/expenses/edit/{exp_no_proj.id}").get_data(as_text=True)
+            self.assertIn(f"/expenses/receipt/{exp_no_proj.id}/{saved_name}", edit_html)
+            self.assertNotIn("static/uploads/receipts", edit_html)
+
+            # Owner & Admin can read privately served receipt
+            r_own = owner_client.get(f"/expenses/receipt/{exp_no_proj.id}/{saved_name}")
+            self.assertEqual(r_own.status_code, 200)
+            r_own.close()
+            admin_client = self._login(self.u_admin_id)
+            adm_r = admin_client.get(f"/expenses/receipt/{exp_no_proj.id}/{saved_name}")
+            self.assertEqual(adm_r.status_code, 200)
+            self.assertIn("no-store", adm_r.headers.get("Cache-Control", ""))
+            adm_r.close()
+
+            # Other Org 1 employee -> 403 Forbidden; Manager in Org 1 -> 200 OK
+            emp2_client = self._login(self.u_emp2_id)
+            self.assertEqual(emp2_client.get(f"/expenses/receipt/{exp_no_proj.id}/{saved_name}").status_code, 403)
+            u_emp2 = db.session.get(User, self.u_emp2_id)
+            u_emp2.role = UserRole.MANAGER
+            db.session.commit()
+            try:
+                mgr_client = self._login(self.u_emp2_id)
+                mgr_r = mgr_client.get(f"/expenses/receipt/{exp_no_proj.id}/{saved_name}")
+                self.assertEqual(mgr_r.status_code, 200)
+                mgr_r.close()
+            finally:
+                u_emp2.role = UserRole.EMPLOYEE
+                db.session.commit()
+
+            # Foreign org admin -> 404; Unlisted / traversal / separator / null-byte paths -> 404
+            foreign_client = self._login(self.u_foreign_id)
+            self.assertEqual(foreign_client.get(f"/expenses/receipt/{exp_no_proj.id}/{saved_name}").status_code, 404)
+            admin_client = self._login(self.u_admin_id)
+            for bad_path in (
+                "unlisted.png",
+                f"../{saved_name}",
+                f"sub/{saved_name}",
+                f"..\\{saved_name}",
+                f"{saved_name}%00.png",
+            ):
+                self.assertEqual(
+                    admin_client.get(f"/expenses/receipt/{exp_no_proj.id}/{bad_path}").status_code,
+                    404,
+                    f"Expected 404 for {bad_path!r}",
+                )
+
+            g.pop("_login_user", None)
+            unauth = self.flask_app.test_client().get(f"/expenses/receipt/{exp_no_proj.id}/{saved_name}")
+            self.assertIn(unauth.status_code, (302, 401))
+
+            # 2. Private employee profile pic route (/media/profile/<employee_id>)
+            pic_dir = os.path.join(tmp_dir, "profile_pics")
+            os.makedirs(pic_dir, exist_ok=True)
+            with open(os.path.join(pic_dir, "asha_avatar.png"), "wb") as fp:
+                fp.write(png_hdr + b"avatar")
+            emp1 = db.session.get(Employee, self.e_emp1_id)
+            emp1.profile_pic = "asha_avatar.png"
+            db.session.commit()
+
+            emp2_client = self._login(self.u_emp2_id)
+            same_org_r = emp2_client.get(f"/media/profile/{emp1.id}")
+            self.assertEqual(same_org_r.status_code, 200)
+            self.assertTrue(same_org_r.data.startswith(png_hdr))
+            same_org_r.close()
+
+            foreign_client = self._login(self.u_foreign_id)
+            foreign_pic = foreign_client.get(f"/media/profile/{emp1.id}")
+            self.assertEqual(foreign_pic.status_code, 404)
+
+            g.pop("_login_user", None)
+            unauth_pic = self.flask_app.test_client().get(f"/media/profile/{emp1.id}")
+            self.assertIn(unauth_pic.status_code, (302, 401))
+        finally:
+            self.flask_app.config["UPLOAD_FOLDER"] = prev_up
+            self.flask_app.config["PRIVATE_UPLOAD_FOLDER"] = prev_priv
+            shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
 if __name__ == "__main__":

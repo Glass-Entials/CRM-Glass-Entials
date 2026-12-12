@@ -989,13 +989,13 @@
                         </div>
                         {% if receipt_files|length > 0 %}
                         <div id="receipt-actions" style="display: flex; gap: 8px;">
-                            <a id="btn-download-receipt" href="{{ url_for('static', filename='uploads/receipts/' + receipt_files[0]) }}"
+                            <a id="btn-download-receipt" href="{{ url_for('expenses.view_receipt', expense_id=expense.id, filename=receipt_files[0]) }}"
                                download
                                class="btn-sm-outline"
                                style="text-decoration: none; display: inline-flex; align-items: center; gap: 4px; padding: 0.45rem 0.9rem; font-size: 0.78rem;">
                                 ⬇ Download
                             </a>
-                            <a id="btn-open-receipt" href="{{ url_for('static', filename='uploads/receipts/' + receipt_files[0]) }}"
+                            <a id="btn-open-receipt" href="{{ url_for('expenses.view_receipt', expense_id=expense.id, filename=receipt_files[0]) }}"
                                target="_blank"
                                class="btn-sm-gold"
                                style="text-decoration: none; display: inline-flex; align-items: center; gap: 4px; padding: 0.45rem 0.9rem; font-size: 0.78rem;">
@@ -1026,10 +1026,10 @@
                             {% set file_lower = rf.lower() %}
                             <div class="receipt-pane" id="receipt-pane-{{ loop.index0 }}" style="display: {% if loop.first %}flex{% else %}none{% endif %}; width: 100%; height: 100%; flex-direction: column; align-items: center; justify-content: center;">
                                 {% if file_lower.endswith('.pdf') %}
-                                    <iframe src="{{ url_for('static', filename='uploads/receipts/' + rf) }}" class="pdf-frame" title="Receipt PDF #{{ loop.index }}"></iframe>
+                                    <iframe src="{{ url_for('expenses.view_receipt', expense_id=expense.id, filename=rf) }}" class="pdf-frame" title="Receipt PDF #{{ loop.index }}"></iframe>
                                 {% elif file_lower.endswith(('.png', '.jpg', '.jpeg', '.webp', '.gif')) %}
                                     <div style="display: flex; flex-direction: column; align-items: center; gap: 12px; width: 100%;">
-                                        <img src="{{ url_for('static', filename='uploads/receipts/' + rf) }}"
+                                        <img src="{{ url_for('expenses.view_receipt', expense_id=expense.id, filename=rf) }}"
                                              class="proof-img"
                                              alt="Expense Receipt Proof #{{ loop.index }}"
                                              onclick="openLightbox(this.src)"
@@ -1043,7 +1043,7 @@
                                         <div style="font-size: 3rem; margin-bottom: 0.75rem;">📎</div>
                                         <p style="font-weight: 700; color: var(--primary-color); margin: 0 0 0.5rem;">Document Attached</p>
                                         <p style="font-size: 0.85rem; margin: 0 0 1.25rem;">Preview is not supported for this file format in browser.</p>
-                                        <a href="{{ url_for('static', filename='uploads/receipts/' + rf) }}" download class="btn-sm-gold" style="text-decoration: none; padding: 0.6rem 1.4rem;">
+                                        <a href="{{ url_for('expenses.view_receipt', expense_id=expense.id, filename=rf) }}" download class="btn-sm-gold" style="text-decoration: none; padding: 0.6rem 1.4rem;">
                                             ⬇ Download Attachment
                                         </a>
                                     </div>
@@ -1122,7 +1122,7 @@
         }
 
         // ── Switch Receipt for Multi-file viewer ──
-        const BASE_RECEIPT_URL = "{{ url_for('static', filename='uploads/receipts/') }}";
+        const BASE_RECEIPT_URL = "{{ url_for('expenses.view_receipt', expense_id=expense.id, filename='RECEIPT_FILE') }}".replace("RECEIPT_FILE", "");
         function switchReceipt(idx, filename) {
             document.querySelectorAll('.receipt-pane').forEach(p => p.style.display = 'none');
             const target = document.getElementById('receipt-pane-' + idx);
@@ -1134,8 +1134,8 @@
 
             const dlBtn = document.getElementById('btn-download-receipt');
             const openBtn = document.getElementById('btn-open-receipt');
-            if (dlBtn) dlBtn.href = BASE_RECEIPT_URL + filename;
-            if (openBtn) openBtn.href = BASE_RECEIPT_URL + filename;
+            if (dlBtn) dlBtn.href = BASE_RECEIPT_URL + encodeURIComponent(filename);
+            if (openBtn) openBtn.href = BASE_RECEIPT_URL + encodeURIComponent(filename);
         }
 
         // ── Auto Dismiss Flashes ──
