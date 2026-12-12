@@ -56,7 +56,9 @@ class MeasurementPortalService:
 
     DEFAULT_TOKEN_TTL_HOURS = 168  # 7 days
     MAX_UPLOAD_PHOTOS = 12
-    MAX_PHOTO_BYTES = 5 * 1024 * 1024  # 5 MB per photo (matches CRM upload ceiling)
+    MAX_PHOTO_BYTES = 20 * 1024 * 1024  # 20 MB per photo
+    MAX_REQUEST_OVERHEAD_BYTES = 2 * 1024 * 1024  # 2 MB for multipart headers, CSRF, remarks
+    MAX_PORTAL_REQUEST_BYTES = (MAX_UPLOAD_PHOTOS * MAX_PHOTO_BYTES) + MAX_REQUEST_OVERHEAD_BYTES  # 242 MB
     ALLOWED_IMAGE_EXTENSIONS = {"jpg", "jpeg", "png", "webp", "gif"}
     ALLOWED_IMAGE_MIMES = {
         "image/jpeg",
@@ -555,7 +557,8 @@ class MeasurementPortalService:
             if size <= 0:
                 raise ValueError(f"Uploaded file '{safe_name}' is empty.")
             if size > cls.MAX_PHOTO_BYTES:
-                raise ValueError(f"Image '{safe_name}' exceeds the 5 MB per-photo limit.")
+                max_mb = cls.MAX_PHOTO_BYTES // (1024 * 1024)
+                raise ValueError(f"Image '{safe_name}' exceeds the {max_mb} MB per-photo limit.")
             if not cls._matches_image_magic_bytes(header, canonical_ext):
                 raise ValueError(
                     f"File '{safe_name}' failed binary image signature validation and was rejected."

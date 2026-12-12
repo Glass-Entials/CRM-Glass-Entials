@@ -147,6 +147,10 @@ class Config:
     # Legacy upload folder preserved for backward-compatible fallback access to existing documents
     LEGACY_UPLOAD_FOLDER = os.path.join(basedir, "static", "uploads")
     MAX_CONTENT_LENGTH = int(os.environ.get("MAX_CONTENT_LENGTH", 5 * 1024 * 1024))
+    # Technician portal allows up to 12 x 20 MB photos + 2 MB multipart overhead (242 MB) without relaxing other CRM routes
+    PORTAL_MAX_CONTENT_LENGTH = int(
+        os.environ.get("PORTAL_MAX_CONTENT_LENGTH", (12 * 20 + 2) * 1024 * 1024)
+    )
 
     SESSION_COOKIE_HTTPONLY = True
     SESSION_COOKIE_SAMESITE = "Lax"

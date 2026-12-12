@@ -1,6 +1,6 @@
 import os
 from datetime import datetime
-from flask import Flask, render_template, request, flash, redirect, url_for, send_file
+from flask import Flask, Request, current_app, jsonify, render_template, request, flash, redirect, url_for, send_file
 from model import db, User, Customer, Employee, Lead, Project, Expense
 from config import Config, validate_production_config, is_production_mode
 from utils.extensions import limiter, socketio, csrf
@@ -52,7 +52,25 @@ from routes.measurement_portal import measurement_portal_bp
 from dotenv import load_dotenv
 load_dotenv()
 
+class CRMRequest(Request):
+    """Per-endpoint request limit so portal supports 20 MB x 12 uploads without relaxing other CRM routes."""
+
+    @property
+    def max_content_length(self):
+        if current_app:
+            endpoint = self.url_rule.endpoint if self.url_rule else None
+            if endpoint == "measurement_portal.submit_portal":
+                portal_max = current_app.config.get("PORTAL_MAX_CONTENT_LENGTH")
+                global_max = current_app.config.get("MAX_CONTENT_LENGTH")
+                if portal_max is not None and global_max is not None:
+                    return max(portal_max, global_max)
+                return portal_max if portal_max is not None else global_max
+            return current_app.config.get("MAX_CONTENT_LENGTH")
+        return None
+
+
 app = Flask(__name__, template_folder="templates",static_folder="static")
+app.request_class = CRMRequest
 app.config.from_object(Config)
 app.config["TEMPLATES_AUTO_RELOAD"] = True  # Always reload templates on change
 
@@ -455,6 +473,18 @@ def forbidden(e):
 @app.errorhandler(500)
 def internal_server_error(e):
     return render_template("errors/500.html"), 500
+
+
+@app.errorhandler(413)
+def request_entity_too_large(e):
+    accept = request.headers.get("Accept") or ""
+    if "application/json" in accept or request.headers.get("X-Requested-With") == "XMLHttpRequest":
+        return jsonify({
+            "success": False,
+            "code": "payload_too_large",
+            "message": "Total upload size exceeds the allowed limit.",
+        }), 413
+    return "Request payload exceeds the allowed upload size limit.", 413
 
 
 # --- Core Routes ---

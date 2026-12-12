@@ -212,6 +212,7 @@ class TechnicianMeasurementPortalTestCase(unittest.TestCase):
             'capture="environment"',
             "Upload from Gallery",
             "Submit Measurement",
+            "max 20 MB per photo, up to 12 photos",
         ):
             self.assertIn(expected, html)
 
@@ -335,15 +336,16 @@ class TechnicianMeasurementPortalTestCase(unittest.TestCase):
             )
             self.assertEqual(r.status_code, 400, f"Expected 400 for {fname}, got {r.status_code}")
 
-        # 3. Oversized (> 5 MB) file rejected
-        too_big = b"\xff\xd8\xff\xe0" + (b"0" * (5 * 1024 * 1024 + 50))
+        # 3. Oversized (> 20 MB) file rejected cleanly
+        too_big = b"\xff\xd8\xff\xe0" + (b"0" * (20 * 1024 * 1024 + 50))
         r_big = anon_client.post(
             f"/measurement-portal/{raw_token}",
             data={"remarks": "Too large", "photos": (io.BytesIO(too_big), "huge.jpg", "image/jpeg")},
             content_type="multipart/form-data",
             headers={"Accept": "application/json", "X-Requested-With": "XMLHttpRequest"},
         )
-        self.assertIn(r_big.status_code, (400, 413))
+        self.assertEqual(r_big.status_code, 400)
+        self.assertIn("20 MB", r_big.get_json()["message"])
         db.session.refresh(wf)
         self.assertEqual(wf.measurement_status, "SCHEDULED")
         self.assertEqual(MeasurementSubmission.query.filter_by(lead_id=lead.id).count(), 0)
@@ -495,6 +497,77 @@ class TechnicianMeasurementPortalTestCase(unittest.TestCase):
             self.assertTrue(ok_post.get_json()["success"])
         finally:
             self.flask_app.config["WTF_CSRF_ENABLED"] = prev_csrf
+
+    def test_06_20mb_photo_upload_multi_photo_and_global_crm_limit_isolation(self):
+        # Verify updated portal limit constants (20 MB/photo, 12 photos, 242 MB request ceiling)
+        self.assertEqual(MeasurementPortalService.MAX_UPLOAD_PHOTOS, 12)
+        self.assertEqual(MeasurementPortalService.MAX_PHOTO_BYTES, 20 * 1024 * 1024)
+        self.assertEqual(MeasurementPortalService.MAX_PORTAL_REQUEST_BYTES, 242 * 1024 * 1024)
+
+        lead, wf, raw_token = self._create_scheduled_lead("20MB Portal Capacity Lead")
+        prev_global = self.flask_app.config.get("MAX_CONTENT_LENGTH")
+        prev_portal = self.flask_app.config.get("PORTAL_MAX_CONTENT_LENGTH")
+        self.flask_app.config["MAX_CONTENT_LENGTH"] = 5 * 1024 * 1024
+        self.flask_app.config["PORTAL_MAX_CONTENT_LENGTH"] = MeasurementPortalService.MAX_PORTAL_REQUEST_BYTES
+
+        try:
+            anon_client = self._anon_client()
+
+            # 1. Above 20 MB per photo is rejected cleanly
+            over_20mb = b"\xff\xd8\xff\xe0" + (b"\x00" * (20 * 1024 * 1024 + 1024))
+            r_over = anon_client.post(
+                f"/measurement-portal/{raw_token}",
+                data={"remarks": "Too big", "photos": (io.BytesIO(over_20mb), "over20.jpg", "image/jpeg")},
+                content_type="multipart/form-data",
+                headers={"Accept": "application/json", "X-Requested-With": "XMLHttpRequest"},
+            )
+            self.assertEqual(r_over.status_code, 400)
+            self.assertIn("20 MB", r_over.get_json()["message"])
+            db.session.refresh(wf)
+            self.assertEqual(wf.measurement_status, "SCHEDULED")
+
+            # 2. Unrelated CRM route stays constrained to global 5 MB MAX_CONTENT_LENGTH (HTTP 413)
+            admin_client = self._login(self.u_admin1_id)
+            crm_over_5mb = b"%PDF-1.4\n" + (b"0" * (5 * 1024 * 1024 + 2048))
+            crm_r = admin_client.post(
+                f"/leads/{lead.id}/workflow/requirements",
+                data={"requirement_summary": "Too big for CRM route", "requirement_files": (io.BytesIO(crm_over_5mb), "big.pdf", "application/pdf")},
+                content_type="multipart/form-data",
+                headers={"Accept": "application/json", "X-Requested-With": "XMLHttpRequest"},
+            )
+            self.assertEqual(crm_r.status_code, 413)
+            self.assertFalse(crm_r.get_json()["success"])
+
+            # 3. Multiple photos including one just under 20 MB (19.5 MB + 2 MB + PNG = >21 MB total) succeed!
+            anon_client = self._anon_client()
+            near_20mb = b"\xff\xd8\xff\xe0" + (b"\x00" * (19 * 1024 * 1024 + 512 * 1024))
+            extra_2mb = b"\xff\xd8\xff\xe0" + (b"\x00" * (2 * 1024 * 1024))
+            ok_r = anon_client.post(
+                f"/measurement-portal/{raw_token}",
+                data={
+                    "remarks": "High-res camera site measurement photos",
+                    "photos": [
+                        (io.BytesIO(near_20mb), "highres_main.jpg", "image/jpeg"),
+                        (io.BytesIO(extra_2mb), "side_detail.jpg", "image/jpeg"),
+                        (io.BytesIO(_PNG_BYTES), "corner_sketch.png", "image/png"),
+                    ],
+                },
+                content_type="multipart/form-data",
+                headers={"Accept": "application/json", "X-Requested-With": "XMLHttpRequest"},
+            )
+            self.assertEqual(ok_r.status_code, 200, ok_r.get_data(as_text=True))
+            ok_json = ok_r.get_json()
+            self.assertTrue(ok_json["success"])
+            self.assertEqual(ok_json["photo_count"], 3)
+
+            db.session.refresh(wf)
+            self.assertEqual(wf.measurement_status, "COMPLETED")
+            sub = MeasurementSubmission.query.filter_by(lead_id=lead.id).first()
+            self.assertIsNotNone(sub)
+            self.assertEqual(CRMDocument.query.filter_by(measurement_submission_id=sub.id).count(), 3)
+        finally:
+            self.flask_app.config["MAX_CONTENT_LENGTH"] = prev_global
+            self.flask_app.config["PORTAL_MAX_CONTENT_LENGTH"] = prev_portal
 
 
 if __name__ == "__main__":
