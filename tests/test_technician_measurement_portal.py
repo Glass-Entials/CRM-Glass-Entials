@@ -5,6 +5,7 @@ import re
 import shutil
 import sys
 import tempfile
+import threading
 import unittest
 from datetime import datetime, timedelta
 from unittest.mock import MagicMock, patch
@@ -16,6 +17,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 
 from flask import g
 from PIL import Image, ImageFile
+from werkzeug.datastructures import FileStorage
 from werkzeug.security import generate_password_hash
 
 import app as app_module
@@ -37,6 +39,12 @@ from model import (
 )
 from services.measurement_portal_service import MeasurementPortalService
 
+# Real pillow-heif encoder/decoder registration for genuine HEIC/HEIF fixtures
+import pillow_heif
+
+pillow_heif.register_heif_opener()
+
+
 def _make_image_bytes(fmt: str, size: tuple[int, int] = (4, 4), color=(24, 92, 168), **save_kwargs) -> bytes:
     buf = io.BytesIO()
     Image.new("RGB", size, color).save(buf, format=fmt, **save_kwargs)
@@ -49,6 +57,7 @@ _JPG_BYTES = _make_image_bytes("JPEG")
 _WEBP_BYTES = _make_image_bytes("WEBP")
 _GIF_BYTES = _make_image_bytes("GIF")
 _AVIF_BYTES = _make_image_bytes("AVIF")
+_HEIC_BYTES = _make_image_bytes("HEIF", size=(16, 16))
 
 
 class TechnicianMeasurementPortalTestCase(unittest.TestCase):
@@ -629,74 +638,68 @@ class TechnicianMeasurementPortalTestCase(unittest.TestCase):
         )
         self.assertEqual(bad_h.status_code, 400)
 
-        # 3. Real HEIC / HEIF ftyp container: test fail-closed behavior without decoder vs success when HEIF decoder is active
-        heic_stub = b"\x00\x00\x00\x18ftypheic\x00\x00\x00\x00mif1heic" + (b"\x00" * 40)
-        Image.init()
-        if "HEIF" not in Image.OPEN:
-            no_dec = anon_client.post(
-                f"/measurement-portal/{tok_h}",
-                data={"remarks": "No HEIF plugin", "photos": (io.BytesIO(heic_stub), "iphone.heic", "image/heic")},
-                content_type="multipart/form-data",
-                headers={"Accept": "application/json", "X-Requested-With": "XMLHttpRequest"},
-            )
-            self.assertEqual(no_dec.status_code, 400)
-            self.assertIn("pillow-heif", no_dec.get_json()["message"])
+        # 3. Corrupted real HEIC image fails genuine pillow-heif/libheif decoding safely
+        corrupt_heic = _HEIC_BYTES[:len(_HEIC_BYTES) // 2]
+        bad_dec = anon_client.post(
+            f"/measurement-portal/{tok_h}",
+            data={"remarks": "Corrupt HEIC", "photos": (io.BytesIO(corrupt_heic), "bad.heic", "application/octet-stream")},
+            content_type="multipart/form-data",
+            headers={"Accept": "application/json", "X-Requested-With": "XMLHttpRequest"},
+        )
+        self.assertEqual(bad_dec.status_code, 400)
 
-        # Simulate / exercise active HEIF Pillow decoder opener
-        class _DummyHeifImageFile(ImageFile.ImageFile):
-            format = "HEIF"
-            format_description = "HEIF Test Decoder"
-
-            def _open(self):
-                hdr = self.fp.read(32)
-                if len(hdr) < 12 or hdr[4:8] != b"ftyp" or b"corrupt" in hdr:
-                    raise SyntaxError("Invalid HEIF bitstream")
-                self._size = (4, 4)
-                self._mode = "RGB"
-                self.tile = []
-
-            def load(self):
-                self.im = Image.new("RGB", (4, 4)).im
-                return self.im
-
+        # 4. Missing HEIF decoder fails closed cleanly with actionable 400 message (never unhandled 500)
         saved_open = Image.OPEN.copy()
         saved_ext = Image.EXTENSION.copy()
         try:
-            Image.register_open("HEIF", _DummyHeifImageFile, lambda prefix: len(prefix) >= 12 and prefix[4:8] == b"ftyp")
-            Image.register_extensions("HEIF", [".heic", ".heif"])
-
-            # Corrupted HEIC must still fail decoding
-            corrupt_heic = b"\x00\x00\x00\x18ftypheic\x00\x00corrupt" + (b"\x00" * 32)
-            bad_dec = anon_client.post(
-                f"/measurement-portal/{tok_h}",
-                data={"remarks": "Corrupt HEIC", "photos": (io.BytesIO(corrupt_heic), "bad.heic", "application/octet-stream")},
-                content_type="multipart/form-data",
-                headers={"Accept": "application/json", "X-Requested-With": "XMLHttpRequest"},
-            )
-            self.assertEqual(bad_dec.status_code, 400)
-
-            # Valid HEIC & HEIF (including missing MIME from iPhone/Android picker) succeed
-            ok_heif = anon_client.post(
-                f"/measurement-portal/{tok_h}",
-                data={
-                    "remarks": "iPhone HEIC + HEIF photos",
-                    "photos": [
-                        (io.BytesIO(heic_stub), "IMG_1001.HEIC", ""),
-                        (io.BytesIO(b"\x00\x00\x00\x18ftypmif1\x00\x00\x00\x00mif1heic" + b"\x00" * 40), "IMG_1002.heif", "application/octet-stream"),
-                    ],
-                },
-                content_type="multipart/form-data",
-                headers={"Accept": "application/json", "X-Requested-With": "XMLHttpRequest"},
-            )
-            self.assertEqual(ok_heif.status_code, 200, ok_heif.get_data(as_text=True))
-            sub_h = MeasurementSubmission.query.filter_by(workflow_id=wf_h.id).first()
-            docs_h = CRMDocument.query.filter_by(measurement_submission_id=sub_h.id).all()
-            self.assertEqual({d.file_type for d in docs_h}, {"heic", "heif"})
+            Image.OPEN.pop("HEIF", None)
+            with patch.dict(sys.modules, {"pillow_heif": None}):
+                no_dec = anon_client.post(
+                    f"/measurement-portal/{tok_h}",
+                    data={"remarks": "No HEIF plugin", "photos": (io.BytesIO(_HEIC_BYTES), "iphone.heic", "image/heic")},
+                    content_type="multipart/form-data",
+                    headers={"Accept": "application/json", "X-Requested-With": "XMLHttpRequest"},
+                )
+            self.assertEqual(no_dec.status_code, 400)
+            self.assertIn("pillow-heif", no_dec.get_json()["message"])
         finally:
             Image.OPEN.clear()
             Image.OPEN.update(saved_open)
             Image.EXTENSION.clear()
             Image.EXTENSION.update(saved_ext)
+
+        # 5. Real pillow-heif decoding for .HEIC & .heif (including missing/generic/inaccurate MIME from mobile)
+        ok_heif = anon_client.post(
+            f"/measurement-portal/{tok_h}",
+            data={
+                "remarks": "Genuine iPhone HEIC + HEIF photos",
+                "photos": [
+                    (io.BytesIO(_HEIC_BYTES), "IMG_1001.HEIC", ""),
+                    (io.BytesIO(_HEIC_BYTES), "IMG_1002.heif", "application/octet-stream"),
+                    (io.BytesIO(_HEIC_BYTES), "IMG_1003.heic", "image/jpeg"),
+                ],
+            },
+            content_type="multipart/form-data",
+            headers={"Accept": "application/json", "X-Requested-With": "XMLHttpRequest"},
+        )
+        self.assertEqual(ok_heif.status_code, 200, ok_heif.get_data(as_text=True))
+        sub_h = MeasurementSubmission.query.filter_by(workflow_id=wf_h.id).first()
+        docs_h = CRMDocument.query.filter_by(measurement_submission_id=sub_h.id).all()
+        self.assertEqual(sorted(d.file_type for d in docs_h), ["heic", "heic", "heif"])
+
+        # Verify stored HEIC/HEIF documents decode cleanly with real pillow-heif and serve safe MIME/CSP headers
+        admin_client = self._login(self.u_admin1_id)
+        for doc in docs_h:
+            stored_path = os.path.join(self.tmp_upload_dir, "crm_docs", doc.filename)
+            with Image.open(stored_path) as decoded_stored:
+                decoded_stored.load()
+                self.assertEqual(decoded_stored.format, "HEIF")
+                self.assertEqual(decoded_stored.size, (16, 16))
+            hv = admin_client.get(f"/view-document/{doc.id}/{doc.original_name}")
+            self.assertEqual(hv.status_code, 200)
+            self.assertEqual(hv.headers.get("X-Content-Type-Options"), "nosniff")
+            self.assertIn("sandbox", hv.headers.get("Content-Security-Policy", ""))
+            self.assertEqual(hv.mimetype, f"image/{doc.file_type}")
 
     def test_08_missing_inaccurate_mime_and_extensionless_webview_blob(self):
         lead, wf, raw_token = self._create_scheduled_lead("Mobile WebView MIME Quirks Lead")
@@ -805,11 +808,14 @@ class TechnicianMeasurementPortalTestCase(unittest.TestCase):
             db.session.commit()
 
     def test_11_configurable_limits_413_and_decompression_bomb_protection(self):
+        # Verify updated 64 MP smartphone pixel ceiling default
+        self.assertEqual(MeasurementPortalService.MAX_IMAGE_PIXELS, 64_000_000)
+
         lead, _wf, raw_token = self._create_scheduled_lead("Config Limits Lead")
         prev_portal_max = self.flask_app.config.get("PORTAL_MAX_CONTENT_LENGTH")
         prev_photo_max = self.flask_app.config.get("PORTAL_MAX_PHOTO_BYTES")
         prev_count_max = self.flask_app.config.get("PORTAL_MAX_UPLOAD_PHOTOS")
-        prev_max_pixels = MeasurementPortalService.MAX_IMAGE_PIXELS
+        prev_pixels_max = self.flask_app.config.get("PORTAL_MAX_IMAGE_PIXELS")
 
         try:
             # 1. Runtime config override propagates cleanly to portal HTML, JS config, and upload enforcement
@@ -847,21 +853,34 @@ class TechnicianMeasurementPortalTestCase(unittest.TestCase):
             self.assertEqual(r_413.status_code, 413)
             self.assertFalse(r_413.get_json()["success"])
 
-            # 3. Excessive pixel dimensions (decompression bomb guard) rejected cleanly
+            # 3. Single-pass Image.open() validation & configurable PORTAL_MAX_IMAGE_PIXELS bomb guard
             self.flask_app.config["PORTAL_MAX_CONTENT_LENGTH"] = MeasurementPortalService.MAX_PORTAL_REQUEST_BYTES
-            MeasurementPortalService.MAX_IMAGE_PIXELS = 5000
-            bomb_png = _make_image_bytes("PNG", size=(100, 100))
+            self.flask_app.config["PORTAL_MAX_IMAGE_PIXELS"] = 1_000_000
+            bomb_png = _make_image_bytes("PNG", size=(1100, 1100))  # 1.21M > 1M config limit
             anon_client = self._anon_client()
-            r_bomb = anon_client.post(
-                f"/measurement-portal/{raw_token}",
-                data={"remarks": "Pixel bomb", "photos": (io.BytesIO(bomb_png), "bomb.png", "image/png")},
-                content_type="multipart/form-data",
-                headers={"Accept": "application/json", "X-Requested-With": "XMLHttpRequest"},
-            )
+            with patch.object(Image, "open", wraps=Image.open) as spy_open:
+                r_bomb = anon_client.post(
+                    f"/measurement-portal/{raw_token}",
+                    data={"remarks": "Pixel bomb", "photos": (io.BytesIO(bomb_png), "bomb.png", "image/png")},
+                    content_type="multipart/form-data",
+                    headers={"Accept": "application/json", "X-Requested-With": "XMLHttpRequest"},
+                )
             self.assertEqual(r_bomb.status_code, 400)
             self.assertIn("limit", r_bomb.get_json()["message"].lower())
+            self.assertEqual(spy_open.call_count, 1)
+
+            # Valid image within pixel limit ALSO opens only ONCE (no double verify()+load() pass)
+            ok_png = _make_image_bytes("PNG", size=(100, 100))
+            with patch.object(Image, "open", wraps=Image.open) as spy_ok_open:
+                r_ok = anon_client.post(
+                    f"/measurement-portal/{raw_token}",
+                    data={"remarks": "Single pass ok", "photos": (io.BytesIO(ok_png), "ok.png", "image/png")},
+                    content_type="multipart/form-data",
+                    headers={"Accept": "application/json", "X-Requested-With": "XMLHttpRequest"},
+                )
+            self.assertEqual(r_ok.status_code, 200, r_ok.get_data(as_text=True))
+            self.assertEqual(spy_ok_open.call_count, 1)
         finally:
-            MeasurementPortalService.MAX_IMAGE_PIXELS = prev_max_pixels
             if prev_portal_max is None:
                 self.flask_app.config.pop("PORTAL_MAX_CONTENT_LENGTH", None)
             else:
@@ -874,6 +893,154 @@ class TechnicianMeasurementPortalTestCase(unittest.TestCase):
                 self.flask_app.config.pop("PORTAL_MAX_UPLOAD_PHOTOS", None)
             else:
                 self.flask_app.config["PORTAL_MAX_UPLOAD_PHOTOS"] = prev_count_max
+            if prev_pixels_max is None:
+                self.flask_app.config.pop("PORTAL_MAX_IMAGE_PIXELS", None)
+            else:
+                self.flask_app.config["PORTAL_MAX_IMAGE_PIXELS"] = prev_pixels_max
+
+    def test_12_atomic_storage_quota_concurrency_and_failure_rollback(self):
+        from sqlalchemy import create_engine, text as sa_text
+        from sqlalchemy.orm import sessionmaker
+
+        org1 = db.session.get(Organization, self.org1_id)
+        prev_limit_gb = org1.storage_limit_override_gb
+        prev_used = org1.storage_used_bytes
+
+        try:
+            # 1. Stale ORM identity map cannot bypass atomic DB quota reservation
+            limit_bytes = 1024 ** 3
+            org1.storage_limit_override_gb = 1.0
+            org1.storage_used_bytes = 0
+            db.session.commit()
+
+            # Mutate row directly in SQL to (limit - 10) while session ORM instance still cached 0
+            db.session.execute(
+                sa_text("UPDATE organization SET storage_used_bytes = :val WHERE id = :oid"),
+                {"val": limit_bytes - 10, "oid": self.org1_id},
+            )
+            lead_stale, wf_stale, tok_stale = self._create_scheduled_lead("Stale Cache Quota Lead")
+            anon_client = self._anon_client()
+            res_stale = anon_client.post(
+                f"/measurement-portal/{tok_stale}",
+                data={"remarks": "Must see atomic SQL quota", "photos": (io.BytesIO(_PNG_BYTES), "stale.png", "image/png")},
+                content_type="multipart/form-data",
+                headers={"Accept": "application/json", "X-Requested-With": "XMLHttpRequest"},
+            )
+            self.assertEqual(res_stale.status_code, 400)
+            self.assertIn("Storage limit", res_stale.get_json()["message"])
+            db.session.refresh(org1)
+            db.session.refresh(wf_stale)
+            self.assertEqual(org1.storage_used_bytes, limit_bytes - 10)
+            self.assertEqual(wf_stale.measurement_status, "SCHEDULED")
+
+            # 2. Disk persistence failure rolls back reserved storage quota AND cleans up written files
+            org1.storage_used_bytes = 100
+            org1.storage_limit_override_gb = 5.0
+            db.session.commit()
+
+            lead_disk, wf_disk, tok_disk = self._create_scheduled_lead("Disk Failure Rollback Lead")
+            docs_dir = os.path.join(self.tmp_upload_dir, "crm_docs")
+            before_files = set(os.listdir(docs_dir)) if os.path.isdir(docs_dir) else set()
+
+            orig_save = FileStorage.save
+            save_calls = {"n": 0}
+
+            def _fail_second_save(fs_self, dst, buffer_size=16384):
+                save_calls["n"] += 1
+                if save_calls["n"] == 2:
+                    raise OSError("Simulated disk write failure")
+                return orig_save(fs_self, dst, buffer_size=buffer_size)
+
+            with patch.object(FileStorage, "save", new=_fail_second_save):
+                fail_r = self._anon_client().post(
+                    f"/measurement-portal/{tok_disk}",
+                    data={
+                        "remarks": "Should rollback cleanly",
+                        "photos": [
+                            (io.BytesIO(_PNG_BYTES), "first.png", "image/png"),
+                            (io.BytesIO(_JPG_BYTES), "second.jpg", "image/jpeg"),
+                        ],
+                    },
+                    content_type="multipart/form-data",
+                    headers={"Accept": "application/json", "X-Requested-With": "XMLHttpRequest"},
+                )
+            self.assertEqual(fail_r.status_code, 500)
+            after_files = set(os.listdir(docs_dir)) if os.path.isdir(docs_dir) else set()
+            self.assertEqual(after_files, before_files)
+            db.session.refresh(org1)
+            db.session.refresh(wf_disk)
+            self.assertEqual(org1.storage_used_bytes, 100)
+            self.assertEqual(wf_disk.measurement_status, "SCHEDULED")
+            self.assertEqual(MeasurementSubmission.query.filter_by(lead_id=lead_disk.id).count(), 0)
+
+            # 3. Genuine two-thread concurrent quota race on file-backed SQLite DB:
+            #    quota allows only ONE 80-byte reservation, NEVER both!
+            tmp_db_fd, tmp_db_path = tempfile.mkstemp(prefix="quota_race_", suffix=".db")
+            os.close(tmp_db_fd)
+            race_engine = None
+            try:
+                race_engine = create_engine(
+                    f"sqlite:///{tmp_db_path}",
+                    connect_args={"check_same_thread": False, "timeout": 15},
+                )
+                with race_engine.begin() as conn:
+                    conn.execute(sa_text(
+                        "CREATE TABLE organization ("
+                        "id INTEGER PRIMARY KEY, "
+                        "storage_used_bytes INTEGER NOT NULL)"
+                    ))
+                    conn.execute(sa_text(
+                        "INSERT INTO organization (id, storage_used_bytes) VALUES (1, :used)"
+                    ), {"used": limit_bytes - 100})
+
+                SessionLocal = sessionmaker(bind=race_engine)
+                barrier = threading.Barrier(2)
+                outcomes = []
+                outcomes_lock = threading.Lock()
+
+                def _concurrent_reserve():
+                    sess = SessionLocal()
+                    try:
+                        barrier.wait(timeout=5)
+                        # Explicitly begin write transaction to serialize SQLite writers accurately
+                        sess.execute(sa_text("BEGIN IMMEDIATE"))
+                        res = sess.execute(
+                            sa_text(
+                                "UPDATE organization "
+                                "SET storage_used_bytes = COALESCE(storage_used_bytes, 0) + 80 "
+                                "WHERE id = 1 AND COALESCE(storage_used_bytes, 0) + 80 <= :lim"
+                            ),
+                            {"lim": limit_bytes},
+                        )
+                        sess.commit()
+                        with outcomes_lock:
+                            outcomes.append(res.rowcount)
+                    finally:
+                        sess.close()
+
+                t1 = threading.Thread(target=_concurrent_reserve)
+                t2 = threading.Thread(target=_concurrent_reserve)
+                t1.start()
+                t2.start()
+                t1.join(timeout=10)
+                t2.join(timeout=10)
+
+                self.assertEqual(sorted(outcomes), [0, 1])
+                with race_engine.connect() as conn:
+                    final_used = conn.execute(
+                        sa_text("SELECT storage_used_bytes FROM organization WHERE id = 1")
+                    ).scalar()
+                self.assertEqual(final_used, limit_bytes - 20)
+                self.assertLessEqual(final_used, limit_bytes)
+            finally:
+                if race_engine is not None:
+                    race_engine.dispose()
+                if os.path.exists(tmp_db_path):
+                    os.remove(tmp_db_path)
+        finally:
+            org1.storage_limit_override_gb = prev_limit_gb
+            org1.storage_used_bytes = prev_used
+            db.session.commit()
 
 
 if __name__ == "__main__":

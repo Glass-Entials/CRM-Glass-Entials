@@ -163,6 +163,11 @@ class Config:
             (PORTAL_MAX_UPLOAD_PHOTOS * PORTAL_MAX_PHOTO_BYTES) + PORTAL_MAX_REQUEST_OVERHEAD_BYTES,
         )
     )
+    # 64 MP cap accommodates 12MP-50MP smartphone captures while bounding uncompressed RAM against pixel bombs
+    PORTAL_MAX_IMAGE_PIXELS = max(
+        1_000_000,
+        int(os.environ.get("PORTAL_MAX_IMAGE_PIXELS", 64_000_000)),
+    )
 
     SESSION_COOKIE_HTTPONLY = True
     SESSION_COOKIE_SAMESITE = "Lax"

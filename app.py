@@ -476,7 +476,7 @@ def enforce_storage_limit():
         return None
     if request.method in ['POST', 'PUT', 'PATCH'] and request.files:
         from utils.tenant import get_active_org
-        from services.org_limits import check_storage_limit, add_storage_usage
+        from services.org_limits import reserve_storage_usage
         org = get_active_org()
         if org:
             total_size = 0
@@ -488,16 +488,11 @@ def enforce_storage_limit():
                     file_storage.seek(0)     # Reset to beginning
 
             if total_size > 0:
-                allowed, reason = check_storage_limit(org, total_size)
+                allowed, reason = reserve_storage_usage(org, total_size, commit=True)
                 if not allowed:
                     from flask import flash, redirect
                     flash(reason, "error")
                     return redirect(request.url)
-                
-                # If we get here, upload is allowed.
-                # Strictly speaking, if the route fails we might over-count, 
-                # but for simplicity we increment here to enforce limits.
-                add_storage_usage(org, total_size)
 
 
 @app.route('/switch-org', methods=['POST'])

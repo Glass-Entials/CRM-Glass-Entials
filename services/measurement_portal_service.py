@@ -15,7 +15,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 
 from flask import current_app, has_app_context, url_for
-from PIL import Image, UnidentifiedImageError
+from PIL import Image, ImageFile, UnidentifiedImageError
 from sqlalchemy.exc import IntegrityError, OperationalError, ProgrammingError
 from werkzeug.utils import secure_filename
 
@@ -29,7 +29,7 @@ from model import (
     MeasurementSubmission,
     Organization,
 )
-from services.org_limits import add_storage_usage, check_storage_limit
+from services.org_limits import reserve_storage_usage
 from utils.lead_log import log_lead_event
 from utils.notifications import create_notification
 
@@ -61,7 +61,7 @@ class MeasurementPortalService:
     MAX_PHOTO_BYTES = 50 * 1024 * 1024  # 50 MB per photo
     MAX_REQUEST_OVERHEAD_BYTES = 4 * 1024 * 1024  # 4 MB for multipart headers, CSRF, remarks
     MAX_PORTAL_REQUEST_BYTES = (MAX_UPLOAD_PHOTOS * MAX_PHOTO_BYTES) + MAX_REQUEST_OVERHEAD_BYTES  # 604 MB
-    MAX_IMAGE_PIXELS = 120_000_000  # Covers up to ~108MP phone cameras while blocking decompression bombs
+    MAX_IMAGE_PIXELS = 64_000_000  # 64 MP: covers 12MP-50MP smartphone photos while bounding decode RAM against bombs
 
     ALLOWED_IMAGE_EXTENSIONS = {
         "jpg",
@@ -157,6 +157,10 @@ class MeasurementPortalService:
             except (TypeError, ValueError):
                 pass
         return (cls.get_max_upload_photos() * cls.get_max_photo_bytes()) + cls.get_max_request_overhead_bytes()
+
+    @classmethod
+    def get_max_image_pixels(cls) -> int:
+        return cls._get_positive_int_setting("PORTAL_MAX_IMAGE_PIXELS", cls.MAX_IMAGE_PIXELS, min_val=1_000_000)
 
     @staticmethod
     def hash_token(raw_token: str) -> str:
@@ -681,25 +685,24 @@ class MeasurementPortalService:
             )
 
         allowed_pil_formats = [fmt for fmt in cls.PIL_FORMAT_TO_EXT if fmt in available_openers]
+        max_pixels = cls.get_max_image_pixels()
         prev_max_pixels = Image.MAX_IMAGE_PIXELS
-        Image.MAX_IMAGE_PIXELS = cls.MAX_IMAGE_PIXELS
+        prev_truncated = ImageFile.LOAD_TRUNCATED_IMAGES
+        Image.MAX_IMAGE_PIXELS = max_pixels
+        ImageFile.LOAD_TRUNCATED_IMAGES = False
         try:
             with warnings.catch_warnings():
                 warnings.simplefilter("error", Image.DecompressionBombWarning)
                 stream.seek(0)
-                with Image.open(stream, formats=allowed_pil_formats) as img_verify:
-                    detected_format = (img_verify.format or "").upper()
-                    width, height = img_verify.size
-                    if width <= 0 or height <= 0 or (width * height) > cls.MAX_IMAGE_PIXELS:
+                # Single-pass open + dimension guard + full decode (released immediately on context exit)
+                with Image.open(stream, formats=allowed_pil_formats) as img:
+                    detected_format = (img.format or "").upper()
+                    width, height = img.size
+                    if width <= 0 or height <= 0 or (width * height) > max_pixels:
                         raise ValueError(
-                            f"Image '{safe_name}' dimensions exceed safe server limits."
+                            f"Image '{safe_name}' exceeds safe pixel resolution limits and was rejected."
                         )
-                    img_verify.verify()
-
-                stream.seek(0)
-                with Image.open(stream, formats=allowed_pil_formats) as img_decode:
-                    detected_format = (img_decode.format or detected_format).upper()
-                    img_decode.load()
+                    img.load()
         except (Image.DecompressionBombError, Image.DecompressionBombWarning):
             raise ValueError(
                 f"Image '{safe_name}' exceeds safe pixel resolution limits and was rejected."
@@ -712,6 +715,7 @@ class MeasurementPortalService:
             )
         finally:
             Image.MAX_IMAGE_PIXELS = prev_max_pixels
+            ImageFile.LOAD_TRUNCATED_IMAGES = prev_truncated
             stream.seek(0)
 
         if detected_format not in cls.PIL_FORMAT_TO_EXT:
@@ -812,24 +816,26 @@ class MeasurementPortalService:
         tok, _ = cls.resolve_portal_context(raw_token, for_submission=True, touch_open=False)
         validated_files, total_bytes = cls._validate_photo_files(files)
 
-        org = db.session.get(Organization, tok.organization_id)
-        allowed, reason = check_storage_limit(org, total_bytes)
-        if not allowed:
-            raise ValueError(reason or "Organization storage quota exceeded.")
+        clean_remarks = (remarks or "").strip()
+        if len(clean_remarks) > 4000:
+            raise ValueError("Technician remarks must be 4000 characters or fewer.")
 
         lead = Lead.query.filter_by(id=tok.lead_id, organization_id=tok.organization_id).first()
         wf = LeadWorkflow.query.filter_by(id=tok.workflow_id, organization_id=tok.organization_id).first()
         emp = Employee.query.filter_by(id=tok.employee_id, organization_id=tok.organization_id).first()
-
-        clean_remarks = (remarks or "").strip()
-        if len(clean_remarks) > 4000:
-            raise ValueError("Technician remarks must be 4000 characters or fewer.")
 
         now_utc = datetime.utcnow()
         docs_dir = cls._private_crm_docs_dir()
         written_paths: List[str] = []
 
         try:
+            # Atomically verify quota and reserve bytes in the DB transaction before touching disk
+            allowed, reason = reserve_storage_usage(
+                tok.organization_id, total_bytes, commit=False
+            )
+            if not allowed:
+                raise ValueError(reason or "Organization storage quota exceeded.")
+
             submission = MeasurementSubmission(
                 organization_id=tok.organization_id,
                 lead_id=lead.id,
@@ -886,7 +892,6 @@ class MeasurementPortalService:
                 actor_id=emp.id,
             )
 
-            add_storage_usage(org, total_bytes, commit=False)
             log_lead_event(
                 lead.id,
                 "measurement_portal_submitted",
