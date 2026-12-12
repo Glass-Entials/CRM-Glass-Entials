@@ -36,10 +36,12 @@ xlsxwriter==3.2.0
 fpdf2==2.7.9
 
 # ─────────────────────────────────────────────────────────
-# Utilities
+# Utilities & Media Decoding
 # ─────────────────────────────────────────────────────────
 python-dotenv==1.0.1
 requests==2.32.2
+pillow>=11.0.0            # Image decoding & native JPG/PNG/WEBP/GIF/AVIF validation
+pillow-heif>=0.18.0       # iPhone HEIC/HEIF image decoder (libheif)
 
 # ─────────────────────────────────────────────────────────
 # AWS (Production)

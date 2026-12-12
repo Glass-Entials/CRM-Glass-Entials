@@ -9,11 +9,13 @@ import os
 import re
 import secrets
 import uuid
+import warnings
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 
 from flask import current_app, has_app_context, url_for
+from PIL import Image, UnidentifiedImageError
 from sqlalchemy.exc import IntegrityError, OperationalError, ProgrammingError
 from werkzeug.utils import secure_filename
 
@@ -56,17 +58,44 @@ class MeasurementPortalService:
 
     DEFAULT_TOKEN_TTL_HOURS = 168  # 7 days
     MAX_UPLOAD_PHOTOS = 12
-    MAX_PHOTO_BYTES = 20 * 1024 * 1024  # 20 MB per photo
-    MAX_REQUEST_OVERHEAD_BYTES = 2 * 1024 * 1024  # 2 MB for multipart headers, CSRF, remarks
-    MAX_PORTAL_REQUEST_BYTES = (MAX_UPLOAD_PHOTOS * MAX_PHOTO_BYTES) + MAX_REQUEST_OVERHEAD_BYTES  # 242 MB
-    ALLOWED_IMAGE_EXTENSIONS = {"jpg", "jpeg", "png", "webp", "gif"}
+    MAX_PHOTO_BYTES = 50 * 1024 * 1024  # 50 MB per photo
+    MAX_REQUEST_OVERHEAD_BYTES = 4 * 1024 * 1024  # 4 MB for multipart headers, CSRF, remarks
+    MAX_PORTAL_REQUEST_BYTES = (MAX_UPLOAD_PHOTOS * MAX_PHOTO_BYTES) + MAX_REQUEST_OVERHEAD_BYTES  # 604 MB
+    MAX_IMAGE_PIXELS = 120_000_000  # Covers up to ~108MP phone cameras while blocking decompression bombs
+
+    ALLOWED_IMAGE_EXTENSIONS = {
+        "jpg",
+        "jpeg",
+        "png",
+        "webp",
+        "gif",
+        "heic",
+        "heif",
+        "avif",
+    }
     ALLOWED_IMAGE_MIMES = {
         "image/jpeg",
         "image/jpg",
         "image/pjpeg",
         "image/png",
+        "image/x-png",
         "image/webp",
         "image/gif",
+        "image/heic",
+        "image/heif",
+        "image/heic-sequence",
+        "image/heif-sequence",
+        "image/x-heic",
+        "image/x-heif",
+        "image/avif",
+        "image/avif-sequence",
+        "image/x-avif",
+    }
+    GENERIC_UPLOAD_MIMES = {
+        "",
+        "application/octet-stream",
+        "binary/octet-stream",
+        "image/*",
     }
     CANONICAL_EXT_MAP = {
         "jpeg": "jpg",
@@ -74,7 +103,60 @@ class MeasurementPortalService:
         "png": "png",
         "webp": "webp",
         "gif": "gif",
+        "heic": "heic",
+        "heif": "heif",
+        "avif": "avif",
     }
+    PIL_FORMAT_TO_EXT = {
+        "JPEG": "jpg",
+        "PNG": "png",
+        "WEBP": "webp",
+        "GIF": "gif",
+        "AVIF": "avif",
+        "HEIF": "heic",
+    }
+
+    @classmethod
+    def _get_positive_int_setting(cls, key: str, default: int, *, min_val: int = 1) -> int:
+        raw = None
+        if has_app_context():
+            raw = current_app.config.get(key)
+        if raw is None:
+            raw = os.environ.get(key)
+        if raw is None:
+            return default
+        try:
+            return max(min_val, int(raw))
+        except (TypeError, ValueError):
+            return default
+
+    @classmethod
+    def get_max_upload_photos(cls) -> int:
+        return cls._get_positive_int_setting("PORTAL_MAX_UPLOAD_PHOTOS", cls.MAX_UPLOAD_PHOTOS, min_val=1)
+
+    @classmethod
+    def get_max_photo_bytes(cls) -> int:
+        return cls._get_positive_int_setting("PORTAL_MAX_PHOTO_BYTES", cls.MAX_PHOTO_BYTES, min_val=1024)
+
+    @classmethod
+    def get_max_request_overhead_bytes(cls) -> int:
+        return cls._get_positive_int_setting(
+            "PORTAL_MAX_REQUEST_OVERHEAD_BYTES", cls.MAX_REQUEST_OVERHEAD_BYTES, min_val=1024
+        )
+
+    @classmethod
+    def get_max_portal_request_bytes(cls) -> int:
+        raw = None
+        if has_app_context():
+            raw = current_app.config.get("PORTAL_MAX_CONTENT_LENGTH")
+        if raw is None:
+            raw = os.environ.get("PORTAL_MAX_CONTENT_LENGTH")
+        if raw is not None:
+            try:
+                return max(1024, int(raw))
+            except (TypeError, ValueError):
+                pass
+        return (cls.get_max_upload_photos() * cls.get_max_photo_bytes()) + cls.get_max_request_overhead_bytes()
 
     @staticmethod
     def hash_token(raw_token: str) -> str:
@@ -306,6 +388,12 @@ class MeasurementPortalService:
                     "file_size_kb": round((d.file_size or 0) / 1024, 1),
                 })
 
+        max_photos = cls.get_max_upload_photos()
+        max_photo_bytes = cls.get_max_photo_bytes()
+        max_request_bytes = cls.get_max_portal_request_bytes()
+        max_photo_mb_raw = max_photo_bytes / (1024 * 1024)
+        max_photo_mb = int(max_photo_mb_raw) if max_photo_mb_raw.is_integer() else round(max_photo_mb_raw, 1)
+
         return {
             "lead_code": lead_code,
             "customer_name": (lead.name or "").strip() or "Customer",
@@ -318,6 +406,18 @@ class MeasurementPortalService:
             "requirements": requirements,
             "expires_display": tok.expires_at.strftime("%d %b %Y, %I:%M %p") if tok.expires_at else "—",
             "already_submitted": submission is not None,
+            "max_photos": max_photos,
+            "max_photo_bytes": max_photo_bytes,
+            "max_photo_mb": max_photo_mb,
+            "max_request_bytes": max_request_bytes,
+            "upload_config": {
+                "maxPhotos": max_photos,
+                "maxPhotoBytes": max_photo_bytes,
+                "maxPhotoMb": max_photo_mb,
+                "maxRequestBytes": max_request_bytes,
+                "allowedExts": sorted(cls.ALLOWED_IMAGE_EXTENSIONS),
+                "allowedMimes": sorted(cls.ALLOWED_IMAGE_MIMES),
+            },
             "submission": (
                 {
                     "submitted_at_display": (
@@ -500,28 +600,140 @@ class MeasurementPortalService:
 
         return tok, cls._build_portal_view_data(lead, wf, emp, tok, submission=None)
 
+    @classmethod
+    def _ensure_image_decoders(cls) -> set[str]:
+        """Initialize Pillow and register optional pillow-heif opener when available."""
+        Image.init()
+        if "HEIF" not in Image.OPEN:
+            try:
+                import pillow_heif
+
+                pillow_heif.register_heif_opener()
+                Image.init()
+            except ImportError:
+                pass
+        return set(Image.OPEN.keys())
+
     @staticmethod
-    def _matches_image_magic_bytes(header: bytes, canonical_ext: str) -> bool:
+    def _sniff_image_signature(header: bytes) -> Optional[str]:
+        """Detect expected raster image format from initial file bytes before full decoding."""
         if not header or len(header) < 8:
+            return None
+        if header[:3] == b"\xff\xd8\xff":
+            return "JPEG"
+        if header[:8] == b"\x89PNG\r\n\x1a\n":
+            return "PNG"
+        if header[:6] in (b"GIF87a", b"GIF89a"):
+            return "GIF"
+        if len(header) >= 12 and header[:4] == b"RIFF" and header[8:12] == b"WEBP":
+            return "WEBP"
+        if len(header) >= 12 and header[4:8] == b"ftyp":
+            box_size = int.from_bytes(header[0:4], "big")
+            end = min(len(header), box_size) if box_size >= 12 else len(header)
+            major = header[8:12].lower()
+            brands = {major}
+            for off in range(16, end - 3, 4):
+                brands.add(header[off:off + 4].lower())
+            if b"avif" in brands or b"avis" in brands:
+                return "AVIF"
+            if brands & {b"heic", b"heix", b"hevc", b"hevx", b"heim", b"heis", b"hevm", b"hevs", b"msf1"}:
+                return "HEIF"
+            if b"mif1" in brands:
+                return "AVIF" if b"av01" in brands else "HEIF"
+        return None
+
+    @classmethod
+    def _matches_image_magic_bytes(cls, header: bytes, canonical_ext: str) -> bool:
+        sniffed = cls._sniff_image_signature(header)
+        if not sniffed:
             return False
-        if canonical_ext == "jpg":
-            return header[:3] == b"\xff\xd8\xff"
-        if canonical_ext == "png":
-            return header[:8] == b"\x89PNG\r\n\x1a\n"
-        if canonical_ext == "gif":
-            return header[:6] in (b"GIF87a", b"GIF89a")
-        if canonical_ext == "webp":
-            return len(header) >= 12 and header[:4] == b"RIFF" and header[8:12] == b"WEBP"
-        return False
+        ext = (canonical_ext or "").lower()
+        if ext in ("jpg", "jpeg"):
+            return sniffed == "JPEG"
+        if ext in ("heic", "heif"):
+            return sniffed in ("HEIF", "AVIF")
+        return sniffed == ext.upper()
+
+    @classmethod
+    def _decode_and_verify_image(cls, stream: Any, declared_ext: str, safe_name: str) -> str:
+        """
+        Validate actual image bytes via magic pre-screen plus Pillow structural verify() and pixel load().
+        Returns canonical lowercase storage extension derived strictly from the verified image format.
+        """
+        stream.seek(0)
+        header = stream.read(64)
+        sniffed_fmt = cls._sniff_image_signature(header)
+        if not sniffed_fmt:
+            raise ValueError(
+                f"File '{safe_name}' failed binary image signature validation and was rejected."
+            )
+
+        available_openers = cls._ensure_image_decoders()
+        if sniffed_fmt == "HEIF" and "HEIF" not in available_openers:
+            raise ValueError(
+                f"HEIC/HEIF photo '{safe_name}' could not be verified because the server HEIF decoder "
+                "(pillow-heif) is not installed. Please upload JPG, PNG, WEBP, or AVIF, or enable "
+                "Most Compatible (JPEG) in iPhone Camera settings."
+            )
+        if sniffed_fmt == "AVIF" and "AVIF" not in available_openers:
+            raise ValueError(
+                f"AVIF photo '{safe_name}' could not be verified because AVIF decoding is unavailable on this server."
+            )
+
+        allowed_pil_formats = [fmt for fmt in cls.PIL_FORMAT_TO_EXT if fmt in available_openers]
+        prev_max_pixels = Image.MAX_IMAGE_PIXELS
+        Image.MAX_IMAGE_PIXELS = cls.MAX_IMAGE_PIXELS
+        try:
+            with warnings.catch_warnings():
+                warnings.simplefilter("error", Image.DecompressionBombWarning)
+                stream.seek(0)
+                with Image.open(stream, formats=allowed_pil_formats) as img_verify:
+                    detected_format = (img_verify.format or "").upper()
+                    width, height = img_verify.size
+                    if width <= 0 or height <= 0 or (width * height) > cls.MAX_IMAGE_PIXELS:
+                        raise ValueError(
+                            f"Image '{safe_name}' dimensions exceed safe server limits."
+                        )
+                    img_verify.verify()
+
+                stream.seek(0)
+                with Image.open(stream, formats=allowed_pil_formats) as img_decode:
+                    detected_format = (img_decode.format or detected_format).upper()
+                    img_decode.load()
+        except (Image.DecompressionBombError, Image.DecompressionBombWarning):
+            raise ValueError(
+                f"Image '{safe_name}' exceeds safe pixel resolution limits and was rejected."
+            )
+        except ValueError:
+            raise
+        except (UnidentifiedImageError, OSError, SyntaxError):
+            raise ValueError(
+                f"File '{safe_name}' is corrupted or not a valid decodable image and was rejected."
+            )
+        finally:
+            Image.MAX_IMAGE_PIXELS = prev_max_pixels
+            stream.seek(0)
+
+        if detected_format not in cls.PIL_FORMAT_TO_EXT:
+            raise ValueError(
+                f"Image '{safe_name}' decoded to unsupported format '{detected_format}' and was rejected."
+            )
+        if detected_format == "HEIF" and declared_ext == "heif":
+            return "heif"
+        return cls.PIL_FORMAT_TO_EXT[detected_format]
 
     @classmethod
     def _validate_photo_files(cls, files: List[Any]) -> Tuple[List[Tuple[Any, str, str, int]], int]:
-        """Validate uploaded photos strictly by extension, MIME, file size, and magic-byte header."""
+        """Validate uploaded photos by filename safety, MIME screen, size bounds, and full image decoding."""
         candidates = [f for f in (files or []) if f and getattr(f, "filename", "").strip()]
+        max_photos = cls.get_max_upload_photos()
+        max_photo_bytes = cls.get_max_photo_bytes()
+        max_request_bytes = cls.get_max_portal_request_bytes()
+
         if not candidates:
             raise ValueError("Please attach at least one site measurement photograph before submitting.")
-        if len(candidates) > cls.MAX_UPLOAD_PHOTOS:
-            raise ValueError(f"You can upload at most {cls.MAX_UPLOAD_PHOTOS} photos per submission.")
+        if len(candidates) > max_photos:
+            raise ValueError(f"You can upload at most {max_photos} photos per submission.")
 
         validated: List[Tuple[Any, str, str, int]] = []
         total_bytes = 0
@@ -532,40 +744,45 @@ class MeasurementPortalService:
                 raise ValueError("Invalid filename rejected for security.")
             base_name = os.path.basename(raw_name.replace("\\", "/"))
             safe_name = secure_filename(base_name)
-            if not safe_name or "." not in safe_name:
-                raise ValueError(f"File #{idx} must have a valid image filename (.jpg, .png, .webp, .gif).")
-
-            ext = safe_name.rsplit(".", 1)[1].lower()
-            if ext not in cls.ALLOWED_IMAGE_EXTENSIONS:
+            if not safe_name:
                 raise ValueError(
-                    f"Unsupported image type '.{ext}'. Only JPG, JPEG, PNG, WEBP, and GIF photos are allowed."
+                    f"File #{idx} must have a valid image filename (.jpg, .png, .webp, .gif, .heic, .heif, .avif)."
                 )
-            canonical_ext = cls.CANONICAL_EXT_MAP[ext]
+
+            ext = ""
+            if "." in safe_name:
+                ext = safe_name.rsplit(".", 1)[1].lower()
+                if ext not in cls.ALLOWED_IMAGE_EXTENSIONS:
+                    raise ValueError(
+                        f"Unsupported image type '.{ext}'. Allowed formats: JPG, JPEG, PNG, WEBP, GIF, HEIC, HEIF, AVIF."
+                    )
 
             mime = (getattr(file_obj, "mimetype", "") or "").split(";")[0].strip().lower()
-            if mime and mime not in cls.ALLOWED_IMAGE_MIMES:
+            if mime not in cls.GENERIC_UPLOAD_MIMES and mime not in cls.ALLOWED_IMAGE_MIMES:
                 raise ValueError("Uploaded file MIME type is not a permitted image format.")
 
             stream = file_obj.stream
             pos = stream.tell()
             stream.seek(0, os.SEEK_END)
             size = stream.tell()
-            stream.seek(0)
-            header = stream.read(16)
             stream.seek(pos)
 
             if size <= 0:
                 raise ValueError(f"Uploaded file '{safe_name}' is empty.")
-            if size > cls.MAX_PHOTO_BYTES:
-                max_mb = cls.MAX_PHOTO_BYTES // (1024 * 1024)
+            if size > max_photo_bytes:
+                max_mb = max_photo_bytes // (1024 * 1024)
                 raise ValueError(f"Image '{safe_name}' exceeds the {max_mb} MB per-photo limit.")
-            if not cls._matches_image_magic_bytes(header, canonical_ext):
-                raise ValueError(
-                    f"File '{safe_name}' failed binary image signature validation and was rejected."
-                )
 
-            validated.append((file_obj, safe_name, canonical_ext, size))
+            canonical_ext = cls._decode_and_verify_image(stream, ext, safe_name)
+            display_name = safe_name if "." in safe_name else f"{safe_name}.{canonical_ext}"
+
+            validated.append((file_obj, display_name, canonical_ext, size))
             total_bytes += size
+            if total_bytes > max_request_bytes:
+                max_req_mb = max_request_bytes // (1024 * 1024)
+                raise ValueError(
+                    f"Combined photo size exceeds the {max_req_mb} MB total submission limit."
+                )
 
         return validated, total_bytes
 

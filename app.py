@@ -53,7 +53,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 class CRMRequest(Request):
-    """Per-endpoint request limit so portal supports 20 MB x 12 uploads without relaxing other CRM routes."""
+    """Per-endpoint request limit so portal supports configurable large multi-photo uploads without relaxing other CRM routes."""
 
     @property
     def max_content_length(self):
@@ -61,6 +61,11 @@ class CRMRequest(Request):
             endpoint = self.url_rule.endpoint if self.url_rule else None
             if endpoint == "measurement_portal.submit_portal":
                 portal_max = current_app.config.get("PORTAL_MAX_CONTENT_LENGTH")
+                if portal_max is None:
+                    photos = int(current_app.config.get("PORTAL_MAX_UPLOAD_PHOTOS", 12))
+                    per_photo = int(current_app.config.get("PORTAL_MAX_PHOTO_BYTES", 50 * 1024 * 1024))
+                    overhead = int(current_app.config.get("PORTAL_MAX_REQUEST_OVERHEAD_BYTES", 4 * 1024 * 1024))
+                    portal_max = (photos * per_photo) + overhead
                 global_max = current_app.config.get("MAX_CONTENT_LENGTH")
                 if portal_max is not None and global_max is not None:
                     return max(portal_max, global_max)
@@ -466,6 +471,9 @@ def enforce_org_active():
 @app.before_request
 def enforce_storage_limit():
     """Globally intercept file uploads and enforce storage limits."""
+    # Technician portal handles strict per-token org quota verification atomically inside submit_portal_measurement.
+    if request.endpoint == "measurement_portal.submit_portal":
+        return None
     if request.method in ['POST', 'PUT', 'PATCH'] and request.files:
         from utils.tenant import get_active_org
         from services.org_limits import check_storage_limit, add_storage_usage

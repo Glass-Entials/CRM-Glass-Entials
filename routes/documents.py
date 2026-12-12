@@ -7,6 +7,7 @@ from flask import (
     flash,
     redirect,
     url_for,
+    send_file,
     send_from_directory,
     current_app,
     abort,
@@ -150,6 +151,36 @@ def _resolve_document_file_path(filename: str) -> Optional[str]:
     return None
 
 
+_DOCUMENT_MIME_MAP = {
+    "pdf": "application/pdf",
+    "jpg": "image/jpeg",
+    "jpeg": "image/jpeg",
+    "png": "image/png",
+    "webp": "image/webp",
+    "gif": "image/gif",
+    "avif": "image/avif",
+    "heic": "image/heic",
+    "heif": "image/heif",
+}
+
+
+def _resolve_document_mime(doc: CRMDocument) -> str:
+    import mimetypes
+
+    for candidate in (
+        (doc.file_type or "").lower(),
+        doc.filename.lower().rsplit(".", 1)[-1] if "." in (doc.filename or "") else "",
+        doc.original_name.lower().rsplit(".", 1)[-1] if "." in (doc.original_name or "") else "",
+    ):
+        if candidate in _DOCUMENT_MIME_MAP:
+            return _DOCUMENT_MIME_MAP[candidate]
+    guessed, _ = mimetypes.guess_type(doc.original_name or "")
+    # Never serve SVG/HTML/JS/active content with an executable MIME
+    if guessed and not any(tok in guessed.lower() for tok in ("svg", "html", "javascript", "ecmascript", "xml")):
+        return guessed
+    return "application/octet-stream"
+
+
 @documents_bp.route("/download-document/<int:doc_id>")
 @login_required
 def download_document(doc_id):
@@ -165,22 +196,15 @@ def download_document(doc_id):
             flash("File not found on server storage.", "error")
             return redirect(safe_redirect_target(request.referrer, url_for("tasks.daily_tasks_list")))
 
-        import mimetypes
-        mime_type, _ = mimetypes.guess_type(doc.original_name)
-        ext = doc.original_name.lower().split('.')[-1] if '.' in doc.original_name else ''
-        if ext == 'pdf':
-            mime_type = 'application/pdf'
-        elif ext in ['jpg', 'jpeg']:
-            mime_type = 'image/jpeg'
-        elif ext == 'png':
-            mime_type = 'image/png'
-            
-        return send_file(
-            file_path, 
+        mime_type = _resolve_document_mime(doc)
+        response = send_file(
+            file_path,
             mimetype=mime_type,
-            as_attachment=True, 
-            download_name=doc.original_name, 
+            as_attachment=True,
+            download_name=doc.original_name,
         )
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        return response
     except Exception as e:
         current_app.logger.exception(f"System Error in Download: {str(e)}")
         flash("Could not process your download request due to a server error.", "error")
@@ -197,30 +221,30 @@ def view_document(doc_id, filename):
         file_path = _resolve_document_file_path(doc.filename)
         if not file_path or not os.path.exists(file_path):
             abort(404)
-        
-        import mimetypes
-        mime_type, _ = mimetypes.guess_type(doc.original_name)
-        ext = doc.original_name.lower().split('.')[-1] if '.' in doc.original_name else ''
-        if ext == 'pdf':
-            mime_type = 'application/pdf'
-        elif ext in ['jpg', 'jpeg']:
-            mime_type = 'image/jpeg'
-        elif ext == 'png':
-            mime_type = 'image/png'
-            
-        from flask import Response
-        with open(file_path, "rb") as f:
-            content = f.read()
-            
-        response = Response(content, mimetype=mime_type)
+
+        mime_type = _resolve_document_mime(doc)
+        response = send_file(
+            file_path,
+            mimetype=mime_type,
+            as_attachment=False,
+            conditional=False,
+        )
         response.headers["Content-Disposition"] = "inline"
         response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
         response.headers["Pragma"] = "no-cache"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        if mime_type == "application/pdf":
+            response.headers["Content-Security-Policy"] = "default-src 'self'; frame-ancestors 'self'"
+        else:
+            response.headers["Content-Security-Policy"] = "default-src 'none'; sandbox"
         # Security headers to allow embedding
         response.headers.pop("X-Frame-Options", None)
         return response
     except Exception as e:
         return str(e), 500
+
+
+view_document.talisman_view_options = {"content_security_policy": None}
 
 
 @documents_bp.route("/delete-document/<int:doc_id>", methods=["POST"])

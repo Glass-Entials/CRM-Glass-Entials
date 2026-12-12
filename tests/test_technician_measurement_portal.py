@@ -15,6 +15,7 @@ os.environ["SQLALCHEMY_DATABASE_URI"] = "sqlite:///:memory:"
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 from flask import g
+from PIL import Image, ImageFile
 from werkzeug.security import generate_password_hash
 
 import app as app_module
@@ -36,10 +37,18 @@ from model import (
 )
 from services.measurement_portal_service import MeasurementPortalService
 
-# Valid minimal binary headers / images for upload verification
-_PNG_BYTES = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x02\x00\x00\x00\x90wS\xde\x00\x00\x00\x0cIDATx\x9cc\xf8\xcf\xc0\x00\x00\x03\x01\x01\x00\xc9\xfe\x92\xef\x00\x00\x00\x00IEND\xaeB`\x82"
-_JPG_BYTES = b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00\xff\xd9"
-_WEBP_BYTES = b"RIFF\x1a\x00\x00\x00WEBPVP8 \x0e\x00\x00\x00\x10\x00\x00\x00\x9d\x01\x2a\x01\x00\x01\x00\x00"
+def _make_image_bytes(fmt: str, size: tuple[int, int] = (4, 4), color=(24, 92, 168), **save_kwargs) -> bytes:
+    buf = io.BytesIO()
+    Image.new("RGB", size, color).save(buf, format=fmt, **save_kwargs)
+    return buf.getvalue()
+
+
+# Valid decodable minimal images for upload verification
+_PNG_BYTES = _make_image_bytes("PNG")
+_JPG_BYTES = _make_image_bytes("JPEG")
+_WEBP_BYTES = _make_image_bytes("WEBP")
+_GIF_BYTES = _make_image_bytes("GIF")
+_AVIF_BYTES = _make_image_bytes("AVIF")
 
 
 class TechnicianMeasurementPortalTestCase(unittest.TestCase):
@@ -212,7 +221,8 @@ class TechnicianMeasurementPortalTestCase(unittest.TestCase):
             'capture="environment"',
             "Upload from Gallery",
             "Submit Measurement",
-            "max 20 MB per photo, up to 12 photos",
+            "HEIC, HEIF, AVIF",
+            "max 50 MB per photo, up to 12 photos",
         ):
             self.assertIn(expected, html)
 
@@ -319,12 +329,17 @@ class TechnicianMeasurementPortalTestCase(unittest.TestCase):
         db.session.refresh(wf)
         self.assertEqual(wf.measurement_status, "SCHEDULED")
 
-        # 2. Disallowed extensions (.php / .svg / .html / .exe), spoofed MIME/magic bytes & traversal names
+        # 2. Disallowed extensions (.php / .svg / .html / .exe), spoofed MIME/magic bytes, corrupt streams & traversal names
         for fname, content, mtype in (
             ("shell.php", b"<?php echo 1; ?>", "application/x-php"),
             ("xss.svg", b"<svg onload=alert(1)></svg>", "image/svg+xml"),
             ("bad.exe", b"MZ\x90\x00\x03\x00\x00\x00", "application/octet-stream"),
             ("spoofed.jpg", b"<html><script>alert(1)</script></html>", "image/jpeg"),
+            ("fake_magic.jpg", b"\xff\xd8\xff\xe0" + (b"\x00" * 512), "image/jpeg"),
+            ("corrupt.png", _PNG_BYTES[:24], "image/png"),
+            ("corrupt.webp", _WEBP_BYTES[:18], "image/webp"),
+            ("corrupt.avif", _AVIF_BYTES[:32], "image/avif"),
+            ("disguised_svg.jpg", b"<svg onload=alert(1)></svg>", "image/jpeg"),
             ("empty.png", b"", "image/png"),
             ("../../secret/site_angle.jpg", _JPG_BYTES, "image/jpeg"),
         ):
@@ -336,8 +351,8 @@ class TechnicianMeasurementPortalTestCase(unittest.TestCase):
             )
             self.assertEqual(r.status_code, 400, f"Expected 400 for {fname}, got {r.status_code}")
 
-        # 3. Oversized (> 20 MB) file rejected cleanly
-        too_big = b"\xff\xd8\xff\xe0" + (b"0" * (20 * 1024 * 1024 + 50))
+        # 3. Oversized (> 50 MB) file rejected cleanly
+        too_big = b"\xff\xd8\xff\xe0" + (b"0" * (50 * 1024 * 1024 + 50))
         r_big = anon_client.post(
             f"/measurement-portal/{raw_token}",
             data={"remarks": "Too large", "photos": (io.BytesIO(too_big), "huge.jpg", "image/jpeg")},
@@ -345,7 +360,7 @@ class TechnicianMeasurementPortalTestCase(unittest.TestCase):
             headers={"Accept": "application/json", "X-Requested-With": "XMLHttpRequest"},
         )
         self.assertEqual(r_big.status_code, 400)
-        self.assertIn("20 MB", r_big.get_json()["message"])
+        self.assertIn("50 MB", r_big.get_json()["message"])
         db.session.refresh(wf)
         self.assertEqual(wf.measurement_status, "SCHEDULED")
         self.assertEqual(MeasurementSubmission.query.filter_by(lead_id=lead.id).count(), 0)
@@ -498,13 +513,13 @@ class TechnicianMeasurementPortalTestCase(unittest.TestCase):
         finally:
             self.flask_app.config["WTF_CSRF_ENABLED"] = prev_csrf
 
-    def test_06_20mb_photo_upload_multi_photo_and_global_crm_limit_isolation(self):
-        # Verify updated portal limit constants (20 MB/photo, 12 photos, 242 MB request ceiling)
+    def test_06_50mb_photo_upload_multi_photo_and_global_crm_limit_isolation(self):
+        # Verify updated portal limit constants (50 MB/photo, 12 photos, 604 MB request ceiling)
         self.assertEqual(MeasurementPortalService.MAX_UPLOAD_PHOTOS, 12)
-        self.assertEqual(MeasurementPortalService.MAX_PHOTO_BYTES, 20 * 1024 * 1024)
-        self.assertEqual(MeasurementPortalService.MAX_PORTAL_REQUEST_BYTES, 242 * 1024 * 1024)
+        self.assertEqual(MeasurementPortalService.MAX_PHOTO_BYTES, 50 * 1024 * 1024)
+        self.assertEqual(MeasurementPortalService.MAX_PORTAL_REQUEST_BYTES, 604 * 1024 * 1024)
 
-        lead, wf, raw_token = self._create_scheduled_lead("20MB Portal Capacity Lead")
+        lead, wf, raw_token = self._create_scheduled_lead("50MB Portal Capacity Lead")
         prev_global = self.flask_app.config.get("MAX_CONTENT_LENGTH")
         prev_portal = self.flask_app.config.get("PORTAL_MAX_CONTENT_LENGTH")
         self.flask_app.config["MAX_CONTENT_LENGTH"] = 5 * 1024 * 1024
@@ -513,16 +528,17 @@ class TechnicianMeasurementPortalTestCase(unittest.TestCase):
         try:
             anon_client = self._anon_client()
 
-            # 1. Above 20 MB per photo is rejected cleanly
-            over_20mb = b"\xff\xd8\xff\xe0" + (b"\x00" * (20 * 1024 * 1024 + 1024))
+            # 1. Above 50 MB per photo is rejected cleanly
+            over_50mb = _make_image_bytes("PNG", size=(4250, 4250), compress_level=0)
+            self.assertGreater(len(over_50mb), 50 * 1024 * 1024)
             r_over = anon_client.post(
                 f"/measurement-portal/{raw_token}",
-                data={"remarks": "Too big", "photos": (io.BytesIO(over_20mb), "over20.jpg", "image/jpeg")},
+                data={"remarks": "Too big", "photos": (io.BytesIO(over_50mb), "over50.png", "image/png")},
                 content_type="multipart/form-data",
                 headers={"Accept": "application/json", "X-Requested-With": "XMLHttpRequest"},
             )
             self.assertEqual(r_over.status_code, 400)
-            self.assertIn("20 MB", r_over.get_json()["message"])
+            self.assertIn("50 MB", r_over.get_json()["message"])
             db.session.refresh(wf)
             self.assertEqual(wf.measurement_status, "SCHEDULED")
 
@@ -538,18 +554,19 @@ class TechnicianMeasurementPortalTestCase(unittest.TestCase):
             self.assertEqual(crm_r.status_code, 413)
             self.assertFalse(crm_r.get_json()["success"])
 
-            # 3. Multiple photos including one just under 20 MB (19.5 MB + 2 MB + PNG = >21 MB total) succeed!
+            # 3. Multiple real decodable photos including one close to 50 MB (~49.3 MB PNG + JPG + WEBP) succeed!
             anon_client = self._anon_client()
-            near_20mb = b"\xff\xd8\xff\xe0" + (b"\x00" * (19 * 1024 * 1024 + 512 * 1024))
-            extra_2mb = b"\xff\xd8\xff\xe0" + (b"\x00" * (2 * 1024 * 1024))
+            near_50mb = _make_image_bytes("PNG", size=(4150, 4150), compress_level=0)
+            self.assertGreater(len(near_50mb), 48 * 1024 * 1024)
+            self.assertLess(len(near_50mb), 50 * 1024 * 1024)
             ok_r = anon_client.post(
                 f"/measurement-portal/{raw_token}",
                 data={
                     "remarks": "High-res camera site measurement photos",
                     "photos": [
-                        (io.BytesIO(near_20mb), "highres_main.jpg", "image/jpeg"),
-                        (io.BytesIO(extra_2mb), "side_detail.jpg", "image/jpeg"),
-                        (io.BytesIO(_PNG_BYTES), "corner_sketch.png", "image/png"),
+                        (io.BytesIO(near_50mb), "highres_main.png", "image/png"),
+                        (io.BytesIO(_JPG_BYTES), "side_detail.jpg", "image/jpeg"),
+                        (io.BytesIO(_WEBP_BYTES), "balcony.webp", "image/webp"),
                     ],
                 },
                 content_type="multipart/form-data",
@@ -568,6 +585,295 @@ class TechnicianMeasurementPortalTestCase(unittest.TestCase):
         finally:
             self.flask_app.config["MAX_CONTENT_LENGTH"] = prev_global
             self.flask_app.config["PORTAL_MAX_CONTENT_LENGTH"] = prev_portal
+
+    def test_07_avif_gif_and_heic_heif_decoder_handling_and_safe_serving(self):
+        lead, wf, raw_token = self._create_scheduled_lead("AVIF GIF Lead")
+        anon_client = self._anon_client()
+
+        # 1. Native AVIF & GIF uploads succeed & serve with explicit safe MIME + nosniff + sandbox CSP
+        res = anon_client.post(
+            f"/measurement-portal/{raw_token}",
+            data={
+                "remarks": "Modern mobile formats AVIF + GIF",
+                "photos": [
+                    (io.BytesIO(_AVIF_BYTES), "opening.avif", "image/avif"),
+                    (io.BytesIO(_GIF_BYTES), "sketch.gif", "image/gif"),
+                ],
+            },
+            content_type="multipart/form-data",
+            headers={"Accept": "application/json", "X-Requested-With": "XMLHttpRequest"},
+        )
+        self.assertEqual(res.status_code, 200, res.get_data(as_text=True))
+        sub = MeasurementSubmission.query.filter_by(lead_id=lead.id).first()
+        docs = CRMDocument.query.filter_by(measurement_submission_id=sub.id).all()
+        self.assertEqual({d.file_type for d in docs}, {"avif", "gif"})
+
+        admin_client = self._login(self.u_admin1_id)
+        for doc in docs:
+            v = admin_client.get(f"/view-document/{doc.id}/{doc.original_name}")
+            self.assertEqual(v.status_code, 200)
+            self.assertEqual(v.headers.get("X-Content-Type-Options"), "nosniff")
+            self.assertIn("sandbox", v.headers.get("Content-Security-Policy", ""))
+            expected_mime = "image/avif" if doc.file_type == "avif" else "image/gif"
+            self.assertEqual(v.mimetype, expected_mime)
+
+        # 2. Fake MP4 video disguised as .heic fails binary signature validation
+        _lead_h, wf_h, tok_h = self._create_scheduled_lead("HEIC Validation Lead")
+        anon_client = self._anon_client()
+        mp4_fake = b"\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom" + (b"\x00" * 32)
+        bad_h = anon_client.post(
+            f"/measurement-portal/{tok_h}",
+            data={"remarks": "MP4 pretending HEIC", "photos": (io.BytesIO(mp4_fake), "fake.heic", "image/heic")},
+            content_type="multipart/form-data",
+            headers={"Accept": "application/json", "X-Requested-With": "XMLHttpRequest"},
+        )
+        self.assertEqual(bad_h.status_code, 400)
+
+        # 3. Real HEIC / HEIF ftyp container: test fail-closed behavior without decoder vs success when HEIF decoder is active
+        heic_stub = b"\x00\x00\x00\x18ftypheic\x00\x00\x00\x00mif1heic" + (b"\x00" * 40)
+        Image.init()
+        if "HEIF" not in Image.OPEN:
+            no_dec = anon_client.post(
+                f"/measurement-portal/{tok_h}",
+                data={"remarks": "No HEIF plugin", "photos": (io.BytesIO(heic_stub), "iphone.heic", "image/heic")},
+                content_type="multipart/form-data",
+                headers={"Accept": "application/json", "X-Requested-With": "XMLHttpRequest"},
+            )
+            self.assertEqual(no_dec.status_code, 400)
+            self.assertIn("pillow-heif", no_dec.get_json()["message"])
+
+        # Simulate / exercise active HEIF Pillow decoder opener
+        class _DummyHeifImageFile(ImageFile.ImageFile):
+            format = "HEIF"
+            format_description = "HEIF Test Decoder"
+
+            def _open(self):
+                hdr = self.fp.read(32)
+                if len(hdr) < 12 or hdr[4:8] != b"ftyp" or b"corrupt" in hdr:
+                    raise SyntaxError("Invalid HEIF bitstream")
+                self._size = (4, 4)
+                self._mode = "RGB"
+                self.tile = []
+
+            def load(self):
+                self.im = Image.new("RGB", (4, 4)).im
+                return self.im
+
+        saved_open = Image.OPEN.copy()
+        saved_ext = Image.EXTENSION.copy()
+        try:
+            Image.register_open("HEIF", _DummyHeifImageFile, lambda prefix: len(prefix) >= 12 and prefix[4:8] == b"ftyp")
+            Image.register_extensions("HEIF", [".heic", ".heif"])
+
+            # Corrupted HEIC must still fail decoding
+            corrupt_heic = b"\x00\x00\x00\x18ftypheic\x00\x00corrupt" + (b"\x00" * 32)
+            bad_dec = anon_client.post(
+                f"/measurement-portal/{tok_h}",
+                data={"remarks": "Corrupt HEIC", "photos": (io.BytesIO(corrupt_heic), "bad.heic", "application/octet-stream")},
+                content_type="multipart/form-data",
+                headers={"Accept": "application/json", "X-Requested-With": "XMLHttpRequest"},
+            )
+            self.assertEqual(bad_dec.status_code, 400)
+
+            # Valid HEIC & HEIF (including missing MIME from iPhone/Android picker) succeed
+            ok_heif = anon_client.post(
+                f"/measurement-portal/{tok_h}",
+                data={
+                    "remarks": "iPhone HEIC + HEIF photos",
+                    "photos": [
+                        (io.BytesIO(heic_stub), "IMG_1001.HEIC", ""),
+                        (io.BytesIO(b"\x00\x00\x00\x18ftypmif1\x00\x00\x00\x00mif1heic" + b"\x00" * 40), "IMG_1002.heif", "application/octet-stream"),
+                    ],
+                },
+                content_type="multipart/form-data",
+                headers={"Accept": "application/json", "X-Requested-With": "XMLHttpRequest"},
+            )
+            self.assertEqual(ok_heif.status_code, 200, ok_heif.get_data(as_text=True))
+            sub_h = MeasurementSubmission.query.filter_by(workflow_id=wf_h.id).first()
+            docs_h = CRMDocument.query.filter_by(measurement_submission_id=sub_h.id).all()
+            self.assertEqual({d.file_type for d in docs_h}, {"heic", "heif"})
+        finally:
+            Image.OPEN.clear()
+            Image.OPEN.update(saved_open)
+            Image.EXTENSION.clear()
+            Image.EXTENSION.update(saved_ext)
+
+    def test_08_missing_inaccurate_mime_and_extensionless_webview_blob(self):
+        lead, wf, raw_token = self._create_scheduled_lead("Mobile WebView MIME Quirks Lead")
+        anon_client = self._anon_client()
+
+        res = anon_client.post(
+            f"/measurement-portal/{raw_token}",
+            data={
+                "remarks": "WhatsApp WebView and Android MIME edge cases",
+                "photos": [
+                    (io.BytesIO(_JPG_BYTES), "no_mime.jpg", ""),
+                    (io.BytesIO(_WEBP_BYTES), "octet_webp.webp", "application/octet-stream"),
+                    # Android gallery sending image/jpeg MIME for an actual PNG file
+                    (io.BytesIO(_PNG_BYTES), "mislabeled_png.jpg", "image/jpeg"),
+                    # Camera capture blob with no filename extension
+                    (io.BytesIO(_JPG_BYTES), "camera_photo", ""),
+                ],
+            },
+            content_type="multipart/form-data",
+            headers={"Accept": "application/json", "X-Requested-With": "XMLHttpRequest"},
+        )
+        self.assertEqual(res.status_code, 200, res.get_data(as_text=True))
+        sub = MeasurementSubmission.query.filter_by(lead_id=lead.id).first()
+        docs = CRMDocument.query.filter_by(measurement_submission_id=sub.id).all()
+        self.assertEqual(len(docs), 4)
+        # Verified decoder format drives stored canonical extension & file_type
+        self.assertEqual(sorted(d.file_type for d in docs), ["jpg", "jpg", "png", "webp"])
+        blob_doc = [d for d in docs if d.original_name.startswith("camera_photo")][0]
+        self.assertEqual(blob_doc.original_name, "camera_photo.jpg")
+
+    def test_09_twelve_photo_batch_and_thirteenth_photo_rejected(self):
+        lead, wf, raw_token = self._create_scheduled_lead("12 Photo Batch Lead")
+        anon_client = self._anon_client()
+
+        # 13 photos -> rejected
+        too_many = [(io.BytesIO(_JPG_BYTES), f"photo_{i}.jpg", "image/jpeg") for i in range(13)]
+        res_13 = anon_client.post(
+            f"/measurement-portal/{raw_token}",
+            data={"remarks": "13 photos", "photos": too_many},
+            content_type="multipart/form-data",
+            headers={"Accept": "application/json", "X-Requested-With": "XMLHttpRequest"},
+        )
+        self.assertEqual(res_13.status_code, 400)
+        self.assertIn("at most 12 photos", res_13.get_json()["message"])
+        db.session.refresh(wf)
+        self.assertEqual(wf.measurement_status, "SCHEDULED")
+
+        # Exactly 12 photos -> accepted
+        valid_12 = [(io.BytesIO(_JPG_BYTES), f"photo_{i}.jpg", "image/jpeg") for i in range(12)]
+        res_12 = anon_client.post(
+            f"/measurement-portal/{raw_token}",
+            data={"remarks": "Full 12-photo site coverage", "photos": valid_12},
+            content_type="multipart/form-data",
+            headers={"Accept": "application/json", "X-Requested-With": "XMLHttpRequest"},
+        )
+        self.assertEqual(res_12.status_code, 200, res_12.get_data(as_text=True))
+        self.assertEqual(res_12.get_json()["photo_count"], 12)
+        sub = MeasurementSubmission.query.filter_by(lead_id=lead.id).first()
+        self.assertEqual(CRMDocument.query.filter_by(measurement_submission_id=sub.id).count(), 12)
+
+    def test_10_org_storage_quota_enforcement_and_no_double_counting(self):
+        org1 = db.session.get(Organization, self.org1_id)
+        prev_limit_gb = org1.storage_limit_override_gb
+        prev_used = org1.storage_used_bytes
+
+        try:
+            # 1. Quota near ceiling -> portal upload rejected and usage unchanged
+            org1.storage_limit_override_gb = 1.0
+            org1.storage_used_bytes = (1024 ** 3) - 10
+            db.session.commit()
+
+            lead_q, wf_q, tok_q = self._create_scheduled_lead("Quota Exceeded Lead")
+            anon_client = self._anon_client()
+            q_res = anon_client.post(
+                f"/measurement-portal/{tok_q}",
+                data={"remarks": "Should hit quota", "photos": (io.BytesIO(_PNG_BYTES), "q.png", "image/png")},
+                content_type="multipart/form-data",
+                headers={"Accept": "application/json", "X-Requested-With": "XMLHttpRequest"},
+            )
+            self.assertEqual(q_res.status_code, 400)
+            self.assertIn("Storage limit", q_res.get_json()["message"])
+            db.session.refresh(org1)
+            db.session.refresh(wf_q)
+            self.assertEqual(org1.storage_used_bytes, (1024 ** 3) - 10)
+            self.assertEqual(wf_q.measurement_status, "SCHEDULED")
+
+            # 2. Logged-in CRM user submitting via portal increments storage_used_bytes ONCE (no double counting)
+            org1.storage_used_bytes = 0
+            org1.storage_limit_override_gb = 5.0
+            db.session.commit()
+
+            lead_ok, _wf_ok, tok_ok = self._create_scheduled_lead("Single Storage Count Lead")
+            logged_in_tech = self._login(self.u_tech1_id)
+            ok_res = logged_in_tech.post(
+                f"/measurement-portal/{tok_ok}",
+                data={"remarks": "Logged in browser submit", "photos": (io.BytesIO(_PNG_BYTES), "single.png", "image/png")},
+                content_type="multipart/form-data",
+                headers={"Accept": "application/json", "X-Requested-With": "XMLHttpRequest"},
+            )
+            self.assertEqual(ok_res.status_code, 200, ok_res.get_data(as_text=True))
+            db.session.refresh(org1)
+            self.assertEqual(org1.storage_used_bytes, len(_PNG_BYTES))
+        finally:
+            org1.storage_limit_override_gb = prev_limit_gb
+            org1.storage_used_bytes = prev_used
+            db.session.commit()
+
+    def test_11_configurable_limits_413_and_decompression_bomb_protection(self):
+        lead, _wf, raw_token = self._create_scheduled_lead("Config Limits Lead")
+        prev_portal_max = self.flask_app.config.get("PORTAL_MAX_CONTENT_LENGTH")
+        prev_photo_max = self.flask_app.config.get("PORTAL_MAX_PHOTO_BYTES")
+        prev_count_max = self.flask_app.config.get("PORTAL_MAX_UPLOAD_PHOTOS")
+        prev_max_pixels = MeasurementPortalService.MAX_IMAGE_PIXELS
+
+        try:
+            # 1. Runtime config override propagates cleanly to portal HTML, JS config, and upload enforcement
+            self.flask_app.config["PORTAL_MAX_UPLOAD_PHOTOS"] = 3
+            self.flask_app.config["PORTAL_MAX_PHOTO_BYTES"] = 1024 * 1024
+            anon_client = self._anon_client()
+            html = anon_client.get(f"/measurement-portal/{raw_token}").get_data(as_text=True)
+            self.assertIn("max 1 MB per photo, up to 3 photos", html)
+            self.assertIn('"maxPhotoBytes": 1048576', html)
+            self.assertIn('"maxPhotos": 3', html)
+
+            over_custom = _make_image_bytes("PNG", size=(700, 700), compress_level=0)
+            self.assertGreater(len(over_custom), 1024 * 1024)
+            r_custom = anon_client.post(
+                f"/measurement-portal/{raw_token}",
+                data={"remarks": "Custom photo limit", "photos": (io.BytesIO(over_custom), "over1m.png", "image/png")},
+                content_type="multipart/form-data",
+                headers={"Accept": "application/json", "X-Requested-With": "XMLHttpRequest"},
+            )
+            self.assertEqual(r_custom.status_code, 400)
+            self.assertIn("1 MB", r_custom.get_json()["message"])
+
+            # 2. Portal request size ceiling triggers 413 when exceeded
+            self.flask_app.config["PORTAL_MAX_PHOTO_BYTES"] = prev_photo_max or MeasurementPortalService.MAX_PHOTO_BYTES
+            self.flask_app.config["PORTAL_MAX_CONTENT_LENGTH"] = 6 * 1024 * 1024
+            anon_client = self._anon_client()
+            big_payload = _make_image_bytes("PNG", size=(1500, 1500), compress_level=0)
+            self.assertGreater(len(big_payload), 6 * 1024 * 1024)
+            r_413 = anon_client.post(
+                f"/measurement-portal/{raw_token}",
+                data={"remarks": "Exceeds portal ceiling", "photos": (io.BytesIO(big_payload), "a.png", "image/png")},
+                content_type="multipart/form-data",
+                headers={"Accept": "application/json", "X-Requested-With": "XMLHttpRequest"},
+            )
+            self.assertEqual(r_413.status_code, 413)
+            self.assertFalse(r_413.get_json()["success"])
+
+            # 3. Excessive pixel dimensions (decompression bomb guard) rejected cleanly
+            self.flask_app.config["PORTAL_MAX_CONTENT_LENGTH"] = MeasurementPortalService.MAX_PORTAL_REQUEST_BYTES
+            MeasurementPortalService.MAX_IMAGE_PIXELS = 5000
+            bomb_png = _make_image_bytes("PNG", size=(100, 100))
+            anon_client = self._anon_client()
+            r_bomb = anon_client.post(
+                f"/measurement-portal/{raw_token}",
+                data={"remarks": "Pixel bomb", "photos": (io.BytesIO(bomb_png), "bomb.png", "image/png")},
+                content_type="multipart/form-data",
+                headers={"Accept": "application/json", "X-Requested-With": "XMLHttpRequest"},
+            )
+            self.assertEqual(r_bomb.status_code, 400)
+            self.assertIn("limit", r_bomb.get_json()["message"].lower())
+        finally:
+            MeasurementPortalService.MAX_IMAGE_PIXELS = prev_max_pixels
+            if prev_portal_max is None:
+                self.flask_app.config.pop("PORTAL_MAX_CONTENT_LENGTH", None)
+            else:
+                self.flask_app.config["PORTAL_MAX_CONTENT_LENGTH"] = prev_portal_max
+            if prev_photo_max is None:
+                self.flask_app.config.pop("PORTAL_MAX_PHOTO_BYTES", None)
+            else:
+                self.flask_app.config["PORTAL_MAX_PHOTO_BYTES"] = prev_photo_max
+            if prev_count_max is None:
+                self.flask_app.config.pop("PORTAL_MAX_UPLOAD_PHOTOS", None)
+            else:
+                self.flask_app.config["PORTAL_MAX_UPLOAD_PHOTOS"] = prev_count_max
 
 
 if __name__ == "__main__":

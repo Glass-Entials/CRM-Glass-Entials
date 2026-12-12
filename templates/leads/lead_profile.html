@@ -1002,7 +1002,12 @@
                             <div style="border: 1px solid #cbd5e1; border-radius: 8px; overflow: hidden; background: #fff;">
                                 <a href="{{ url_for('documents.view_document', doc_id=p.id, filename=p.name) }}" target="_blank" rel="noopener">
                                     <img src="{{ url_for('documents.view_document', doc_id=p.id, filename=p.name) }}" alt="{{ p.name }}"
-                                        style="width: 100%; height: 90px; object-fit: cover; display: block;">
+                                        style="width: 100%; height: 90px; object-fit: cover; display: block; background:#f1f5f9;"
+                                        onerror="this.style.display='none'; if(this.nextElementSibling) this.nextElementSibling.style.display='flex';">
+                                    <div style="display:none; width:100%; height:90px; align-items:center; justify-content:center; flex-direction:column; background:#fdf8ec; color:#0d1b2a; font-size:0.72rem; font-weight:700; text-align:center; padding:4px;">
+                                        <span>{{ p.file_type or 'IMG' }}</span>
+                                        <span style="font-size:0.65rem; font-weight:500; color:#64748b;">Download to view</span>
+                                    </div>
                                 </a>
                                 <div style="padding: 4px 6px; font-size: 0.72rem; display: flex; justify-content: space-between; align-items: center;">
                                     <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{{ p.name }}</span>
