@@ -5,9 +5,10 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="robots" content="noindex, nofollow">
-    <meta name="referrer" content="no-referrer">
+    <meta name="referrer" content="strict-origin">
     <title>
-        {% if error %}{{ error.title }} | GlassEntials{% elif portal %}Measurement Portal — {{ portal.lead_code }} | GlassEntials{% else %}Technician Measurement Portal | GlassEntials{% endif %}
+        {% if error %}{{ error.title }} | GlassEntials{% elif portal %}Measurement Portal — {{ portal.lead_code }} |
+        GlassEntials{% else %}Technician Measurement Portal | GlassEntials{% endif %}
     </title>
     <style>
         :root {
@@ -405,7 +406,8 @@
                 <span class="mp-tag is-ok">✓ Completed</span>
             </div>
             <div class="mp-alert is-ok">
-                Thank you, {{ portal.technician_name }}. Site measurement details for <strong>{{ portal.customer_name }}</strong> have been recorded cleanly in the CRM.
+                Thank you, {{ portal.technician_name }}. Site measurement details for <strong>{{ portal.customer_name
+                    }}</strong> have been recorded cleanly in the CRM.
             </div>
 
             <div class="mp-grid">
@@ -511,7 +513,8 @@
         <!-- Photo Upload + Technician Remarks Form -->
         <form id="portalSubmitForm" method="POST" enctype="multipart/form-data" novalidate>
             <input type="hidden" name="csrf_token" id="portalCsrfToken" value="{{ csrf_token() }}">
-            <input type="file" id="portalPhotosField" name="photos" accept="image/*,.jpg,.jpeg,.png,.webp,.gif,.heic,.heif,.avif" multiple style="display: none;">
+            <input type="file" id="portalPhotosField" name="photos"
+                accept="image/*,.jpg,.jpeg,.png,.webp,.gif,.heic,.heif,.avif" multiple style="display: none;">
 
             <section class="mp-card" aria-labelledby="secPhotoTitle">
                 <div class="mp-card-head">
@@ -523,17 +526,20 @@
                     <label for="cameraInput" class="mp-action-btn">
                         📷 Take Photo
                     </label>
-                    <input type="file" id="cameraInput" accept="image/*,.jpg,.jpeg,.png,.webp,.gif,.heic,.heif,.avif" capture="environment" style="display: none;">
+                    <input type="file" id="cameraInput" accept="image/*,.jpg,.jpeg,.png,.webp,.gif,.heic,.heif,.avif"
+                        capture="environment" style="display: none;">
 
                     <label for="galleryInput" class="mp-action-btn is-gold">
                         🖼️ Upload from Gallery
                     </label>
-                    <input type="file" id="galleryInput" accept="image/*,.jpg,.jpeg,.png,.webp,.gif,.heic,.heif,.avif" multiple style="display: none;">
+                    <input type="file" id="galleryInput" accept="image/*,.jpg,.jpeg,.png,.webp,.gif,.heic,.heif,.avif"
+                        multiple style="display: none;">
                 </div>
 
                 <div id="photoPreviewGrid" class="mp-preview-grid" aria-live="polite"></div>
                 <p class="mp-hint">
-                    Supported formats: JPG, PNG, WEBP, GIF, HEIC, HEIF, AVIF (max {{ portal.max_photo_mb }} MB per photo, up to {{ portal.max_photos }} photos).
+                    Supported formats: JPG, PNG, WEBP, GIF, HEIC, HEIF, AVIF (max {{ portal.max_photo_mb }} MB per
+                    photo, up to {{ portal.max_photos }} photos).
                 </p>
             </section>
 
@@ -565,261 +571,262 @@
     {% if portal and not portal.already_submitted and not error %}
     <script>
         (function () {
-            const UPLOAD_CFG = {{ portal.upload_config | tojson }};
-            const MAX_PHOTOS = UPLOAD_CFG.maxPhotos || 12;
-            const MAX_BYTES = UPLOAD_CFG.maxPhotoBytes || (50 * 1024 * 1024);
-            const MAX_MB = UPLOAD_CFG.maxPhotoMb || 50;
-            const MAX_REQUEST_BYTES = UPLOAD_CFG.maxRequestBytes || (604 * 1024 * 1024);
-            const ALLOWED_TYPES = new Set(UPLOAD_CFG.allowedMimes || []);
-            const GENERIC_TYPES = new Set(['', 'application/octet-stream', 'binary/octet-stream', 'image/*']);
-            const ALLOWED_EXTS = new Set(UPLOAD_CFG.allowedExts || ['jpg', 'jpeg', 'png', 'webp', 'gif', 'heic', 'heif', 'avif']);
+            const UPLOAD_CFG = {{ portal.upload_config | tojson
+        }};
+        const MAX_PHOTOS = UPLOAD_CFG.maxPhotos || 12;
+        const MAX_BYTES = UPLOAD_CFG.maxPhotoBytes || (50 * 1024 * 1024);
+        const MAX_MB = UPLOAD_CFG.maxPhotoMb || 50;
+        const MAX_REQUEST_BYTES = UPLOAD_CFG.maxRequestBytes || (604 * 1024 * 1024);
+        const ALLOWED_TYPES = new Set(UPLOAD_CFG.allowedMimes || []);
+        const GENERIC_TYPES = new Set(['', 'application/octet-stream', 'binary/octet-stream', 'image/*']);
+        const ALLOWED_EXTS = new Set(UPLOAD_CFG.allowedExts || ['jpg', 'jpeg', 'png', 'webp', 'gif', 'heic', 'heif', 'avif']);
 
-            const selectedFiles = [];
-            const cameraInput = document.getElementById('cameraInput');
-            const galleryInput = document.getElementById('galleryInput');
-            const hiddenPhotosField = document.getElementById('portalPhotosField');
-            const previewGrid = document.getElementById('photoPreviewGrid');
-            const countTag = document.getElementById('photoCountTag');
-            const errBox = document.getElementById('portalJsError');
-            const form = document.getElementById('portalSubmitForm');
-            const submitBtn = document.getElementById('portalSubmitBtn');
-            const progressWrap = document.getElementById('uploadProgressWrap');
-            const progressFill = document.getElementById('uploadProgressFill');
-            const progressTxt = document.getElementById('uploadProgressTxt');
+        const selectedFiles = [];
+        const cameraInput = document.getElementById('cameraInput');
+        const galleryInput = document.getElementById('galleryInput');
+        const hiddenPhotosField = document.getElementById('portalPhotosField');
+        const previewGrid = document.getElementById('photoPreviewGrid');
+        const countTag = document.getElementById('photoCountTag');
+        const errBox = document.getElementById('portalJsError');
+        const form = document.getElementById('portalSubmitForm');
+        const submitBtn = document.getElementById('portalSubmitBtn');
+        const progressWrap = document.getElementById('uploadProgressWrap');
+        const progressFill = document.getElementById('uploadProgressFill');
+        const progressTxt = document.getElementById('uploadProgressTxt');
 
-            function showError(msg) {
-                if (!errBox) return;
-                if (!msg) {
-                    errBox.style.display = 'none';
-                    errBox.textContent = '';
+        function showError(msg) {
+            if (!errBox) return;
+            if (!msg) {
+                errBox.style.display = 'none';
+                errBox.textContent = '';
+                return;
+            }
+            errBox.textContent = msg;
+            errBox.style.display = 'block';
+            errBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+
+        function syncHiddenInput() {
+            if (!hiddenPhotosField || typeof DataTransfer === 'undefined') return;
+            try {
+                const dt = new DataTransfer();
+                selectedFiles.forEach(item => dt.items.add(item.file));
+                hiddenPhotosField.files = dt.files;
+            } catch (_err) {
+                // Some embedded WebViews block programmatic FileList assignment; FormData still submits selectedFiles.
+            }
+        }
+
+        function formatSize(bytes) {
+            if (bytes >= 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+            return Math.max(1, Math.round(bytes / 1024)) + ' KB';
+        }
+
+        function renderPreviewFallback(card, fileName) {
+            const ext = (fileName.split('.').pop() || 'PHOTO').toUpperCase();
+            const box = document.createElement('div');
+            box.style.cssText = 'height:112px;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#fdf8ec;color:#0d1b2a;font-size:0.75rem;font-weight:700;padding:8px;text-align:center;';
+            box.textContent = ext + ' Ready';
+            return box;
+        }
+
+        function renderPreviews() {
+            if (!previewGrid || !countTag) return;
+            countTag.textContent = selectedFiles.length + ' Selected';
+            previewGrid.innerHTML = '';
+            selectedFiles.forEach((entry, idx) => {
+                const card = document.createElement('div');
+                card.className = 'mp-thumb';
+
+                if (entry.url) {
+                    const img = document.createElement('img');
+                    img.src = entry.url;
+                    img.alt = entry.file.name || 'Measurement photo';
+                    img.onerror = function () {
+                        const fallback = renderPreviewFallback(card, entry.file.name || '');
+                        if (img.parentNode) img.parentNode.replaceChild(fallback, img);
+                    };
+                    card.appendChild(img);
+                } else {
+                    card.appendChild(renderPreviewFallback(card, entry.file.name || ''));
+                }
+
+                const rm = document.createElement('button');
+                rm.type = 'button';
+                rm.className = 'mp-thumb-remove';
+                rm.setAttribute('aria-label', 'Remove photo');
+                rm.textContent = '✕';
+                rm.onclick = function () {
+                    if (entry.url && typeof URL !== 'undefined' && URL.revokeObjectURL) {
+                        URL.revokeObjectURL(entry.url);
+                    }
+                    selectedFiles.splice(idx, 1);
+                    syncHiddenInput();
+                    renderPreviews();
+                };
+
+                const meta = document.createElement('div');
+                meta.className = 'mp-thumb-meta';
+                meta.textContent = (entry.file.name || 'camera_photo') + ' (' + formatSize(entry.file.size) + ')';
+
+                card.appendChild(rm);
+                card.appendChild(meta);
+                previewGrid.appendChild(card);
+            });
+        }
+
+        function addPickedFiles(fileList) {
+            if (!fileList || !fileList.length) return;
+            showError('');
+            let runningTotal = selectedFiles.reduce((acc, item) => acc + (item.file.size || 0), 0);
+
+            for (let i = 0; i < fileList.length; i++) {
+                const file = fileList[i];
+                if (selectedFiles.length >= MAX_PHOTOS) {
+                    showError('Maximum ' + MAX_PHOTOS + ' photos allowed per submission.');
+                    break;
+                }
+                const fileName = (file.name || '').trim();
+                if (fileName.indexOf('..') !== -1 || fileName.indexOf('\0') !== -1) {
+                    showError('Invalid filename rejected: ' + fileName);
+                    continue;
+                }
+                const dotIdx = fileName.lastIndexOf('.');
+                const hasExt = dotIdx > 0 && dotIdx < fileName.length - 1;
+                const ext = hasExt ? fileName.slice(dotIdx + 1).toLowerCase() : '';
+                const mime = (file.type || '').split(';')[0].trim().toLowerCase();
+
+                if (mime === 'image/svg+xml' || (hasExt && !ALLOWED_EXTS.has(ext))) {
+                    showError('Unsupported image format: ' + (fileName || 'selected file') + '. Use JPG, PNG, WEBP, GIF, HEIC, HEIF, or AVIF.');
+                    continue;
+                }
+                const mimeAccepted = GENERIC_TYPES.has(mime) || ALLOWED_TYPES.has(mime) || (mime.startsWith('image/') && mime !== 'image/svg+xml');
+                if (!mimeAccepted) {
+                    showError('Unsupported file MIME type for "' + (fileName || 'selected file') + '". Please choose a valid photo.');
+                    continue;
+                }
+                if (!file.size || file.size <= 0) {
+                    showError('Photo "' + (fileName || 'selected file') + '" is empty or unreadable.');
+                    continue;
+                }
+                if (file.size > MAX_BYTES) {
+                    showError('Photo "' + (fileName || 'selected file') + '" exceeds the ' + MAX_MB + ' MB per-photo limit.');
+                    continue;
+                }
+                if ((runningTotal + file.size) > MAX_REQUEST_BYTES) {
+                    showError('Adding "' + (fileName || 'selected file') + '" exceeds the total upload size limit.');
+                    break;
+                }
+                let objUrl = null;
+                try {
+                    if (typeof URL !== 'undefined' && URL.createObjectURL) {
+                        objUrl = URL.createObjectURL(file);
+                    }
+                } catch (_e) {
+                    objUrl = null;
+                }
+                runningTotal += file.size;
+                selectedFiles.push({
+                    file: file,
+                    url: objUrl
+                });
+            }
+            syncHiddenInput();
+            renderPreviews();
+        }
+
+        if (cameraInput) {
+            cameraInput.addEventListener('change', function () {
+                addPickedFiles(cameraInput.files);
+                cameraInput.value = '';
+            });
+        }
+        if (galleryInput) {
+            galleryInput.addEventListener('change', function () {
+                addPickedFiles(galleryInput.files);
+                galleryInput.value = '';
+            });
+        }
+
+        if (form) {
+            form.addEventListener('submit', function (e) {
+                e.preventDefault();
+                showError('');
+                if (selectedFiles.length === 0) {
+                    showError('Please attach at least one site measurement photo before submitting.');
                     return;
                 }
-                errBox.textContent = msg;
-                errBox.style.display = 'block';
-                errBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
-            }
 
-            function syncHiddenInput() {
-                if (!hiddenPhotosField || typeof DataTransfer === 'undefined') return;
-                try {
-                    const dt = new DataTransfer();
-                    selectedFiles.forEach(item => dt.items.add(item.file));
-                    hiddenPhotosField.files = dt.files;
-                } catch (_err) {
-                    // Some embedded WebViews block programmatic FileList assignment; FormData still submits selectedFiles.
+                const fd = new FormData();
+                const csrfVal = (document.getElementById('portalCsrfToken') || {}).value || '';
+                const remarksVal = (document.getElementById('portalRemarks') || {}).value || '';
+                fd.append('csrf_token', csrfVal);
+                fd.append('remarks', remarksVal);
+                selectedFiles.forEach(entry => fd.append('photos', entry.file, entry.file.name || 'photo'));
+
+                submitBtn.disabled = true;
+                submitBtn.textContent = 'Submitting...';
+                progressWrap.style.display = 'block';
+                progressFill.style.width = '0%';
+                progressTxt.textContent = 'Uploading photos... 0%';
+
+                const xhr = new XMLHttpRequest();
+                xhr.open('POST', window.location.pathname, true);
+                xhr.setRequestHeader('Accept', 'application/json');
+                xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
+                if (csrfVal) {
+                    xhr.setRequestHeader('X-CSRFToken', csrfVal);
                 }
-            }
 
-            function formatSize(bytes) {
-                if (bytes >= 1024 * 1024) return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
-                return Math.max(1, Math.round(bytes / 1024)) + ' KB';
-            }
-
-            function renderPreviewFallback(card, fileName) {
-                const ext = (fileName.split('.').pop() || 'PHOTO').toUpperCase();
-                const box = document.createElement('div');
-                box.style.cssText = 'height:112px;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#fdf8ec;color:#0d1b2a;font-size:0.75rem;font-weight:700;padding:8px;text-align:center;';
-                box.textContent = ext + ' Ready';
-                return box;
-            }
-
-            function renderPreviews() {
-                if (!previewGrid || !countTag) return;
-                countTag.textContent = selectedFiles.length + ' Selected';
-                previewGrid.innerHTML = '';
-                selectedFiles.forEach((entry, idx) => {
-                    const card = document.createElement('div');
-                    card.className = 'mp-thumb';
-
-                    if (entry.url) {
-                        const img = document.createElement('img');
-                        img.src = entry.url;
-                        img.alt = entry.file.name || 'Measurement photo';
-                        img.onerror = function () {
-                            const fallback = renderPreviewFallback(card, entry.file.name || '');
-                            if (img.parentNode) img.parentNode.replaceChild(fallback, img);
-                        };
-                        card.appendChild(img);
-                    } else {
-                        card.appendChild(renderPreviewFallback(card, entry.file.name || ''));
+                xhr.upload.onprogress = function (ev) {
+                    if (ev.lengthComputable && ev.total > 0) {
+                        const pct = Math.min(100, Math.round((ev.loaded / ev.total) * 100));
+                        progressFill.style.width = pct + '%';
+                        progressTxt.textContent = 'Uploading photos... ' + pct + '%';
                     }
+                };
 
-                    const rm = document.createElement('button');
-                    rm.type = 'button';
-                    rm.className = 'mp-thumb-remove';
-                    rm.setAttribute('aria-label', 'Remove photo');
-                    rm.textContent = '✕';
-                    rm.onclick = function () {
-                        if (entry.url && typeof URL !== 'undefined' && URL.revokeObjectURL) {
-                            URL.revokeObjectURL(entry.url);
-                        }
-                        selectedFiles.splice(idx, 1);
-                        syncHiddenInput();
-                        renderPreviews();
-                    };
-
-                    const meta = document.createElement('div');
-                    meta.className = 'mp-thumb-meta';
-                    meta.textContent = (entry.file.name || 'camera_photo') + ' (' + formatSize(entry.file.size) + ')';
-
-                    card.appendChild(rm);
-                    card.appendChild(meta);
-                    previewGrid.appendChild(card);
-                });
-            }
-
-            function addPickedFiles(fileList) {
-                if (!fileList || !fileList.length) return;
-                showError('');
-                let runningTotal = selectedFiles.reduce((acc, item) => acc + (item.file.size || 0), 0);
-
-                for (let i = 0; i < fileList.length; i++) {
-                    const file = fileList[i];
-                    if (selectedFiles.length >= MAX_PHOTOS) {
-                        showError('Maximum ' + MAX_PHOTOS + ' photos allowed per submission.');
-                        break;
-                    }
-                    const fileName = (file.name || '').trim();
-                    if (fileName.indexOf('..') !== -1 || fileName.indexOf('\0') !== -1) {
-                        showError('Invalid filename rejected: ' + fileName);
-                        continue;
-                    }
-                    const dotIdx = fileName.lastIndexOf('.');
-                    const hasExt = dotIdx > 0 && dotIdx < fileName.length - 1;
-                    const ext = hasExt ? fileName.slice(dotIdx + 1).toLowerCase() : '';
-                    const mime = (file.type || '').split(';')[0].trim().toLowerCase();
-
-                    if (mime === 'image/svg+xml' || (hasExt && !ALLOWED_EXTS.has(ext))) {
-                        showError('Unsupported image format: ' + (fileName || 'selected file') + '. Use JPG, PNG, WEBP, GIF, HEIC, HEIF, or AVIF.');
-                        continue;
-                    }
-                    const mimeAccepted = GENERIC_TYPES.has(mime) || ALLOWED_TYPES.has(mime) || (mime.startsWith('image/') && mime !== 'image/svg+xml');
-                    if (!mimeAccepted) {
-                        showError('Unsupported file MIME type for "' + (fileName || 'selected file') + '". Please choose a valid photo.');
-                        continue;
-                    }
-                    if (!file.size || file.size <= 0) {
-                        showError('Photo "' + (fileName || 'selected file') + '" is empty or unreadable.');
-                        continue;
-                    }
-                    if (file.size > MAX_BYTES) {
-                        showError('Photo "' + (fileName || 'selected file') + '" exceeds the ' + MAX_MB + ' MB per-photo limit.');
-                        continue;
-                    }
-                    if ((runningTotal + file.size) > MAX_REQUEST_BYTES) {
-                        showError('Adding "' + (fileName || 'selected file') + '" exceeds the total upload size limit.');
-                        break;
-                    }
-                    let objUrl = null;
-                    try {
-                        if (typeof URL !== 'undefined' && URL.createObjectURL) {
-                            objUrl = URL.createObjectURL(file);
-                        }
-                    } catch (_e) {
-                        objUrl = null;
-                    }
-                    runningTotal += file.size;
-                    selectedFiles.push({
-                        file: file,
-                        url: objUrl
-                    });
-                }
-                syncHiddenInput();
-                renderPreviews();
-            }
-
-            if (cameraInput) {
-                cameraInput.addEventListener('change', function () {
-                    addPickedFiles(cameraInput.files);
-                    cameraInput.value = '';
-                });
-            }
-            if (galleryInput) {
-                galleryInput.addEventListener('change', function () {
-                    addPickedFiles(galleryInput.files);
-                    galleryInput.value = '';
-                });
-            }
-
-            if (form) {
-                form.addEventListener('submit', function (e) {
-                    e.preventDefault();
-                    showError('');
-                    if (selectedFiles.length === 0) {
-                        showError('Please attach at least one site measurement photo before submitting.');
+                xhr.onload = function () {
+                    let resp = null;
+                    try { resp = JSON.parse(xhr.responseText); } catch (_err) { resp = null; }
+                    if (xhr.status >= 200 && xhr.status < 300 && resp && resp.success) {
+                        progressFill.style.width = '100%';
+                        progressTxt.textContent = 'Upload complete! Redirecting...';
+                        window.location.href = resp.redirect_url || window.location.pathname;
                         return;
                     }
-
-                    const fd = new FormData();
-                    const csrfVal = (document.getElementById('portalCsrfToken') || {}).value || '';
-                    const remarksVal = (document.getElementById('portalRemarks') || {}).value || '';
-                    fd.append('csrf_token', csrfVal);
-                    fd.append('remarks', remarksVal);
-                    selectedFiles.forEach(entry => fd.append('photos', entry.file, entry.file.name || 'photo'));
-
-                    submitBtn.disabled = true;
-                    submitBtn.textContent = 'Submitting...';
-                    progressWrap.style.display = 'block';
-                    progressFill.style.width = '0%';
-                    progressTxt.textContent = 'Uploading photos... 0%';
-
-                    const xhr = new XMLHttpRequest();
-                    xhr.open('POST', window.location.pathname, true);
-                    xhr.setRequestHeader('Accept', 'application/json');
-                    xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
-                    if (csrfVal) {
-                        xhr.setRequestHeader('X-CSRFToken', csrfVal);
+                    let errMsg = (resp && resp.message) ? resp.message : '';
+                    if (!errMsg) {
+                        if (xhr.status === 413) {
+                            errMsg = 'Total upload size exceeds the allowed server limit. Please upload fewer or smaller photos.';
+                        } else {
+                            errMsg = 'Upload failed (HTTP ' + xhr.status + '). Please retry.';
+                        }
                     }
+                    showError(errMsg);
+                    submitBtn.disabled = false;
+                    submitBtn.textContent = 'Submit Measurement ✓';
+                    progressWrap.style.display = 'none';
+                };
 
-                    xhr.upload.onprogress = function (ev) {
-                        if (ev.lengthComputable && ev.total > 0) {
-                            const pct = Math.min(100, Math.round((ev.loaded / ev.total) * 100));
-                            progressFill.style.width = pct + '%';
-                            progressTxt.textContent = 'Uploading photos... ' + pct + '%';
-                        }
-                    };
+                xhr.onerror = function () {
+                    showError('Network connection interrupted while uploading photos. Please retry.');
+                    submitBtn.disabled = false;
+                    submitBtn.textContent = 'Submit Measurement ✓';
+                    progressWrap.style.display = 'none';
+                };
 
-                    xhr.onload = function () {
-                        let resp = null;
-                        try { resp = JSON.parse(xhr.responseText); } catch (_err) { resp = null; }
-                        if (xhr.status >= 200 && xhr.status < 300 && resp && resp.success) {
-                            progressFill.style.width = '100%';
-                            progressTxt.textContent = 'Upload complete! Redirecting...';
-                            window.location.href = resp.redirect_url || window.location.pathname;
-                            return;
-                        }
-                        let errMsg = (resp && resp.message) ? resp.message : '';
-                        if (!errMsg) {
-                            if (xhr.status === 413) {
-                                errMsg = 'Total upload size exceeds the allowed server limit. Please upload fewer or smaller photos.';
-                            } else {
-                                errMsg = 'Upload failed (HTTP ' + xhr.status + '). Please retry.';
-                            }
-                        }
-                        showError(errMsg);
-                        submitBtn.disabled = false;
-                        submitBtn.textContent = 'Submit Measurement ✓';
-                        progressWrap.style.display = 'none';
-                    };
+                xhr.ontimeout = function () {
+                    showError('Upload timed out on the mobile network. Please retry with fewer photos at a time.');
+                    submitBtn.disabled = false;
+                    submitBtn.textContent = 'Submit Measurement ✓';
+                    progressWrap.style.display = 'none';
+                };
 
-                    xhr.onerror = function () {
-                        showError('Network connection interrupted while uploading photos. Please retry.');
-                        submitBtn.disabled = false;
-                        submitBtn.textContent = 'Submit Measurement ✓';
-                        progressWrap.style.display = 'none';
-                    };
-
-                    xhr.ontimeout = function () {
-                        showError('Upload timed out on the mobile network. Please retry with fewer photos at a time.');
-                        submitBtn.disabled = false;
-                        submitBtn.textContent = 'Submit Measurement ✓';
-                        progressWrap.style.display = 'none';
-                    };
-
-                    xhr.send(fd);
-                });
-            }
-        })();
+                xhr.send(fd);
+            });
+        }
+        }) ();
     </script>
     {% endif %}
 </body>
