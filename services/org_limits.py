@@ -3,7 +3,7 @@ services/org_limits.py
 Centralized, server-side enforcement of organization member and storage limits.
 Never trust client-supplied limit values.
 """
-from model import db, Organization, OrgAuditLog
+from model import db, Organization, OrgAuditLog, Plan
 
 
 def check_member_limit(org: Organization) -> tuple[bool, str]:
@@ -48,17 +48,30 @@ def reserve_storage_usage(
 ) -> tuple[bool, str]:
     """
     Atomically verify storage quota and reserve file_size_bytes inside the active DB transaction.
-    Uses a row-level lock (FOR UPDATE on InnoDB) plus a conditional SQL UPDATE so concurrent
-    uploads in the same organization cannot race past effective_storage_limit_bytes.
+    Uses populate_existing() + row-level lock (FOR UPDATE on InnoDB), refreshes linked Plan
+    quota state, and executes a conditional SQL UPDATE so concurrent or stale-session uploads
+    cannot race past effective_storage_limit_bytes.
     """
     org_id = org_or_id.id if isinstance(org_or_id, Organization) else int(org_or_id)
     delta = int(file_size_bytes or 0)
     if delta < 0:
         raise ValueError("Storage reservation size cannot be negative.")
 
-    org = Organization.query.filter_by(id=org_id).with_for_update().first()
+    org = (
+        db.session.query(Organization)
+        .populate_existing()
+        .filter_by(id=org_id)
+        .with_for_update()
+        .first()
+    )
     if not org:
         return False, "Organization account not found."
+
+    if org.plan_id is not None:
+        db.session.query(Plan).populate_existing().filter_by(id=org.plan_id).first()
+    db.session.expire(org, ["plan"])
+    if isinstance(org_or_id, Organization) and org_or_id is not org:
+        db.session.expire(org_or_id, ["plan"])
 
     limit = org.effective_storage_limit_bytes
     if delta == 0:

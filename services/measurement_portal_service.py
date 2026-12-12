@@ -9,13 +9,12 @@ import os
 import re
 import secrets
 import uuid
-import warnings
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 
 from flask import current_app, has_app_context, url_for
-from PIL import Image, ImageFile, UnidentifiedImageError
+from PIL import Image, UnidentifiedImageError
 from sqlalchemy.exc import IntegrityError, OperationalError, ProgrammingError
 from werkzeug.utils import secure_filename
 
@@ -686,24 +685,18 @@ class MeasurementPortalService:
 
         allowed_pil_formats = [fmt for fmt in cls.PIL_FORMAT_TO_EXT if fmt in available_openers]
         max_pixels = cls.get_max_image_pixels()
-        prev_max_pixels = Image.MAX_IMAGE_PIXELS
-        prev_truncated = ImageFile.LOAD_TRUNCATED_IMAGES
-        Image.MAX_IMAGE_PIXELS = max_pixels
-        ImageFile.LOAD_TRUNCATED_IMAGES = False
         try:
-            with warnings.catch_warnings():
-                warnings.simplefilter("error", Image.DecompressionBombWarning)
-                stream.seek(0)
-                # Single-pass open + dimension guard + full decode (released immediately on context exit)
-                with Image.open(stream, formats=allowed_pil_formats) as img:
-                    detected_format = (img.format or "").upper()
-                    width, height = img.size
-                    if width <= 0 or height <= 0 or (width * height) > max_pixels:
-                        raise ValueError(
-                            f"Image '{safe_name}' exceeds safe pixel resolution limits and was rejected."
-                        )
-                    img.load()
-        except (Image.DecompressionBombError, Image.DecompressionBombWarning):
+            stream.seek(0)
+            # Single-pass header dimension check before decode without mutating global Pillow state
+            with Image.open(stream, formats=allowed_pil_formats) as img:
+                detected_format = (img.format or "").upper()
+                width, height = img.size
+                if width <= 0 or height <= 0 or (width * height) > max_pixels:
+                    raise ValueError(
+                        f"Image '{safe_name}' exceeds safe pixel resolution limits and was rejected."
+                    )
+                img.load()
+        except Image.DecompressionBombError:
             raise ValueError(
                 f"Image '{safe_name}' exceeds safe pixel resolution limits and was rejected."
             )
@@ -714,8 +707,6 @@ class MeasurementPortalService:
                 f"File '{safe_name}' is corrupted or not a valid decodable image and was rejected."
             )
         finally:
-            Image.MAX_IMAGE_PIXELS = prev_max_pixels
-            ImageFile.LOAD_TRUNCATED_IMAGES = prev_truncated
             stream.seek(0)
 
         if detected_format not in cls.PIL_FORMAT_TO_EXT:

@@ -33,11 +33,13 @@ from model import (
     OrganizationMember,
     OrganizationStatus,
     OrgMemberRole,
+    Plan,
     User,
     UserRole,
     WhatsMarketingWebhookConfig,
 )
 from services.measurement_portal_service import MeasurementPortalService
+from services.org_limits import reserve_storage_usage
 
 # Real pillow-heif encoder/decoder registration for genuine HEIC/HEIF fixtures
 import pillow_heif
@@ -807,6 +809,173 @@ class TechnicianMeasurementPortalTestCase(unittest.TestCase):
             org1.storage_used_bytes = prev_used
             db.session.commit()
 
+    def test_13_stale_org_and_plan_limit_refresh_under_lock(self):
+        from sqlalchemy import text as sa_text
+
+        org1 = db.session.get(Organization, self.org1_id)
+        prev_plan_id = org1.plan_id
+        prev_override = org1.storage_limit_override_gb
+        prev_used = org1.storage_used_bytes
+
+        plan_big = Plan(name="PortalTestBigPlan", default_member_limit=20, default_storage_limit_gb=5.0)
+        plan_zero = Plan(name="PortalTestZeroPlan", default_member_limit=20, default_storage_limit_gb=0.0)
+        db.session.add_all([plan_big, plan_zero])
+        db.session.flush()
+        plan_big_id = plan_big.id
+        plan_zero_id = plan_zero.id
+
+        try:
+            # A. Stale Organization.storage_limit_override_gb cached in identity map
+            org1.storage_limit_override_gb = 5.0
+            org1.storage_used_bytes = 0
+            org1.plan_id = plan_big_id
+            db.session.commit()
+            _ = org1.effective_storage_limit_bytes  # Warm ORM cache at 5 GB
+
+            db.session.execute(
+                sa_text("UPDATE organization SET storage_limit_override_gb = 0.0 WHERE id = :oid"),
+                {"oid": self.org1_id},
+            )
+            lead_a, wf_a, tok_a = self._create_scheduled_lead("Stale Override Quota Lead")
+            res_a = self._anon_client().post(
+                f"/measurement-portal/{tok_a}",
+                data={"remarks": "Stale override check", "photos": (io.BytesIO(_PNG_BYTES), "a.png", "image/png")},
+                content_type="multipart/form-data",
+                headers={"Accept": "application/json", "X-Requested-With": "XMLHttpRequest"},
+            )
+            self.assertEqual(res_a.status_code, 400)
+            self.assertIn("Storage limit", res_a.get_json()["message"])
+            db.session.refresh(wf_a)
+            self.assertEqual(wf_a.measurement_status, "SCHEDULED")
+
+            # B. Stale Organization.plan_id switched out-of-band to zero-storage Plan B
+            org1.storage_limit_override_gb = None
+            org1.plan_id = plan_big_id
+            org1.storage_used_bytes = 0
+            db.session.commit()
+            _ = org1.plan.default_storage_limit_gb  # Cache Plan A on org1 in session
+
+            db.session.execute(
+                sa_text("UPDATE organization SET plan_id = :pid WHERE id = :oid"),
+                {"pid": plan_zero_id, "oid": self.org1_id},
+            )
+            lead_b, wf_b, tok_b = self._create_scheduled_lead("Stale Plan Switch Lead")
+            res_b = self._anon_client().post(
+                f"/measurement-portal/{tok_b}",
+                data={"remarks": "Plan switched check", "photos": (io.BytesIO(_PNG_BYTES), "b.png", "image/png")},
+                content_type="multipart/form-data",
+                headers={"Accept": "application/json", "X-Requested-With": "XMLHttpRequest"},
+            )
+            self.assertEqual(res_b.status_code, 400)
+            self.assertIn("Storage limit", res_b.get_json()["message"])
+            db.session.refresh(wf_b)
+            self.assertEqual(wf_b.measurement_status, "SCHEDULED")
+
+            # C. Stale Plan.default_storage_limit_gb modified out-of-band without refreshing session
+            org1.storage_limit_override_gb = None
+            org1.plan_id = plan_big_id
+            org1.storage_used_bytes = 0
+            db.session.commit()
+            _ = org1.effective_storage_limit_bytes  # Cache Plan A (5 GB)
+
+            db.session.execute(
+                sa_text("UPDATE plan SET default_storage_limit_gb = 0.0 WHERE id = :pid"),
+                {"pid": plan_big_id},
+            )
+            allowed_down, reason_down = reserve_storage_usage(org1, len(_PNG_BYTES), commit=False)
+            self.assertFalse(allowed_down)
+            self.assertIn("Storage limit", reason_down)
+            db.session.rollback()
+
+            # D. Plan quota increased out-of-band -> reserve succeeds immediately
+            _ = org1.effective_storage_limit_bytes  # Cache stale 0 GB
+            db.session.execute(
+                sa_text("UPDATE plan SET default_storage_limit_gb = 2.0 WHERE id = :pid"),
+                {"pid": plan_big_id},
+            )
+            allowed_up, _reason_up = reserve_storage_usage(org1, len(_PNG_BYTES), commit=True)
+            self.assertTrue(allowed_up)
+            self.assertEqual(org1.storage_used_bytes, len(_PNG_BYTES))
+        finally:
+            org1 = db.session.get(Organization, self.org1_id)
+            org1.plan_id = prev_plan_id
+            org1.storage_limit_override_gb = prev_override
+            org1.storage_used_bytes = prev_used
+            Plan.query.filter(Plan.id.in_([plan_big_id, plan_zero_id])).delete(synchronize_session=False)
+            db.session.commit()
+
+    def test_14_thread_safe_pillow_validation_without_global_mutation(self):
+        orig_max_pixels = Image.MAX_IMAGE_PIXELS
+        orig_load_truncated = ImageFile.LOAD_TRUNCATED_IMAGES
+
+        observed_inside_open = []
+        real_open = Image.open
+
+        def _spy_open(*args, **kwargs):
+            observed_inside_open.append((Image.MAX_IMAGE_PIXELS, ImageFile.LOAD_TRUNCATED_IMAGES))
+            return real_open(*args, **kwargs)
+
+        # Verify globals are never mutated during Image.open + decode
+        with patch.object(Image, "open", new=_spy_open):
+            fs = FileStorage(stream=io.BytesIO(_PNG_BYTES), filename="check.png", content_type="image/png")
+            validated, _total = MeasurementPortalService._validate_photo_files([fs])
+            self.assertEqual(len(validated), 1)
+
+        self.assertTrue(observed_inside_open)
+        for max_px, trunc_flag in observed_inside_open:
+            self.assertEqual(max_px, orig_max_pixels)
+            self.assertEqual(trunc_flag, orig_load_truncated)
+        self.assertEqual(Image.MAX_IMAGE_PIXELS, orig_max_pixels)
+        self.assertEqual(ImageFile.LOAD_TRUNCATED_IMAGES, orig_load_truncated)
+
+        # Verify concurrent validation threads using distinct per-thread pixel caps never interfere
+        big_ok_png = _make_image_bytes("PNG", size=(1100, 1100))  # 1.21M pixels
+        small_ok_heic = _HEIC_BYTES
+        trunc_jpg = _JPG_BYTES[:len(_JPG_BYTES) // 2]
+
+        local_caps = threading.local()
+        orig_get_cap = MeasurementPortalService.get_max_image_pixels
+
+        @classmethod
+        def _thread_scoped_cap(cls):
+            return getattr(local_caps, "limit", orig_get_cap.__func__(cls))
+
+        barrier = threading.Barrier(4)
+        results = {}
+        lock = threading.Lock()
+
+        def _worker(name, payload, fname, mime, cap_val):
+            local_caps.limit = cap_val
+            barrier.wait(timeout=5)
+            try:
+                fs_item = FileStorage(stream=io.BytesIO(payload), filename=fname, content_type=mime)
+                MeasurementPortalService._validate_photo_files([fs_item])
+                outcome = ("ok", None)
+            except Exception as exc:
+                outcome = ("err", str(exc))
+            with lock:
+                results[name] = outcome
+
+        with patch.object(MeasurementPortalService, "get_max_image_pixels", new=_thread_scoped_cap):
+            threads = [
+                threading.Thread(target=_worker, args=("t1_valid_large", big_ok_png, "large.png", "image/png", 64_000_000)),
+                threading.Thread(target=_worker, args=("t2_bomb_reject", big_ok_png, "bomb.png", "image/png", 1_000_000)),
+                threading.Thread(target=_worker, args=("t3_valid_heic", small_ok_heic, "cam.heic", "image/heic", 64_000_000)),
+                threading.Thread(target=_worker, args=("t4_trunc_reject", trunc_jpg, "bad.jpg", "image/jpeg", 64_000_000)),
+            ]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join(timeout=10)
+
+        self.assertEqual(results["t1_valid_large"][0], "ok", results["t1_valid_large"])
+        self.assertEqual(results["t2_bomb_reject"][0], "err")
+        self.assertIn("pixel resolution", results["t2_bomb_reject"][1])
+        self.assertEqual(results["t3_valid_heic"][0], "ok", results["t3_valid_heic"])
+        self.assertEqual(results["t4_trunc_reject"][0], "err")
+        self.assertEqual(Image.MAX_IMAGE_PIXELS, orig_max_pixels)
+        self.assertEqual(ImageFile.LOAD_TRUNCATED_IMAGES, orig_load_truncated)
+
     def test_11_configurable_limits_413_and_decompression_bomb_protection(self):
         # Verify updated 64 MP smartphone pixel ceiling default
         self.assertEqual(MeasurementPortalService.MAX_IMAGE_PIXELS, 64_000_000)
@@ -1041,6 +1210,173 @@ class TechnicianMeasurementPortalTestCase(unittest.TestCase):
             org1.storage_limit_override_gb = prev_limit_gb
             org1.storage_used_bytes = prev_used
             db.session.commit()
+
+    def test_13_stale_org_and_plan_limit_refresh_under_lock(self):
+        from sqlalchemy import text as sa_text
+
+        org1 = db.session.get(Organization, self.org1_id)
+        prev_plan_id = org1.plan_id
+        prev_override = org1.storage_limit_override_gb
+        prev_used = org1.storage_used_bytes
+
+        plan_big = Plan(name="PortalTestBigPlan", default_member_limit=20, default_storage_limit_gb=5.0)
+        plan_zero = Plan(name="PortalTestZeroPlan", default_member_limit=20, default_storage_limit_gb=0.0)
+        db.session.add_all([plan_big, plan_zero])
+        db.session.flush()
+        plan_big_id = plan_big.id
+        plan_zero_id = plan_zero.id
+
+        try:
+            # A. Stale Organization.storage_limit_override_gb cached in identity map
+            org1.storage_limit_override_gb = 5.0
+            org1.storage_used_bytes = 0
+            org1.plan_id = plan_big_id
+            db.session.commit()
+            _ = org1.effective_storage_limit_bytes  # Warm ORM cache at 5 GB
+
+            db.session.execute(
+                sa_text("UPDATE organization SET storage_limit_override_gb = 0.0 WHERE id = :oid"),
+                {"oid": self.org1_id},
+            )
+            lead_a, wf_a, tok_a = self._create_scheduled_lead("Stale Override Quota Lead")
+            res_a = self._anon_client().post(
+                f"/measurement-portal/{tok_a}",
+                data={"remarks": "Stale override check", "photos": (io.BytesIO(_PNG_BYTES), "a.png", "image/png")},
+                content_type="multipart/form-data",
+                headers={"Accept": "application/json", "X-Requested-With": "XMLHttpRequest"},
+            )
+            self.assertEqual(res_a.status_code, 400)
+            self.assertIn("Storage limit", res_a.get_json()["message"])
+            db.session.refresh(wf_a)
+            self.assertEqual(wf_a.measurement_status, "SCHEDULED")
+
+            # B. Stale Organization.plan_id switched out-of-band to zero-storage Plan B
+            org1.storage_limit_override_gb = None
+            org1.plan_id = plan_big_id
+            org1.storage_used_bytes = 0
+            db.session.commit()
+            _ = org1.plan.default_storage_limit_gb  # Cache Plan A on org1 in session
+
+            db.session.execute(
+                sa_text("UPDATE organization SET plan_id = :pid WHERE id = :oid"),
+                {"pid": plan_zero_id, "oid": self.org1_id},
+            )
+            lead_b, wf_b, tok_b = self._create_scheduled_lead("Stale Plan Switch Lead")
+            res_b = self._anon_client().post(
+                f"/measurement-portal/{tok_b}",
+                data={"remarks": "Plan switched check", "photos": (io.BytesIO(_PNG_BYTES), "b.png", "image/png")},
+                content_type="multipart/form-data",
+                headers={"Accept": "application/json", "X-Requested-With": "XMLHttpRequest"},
+            )
+            self.assertEqual(res_b.status_code, 400)
+            self.assertIn("Storage limit", res_b.get_json()["message"])
+            db.session.refresh(wf_b)
+            self.assertEqual(wf_b.measurement_status, "SCHEDULED")
+
+            # C. Stale Plan.default_storage_limit_gb modified out-of-band without refreshing session
+            org1.storage_limit_override_gb = None
+            org1.plan_id = plan_big_id
+            org1.storage_used_bytes = 0
+            db.session.commit()
+            _ = org1.effective_storage_limit_bytes  # Cache Plan A (5 GB)
+
+            db.session.execute(
+                sa_text("UPDATE plan SET default_storage_limit_gb = 0.0 WHERE id = :pid"),
+                {"pid": plan_big_id},
+            )
+            allowed_down, reason_down = reserve_storage_usage(org1, len(_PNG_BYTES), commit=False)
+            self.assertFalse(allowed_down)
+            self.assertIn("Storage limit", reason_down)
+            db.session.rollback()
+
+            # D. Plan quota increased out-of-band -> reserve succeeds immediately
+            _ = org1.effective_storage_limit_bytes  # Cache stale 0 GB
+            db.session.execute(
+                sa_text("UPDATE plan SET default_storage_limit_gb = 2.0 WHERE id = :pid"),
+                {"pid": plan_big_id},
+            )
+            allowed_up, _reason_up = reserve_storage_usage(org1, len(_PNG_BYTES), commit=True)
+            self.assertTrue(allowed_up)
+            self.assertEqual(org1.storage_used_bytes, len(_PNG_BYTES))
+        finally:
+            org1 = db.session.get(Organization, self.org1_id)
+            org1.plan_id = prev_plan_id
+            org1.storage_limit_override_gb = prev_override
+            org1.storage_used_bytes = prev_used
+            Plan.query.filter(Plan.id.in_([plan_big_id, plan_zero_id])).delete(synchronize_session=False)
+            db.session.commit()
+
+    def test_14_thread_safe_pillow_validation_without_global_mutation(self):
+        orig_max_pixels = Image.MAX_IMAGE_PIXELS
+        orig_load_truncated = ImageFile.LOAD_TRUNCATED_IMAGES
+
+        observed_inside_open = []
+        real_open = Image.open
+
+        def _spy_open(*args, **kwargs):
+            observed_inside_open.append((Image.MAX_IMAGE_PIXELS, ImageFile.LOAD_TRUNCATED_IMAGES))
+            return real_open(*args, **kwargs)
+
+        # Verify globals are never mutated during Image.open + decode
+        with patch.object(Image, "open", new=_spy_open):
+            fs = FileStorage(stream=io.BytesIO(_PNG_BYTES), filename="check.png", content_type="image/png")
+            validated, _total = MeasurementPortalService._validate_photo_files([fs])
+            self.assertEqual(len(validated), 1)
+
+        self.assertTrue(observed_inside_open)
+        for max_px, trunc_flag in observed_inside_open:
+            self.assertEqual(max_px, orig_max_pixels)
+            self.assertEqual(trunc_flag, orig_load_truncated)
+        self.assertEqual(Image.MAX_IMAGE_PIXELS, orig_max_pixels)
+        self.assertEqual(ImageFile.LOAD_TRUNCATED_IMAGES, orig_load_truncated)
+
+        # Verify concurrent validation threads using distinct per-thread pixel caps never interfere
+        big_ok_png = _make_image_bytes("PNG", size=(1100, 1100))  # 1.21M pixels
+        small_ok_heic = _HEIC_BYTES
+        trunc_jpg = _JPG_BYTES[:len(_JPG_BYTES) // 2]
+
+        local_caps = threading.local()
+        orig_get_cap = MeasurementPortalService.get_max_image_pixels
+
+        @classmethod
+        def _thread_scoped_cap(cls):
+            return getattr(local_caps, "limit", orig_get_cap.__func__(cls))
+
+        barrier = threading.Barrier(4)
+        results = {}
+        lock = threading.Lock()
+
+        def _worker(name, payload, fname, mime, cap_val):
+            local_caps.limit = cap_val
+            barrier.wait(timeout=5)
+            try:
+                fs_item = FileStorage(stream=io.BytesIO(payload), filename=fname, content_type=mime)
+                MeasurementPortalService._validate_photo_files([fs_item])
+                outcome = ("ok", None)
+            except Exception as exc:
+                outcome = ("err", str(exc))
+            with lock:
+                results[name] = outcome
+
+        with patch.object(MeasurementPortalService, "get_max_image_pixels", new=_thread_scoped_cap):
+            threads = [
+                threading.Thread(target=_worker, args=("t1_valid_large", big_ok_png, "large.png", "image/png", 64_000_000)),
+                threading.Thread(target=_worker, args=("t2_bomb_reject", big_ok_png, "bomb.png", "image/png", 1_000_000)),
+                threading.Thread(target=_worker, args=("t3_valid_heic", small_ok_heic, "cam.heic", "image/heic", 64_000_000)),
+                threading.Thread(target=_worker, args=("t4_trunc_reject", trunc_jpg, "bad.jpg", "image/jpeg", 64_000_000)),
+            ]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join(timeout=10)
+
+        self.assertEqual(results["t1_valid_large"][0], "ok", results["t1_valid_large"])
+        self.assertEqual(results["t2_bomb_reject"][0], "err")
+        self.assertIn("pixel resolution", results["t2_bomb_reject"][1])
+        self.assertEqual(results["t3_valid_heic"][0], "ok", results["t3_valid_heic"])
+        self.assertEqual(results["t4_trunc_reject"][0], "err")
+        self.assertEqual(Image.MAX_IMAGE_PIXELS, orig_max_pixels)
+        self.assertEqual(ImageFile.LOAD_TRUNCATED_IMAGES, orig_load_truncated)
 
 
 if __name__ == "__main__":
