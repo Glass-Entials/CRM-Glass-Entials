@@ -1070,7 +1070,7 @@ class WhatsMarketingService:
                             db.session.rollback()
                             raw_tok = None
                 if raw_tok:
-                    outbound_payload["portalurl"] = MeasurementPortalService.build_portal_url(raw_tok)
+                    outbound_payload["portalurl"] = raw_tok
                 else:
                     outbound_payload["portalurl"] = ""
 
@@ -1278,7 +1278,7 @@ class WhatsMarketingService:
 
         tech_raw_phone = assignee.phone_number or (assignee.user.phone_number if assignee.user else "")
         normalized_tech_phone = cls.normalize_phone(tech_raw_phone)
-        fresh_portal_url = ""
+        fresh_portal_token = ""
         if is_assignment_event and normalized_tech_phone:
             from services.measurement_portal_service import MeasurementPortalService
 
@@ -1296,7 +1296,7 @@ class WhatsMarketingService:
                 raise ValueError(
                     "Cannot retry measurement assignment alert: portal submission already completed or assignment is inactive."
                 )
-            fresh_portal_url = MeasurementPortalService.build_portal_url(fresh_raw_tok)
+            fresh_portal_token = fresh_raw_tok
 
         db.session.commit()
 
@@ -1357,7 +1357,7 @@ class WhatsMarketingService:
         else:
             outbound_payload = dict(stored_payload)
             if is_assignment_event:
-                outbound_payload["portalurl"] = fresh_portal_url
+                outbound_payload["portalurl"] = fresh_portal_token
             else:
                 outbound_payload.pop("portalurl", None)
 

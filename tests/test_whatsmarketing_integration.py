@@ -324,7 +324,9 @@ class WhatsMarketingIntegrationTestCase(unittest.TestCase):
                 "portalurl",
             },
         )
-        self.assertTrue(payload["portalurl"].startswith("https://glassentials.in/measurement-portal/"))
+        self.assertRegex(payload["portalurl"], r"^[A-Za-z0-9_-]{24,128}$")
+        self.assertNotIn("http", payload["portalurl"])
+        self.assertNotIn("/measurement-portal/", payload["portalurl"])
         self.assertEqual(payload["technicianphone"], "919822200001")
         self.assertEqual(payload["technicianname"], "Ramesh Tech")
         self.assertEqual(payload["customername"], "Oberoi Penthouse")
@@ -1617,9 +1619,11 @@ class WhatsMarketingIntegrationTestCase(unittest.TestCase):
         self.assertEqual(mock_post.call_count, 1)
 
         sent_payload_1 = mock_post.call_args.kwargs["json"]
-        portal_url_1 = sent_payload_1.get("portalurl", "")
-        self.assertTrue(portal_url_1.startswith("https://glassentials.in/measurement-portal/"))
-        raw_tok_1 = portal_url_1.rsplit("/measurement-portal/", 1)[1]
+        raw_tok_1 = sent_payload_1.get("portalurl", "")
+        self.assertRegex(raw_tok_1, r"^[A-Za-z0-9_-]{24,128}$")
+        self.assertNotIn("http", raw_tok_1)
+        self.assertNotIn("glassentials.in", raw_tok_1)
+        self.assertNotIn("/measurement-portal/", raw_tok_1)
         tok_row_1 = MeasurementPortalToken.query.filter_by(
             token_hash=MeasurementPortalService.hash_token(raw_tok_1)
         ).first()
@@ -1631,18 +1635,17 @@ class WhatsMarketingIntegrationTestCase(unittest.TestCase):
         failed_log_id = r_fail["workflow"]["whatsapp_log"]["id"]
         failed_log = db.session.get(WhatsAppNotificationLog, failed_log_id)
         self.assertNotIn(raw_tok_1, failed_log.payload_json)
-        self.assertNotIn(portal_url_1, failed_log.payload_json)
         stored_json_1 = json.loads(failed_log.payload_json)
         self.assertEqual(stored_json_1["portalurl"], WhatsMarketingService.REDACTED_PORTAL_URL)
 
-        # Workflow JSON/HTML must also never leak raw token or portal_url_1
+        # Workflow JSON/HTML must also never leak raw token
         self.assertNotIn(raw_tok_1, r_fail["html"])
         self.assertNotIn(raw_tok_1, json.dumps(r_fail["workflow"]))
 
-        # 2. Retry failed assignment -> rotates fresh token WITHOUT reading logs; revokes tok_1
+        # 2. Retry failed assignment -> rotates fresh token WITHOUT reading logs; sends token-only portalurl
         ok_resp = MagicMock(
             status_code=200,
-            text=json.dumps({"ok": True, "echo": portal_url_1}),
+            text=json.dumps({"ok": True, "echo": f"https://glassentials.in/measurement-portal/{raw_tok_1}"}),
             headers={"Content-Type": "application/json"},
         )
         ok_resp.json.return_value = {"ok": True}
@@ -1657,10 +1660,12 @@ class WhatsMarketingIntegrationTestCase(unittest.TestCase):
         self.assertEqual(r_retry.status_code, 200)
         self.assertEqual(mock_post.call_count, 2)
         sent_payload_retry = mock_post.call_args.kwargs["json"]
-        portal_url_2 = sent_payload_retry.get("portalurl", "")
-        self.assertTrue(portal_url_2.startswith("https://glassentials.in/measurement-portal/"))
-        self.assertNotEqual(portal_url_1, portal_url_2)
-        raw_tok_2 = portal_url_2.rsplit("/measurement-portal/", 1)[1]
+        raw_tok_2 = sent_payload_retry.get("portalurl", "")
+        self.assertRegex(raw_tok_2, r"^[A-Za-z0-9_-]{24,128}$")
+        self.assertNotIn("http", raw_tok_2)
+        self.assertNotIn("glassentials.in", raw_tok_2)
+        self.assertNotIn("/measurement-portal/", raw_tok_2)
+        self.assertNotEqual(raw_tok_1, raw_tok_2)
 
         # Old token tok_1 is revoked (410), new token tok_2 opens portal cleanly (200)
         self.assertEqual(self._login_and_get_portal(raw_tok_1).status_code, 410)
@@ -1671,9 +1676,7 @@ class WhatsMarketingIntegrationTestCase(unittest.TestCase):
         # Retry log payload AND sanitized response body never store raw tokens or full portal URLs
         retry_log = db.session.get(WhatsAppNotificationLog, r_retry.get_json()["workflow"]["whatsapp_log"]["id"])
         self.assertNotIn(raw_tok_2, retry_log.payload_json)
-        self.assertNotIn(portal_url_2, retry_log.payload_json)
         self.assertNotIn(raw_tok_1, retry_log.response_body or "")
-        self.assertNotIn(portal_url_1, retry_log.response_body or "")
         self.assertEqual(json.loads(retry_log.payload_json)["portalurl"], WhatsMarketingService.REDACTED_PORTAL_URL)
 
         # 3. Direct duplicate dispatch call for same assignment is still suppressed with redacted payload
@@ -1688,30 +1691,53 @@ class WhatsMarketingIntegrationTestCase(unittest.TestCase):
         self.assertIsNone(dup_log)
         self.assertEqual(mock_post.call_count, 2)
 
-        # 4. Configurable PUBLIC_BASE_URL override works for reassignment
-        prev_base = self.flask_app.config.get("PUBLIC_BASE_URL")
-        self.flask_app.config["PUBLIC_BASE_URL"] = "https://crm-staging.glassentials.in/"
-        try:
-            admin_client = self._login(self.u_admin1_id)
-            admin_client.post(
-                f"/leads/{lead.id}/workflow/measurement/schedule",
-                data={
-                    "measurement_assigned_to_id": str(self.emp_tech2_id),
-                    "measurement_scheduled_at": dt1_str,
-                    "measurement_site_address": "Suite 402, Juhu Tara Road",
-                    "measurement_remarks": "Carry laser distance meter",
-                },
-                headers=headers,
-            )
-            self.assertEqual(mock_post.call_count, 3)
-            reassigned_url = mock_post.call_args.kwargs["json"].get("portalurl", "")
-            self.assertTrue(reassigned_url.startswith("https://crm-staging.glassentials.in/measurement-portal/"))
-        finally:
-            self.flask_app.config["PUBLIC_BASE_URL"] = prev_base
-
-        # 5. Cancellation & completion payloads MUST NOT contain portalurl
-        dt2 = dt1 + timedelta(hours=3)
+        # 4. Reassignment dispatch issues fresh token-only portalurl via send_measurement_notification (and even direct uncached fallback)
+        admin_client = self._login(self.u_admin1_id)
         admin_client.post(
+            f"/leads/{lead.id}/workflow/measurement/schedule",
+            data={
+                "measurement_assigned_to_id": str(self.emp_tech2_id),
+                "measurement_scheduled_at": dt1_str,
+                "measurement_site_address": "Suite 402, Juhu Tara Road",
+                "measurement_remarks": "Carry laser distance meter",
+            },
+            headers=headers,
+        )
+        self.assertEqual(mock_post.call_count, 3)
+        reassigned_tok = mock_post.call_args.kwargs["json"].get("portalurl", "")
+        self.assertRegex(reassigned_tok, r"^[A-Za-z0-9_-]{24,128}$")
+        self.assertNotIn("http", reassigned_tok)
+        self.assertNotIn("/measurement-portal/", reassigned_tok)
+        self.assertNotEqual(reassigned_tok, raw_tok_2)
+        self.assertEqual(self._login_and_get_portal(reassigned_tok).status_code, 200)
+
+        # 4b. Direct WhatsMarketingService.send_measurement_notification() WITHOUT pre-attached _portal_raw_token
+        wf_fresh = LeadWorkflow.query.filter_by(lead_id=lead.id).first()
+        wf_fresh.measurement_assignment_version = (wf_fresh.measurement_assignment_version or 1) + 1
+        db.session.commit()
+        wf_fresh._portal_raw_token = None
+        direct_log = WhatsMarketingService.send_measurement_notification(
+            org_id=self.org1_id,
+            lead=lead,
+            wf=wf_fresh,
+            event_type="measurement_assignment",
+            actor_id=self.emp_admin1_id,
+        )
+        self.assertIsNotNone(direct_log)
+        self.assertEqual(direct_log.status, "SENT")
+        self.assertEqual(mock_post.call_count, 4)
+        direct_tok = mock_post.call_args.kwargs["json"].get("portalurl", "")
+        self.assertRegex(direct_tok, r"^[A-Za-z0-9_-]{24,128}$")
+        self.assertNotIn("http", direct_tok)
+        self.assertNotIn("/measurement-portal/", direct_tok)
+        self.assertNotEqual(direct_tok, reassigned_tok)
+        self.assertNotIn(direct_tok, direct_log.payload_json)
+        self.assertEqual(json.loads(direct_log.payload_json)["portalurl"], WhatsMarketingService.REDACTED_PORTAL_URL)
+
+        # 5. Reschedule, cancellation & completion payloads MUST NOT contain portalurl
+        admin_client = self._login(self.u_admin1_id)
+        dt2 = dt1 + timedelta(hours=3)
+        r_resched = admin_client.post(
             f"/leads/{lead.id}/workflow/measurement/schedule",
             data={
                 "measurement_assigned_to_id": str(self.emp_tech2_id),
@@ -1721,15 +1747,17 @@ class WhatsMarketingIntegrationTestCase(unittest.TestCase):
             },
             headers=headers,
         )
-        self.assertEqual(mock_post.call_count, 4)
+        self.assertEqual(r_resched.status_code, 200)
+        self.assertEqual(mock_post.call_count, 5)
         self.assertNotIn("portalurl", mock_post.call_args.kwargs["json"])
 
-        admin_client.post(
+        r_comp = admin_client.post(
             f"/leads/{lead.id}/workflow/measurement/complete",
             data={"measurement_remarks": "Measured completely"},
             headers=headers,
         )
-        self.assertEqual(mock_post.call_count, 5)
+        self.assertEqual(r_comp.status_code, 200)
+        self.assertEqual(mock_post.call_count, 6)
         self.assertNotIn("portalurl", mock_post.call_args.kwargs["json"])
 
         # Lead 2: Cancellation payload has no portalurl, and retrying failed assignment after cancellation is blocked!
