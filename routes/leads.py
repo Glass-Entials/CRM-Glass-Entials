@@ -897,17 +897,30 @@ def edit_lead(lead_id):
 @login_required
 def delete_lead(lead_id):
     lead = Lead.query.filter_by(
-        id=lead_id, organization_id=current_user.organization_id
+        id=lead_id,
+        organization_id=current_user.organization_id,
+        is_deleted=False,
     ).first_or_404()
+    emp_id = current_user.employee.id if current_user.employee else None
     lead.is_deleted = True
     lead.deleted_at = datetime.utcnow()
-    lead.deleted_by = current_user.employee.id
+    lead.deleted_by = emp_id
+    try:
+        from services.measurement_portal_service import MeasurementPortalService
+
+        MeasurementPortalService.revoke_active_tokens(
+            current_user.organization_id,
+            lead.id,
+            reason="Lead deleted",
+        )
+    except Exception:
+        current_app.logger.exception("Failed revoking measurement portal tokens on lead delete (lead_id=%s)", lead.id)
     log_activity(
         "delete",
         "lead",
         lead.name,
         current_user.organization_id,
-        current_user.employee.id,
+        emp_id,
         lead.id,
     )
     db.session.commit()

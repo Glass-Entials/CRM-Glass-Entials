@@ -14,7 +14,8 @@
             </div>
             <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
                 <a href="{{ url_for('leads.edit_lead', lead_id=lead.id) }}" class="lc-btn">Edit Lead Details</a>
-                <a href="{{ url_for('leads.view_lead', lead_id=lead.id) }}" class="lc-btn">360° Profile</a>
+                <a href="{{ url_for('leads.view_lead', lead_id=lead.id) }}" class="lc-btn">View 360° Profile</a>
+                <button type="button" class="lc-btn lc-btn-danger" data-lead-name="{{ lead.name }}" data-delete-url="{{ url_for('leads.delete_lead', lead_id=lead.id) }}" onclick="openWfDeleteLeadModal(this)">Delete Lead</button>
                 <a href="{{ url_for('leads.leads_list') }}" class="lc-btn">← Lead Workplace</a>
             </div>
         </header>

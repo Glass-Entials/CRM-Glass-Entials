@@ -488,7 +488,44 @@
         color: #166534;
     "></div>
 
+    <div id="wfDeleteLeadModal" onclick="if(event.target===this) closeWfDeleteLeadModal()" style="position:fixed; inset:0; background:rgba(15, 23, 42, 0.55); z-index:2000; display:none; align-items:center; justify-content:center; padding:1rem;">
+        <div style="background:#ffffff; border-radius:14px; border:1px solid #e2e8f0; width:100%; max-width:440px; padding:1.35rem; box-shadow:0 24px 48px rgba(15, 23, 42, 0.2);">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.85rem;">
+                <h3 style="margin:0; font-size:1.05rem; font-weight:800; color:#991b1b;">Delete Lead</h3>
+                <button type="button" onclick="closeWfDeleteLeadModal()" style="border:none; background:none; font-size:1.3rem; cursor:pointer; color:#64748b;">&times;</button>
+            </div>
+            <p style="margin:0 0 1rem; font-size:0.88rem; color:#475569; line-height:1.5;">
+                Are you sure you want to delete <strong id="wfDeleteLeadName" style="color:#0f172a;">this lead</strong>? It will be archived and removed from active leads.
+            </p>
+            <form id="wfDeleteLeadForm" method="POST" action="" data-no-ajax="1">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <div style="display:flex; justify-content:flex-end; gap:0.6rem; margin-top:1rem;">
+                    <button type="button" class="lc-btn" onclick="closeWfDeleteLeadModal()">Cancel</button>
+                    <button type="submit" class="lc-btn" style="background:#dc2626; border-color:#dc2626; color:#ffffff;">Delete Lead</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
     <script>
+        function openWfDeleteLeadModal(triggerBtn) {
+            const ds = triggerBtn && triggerBtn.dataset ? triggerBtn.dataset : {};
+            const deleteUrl = ds.deleteUrl || '';
+            const leadName = ds.leadName || 'this lead';
+            const modal = document.getElementById('wfDeleteLeadModal');
+            const form = document.getElementById('wfDeleteLeadForm');
+            const nameEl = document.getElementById('wfDeleteLeadName');
+            if (!modal || !form || !deleteUrl) return;
+            form.action = deleteUrl;
+            if (nameEl) nameEl.textContent = leadName;
+            modal.style.display = 'flex';
+        }
+
+        function closeWfDeleteLeadModal() {
+            const modal = document.getElementById('wfDeleteLeadModal');
+            if (modal) modal.style.display = 'none';
+        }
+
         function toggleDecisionPanel(mode) {
             const holdEl = document.getElementById('panelHoldForm');
             const lostEl = document.getElementById('panelLostForm');

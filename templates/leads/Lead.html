@@ -698,6 +698,18 @@
             color: #92400e;
         }
 
+        .lc-mini-btn.is-danger {
+            background: #fff5f5;
+            border-color: #fecaca;
+            color: #b91c1c;
+        }
+
+        .lc-mini-btn.is-danger:hover {
+            background: #fee2e2;
+            border-color: #fca5a5;
+            color: #991b1b;
+        }
+
         /* ── Directory Table Mode & Tab Tables ── */
         .lc-table-card {
             background: #ffffff;
@@ -1004,7 +1016,8 @@
 
                     <div class="lc-card-actions">
                         <a href="{{ url_for('leads.lead_workflow', lead_id=card.id) }}" class="lc-mini-btn" style="background:#eff6ff; border-color:#bfdbfe; color:#1d4ed8;">Workflow →</a>
-                        <a href="{{ url_for('leads.view_lead', lead_id=card.id) }}" class="lc-mini-btn">360° Profile</a>
+                        <a href="{{ url_for('leads.view_lead', lead_id=card.id) }}" class="lc-mini-btn" title="View Lead 360° Profile">View</a>
+                        <a href="{{ url_for('leads.edit_lead', lead_id=card.id) }}" class="lc-mini-btn" title="Edit Lead">Edit</a>
                         <button type="button" class="lc-mini-btn" onclick="openLogFollowupModal({{ card.id }})">+ Follow-up</button>
                         <a href="{{ url_for('quotations.add_quotation', lead_id=card.id, from_workflow=1) }}" class="lc-mini-btn">+ Quote</a>
                         {% if card.order_id %}
@@ -1012,6 +1025,7 @@
                         {% elif card.raw_status != 'Closed' and card.raw_status != 'Converted to Customer' %}
                         <a href="{{ url_for('leads.convert_lead', lead_id=card.id) }}" class="lc-mini-btn is-gold">Convert</a>
                         {% endif %}
+                        <button type="button" class="lc-mini-btn is-danger" data-lead-id="{{ card.id }}" data-lead-name="{{ card.name }}" data-delete-url="{{ url_for('leads.delete_lead', lead_id=card.id) }}" onclick="openDeleteLeadModal(this)">Delete</button>
                     </div>
                 </article>
                 {% endfor %}
@@ -1064,6 +1078,7 @@
                                 {% if card.order_id %}
                                 <a href="{{ url_for('orders.order_workplace', order_id=card.order_id) }}" class="lc-mini-btn is-gold">Order</a>
                                 {% endif %}
+                                <button type="button" class="lc-mini-btn is-danger" data-lead-id="{{ card.id }}" data-lead-name="{{ card.name }}" data-delete-url="{{ url_for('leads.delete_lead', lead_id=card.id) }}" onclick="openDeleteLeadModal(this)">Delete</button>
                             </td>
                         </tr>
                         {% endfor %}
@@ -1327,6 +1342,25 @@
         </div>
     </div>
 
+    <div id="lcDeleteLeadModal" class="lc-modal-overlay" onclick="if(event.target===this) closeDeleteLeadModal()">
+        <div class="lc-modal-box" style="max-width:440px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.85rem;">
+                <h3 style="margin:0; font-size:1.05rem; font-weight:800; color:#991b1b;">Delete Lead</h3>
+                <button type="button" onclick="closeDeleteLeadModal()" style="border:none; background:none; font-size:1.3rem; cursor:pointer; color:#64748b;">&times;</button>
+            </div>
+            <p style="margin:0 0 1rem; font-size:0.88rem; color:#475569; line-height:1.5;">
+                Are you sure you want to delete <strong id="lcDeleteLeadName" style="color:#0f172a;">this lead</strong>? It will be archived and removed from active leads.
+            </p>
+            <form id="lcDeleteLeadForm" method="POST" action="">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <div style="display:flex; justify-content:flex-end; gap:0.6rem; margin-top:1rem;">
+                    <button type="button" class="lc-btn" onclick="closeDeleteLeadModal()">Cancel</button>
+                    <button type="submit" class="lc-btn" style="background:#dc2626; border-color:#dc2626; color:#ffffff;">Delete Lead</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
     <script>
         let ACTIVE_STAGE_KEY = '';
         let OVERDUE_ONLY = false;
@@ -1438,6 +1472,25 @@
 
         function closeLogFollowupModal() {
             const modal = document.getElementById('logFollowupModal');
+            if (modal) modal.style.display = 'none';
+        }
+
+        function openDeleteLeadModal(triggerBtn) {
+            const ds = triggerBtn && triggerBtn.dataset ? triggerBtn.dataset : {};
+            const leadId = ds.leadId || '';
+            const deleteUrl = ds.deleteUrl || (leadId ? '/delete-lead/' + encodeURIComponent(leadId) : '');
+            const leadName = ds.leadName || 'this lead';
+            const modal = document.getElementById('lcDeleteLeadModal');
+            const form = document.getElementById('lcDeleteLeadForm');
+            const nameEl = document.getElementById('lcDeleteLeadName');
+            if (!modal || !form || !deleteUrl) return;
+            form.action = deleteUrl;
+            if (nameEl) nameEl.textContent = leadName;
+            modal.style.display = 'flex';
+        }
+
+        function closeDeleteLeadModal() {
+            const modal = document.getElementById('lcDeleteLeadModal');
             if (modal) modal.style.display = 'none';
         }
 

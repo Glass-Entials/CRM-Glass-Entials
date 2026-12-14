@@ -28,7 +28,10 @@ from model import (
     Customer,
     OrderMaster,
     MasterOrderStatus,
+    LeadWorkflow,
+    MeasurementPortalToken,
 )
+from services.measurement_portal_service import MeasurementPortalService
 
 
 class LeadLifecycleCanvasTestCase(unittest.TestCase):
@@ -261,6 +264,146 @@ class LeadLifecycleCanvasTestCase(unittest.TestCase):
         data = res.get_json()
         self.assertTrue(data["success"])
         self.assertEqual(data["status"], "Prospect")
+
+    def test_04_lead_action_buttons_present_in_cards_table_and_workflow(self):
+        client = self._login(self.u1_id)
+        for route_path in ("/leads", "/leads/canvas", "/leads/workplace"):
+            resp = client.get(route_path)
+            self.assertEqual(resp.status_code, 200)
+            html = resp.get_data(as_text=True)
+
+            # Both Cards view and Table view have View, Edit, and Delete actions
+            self.assertIn(f'/view-lead/{self.l_new_id}', html)
+            self.assertIn(f'/edit-lead/{self.l_new_id}', html)
+            self.assertIn(f'data-delete-url="/delete-lead/{self.l_new_id}"', html)
+            self.assertIn('id="lcDeleteLeadModal"', html)
+            self.assertIn('id="lcDeleteLeadForm"', html)
+
+            cards_section = html.split('id="lcCardsGrid"', 1)[1].split('id="lcTableWrap"', 1)[0]
+            table_section = html.split('id="lcTableWrap"', 1)[1].split('id="lc-pane-followups"', 1)[0]
+            for section_html in (cards_section, table_section):
+                self.assertIn(f'/view-lead/{self.l_new_id}', section_html)
+                self.assertIn(f'/edit-lead/{self.l_new_id}', section_html)
+                self.assertIn(f'data-delete-url="/delete-lead/{self.l_new_id}"', section_html)
+                self.assertIn('>View<', section_html)
+                self.assertIn('>Edit<', section_html)
+                self.assertIn('>Delete<', section_html)
+
+        wf_resp = client.get(f"/leads/{self.l_new_id}/workflow")
+        self.assertEqual(wf_resp.status_code, 200)
+        wf_html = wf_resp.get_data(as_text=True)
+        self.assertIn(f'/edit-lead/{self.l_new_id}', wf_html)
+        self.assertIn(f'/view-lead/{self.l_new_id}', wf_html)
+        self.assertIn(f'data-delete-url="/delete-lead/{self.l_new_id}"', wf_html)
+        self.assertIn('id="wfDeleteLeadModal"', wf_html)
+
+    def test_05_lead_view_edit_and_delete_actions_work_and_isolate_tenants(self):
+        emp1 = Employee.query.filter_by(organization_id=self.org1_id).first()
+        u2 = User.query.filter_by(username="lc_admin2").first()
+        foreign_lead = Lead.query.filter_by(organization_id=u2.organization_id).first()
+
+        # Create a dedicated scratch lead for edit & delete testing so other tests stay untouched
+        scratch_lead = Lead(
+            name="Scratch Action Test Lead",
+            email="scratch-action@lc.test",
+            phone_number="9811122233",
+            company="Scratch Glass Project",
+            city="Pune",
+            source=LeadSource.WEBSITE,
+            status=LeadStatus.NEW,
+            organization_id=self.org1_id,
+            assigned_to=emp1.id,
+            created_by=emp1.id,
+        )
+        db.session.add(scratch_lead)
+        db.session.flush()
+
+        wf = LeadWorkflow(
+            lead_id=scratch_lead.id,
+            organization_id=self.org1_id,
+            measurement_status="SCHEDULED",
+            measurement_assigned_to_id=emp1.id,
+            measurement_assignment_version=1,
+        )
+        db.session.add(wf)
+        db.session.flush()
+
+        portal_tok, _raw_tok = MeasurementPortalService.issue_token_for_workflow(
+            self.org1_id, scratch_lead, wf, actor_id=emp1.id
+        )
+        db.session.commit()
+        self.assertIsNotNone(portal_tok)
+        tok_id = portal_tok.id
+        scratch_id = scratch_lead.id
+
+        # Admin without linked Employee record should still be able to delete leads safely
+        no_emp_admin = User(
+            username="lc_no_emp_admin",
+            email="lc_no_emp@glass.test",
+            password=generate_password_hash("Pass123!"),
+            role=UserRole.ADMIN,
+            organization_id=self.org1_id,
+        )
+        db.session.add(no_emp_admin)
+        db.session.commit()
+
+        client = self._login(self.u1_id)
+
+        # View lead (360 profile)
+        view_resp = client.get(f"/view-lead/{scratch_id}")
+        self.assertEqual(view_resp.status_code, 200)
+        self.assertIn("Scratch Action Test Lead", view_resp.get_data(as_text=True))
+
+        # Edit lead form GET + POST
+        edit_get = client.get(f"/edit-lead/{scratch_id}")
+        self.assertEqual(edit_get.status_code, 200)
+        edit_post = client.post(
+            f"/edit-lead/{scratch_id}",
+            data={
+                "name": "Scratch Lead Updated",
+                "phone": "9811122233",
+                "email": "scratch-updated@lc.test",
+                "company": "Scratch Glass Updated",
+                "city": "Pune",
+                "source": LeadSource.WEBSITE.value,
+                "status": LeadStatus.PROSPECT.value,
+                "assigned_to": str(emp1.id),
+            },
+            follow_redirects=False,
+        )
+        self.assertEqual(edit_post.status_code, 302)
+        db.session.expire_all()
+        updated = Lead.query.get(scratch_id)
+        self.assertEqual(updated.name, "Scratch Lead Updated")
+
+        # Cross-tenant delete blocked with 404
+        foreign_client = self._login(u2.id)
+        cross_del = foreign_client.post(f"/delete-lead/{scratch_id}")
+        self.assertEqual(cross_del.status_code, 404)
+        self.assertFalse(Lead.query.get(scratch_id).is_deleted)
+
+        # Same-org delete using admin with employee=None works without AttributeError
+        no_emp_client = self._login(no_emp_admin.id)
+        del_resp = no_emp_client.post(f"/delete-lead/{scratch_id}", follow_redirects=False)
+        self.assertEqual(del_resp.status_code, 302)
+        self.assertIn("/leads", del_resp.headers.get("Location", ""))
+
+        db.session.expire_all()
+        deleted_lead = Lead.query.get(scratch_id)
+        self.assertTrue(deleted_lead.is_deleted)
+        self.assertIsNotNone(deleted_lead.deleted_at)
+        self.assertIsNone(deleted_lead.deleted_by)
+
+        revoked_tok = MeasurementPortalToken.query.get(tok_id)
+        self.assertTrue(revoked_tok.is_revoked)
+
+        # Deleted lead disappears from active Leads workplace
+        list_resp = client.get("/leads")
+        self.assertEqual(list_resp.status_code, 200)
+        self.assertNotIn("Scratch Lead Updated", list_resp.get_data(as_text=True))
+
+        # Foreign-org view/delete remains isolated
+        self.assertEqual(client.get(f"/view-lead/{foreign_lead.id}").status_code, 404)
 
 
 if __name__ == "__main__":
