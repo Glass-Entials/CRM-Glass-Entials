@@ -9,6 +9,7 @@ Lead Registration -> Requirement Collection -> Sizes Available? (Yes: Upload Siz
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
+from sqlalchemy import not_, or_
 from sqlalchemy.exc import OperationalError, ProgrammingError
 
 from model import (
@@ -56,6 +57,19 @@ class LeadWorkflowService:
         "LOST_CLOSED": {"label": "Lost — Closed Lead", "step": 7},
         "CONVERTED_TO_CUSTOMER": {"label": "Converted to Customer", "step": 8},
     }
+
+    @classmethod
+    def exclude_auto_measurement_followups(cls, query):
+        """Exclude legacy auto-generated site measurement scheduling follow-up rows."""
+        return query.filter(
+            or_(
+                LeadFollowUp.method != FollowUpMethod.SITE_VISIT,
+                LeadFollowUp.outcome.is_(None),
+                LeadFollowUp.outcome != FollowUpOutcome.MEETING_SCHEDULED,
+                LeadFollowUp.notes.is_(None),
+                not_(LeadFollowUp.notes.like("Site measurement scheduled.%")),
+            )
+        )
 
     @classmethod
     def _load_workflow(cls, org_id: int, lead_id: int) -> Optional[LeadWorkflow]:
@@ -348,7 +362,9 @@ class LeadWorkflowService:
         ]
 
         followups = (
-            LeadFollowUp.query.filter_by(lead_id=lead.id, organization_id=org_id)
+            cls.exclude_auto_measurement_followups(
+                LeadFollowUp.query.filter_by(lead_id=lead.id, organization_id=org_id)
+            )
             .order_by(LeadFollowUp.follow_up_date.desc())
             .limit(10)
             .all()
@@ -643,19 +659,8 @@ class LeadWorkflowService:
             )
             wf._portal_raw_token = None
 
-        # Also create an actionable Site Visit follow-up log
+        # Site measurement is tracked inside Lead Workflow & System Log (do not clutter Follow-up History)
         if actor_id:
-            fu = LeadFollowUp(
-                lead_id=lead.id,
-                method=FollowUpMethod.SITE_VISIT,
-                outcome=FollowUpOutcome.MEETING_SCHEDULED,
-                notes=f"Site measurement scheduled. {wf.measurement_remarks or ''}".strip(),
-                follow_up_date=sched_dt,
-                is_done=False,
-                created_by=actor_id,
-                organization_id=org_id,
-            )
-            db.session.add(fu)
             if assignee_id and assignee_id != actor_id:
                 create_notification(
                     recipient_id=assignee_id,

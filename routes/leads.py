@@ -88,9 +88,11 @@ def _build_lead_canvas_data(org_id: int, all_leads: list) -> dict:
     fus_by_lead = {}
     if lead_ids:
         all_fus = (
-            LeadFollowUp.query.filter(
-                LeadFollowUp.organization_id == org_id,
-                LeadFollowUp.lead_id.in_(lead_ids),
+            LeadWorkflowService.exclude_auto_measurement_followups(
+                LeadFollowUp.query.filter(
+                    LeadFollowUp.organization_id == org_id,
+                    LeadFollowUp.lead_id.in_(lead_ids),
+                )
             )
             .order_by(LeadFollowUp.follow_up_date.asc(), LeadFollowUp.id.asc())
             .all()
@@ -444,10 +446,20 @@ def view_lead(lead_id):
     ).first_or_404()
     now_utc = datetime.utcnow()
     follow_ups = (
-        LeadFollowUp.query.filter_by(lead_id=lead_id)
+        LeadWorkflowService.exclude_auto_measurement_followups(
+            LeadFollowUp.query.filter_by(
+                lead_id=lead_id, organization_id=current_user.organization_id
+            )
+        )
         .order_by(LeadFollowUp.created_at.desc())
         .all()
     )
+    upcoming_fus = [
+        fu
+        for fu in follow_ups
+        if (not fu.is_done and fu.follow_up_date and fu.follow_up_date >= now_utc)
+    ]
+    next_follow_up = min(upcoming_fus, key=lambda f: f.follow_up_date) if upcoming_fus else None
     lead_tasks = (
         Task.query.filter_by(lead_id=lead_id, organization_id=current_user.organization_id)
         .order_by(Task.created_at.desc())
@@ -484,6 +496,7 @@ def view_lead(lead_id):
         wf=wf,
         now_utc=now_utc,
         follow_ups=follow_ups,
+        next_follow_up=next_follow_up,
         lead_tasks=lead_tasks,
         employees=all_employees,
         TaskStatus=TaskStatus,
@@ -1239,11 +1252,13 @@ def all_follow_ups():
     assigned_to = request.args.get("assigned_to")
     due_today = request.args.get("due") == "today"
 
-    overdue_query = LeadFollowUp.query.join(Lead).filter(
-        LeadFollowUp.organization_id == org_id,
-        LeadFollowUp.is_done == False,
-        LeadFollowUp.follow_up_date <= today,
-        Lead.is_deleted == False,
+    overdue_query = LeadWorkflowService.exclude_auto_measurement_followups(
+        LeadFollowUp.query.join(Lead).filter(
+            LeadFollowUp.organization_id == org_id,
+            LeadFollowUp.is_done == False,
+            LeadFollowUp.follow_up_date <= today,
+            Lead.is_deleted == False,
+        )
     )
     
     if assigned_to:
@@ -1259,12 +1274,13 @@ def all_follow_ups():
     from datetime import timedelta
 
     upcoming = (
-        LeadFollowUp.query.join(Lead)
-        .filter(
-            LeadFollowUp.organization_id == org_id,
-            LeadFollowUp.is_done == False,
-            LeadFollowUp.follow_up_date > today,
-            Lead.is_deleted == False,
+        LeadWorkflowService.exclude_auto_measurement_followups(
+            LeadFollowUp.query.join(Lead).filter(
+                LeadFollowUp.organization_id == org_id,
+                LeadFollowUp.is_done == False,
+                LeadFollowUp.follow_up_date > today,
+                Lead.is_deleted == False,
+            )
         )
         .order_by(LeadFollowUp.follow_up_date.asc())
         .all()
@@ -1272,11 +1288,12 @@ def all_follow_ups():
 
     # Recent completed (last 15)
     completed = (
-        LeadFollowUp.query.join(Lead)
-        .filter(
-            LeadFollowUp.organization_id == org_id,
-            LeadFollowUp.is_done == True,
-            Lead.is_deleted == False,
+        LeadWorkflowService.exclude_auto_measurement_followups(
+            LeadFollowUp.query.join(Lead).filter(
+                LeadFollowUp.organization_id == org_id,
+                LeadFollowUp.is_done == True,
+                Lead.is_deleted == False,
+            )
         )
         .order_by(LeadFollowUp.updated_at.desc())
         .limit(15)

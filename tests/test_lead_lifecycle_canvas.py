@@ -23,6 +23,7 @@ from model import (
     LeadSource,
     LeadFollowUp,
     FollowUpMethod,
+    FollowUpOutcome,
     Quotation,
     QuotationStatus,
     Customer,
@@ -556,6 +557,81 @@ class LeadLifecycleCanvasTestCase(unittest.TestCase):
         )
         self.assertEqual(post_prof.status_code, 302)
         self.assertTrue(post_prof.headers.get("Location", "").endswith(f"/view-lead/{rich_lead.id}"))
+
+    def test_07_site_measurement_does_not_create_or_display_auto_followups(self):
+        emp1 = Employee.query.filter_by(organization_id=self.org1_id).first()
+        lead = Lead(
+            name="Measurement Clean Followup Lead",
+            email="clean-fu@lc.test",
+            phone_number="9833344455",
+            city="Ahmedabad",
+            source=LeadSource.WEBSITE,
+            status=LeadStatus.NEW,
+            organization_id=self.org1_id,
+            assigned_to=emp1.id,
+            created_by=emp1.id,
+        )
+        db.session.add(lead)
+        db.session.commit()
+
+        client = self._login(self.u1_id)
+        sched_dt = (datetime.utcnow() + timedelta(days=1)).strftime("%Y-%m-%dT%H:%M")
+
+        # 1. Scheduling measurement must NOT create any LeadFollowUp entry
+        sched_resp = client.post(
+            f"/leads/{lead.id}/workflow/measurement/schedule",
+            data={
+                "measurement_assigned_to_id": str(emp1.id),
+                "measurement_scheduled_at": sched_dt,
+                "measurement_site_address": "Prahlad Nagar",
+                "measurement_remarks": "Call guard at gate",
+            },
+            follow_redirects=False,
+        )
+        self.assertIn(sched_resp.status_code, (200, 302))
+        self.assertEqual(LeadFollowUp.query.filter_by(lead_id=lead.id).count(), 0)
+
+        # 2. Simulate legacy auto-created measurement follow-up vs genuine manual follow-ups
+        legacy_auto_fu = LeadFollowUp(
+            lead_id=lead.id,
+            method=FollowUpMethod.SITE_VISIT,
+            outcome=FollowUpOutcome.MEETING_SCHEDULED,
+            notes="Site measurement scheduled. Meet engineer",
+            follow_up_date=datetime.utcnow() - timedelta(days=1),
+            is_done=False,
+            created_by=emp1.id,
+            organization_id=self.org1_id,
+        )
+        manual_site_fu = LeadFollowUp(
+            lead_id=lead.id,
+            method=FollowUpMethod.SITE_VISIT,
+            outcome=FollowUpOutcome.INTERESTED,
+            notes="Client asked for site sample showcase",
+            follow_up_date=datetime.utcnow() - timedelta(hours=3),
+            is_done=False,
+            created_by=emp1.id,
+            organization_id=self.org1_id,
+        )
+        manual_call_fu = LeadFollowUp(
+            lead_id=lead.id,
+            method=FollowUpMethod.CALL,
+            notes="Confirm glass thickness quote",
+            follow_up_date=datetime.utcnow() + timedelta(days=2),
+            is_done=False,
+            created_by=emp1.id,
+            organization_id=self.org1_id,
+        )
+        db.session.add_all([legacy_auto_fu, manual_site_fu, manual_call_fu])
+        db.session.commit()
+
+        # 3. Auto measurement follow-up is excluded from Lead Profile, Follow-Ups Dashboard, and Workplace
+        for path in (f"/view-lead/{lead.id}", "/follow-ups", "/leads"):
+            html = client.get(path).get_data(as_text=True)
+            self.assertNotIn("Site measurement scheduled. Meet engineer", html)
+
+        profile_html = client.get(f"/view-lead/{lead.id}").get_data(as_text=True)
+        self.assertIn("Client asked for site sample showcase", profile_html)
+        self.assertIn("Confirm glass thickness quote", profile_html)
 
 
 if __name__ == "__main__":
