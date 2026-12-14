@@ -1,154 +1,653 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Edit Lead | GlassEntials Staff Portal</title>
-    <!-- Fonts -->
+    <title>Edit Lead — {{ lead.name }} | GlassEntials CRM</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600;700&family=Playfair+Display:ital,wght@0,400;0,600;0,700;1,600&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/home.css') }}?v=3\">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}?v=3\">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/customer.css') }}?v=3\">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/home.css') }}?v=3">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}?v=3">
     <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/logo2.png') }}">
+    <style>
+        body.dashboard-page {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            background: #f4f7fb;
+            color: #0f172a;
+        }
+
+        .lc-shell {
+            max-width: 1220px;
+            margin: 0 auto;
+            padding: 1.4rem 2.2% 4rem;
+        }
+
+        .lc-header {
+            display: flex;
+            align-items: flex-start;
+            justify-content: space-between;
+            gap: 1rem;
+            flex-wrap: wrap;
+            margin-bottom: 1rem;
+        }
+
+        .lc-id-chip {
+            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+            font-size: 0.72rem;
+            font-weight: 700;
+            color: #475569;
+            background: #e2e8f0;
+            padding: 2px 8px;
+            border-radius: 6px;
+        }
+
+        .lc-title {
+            margin: 4px 0 0;
+            font-size: 1.28rem;
+            font-weight: 800;
+            color: #0f172a;
+            letter-spacing: -0.015em;
+        }
+
+        .lc-subtitle {
+            margin: 3px 0 0;
+            font-size: 0.8rem;
+            color: #64748b;
+            font-weight: 500;
+        }
+
+        .lc-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 0.52rem 0.92rem;
+            border-radius: 9px;
+            font-family: inherit;
+            font-size: 0.8rem;
+            font-weight: 600;
+            cursor: pointer;
+            text-decoration: none;
+            transition: all 0.14s ease;
+            border: 1px solid #cbd5e1;
+            background: #ffffff;
+            color: #0f172a;
+            white-space: nowrap;
+        }
+
+        .lc-btn:hover {
+            background: #f8fafc;
+            border-color: #94a3b8;
+        }
+
+        .lc-btn-primary {
+            background: #1d4ed8;
+            border-color: #1d4ed8;
+            color: #ffffff;
+            box-shadow: 0 2px 8px rgba(29, 78, 216, 0.22);
+        }
+
+        .lc-btn-primary:hover {
+            background: #1e40af;
+            border-color: #1e40af;
+        }
+
+        .wf-tag {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            padding: 3px 10px;
+            border-radius: 999px;
+            font-size: 0.72rem;
+            font-weight: 700;
+            border: 1px solid transparent;
+        }
+
+        .wf-tag.is-done { background: #dcfce7; color: #166534; border-color: #bbf7d0; }
+        .wf-tag.is-active { background: #dbeafe; color: #1d4ed8; border-color: #bfdbfe; }
+        .wf-tag.is-warn { background: #fef3c7; color: #92400e; border-color: #fde68a; }
+        .wf-tag.is-err { background: #fee2e2; color: #991b1b; border-color: #fecaca; }
+        .wf-tag.is-muted { background: #f1f5f9; color: #475569; border-color: #e2e8f0; }
+
+        /* ── Edit Mode Chooser Card ── */
+        .edit-mode-card {
+            background: #ffffff;
+            border: 1px solid #e2e8f0;
+            border-radius: 14px;
+            padding: 1.1rem 1.35rem;
+            margin-bottom: 1rem;
+            box-shadow: 0 2px 8px rgba(15, 23, 42, 0.03);
+        }
+
+        .edit-mode-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 0.85rem;
+        }
+
+        @media (max-width: 720px) {
+            .edit-mode-grid { grid-template-columns: 1fr; }
+        }
+
+        .edit-mode-option {
+            border: 1.5px solid #e2e8f0;
+            border-radius: 11px;
+            padding: 0.9rem 1rem;
+            background: #f8fafc;
+            cursor: pointer;
+            text-align: left;
+            font-family: inherit;
+            transition: all 0.14s ease;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+
+        .edit-mode-option:hover {
+            border-color: #93c5fd;
+            background: #ffffff;
+        }
+
+        .edit-mode-option.is-active {
+            border-color: #2563eb;
+            background: #eff6ff;
+            box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+        }
+
+        .wf-step-chooser {
+            margin-top: 0.9rem;
+            padding: 0.95rem 1rem;
+            border-radius: 11px;
+            background: #f8fafc;
+            border: 1px solid #cbd5e1;
+        }
+
+        .wf-step-grid {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 0.6rem;
+            margin-top: 0.65rem;
+        }
+
+        @media (max-width: 900px) {
+            .wf-step-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        }
+
+        @media (max-width: 560px) {
+            .wf-step-grid { grid-template-columns: 1fr; }
+        }
+
+        .wf-step-link-card {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            padding: 0.72rem 0.82rem;
+            border-radius: 10px;
+            border: 1px solid #cbd5e1;
+            background: #ffffff;
+            text-decoration: none;
+            color: #0f172a;
+            transition: all 0.14s ease;
+        }
+
+        .wf-step-link-card:hover {
+            border-color: #2563eb;
+            box-shadow: 0 3px 10px rgba(37, 99, 235, 0.1);
+            transform: translateY(-1px);
+        }
+
+        /* ── Form Card ── */
+        .lc-card {
+            background: #ffffff;
+            border: 1px solid #e2e8f0;
+            border-radius: 14px;
+            padding: 1.35rem 1.5rem;
+            box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03);
+            margin-bottom: 1rem;
+        }
+
+        .lc-card-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.75rem;
+            padding-bottom: 0.9rem;
+            margin-bottom: 1.1rem;
+            border-bottom: 1px solid #f1f5f9;
+            flex-wrap: wrap;
+        }
+
+        .lc-gst-box {
+            background: #f8fafc;
+            border: 1px solid #e2e8f0;
+            border-left: 3px solid #2563eb;
+            border-radius: 10px;
+            padding: 1rem 1.15rem;
+            margin-bottom: 1.15rem;
+        }
+
+        .lc-form-grid {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 0.9rem 1rem;
+        }
+
+        @media (max-width: 900px) {
+            .lc-form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        }
+
+        @media (max-width: 580px) {
+            .lc-form-grid { grid-template-columns: 1fr; }
+        }
+
+        .lc-fg {
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+        }
+
+        .lc-fg.span-2 { grid-column: span 2; }
+        .lc-fg.span-3 { grid-column: 1 / -1; }
+
+        @media (max-width: 580px) {
+            .lc-fg.span-2 { grid-column: span 1; }
+        }
+
+        .lc-fg label {
+            font-size: 0.72rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+            color: #475569;
+        }
+
+        .lc-input {
+            width: 100%;
+            box-sizing: border-box;
+            padding: 0.56rem 0.78rem;
+            border: 1px solid #cbd5e1;
+            border-radius: 9px;
+            font-family: inherit;
+            font-size: 0.85rem;
+            color: #0f172a;
+            background: #ffffff;
+            outline: none;
+            transition: border-color 0.14s ease, box-shadow 0.14s ease;
+        }
+
+        .lc-input:focus {
+            border-color: #2563eb;
+            box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+        }
+
+        .lc-input[readonly] {
+            background: #f8fafc;
+            color: #475569;
+        }
+
+        .lc-footer {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.75rem;
+            flex-wrap: wrap;
+            margin-top: 1.35rem;
+            padding-top: 1rem;
+            border-top: 1px solid #f1f5f9;
+        }
+
+        .wf-snap-grid {
+            display: grid;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: 0.7rem;
+        }
+
+        @media (max-width: 900px) {
+            .wf-snap-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        }
+
+        @media (max-width: 540px) {
+            .wf-snap-grid { grid-template-columns: 1fr; }
+        }
+
+        .wf-snap-item {
+            background: #f8fafc;
+            border: 1px solid #e2e8f0;
+            border-radius: 10px;
+            padding: 0.7rem 0.85rem;
+        }
+    </style>
 </head>
+
 <body class="dashboard-page">
-
-    <!-- Top Navbar -->
     {% include 'includes/navbar.html' %}
-    <main class="container" style="max-width: 1000px; padding-top: 3rem;">
-        <!-- Top Section -->
-        <div class="top-bar" style="border-bottom: 2px solid rgba(212, 175, 55, 0.2); padding-bottom: 1.5rem; margin-bottom: 2rem;">
-            <h1 style="color: var(--primary-color); font-size: 2rem; font-family: var(--font-heading);">Edit Lead Details</h1>
-            <a href="{{ url_for('leads.leads_list') }}" class="btn-action outline" style="text-decoration:none;">← Back to Leads</a>
-        </div>
 
-        <!-- Flash Messages -->
-        {% with messages = get_flashed_messages(category_filter=["leadserror"]) %}
-          {% if messages %}
-            {% for message in messages %}
-            <div class="flash-message" style="padding: 15px; background-color: rgba(139, 0, 0, 0.04); border-left: 4px solid rgba(139, 0, 0, 0.5); font-family: var(--font-body); color: #8b0000; display: flex; align-items: center; gap: 10px; margin-bottom: 1.5rem; border-radius: 4px;">
-              <span style="font-size: 1.2rem; line-height: 1;">⚠</span> {{ message }}
+    <main class="lc-shell">
+        <header class="lc-header">
+            <div>
+                <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+                    <span class="lc-id-chip">{{ wf.lead_code if wf else ('#' ~ lead.id) }}</span>
+                    <span class="wf-tag {{ 'is-done' if (wf and wf.is_converted_customer) else ('is-err' if (wf and wf.customer_decision == 'LOST') else 'is-active') }}">
+                        {{ lead.status_display or 'New' }}
+                    </span>
+                </div>
+                <h1 class="lc-title">Edit Lead — {{ lead.name }}</h1>
+                <p class="lc-subtitle">Update core Lead Details here or jump directly into a specific Lead Workflow stage.</p>
             </div>
-            {% endfor %}
-          {% endif %}
+            <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
+                <a href="{{ url_for('leads.view_lead', lead_id=lead.id) }}" class="lc-btn">360° View</a>
+                <a href="{{ url_for('leads.lead_workflow', lead_id=lead.id) }}" class="lc-btn lc-btn-primary">⚡ Workflow Studio</a>
+                <a href="{{ url_for('leads.leads_list') }}" class="lc-btn">← Lead Workplace</a>
+            </div>
+        </header>
+
+        {% with messages = get_flashed_messages(category_filter=["leadserror"]) %}
+        {% if messages %}
+        {% for message in messages %}
+        <div style="padding: 11px 16px; background: #fef2f2; border: 1px solid #fecaca; color: #b91c1c; border-radius: 10px; font-size: 0.84rem; font-weight: 600; margin-bottom: 1rem;">
+            ⚠ {{ message }}
+        </div>
+        {% endfor %}
+        {% endif %}
         {% endwith %}
 
-        <!-- Edit Lead Form --> 
-         <div class="form-container" style="animation: none;">
-            <div class="panel" style="border-top: 4px solid var(--accent-gold);">
-                <form method="POST" action="{{ url_for('leads.edit_lead', lead_id=lead_id) }}" class="customer-form">
-                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
-                    <div class="form-grid">
-                        <!-- GST Auto-Fetch Section -->
-                        <div class="form-group full-width" style="background: rgba(212, 175, 55, 0.05); padding: 1.5rem; border-radius: 8px; border: 1px solid rgba(212, 175, 55, 0.2); margin-bottom: 1rem;">
-                            <label style="color: var(--accent-gold); font-weight: 700; margin-bottom: 1rem; display: block;">⚡ GST Auto-Fetch</label>
-                            <div style="display: flex; gap: 1rem; align-items: flex-end;">
-                                <div style="flex: 1;">
-                                    <label>GST Number (GSTIN)</label>
-                                    <input type="text" id="gst_number_input" name="gst_number" class="form-control" value="{{ lead.gst_number or '' }}" placeholder="22AAAAA0000A1Z5" maxlength="15" style="text-transform: uppercase;">
-                                </div>
-                                <button type="button" id="fetchGstBtn" class="btn-action gold" style="height: 48px; min-width: 150px;">Fetch/Update</button>
-                            </div>
-                            <div id="gstLoader" style="display: none; margin-top: 10px; font-size: 0.85rem; color: var(--accent-gold);">
-                                <span class="spinner">⏳</span> Fetching latest data from GST portal...
-                            </div>
-                            <div id="gstDuplicateWarning" style="display: none; margin-top: 10px; padding: 10px; background: #fffbeb; border-left: 4px solid #f59e0b; font-size: 0.9rem; border-radius: 4px;">
-                                <span id="gstWarningText" style="color: #92400e;"></span>
-                                <a id="gstExistingLink" href="#" style="color: var(--accent-gold); font-weight: 600; margin-left: 10px;">View Record →</a>
-                            </div>
-                        </div>
-                        <div class="form-group">
-                            <label for="name">Name</label>
-                            <input type="text" id="name" class="form-control" name="name" value="{{ lead.name }}" required>
-                        </div>
-                        <div class="form-group">
-                            <label>Email Address</label>
-                            <input type="email" id="email" class="form-control" name="email" value="{{ lead.email }}"> 
-                        </div>
-                        <div class="form-group" style="display: flex; flex-direction: column; justify-content: flex-end;">
-                            <label>Phone Number <span style="font-weight:normal; font-size:0.85em; opacity:0.7;">(or Email)</span></label>
-                            <input type="text" id="phone" class="form-control" name="phone" value="{{ lead.phone_number }}" pattern="\d{10}" title="Please enter exactly 10 digits">
-                        </div>
-                        <div class="form-group">
-                            <label for="company">Company / Legal Name</label>
-                            <input type="text" id="company" name="company" class="form-control" value="{{ lead.company or '' }}" placeholder="e.g. Vision Architect Studios">
-                        </div>
-                        <div class="form-group">
-                            <label>Trade Name</label>
-                            <input type="text" id="trade_name" name="trade_name" class="form-control" value="{{ lead.trade_name or '' }}" placeholder="Business Trade Name">
-                        </div>
-                        <div class="form-group">
-                            <label>State</label>
-                            <input type="text" id="state" name="state" class="form-control" value="{{ lead.state or '' }}" placeholder="e.g. Maharashtra">
-                        </div>
-                        <div class="form-group">
-                            <label>Pincode</label>
-                            <input type="text" id="pincode" name="pincode" class="form-control" value="{{ lead.pincode or '' }}" placeholder="6 Digit Pincode">
-                        </div>
-                        <div class="form-group">
-                            <label>Business Type</label>
-                            <input type="text" id="business_type" name="business_type" class="form-control" value="{{ lead.business_type or '' }}" placeholder="e.g. Pvt Ltd, Proprietorship">
-                        </div>
-                        <div class="form-group">
-                            <label>GST Status</label>
-                            <input type="text" id="gst_status" name="gst_status" class="form-control" value="{{ lead.gst_status or '' }}" readonly style="background: rgba(13, 27, 42, 0.03);" placeholder="Status will appear here">
-                        </div>
-                        <div class="form-group">
-                            <label for="source">Lead Source</label>
-                            <select id="source" name="source" class="form-control" required>
-                                <option value="">Select Source</option>
-                                <option value="Website" {% if lead.source and lead.source.value == 'Website' %}selected{% endif %}>Website</option>
-                                <option value="Google" {% if lead.source and lead.source.value == 'Google' %}selected{% endif %}>Google</option>
-                                <option value="Social Media" {% if lead.source and lead.source.value == 'Social Media' %}selected{% endif %}>Social Media</option>
-                                <option value="Referral" {% if lead.source and lead.source.value == 'Referral' %}selected{% endif %}>Referral</option>
-                                <option value="Walk-in" {% if lead.source and lead.source.value == 'Walk-in' %}selected{% endif %}>Walk-in</option>
-                                <option value="Other" {% if lead.source and lead.source.value == 'Other' %}selected{% endif %}>Other</option>
-                            </select>
-                        </div>
-                        <div class="form-group">
-                            <label for="status">Stage / Status</label>
-                            <select id="status" name="status" class="form-control" required>
-                                <option value="New" {% if lead.status_display == 'New' %}selected{% endif %}>New</option>
-                                <option value="Active" {% if lead.status_display == 'Active' %}selected{% endif %}>Active</option>
-                                <option value="Inactive" {% if lead.status_display == 'Inactive' %}selected{% endif %}>Inactive</option>
-                                <option value="Prospect" {% if lead.status_display == 'Prospect' %}selected{% endif %}>Prospect</option>
-                                <option value="Closed" {% if lead.status_display == 'Closed' %}selected{% endif %}>Closed</option>
-                            </select>
-                        </div>
-                        <div class="form-group">
-                            <label for="city">City</label>
-                            <input type="text" id="city_input" class="form-control" name="city" value="{{ lead.city or '' }}">
-                        </div>
-                        <div class="form-group">
-                            <label for="address">Address</label>
-                            <input type="text" id="address_input" class="form-control" name="address" value="{{ lead.address or '' }}">
-                        </div>
-                        <div class="form-group full-width">
-                            <label for="assigned_to">Assigned To</label>
-                            <select id="assigned_to" name="assigned_to" class="form-control">
-                                <option value="unassigned" {% if not lead.assignee %}selected{% endif %}>Unassigned</option>
-                                {% for emp in employees %}
-                                    <option value="{{ emp.id }}" {% if lead.assignee and lead.assignee.id == emp.id %}selected{% endif %}>{{ emp.name }}</option>
-                                {% endfor %}
-                            </select>
-                        </div>
-                        <div class="form-group full-width">
-                            <label for="notes">Initial Notes / Requirements Information</label>
-                            <textarea id="notes" name="notes" class="form-control" rows="4">{{ lead.notes }}</textarea>
-                        </div>
-                    </div>
-                    <div style="display:flex; justify-content: flex-end; gap: 1rem; margin-top: 3rem;">
-                        <a href="{{ url_for('leads.leads_list') }}" class="btn-action outline" style="text-decoration:none;">Cancel</a>
-                        <button type="submit" class="btn-action gold">Update Lead</button>
-                    </div>
-                </form>
+        <!-- 2-Option Edit Mode Switcher -->
+        <section class="edit-mode-card" id="editModeChooser">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:0.75rem; margin-bottom:0.75rem; flex-wrap:wrap;">
+                <div>
+                    <div style="font-size:0.72rem; font-weight:800; text-transform:uppercase; letter-spacing:0.06em; color:#64748b;">Choose Edit Mode</div>
+                    <strong style="font-size:0.95rem; color:#0f172a;">Edit in Lead Details OR Edit in a Workflow Step</strong>
+                </div>
+                <span class="wf-tag is-active">Current Stage: {{ wf.current_stage_label if wf else 'Lead Intake' }}</span>
             </div>
-         </div>
+
+            <div class="edit-mode-grid">
+                <button type="button" id="optDetailsBtn" class="edit-mode-option is-active" onclick="selectEditMode('details')">
+                    <span style="font-size:0.7rem; font-weight:800; text-transform:uppercase; letter-spacing:0.05em; color:#1d4ed8;">Option 1 · Active</span>
+                    <strong style="font-size:0.94rem;">✏️ Edit in Lead Details</strong>
+                    <span style="font-size:0.78rem; color:#475569;">Modify contact info, GSTIN, city, site address, lead source, owner, status &amp; notes below.</span>
+                </button>
+                <button type="button" id="optWorkflowBtn" class="edit-mode-option" onclick="selectEditMode('workflow')">
+                    <span style="font-size:0.7rem; font-weight:800; text-transform:uppercase; letter-spacing:0.05em; color:#1d4ed8;">Option 2 · Choose Step</span>
+                    <strong style="font-size:0.94rem;">⚡ Edit in Workflow</strong>
+                    <span style="font-size:0.78rem; color:#475569;">Pick which workflow stage you want to edit (Requirements, Measurement, Quotation, Decision).</span>
+                </button>
+            </div>
+
+            <!-- In Which Workflow Step Selector -->
+            <div id="editWorkflowSelector" class="wf-step-chooser" style="display:none;">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:0.6rem; flex-wrap:wrap;">
+                    <span style="font-size:0.76rem; font-weight:800; text-transform:uppercase; letter-spacing:0.05em; color:#1e3a8a;">In Which Workflow Do You Want to Edit?</span>
+                    <a href="{{ url_for('leads.lead_workflow', lead_id=lead.id) }}" class="lc-btn lc-btn-primary" style="padding:0.38rem 0.78rem; font-size:0.76rem;">Open Full Workflow Studio →</a>
+                </div>
+
+                <div class="wf-step-grid">
+                    <a href="{{ url_for('leads.lead_workflow', lead_id=lead.id) }}#box-requirements" class="wf-step-link-card">
+                        <div style="display:flex; justify-content:space-between; align-items:center; gap:0.4rem;">
+                            <strong style="font-size:0.82rem;">02. Requirements</strong>
+                            <span class="wf-tag {{ 'is-done' if (wf and wf.requirement_done) else 'is-active' }}" style="font-size:0.66rem; padding:1px 7px;">
+                                {{ 'Done' if (wf and wf.requirement_done) else 'Active' }}
+                            </span>
+                        </div>
+                        <span style="font-size:0.74rem; color:#64748b;">Specifications, drawings &amp; brief</span>
+                    </a>
+
+                    <a href="{{ url_for('leads.lead_workflow', lead_id=lead.id) }}#box-sizes" class="wf-step-link-card">
+                        <div style="display:flex; justify-content:space-between; align-items:center; gap:0.4rem;">
+                            <strong style="font-size:0.82rem;">03. Sizes &amp; Sheet</strong>
+                            <span class="wf-tag {{ 'is-done' if (wf and wf.size_verified) else ('is-active' if (wf and wf.flags.show_sizes_question) else 'is-muted') }}" style="font-size:0.66rem; padding:1px 7px;">
+                                {{ 'Verified' if (wf and wf.size_verified) else ('Unlocked' if (wf and wf.flags.show_sizes_question) else 'Locked') }}
+                            </span>
+                        </div>
+                        <span style="font-size:0.74rem; color:#64748b;">Sizes available? &amp; final size upload</span>
+                    </a>
+
+                    <a href="{{ url_for('leads.lead_workflow', lead_id=lead.id) }}#box-measurement" class="wf-step-link-card">
+                        <div style="display:flex; justify-content:space-between; align-items:center; gap:0.4rem;">
+                            <strong style="font-size:0.82rem;">03b. Site Measurement</strong>
+                            <span class="wf-tag {{ 'is-done' if (wf and wf.measurement_status == 'COMPLETED') else ('is-warn' if (wf and wf.flags.show_measurement_box) else 'is-muted') }}" style="font-size:0.66rem; padding:1px 7px;">
+                                {{ wf.measurement_status|replace('_', ' ')|title if (wf and wf.flags.show_measurement_box) else 'When No Sizes' }}
+                            </span>
+                        </div>
+                        <span style="font-size:0.74rem; color:#64748b;">Assign technician, schedule &amp; complete</span>
+                    </a>
+
+                    <a href="{{ url_for('leads.lead_workflow', lead_id=lead.id) }}#box-quotation" class="wf-step-link-card">
+                        <div style="display:flex; justify-content:space-between; align-items:center; gap:0.4rem;">
+                            <strong style="font-size:0.82rem;">04. Quotation</strong>
+                            <span class="wf-tag {{ 'is-done' if (wf and wf.quotation_status == 'SENT_TO_CUSTOMER') else ('is-active' if (wf and wf.flags.show_quotation_box) else 'is-muted') }}" style="font-size:0.66rem; padding:1px 7px;">
+                                {{ wf.quotation_status|replace('_', ' ')|title if (wf and wf.flags.show_quotation_box) else 'Locked' }}
+                            </span>
+                        </div>
+                        <span style="font-size:0.74rem; color:#64748b;">Upload/link quote &amp; send to customer</span>
+                    </a>
+
+                    <a href="{{ url_for('leads.lead_workflow', lead_id=lead.id) }}#box-decision" class="wf-step-link-card">
+                        <div style="display:flex; justify-content:space-between; align-items:center; gap:0.4rem;">
+                            <strong style="font-size:0.82rem;">05. Customer Decision</strong>
+                            <span class="wf-tag {{ 'is-done' if (wf and wf.customer_decision == 'WON') else ('is-err' if (wf and wf.customer_decision == 'LOST') else ('is-active' if (wf and wf.flags.show_decision_box) else 'is-muted')) }}" style="font-size:0.66rem; padding:1px 7px;">
+                                {{ wf.customer_decision|title if (wf and wf.customer_decision != 'PENDING') else ('Unlocked' if (wf and wf.flags.show_decision_box) else 'Locked') }}
+                            </span>
+                        </div>
+                        <span style="font-size:0.74rem; color:#64748b;">Won Lead, Hold Follow-up, or Lost Lead</span>
+                    </a>
+
+                    <a href="{{ url_for('leads.lead_workflow', lead_id=lead.id) }}#box-conversion" class="wf-step-link-card">
+                        <div style="display:flex; justify-content:space-between; align-items:center; gap:0.4rem;">
+                            <strong style="font-size:0.82rem;">06. Customer &amp; Order</strong>
+                            <span class="wf-tag {{ 'is-done' if (wf and wf.is_converted_customer) else ('is-active' if (wf and wf.flags.show_conversion_box) else 'is-muted') }}" style="font-size:0.66rem; padding:1px 7px;">
+                                {{ 'Converted' if (wf and wf.is_converted_customer) else ('Unlocked' if (wf and wf.flags.show_conversion_box) else 'When Won') }}
+                            </span>
+                        </div>
+                        <span style="font-size:0.74rem; color:#64748b;">Convert to Customer &amp; create OMS Order</span>
+                    </a>
+                </div>
+            </div>
+        </section>
+
+        <!-- Edit Lead Details Form -->
+        <section class="lc-card" id="leadDetailsFormCard">
+            <div class="lc-card-head">
+                <div>
+                    <h2 style="margin:0; font-size:1rem; font-weight:800; color:#0f172a;">01. Edit Lead Registration &amp; Contact Details</h2>
+                    <p style="margin:2px 0 0; font-size:0.78rem; color:#64748b;">Update primary client details, GSTIN profile, site address, owner, or stage.</p>
+                </div>
+                <span class="wf-tag is-active">Editing Details</span>
+            </div>
+
+            <form method="POST" action="{{ url_for('leads.edit_lead', lead_id=lead_id) }}" class="customer-form">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+
+                <!-- GST Auto-Fetch Strip -->
+                <div class="lc-gst-box">
+                    <div style="display:flex; align-items:flex-end; gap:0.75rem; flex-wrap:wrap;">
+                        <div class="lc-fg" style="flex:1; min-width:220px;">
+                            <label for="gst_number_input" style="color:#1d4ed8;">⚡ GST Auto-Fetch (Optional GSTIN)</label>
+                            <input type="text" id="gst_number_input" name="gst_number" class="lc-input"
+                                value="{{ lead.gst_number or '' }}" placeholder="22AAAAA0000A1Z5" maxlength="15" style="text-transform:uppercase;">
+                        </div>
+                        <button type="button" id="fetchGstBtn" class="lc-btn lc-btn-primary" style="height:38px;">Fetch / Update GST</button>
+                    </div>
+                    <div id="gstLoader" style="display:none; margin-top:8px; font-size:0.8rem; color:#1d4ed8; font-weight:600;">⏳ Fetching latest data from GST portal...</div>
+                    <div id="gstDuplicateWarning" style="display:none; margin-top:8px; padding:8px 12px; background:#fffbeb; border:1px solid #fde68a; border-radius:8px; font-size:0.82rem;">
+                        <span id="gstWarningText" style="color:#92400e;"></span>
+                        <a id="gstExistingLink" href="#" style="color:#1d4ed8; font-weight:700; margin-left:8px;">View Existing →</a>
+                    </div>
+                </div>
+
+                <div class="lc-form-grid">
+                    <div class="lc-fg">
+                        <label for="name">Lead / Contact Name <span style="color:#dc2626;">*</span></label>
+                        <input type="text" id="name" class="lc-input" name="name" value="{{ lead.name }}" required>
+                    </div>
+                    <div class="lc-fg">
+                        <label for="phone">Phone Number <span style="font-weight:500; color:#94a3b8;">(10 digits or Email)</span></label>
+                        <input type="tel" id="phone" class="lc-input" name="phone" value="{{ lead.phone_number or '' }}" pattern="\d{10}" title="Please enter exactly 10 digits">
+                    </div>
+                    <div class="lc-fg">
+                        <label for="email">Email Address</label>
+                        <input type="email" id="email" class="lc-input" name="email" value="{{ lead.email or '' }}">
+                    </div>
+
+                    <div class="lc-fg">
+                        <label for="company">Company / Project Name</label>
+                        <input type="text" id="company" name="company" class="lc-input" value="{{ lead.company or '' }}" placeholder="e.g. Vision Architect Studios">
+                    </div>
+                    <div class="lc-fg">
+                        <label for="source">Lead Source <span style="color:#dc2626;">*</span></label>
+                        <select id="source" name="source" class="lc-input" required>
+                            <option value="">Select Source</option>
+                            {% for s in LeadSource %}
+                            <option value="{{ s.value }}" {% if lead.source and lead.source.value == s.value %}selected{% endif %}>{{ s.value }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="lc-fg">
+                        <label for="assigned_to">Owner / Assigned To</label>
+                        <select id="assigned_to" name="assigned_to" class="lc-input">
+                            <option value="unassigned" {% if not lead.assignee %}selected{% endif %}>Unassigned</option>
+                            {% for emp in employees %}
+                            <option value="{{ emp.id }}" {% if lead.assignee and lead.assignee.id == emp.id %}selected{% endif %}>{{ emp.name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+
+                    <div class="lc-fg">
+                        <label for="city_input">City</label>
+                        <input type="text" id="city_input" class="lc-input" name="city" value="{{ lead.city or '' }}" placeholder="Search city (e.g. Ahmedabad, Mumbai)">
+                    </div>
+                    <div class="lc-fg">
+                        <label for="state">State</label>
+                        <input type="text" id="state" name="state" class="lc-input" value="{{ lead.state or '' }}" placeholder="e.g. Maharashtra">
+                    </div>
+                    <div class="lc-fg">
+                        <label for="pincode">Pincode</label>
+                        <input type="text" id="pincode" name="pincode" class="lc-input" value="{{ lead.pincode or '' }}" placeholder="6-digit Pincode">
+                    </div>
+
+                    <div class="lc-fg span-2">
+                        <label for="address_input">Site / Street Address</label>
+                        <input type="text" id="address_input" class="lc-input" name="address" value="{{ lead.address or '' }}" placeholder="Tower / Villa / Street Address">
+                    </div>
+                    <div class="lc-fg">
+                        <label for="status">Lead Status</label>
+                        <select id="status" name="status" class="lc-input" required>
+                            {% for st in LeadStatus %}
+                            <option value="{{ st.value }}" {% if lead.status_display == st.value %}selected{% endif %}>{{ st.value }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+
+                    <div class="lc-fg">
+                        <label for="trade_name">Trade Name</label>
+                        <input type="text" id="trade_name" name="trade_name" class="lc-input" value="{{ lead.trade_name or '' }}" placeholder="Business Trade Name">
+                    </div>
+                    <div class="lc-fg">
+                        <label for="business_type">Business / Project Scope</label>
+                        <input type="text" id="business_type" name="business_type" class="lc-input" value="{{ lead.business_type or '' }}" placeholder="e.g. Pvt Ltd, Proprietorship, Facade">
+                    </div>
+                    <div class="lc-fg">
+                        <label for="gst_status">GST Status</label>
+                        <input type="text" id="gst_status" name="gst_status" class="lc-input" value="{{ lead.gst_status or '' }}" readonly placeholder="Auto-filled on GST fetch">
+                    </div>
+
+                    <div class="lc-fg span-3">
+                        <label for="notes">Initial Notes / Requirements Information</label>
+                        <textarea id="notes" name="notes" class="lc-input" rows="4" placeholder="Glass requirements, facade notes, site instructions...">{{ lead.notes or '' }}</textarea>
+                    </div>
+                </div>
+
+                <div class="lc-footer">
+                    <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+                        <label for="workflow_step_select" style="font-size:0.74rem; font-weight:700; color:#475569;">Target Workflow Step (on Save &amp; Open Workflow):</label>
+                        <select id="workflow_step_select" name="workflow_step" class="lc-input" style="width:auto; min-width:210px; padding:0.42rem 0.7rem; font-size:0.79rem;">
+                            <option value="">Workflow Overview</option>
+                            <option value="box-requirements">02. Requirements Upload</option>
+                            <option value="box-sizes">03. Sizes Available &amp; Sheet</option>
+                            <option value="box-measurement">03b. Site Measurement &amp; Tech</option>
+                            <option value="box-quotation">04. Quotation &amp; Status</option>
+                            <option value="box-decision">05. Customer Decision (Won/Hold/Lost)</option>
+                            <option value="box-conversion">06. Customer &amp; Order Handoff</option>
+                        </select>
+                    </div>
+                    <div style="display:flex; gap:0.6rem; flex-wrap:wrap;">
+                        <a href="{{ url_for('leads.leads_list') }}" class="lc-btn">Cancel</a>
+                        <button type="submit" name="save_action" value="profile" class="lc-btn">Save &amp; View 360° Profile</button>
+                        <button type="submit" name="save_action" value="workflow" class="lc-btn">Save &amp; Open Workflow →</button>
+                        <button type="submit" class="lc-btn lc-btn-primary">Update Lead Details ✓</button>
+                    </div>
+                </div>
+            </form>
+        </section>
+
+        <!-- Current Workflow Snapshot -->
+        {% if wf %}
+        <section class="lc-card">
+            <div class="lc-card-head" style="margin-bottom:0.85rem;">
+                <div>
+                    <h2 style="margin:0; font-size:0.95rem; font-weight:800;">Live Workflow Snapshot</h2>
+                    <p style="margin:2px 0 0; font-size:0.76rem; color:#64748b;">Current progress attached to this lead — click any card to edit that stage in Workflow Studio.</p>
+                </div>
+                <span class="wf-tag is-active">Step {{ wf.active_step_num }} of 8</span>
+            </div>
+            <div class="wf-snap-grid">
+                <a href="{{ url_for('leads.lead_workflow', lead_id=lead.id) }}#box-requirements" class="wf-snap-item" style="text-decoration:none; color:inherit;">
+                    <div style="font-size:0.68rem; font-weight:800; text-transform:uppercase; color:#64748b;">Requirements</div>
+                    <div style="font-size:0.84rem; font-weight:700; margin-top:3px;">{{ 'Collected ✓' if wf.requirement_done else 'Pending' }}</div>
+                    <div style="font-size:0.74rem; color:#475569; margin-top:2px;">{{ wf.docs['REQUIREMENT']|length }} File(s)</div>
+                </a>
+                <a href="{{ url_for('leads.lead_workflow', lead_id=lead.id) }}#box-{{ 'measurement' if wf.sizes_available == 'NO' else 'sizes' }}" class="wf-snap-item" style="text-decoration:none; color:inherit;">
+                    <div style="font-size:0.68rem; font-weight:800; text-transform:uppercase; color:#64748b;">Sizes &amp; Measurement</div>
+                    <div style="font-size:0.84rem; font-weight:700; margin-top:3px;">
+                        {{ 'Verified ✓' if wf.size_verified else (wf.measurement_status|replace('_', ' ')|title) }}
+                    </div>
+                    <div style="font-size:0.74rem; color:#475569; margin-top:2px;">Tech: {{ wf.measurement_assignee_name or 'Unassigned' }}</div>
+                </a>
+                <a href="{{ url_for('leads.lead_workflow', lead_id=lead.id) }}#box-quotation" class="wf-snap-item" style="text-decoration:none; color:inherit;">
+                    <div style="font-size:0.68rem; font-weight:800; text-transform:uppercase; color:#64748b;">Quotation</div>
+                    <div style="font-size:0.84rem; font-weight:700; margin-top:3px;">{{ wf.quotation_status|replace('_', ' ')|title }}</div>
+                    <div style="font-size:0.74rem; color:#475569; margin-top:2px;">
+                        {{ wf.active_quote.number if wf.active_quote else (wf.external_quotation_ref or 'Not linked') }}
+                    </div>
+                </a>
+                <a href="{{ url_for('leads.lead_workflow', lead_id=lead.id) }}#box-{{ 'conversion' if wf.customer_decision == 'WON' else 'decision' }}" class="wf-snap-item" style="text-decoration:none; color:inherit;">
+                    <div style="font-size:0.68rem; font-weight:800; text-transform:uppercase; color:#64748b;">Decision &amp; Orders</div>
+                    <div style="font-size:0.84rem; font-weight:700; margin-top:3px;">
+                        {{ 'Converted' if wf.is_converted_customer else (wf.customer_decision|title) }}
+                    </div>
+                    <div style="font-size:0.74rem; color:#475569; margin-top:2px;">{{ wf.linked_orders|length }} Order(s)</div>
+                </a>
+            </div>
+        </section>
+        {% endif %}
     </main>
+
     <script>
-        document.getElementById('fetchGstBtn').addEventListener('click', async function() {
+        function selectEditMode(mode) {
+            const optDetails = document.getElementById('optDetailsBtn');
+            const optWf = document.getElementById('optWorkflowBtn');
+            const wfSelector = document.getElementById('editWorkflowSelector');
+            if (mode === 'workflow') {
+                optDetails?.classList.remove('is-active');
+                optWf?.classList.add('is-active');
+                if (wfSelector) wfSelector.style.display = 'block';
+            } else {
+                optWf?.classList.remove('is-active');
+                optDetails?.classList.add('is-active');
+                if (wfSelector) wfSelector.style.display = 'none';
+                document.getElementById('name')?.focus();
+            }
+        }
+
+        document.addEventListener('DOMContentLoaded', function () {
+            const params = new URLSearchParams(window.location.search);
+            if (params.get('mode') === 'workflow') {
+                selectEditMode('workflow');
+            }
+        });
+
+        document.getElementById('fetchGstBtn').addEventListener('click', async function () {
             const gstin = document.getElementById('gst_number_input').value.trim().toUpperCase();
             if (gstin.length !== 15) {
                 alert('Please enter a valid 15-character GST number.');
@@ -161,7 +660,6 @@
             const warningText = document.getElementById('gstWarningText');
             const existingLink = document.getElementById('gstExistingLink');
 
-            // Reset UI
             btn.disabled = true;
             btn.style.opacity = '0.7';
             btn.innerText = '⌛ Fetching...';
@@ -171,17 +669,14 @@
             try {
                 const response = await fetch(`/api/gst/${gstin}`);
                 const data = await response.json();
-                console.log("GST API Response:", data);
 
                 if (!response.ok) {
                     alert(data.error || 'Failed to fetch GST details');
                 } else {
-                    // Success - Auto-fill
                     document.getElementById('company').value = data.company || '';
                     if (!document.getElementById('name').value) {
-                         document.getElementById('name').value = data.company || '';
+                        document.getElementById('name').value = data.company || '';
                     }
-                    
                     document.getElementById('trade_name').value = data.trade_name || '';
                     document.getElementById('address_input').value = data.address || '';
                     document.getElementById('state').value = data.state || '';
@@ -190,32 +685,29 @@
                     document.getElementById('gst_status').value = data.gst_status || '';
                     document.getElementById('city_input').value = data.city || '';
 
-                    // Duplicate Warning (Only show if it's NOT this lead)
                     const currentId = "{{ lead.id }}";
                     if (data.duplicate_warning && (data.duplicate_warning.type !== 'lead' || String(data.duplicate_warning.id) !== currentId)) {
                         warningBox.style.display = 'block';
                         warningText.innerText = data.duplicate_warning.message;
-                        existingLink.href = data.duplicate_warning.type === 'customer' 
-                            ? `/view-customer/${data.duplicate_warning.id}` 
+                        existingLink.href = data.duplicate_warning.type === 'customer'
+                            ? `/view-customer/${data.duplicate_warning.id}`
                             : `/view-lead/${data.duplicate_warning.id}`;
                     }
-                    
+
                     btn.innerText = '✅ Updated';
-                    setTimeout(() => btn.innerText = 'Fetch/Update', 3000);
+                    setTimeout(() => btn.innerText = 'Fetch / Update GST', 3000);
                 }
             } catch (error) {
-                console.error('GST Fetch Error:', error);
                 alert('An error occurred while fetching GST details.');
             } finally {
                 btn.disabled = false;
                 btn.style.opacity = '1';
-                if (btn.innerText === '⌛ Fetching...') btn.innerText = 'Fetch/Update';
+                if (btn.innerText === '⌛ Fetching...') btn.innerText = 'Fetch / Update GST';
                 loader.style.display = 'none';
             }
         });
     </script>
     <script src="{{ url_for('static', filename='js/city_autosuggest.js') }}" defer></script>
 </body>
+
 </html>
-
-

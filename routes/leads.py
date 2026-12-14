@@ -440,7 +440,7 @@ def leads_list():
 @login_required
 def view_lead(lead_id):
     lead = Lead.query.filter_by(
-        id=lead_id, organization_id=current_user.organization_id
+        id=lead_id, organization_id=current_user.organization_id, is_deleted=False
     ).first_or_404()
     now_utc = datetime.utcnow()
     follow_ups = (
@@ -473,14 +473,15 @@ def view_lead(lead_id):
         .limit(100)
         .all()
     )
-    from services.measurement_portal_service import MeasurementPortalService
-
-    portal_summary = MeasurementPortalService.get_crm_portal_summary(
-        current_user.organization_id, lead.id, getattr(lead, "workflow", None)
-    )
+    wf = LeadWorkflowService.build_workflow_state(lead)
+    portal_summary = {
+        "portal_status": wf.get("portal_status"),
+        "submissions": wf.get("measurement_submissions") or [],
+    }
     return render_template(
         "leads/lead_profile.html",
         lead=lead,
+        wf=wf,
         now_utc=now_utc,
         follow_ups=follow_ups,
         lead_tasks=lead_tasks,
@@ -752,7 +753,7 @@ def add_lead():
 @login_required
 def edit_lead(lead_id):
     lead = Lead.query.filter_by(
-        id=lead_id, organization_id=current_user.organization_id
+        id=lead_id, organization_id=current_user.organization_id, is_deleted=False
     ).first_or_404()
     if request.method == "POST":
         # ── Snapshot old values BEFORE any changes ─────────────────────────
@@ -822,7 +823,7 @@ def edit_lead(lead_id):
 
             new_source = source_map.get(request.form.get("source"), LeadSource.OTHER)
             lead.source = new_source
-            new_status = status_map.get(request.form.get("status"), LeadStatus.NEW)
+            new_status = status_map.get(request.form.get("status"), lead.status or LeadStatus.NEW)
             lead.status = new_status
             lead.company = request.form.get("company", "").strip()
             lead.address = request.form.get("address", "").strip()
@@ -837,7 +838,10 @@ def edit_lead(lead_id):
             lead.business_type = request.form.get("business_type", "").strip()
             lead.gst_status = request.form.get("gst_status", "").strip()
 
-            lead.updated_by = current_user.employee.id
+            actor_emp_id = current_user.employee.id if current_user.employee else None
+            actor_name = current_user.employee.name if current_user.employee else current_user.username
+            if actor_emp_id:
+                lead.updated_by = actor_emp_id
 
             # ── Resolve new assignee name ─────────────────────────────────
             new_assignee_emp = Employee.query.get(new_assignee_id) if new_assignee_id else None
@@ -850,13 +854,27 @@ def edit_lead(lead_id):
                     title="Lead Assigned to You",
                     message=f"Lead '{lead.name}' has been assigned to you.",
                     link=url_for("leads.view_lead", lead_id=lead.id),
-                    sender_id=current_user.employee.id,
+                    sender_id=actor_emp_id,
                     organization_id=current_user.organization_id,
                 )
-                log_lead_event(lead.id, "lead_assigned", f"Lead reassigned to {new_assignee_name} by {current_user.employee.name}.", "👤", current_user.employee.id, current_user.organization_id)
+                log_lead_event(
+                    lead.id,
+                    "lead_assigned",
+                    f"Lead reassigned to {new_assignee_name} by {actor_name}.",
+                    "👤",
+                    actor_emp_id,
+                    current_user.organization_id,
+                )
 
             if old_status and new_status and old_status != new_status:
-                log_lead_event(lead.id, "status_changed", f"Status changed from {old_status.value} to {new_status.value} by {current_user.employee.name}.", "🔄", current_user.employee.id, current_user.organization_id)
+                log_lead_event(
+                    lead.id,
+                    "status_changed",
+                    f"Status changed from {old_status.value} to {new_status.value} by {actor_name}.",
+                    "🔄",
+                    actor_emp_id,
+                    current_user.organization_id,
+                )
 
             # ── Build structured change diff ──────────────────────────────
             changes = build_changes([
@@ -872,12 +890,21 @@ def edit_lead(lead_id):
                 "lead",
                 lead.name,
                 current_user.organization_id,
-                current_user.employee.id,
+                actor_emp_id,
                 lead.id,
                 changes=changes,
             )
             db.session.commit()
             flash("Lead updated!", "leadssuccess")
+            save_action = (request.form.get("save_action") or "").strip().lower()
+            if save_action == "workflow":
+                wf_anchor = (request.form.get("workflow_step") or "").strip()
+                target_url = url_for("leads.lead_workflow", lead_id=lead.id)
+                if wf_anchor and re.match(r"^box-[a-z0-9-]+$", wf_anchor):
+                    return redirect(f"{target_url}#{wf_anchor}")
+                return redirect(target_url)
+            if save_action == "profile":
+                return redirect(url_for("leads.view_lead", lead_id=lead.id))
             return redirect(url_for("leads.leads_list"))
         except Exception as e:
             db.session.rollback()
@@ -887,9 +914,16 @@ def edit_lead(lead_id):
 
     employees = Employee.query.filter_by(
         organization_id=current_user.organization_id, is_deleted=False
-    ).all()
+    ).order_by(Employee.name.asc()).all()
+    wf = LeadWorkflowService.build_workflow_state(lead)
     return render_template(
-        "leads/editlead.html", lead=lead, lead_id=lead_id, employees=employees
+        "leads/editlead.html",
+        lead=lead,
+        lead_id=lead_id,
+        employees=employees,
+        wf=wf,
+        LeadStatus=LeadStatus,
+        LeadSource=LeadSource,
     )
 
 

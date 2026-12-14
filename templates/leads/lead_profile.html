@@ -4,174 +4,458 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{{ lead.name }} | Lead Profile</title>
-    <!-- Fonts -->
+    <title>{{ lead.name }} | 360° Lead Profile — GlassEntials CRM</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link
-        href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;500;600;700&family=Playfair+Display:ital,wght@0,400;0,600;0,700;1,600&display=swap"
-        rel="stylesheet">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/home.css') }}?v=3\">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}?v=3\">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/customer.css') }}?v=3\">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/home.css') }}?v=3">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/dashboard.css') }}?v=3">
+    <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/logo2.png') }}">
     <style>
-        .profile-container {
-            max-width: 1200px;
-            margin: 2rem auto;
-            padding: 0 20px;
+        body.dashboard-page {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            background: #f4f7fb;
+            color: #0f172a;
         }
 
-        .profile-header {
-            background: #fff;
-            padding: 2.5rem;
-            border-radius: 12px;
-            box-shadow: 0 5px 25px rgba(0, 0, 0, 0.02);
-            border: 1px solid rgba(13, 27, 42, 0.05);
+        .lc-shell {
+            max-width: 1440px;
+            margin: 0 auto;
+            padding: 1.4rem 2.2% 4rem;
+        }
+
+        .lc-breadcrumb {
             display: flex;
+            align-items: center;
+            gap: 0.45rem;
+            font-size: 0.78rem;
+            color: #64748b;
+            margin-bottom: 0.85rem;
+        }
+
+        .lc-breadcrumb a {
+            color: #1d4ed8;
+            font-weight: 600;
+            text-decoration: none;
+        }
+
+        .lc-breadcrumb a:hover {
+            text-decoration: underline;
+        }
+
+        .lc-header {
+            display: flex;
+            align-items: flex-start;
             justify-content: space-between;
-            align-items: center;
-            margin-bottom: 2rem;
-            border-top: 5px solid var(--accent-gold);
+            gap: 1rem;
+            flex-wrap: wrap;
+            background: #ffffff;
+            border: 1px solid #e2e8f0;
+            border-radius: 14px;
+            padding: 1.25rem 1.4rem;
+            margin-bottom: 1rem;
+            box-shadow: 0 2px 8px rgba(15, 23, 42, 0.03);
         }
 
-        .profile-identity {
+        .lc-identity {
             display: flex;
             align-items: center;
-            gap: 20px;
+            gap: 1rem;
+            min-width: 0;
         }
 
-        .identity-avatar {
-            width: 70px;
-            height: 70px;
-            background: rgba(212, 175, 55, 0.1);
-            color: var(--accent-gold);
-            border-radius: 50%;
+        .lc-avatar {
+            width: 56px;
+            height: 56px;
+            border-radius: 14px;
+            background: linear-gradient(135deg, #1d4ed8, #2563eb);
+            color: #ffffff;
             display: flex;
             align-items: center;
             justify-content: center;
-            font-size: 2rem;
+            font-size: 1.45rem;
+            font-weight: 800;
+            flex-shrink: 0;
+            box-shadow: 0 4px 12px rgba(29, 78, 216, 0.22);
+        }
+
+        .lc-id-chip {
+            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+            font-size: 0.72rem;
             font-weight: 700;
-            font-family: var(--font-heading);
+            color: #475569;
+            background: #f1f5f9;
+            padding: 2px 8px;
+            border-radius: 6px;
         }
 
-        .identity-text h1 {
-            font-size: 1.8rem;
-            margin: 0;
-            color: var(--primary-color);
+        .lc-title {
+            margin: 4px 0 0;
+            font-size: 1.32rem;
+            font-weight: 800;
+            color: #0f172a;
+            letter-spacing: -0.015em;
         }
 
-        .identity-text span {
-            color: var(--text-muted);
-            font-size: 0.9rem;
-            display: block;
-            margin-top: 4px;
-        }
-
-        .profile-actions {
-            display: flex;
-            gap: 12px;
-        }
-
-        .profile-grid {
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 2rem;
-            margin-bottom: 2.5rem;
-        }
-
-        .details-panel {
-            background: #fff;
-            padding: 2rem;
-            border-radius: 12px;
-            border: 1px solid rgba(13, 27, 42, 0.05);
-        }
-
-        .panel-section-title {
-            font-family: var(--font-heading);
-            font-size: 1.1rem;
-            color: var(--primary-color);
-            margin-bottom: 1.5rem;
-            padding-bottom: 0.8rem;
-            border-bottom: 1px solid rgba(13, 27, 42, 0.05);
-            display: flex;
-            align-items: center;
-            gap: 10px;
-        }
-
-        .info-row {
-            display: flex;
-            margin-bottom: 1.2rem;
-            font-size: 0.95rem;
-        }
-
-        .info-label {
-            width: 140px;
-            color: var(--text-muted);
+        .lc-subtitle {
+            margin: 3px 0 0;
+            font-size: 0.8rem;
+            color: #64748b;
             font-weight: 500;
         }
 
-        .info-value {
-            color: var(--primary-color);
-            font-weight: 600;
-            flex: 1;
-        }
-
-        .notes-box {
-            background: #f8fafc;
-            padding: 1.5rem;
-            border-radius: 8px;
-            border-left: 4px solid var(--accent-gold);
-            color: var(--primary-color);
-            line-height: 1.6;
-            margin-top: auto;
-        }
-
-        /* Tabs Styling */
-        .tabs-container {
-            background: #fff;
-            border-radius: 12px;
-            border: 1px solid rgba(13, 27, 42, 0.05);
-            overflow: hidden;
-        }
-
-        .tab-nav {
+        .lc-actions-bar {
             display: flex;
-            background: var(--bg-tertiary);
-            border-bottom: 1px solid rgba(13, 27, 42, 0.05);
+            gap: 0.5rem;
+            flex-wrap: wrap;
+            align-items: center;
+        }
+
+        .lc-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 0.52rem 0.92rem;
+            border-radius: 9px;
+            font-family: inherit;
+            font-size: 0.8rem;
+            font-weight: 600;
+            cursor: pointer;
+            text-decoration: none;
+            transition: all 0.14s ease;
+            border: 1px solid #cbd5e1;
+            background: #ffffff;
+            color: #0f172a;
+            white-space: nowrap;
+        }
+
+        .lc-btn:hover {
+            background: #f8fafc;
+            border-color: #94a3b8;
+        }
+
+        .lc-btn-primary {
+            background: #1d4ed8;
+            border-color: #1d4ed8;
+            color: #ffffff;
+            box-shadow: 0 2px 8px rgba(29, 78, 216, 0.22);
+        }
+
+        .lc-btn-primary:hover {
+            background: #1e40af;
+            border-color: #1e40af;
+        }
+
+        .lc-btn-success {
+            background: #15803d;
+            border-color: #15803d;
+            color: #ffffff;
+        }
+
+        .lc-btn-danger {
+            background: #fff5f5;
+            border-color: #fecaca;
+            color: #b91c1c;
+        }
+
+        .lc-btn-danger:hover {
+            background: #fee2e2;
+        }
+
+        .wf-tag {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            padding: 3px 10px;
+            border-radius: 999px;
+            font-size: 0.72rem;
+            font-weight: 700;
+            border: 1px solid transparent;
+        }
+
+        .wf-tag.is-done { background: #dcfce7; color: #166534; border-color: #bbf7d0; }
+        .wf-tag.is-active { background: #dbeafe; color: #1d4ed8; border-color: #bfdbfe; }
+        .wf-tag.is-warn { background: #fef3c7; color: #92400e; border-color: #fde68a; }
+        .wf-tag.is-err { background: #fee2e2; color: #991b1b; border-color: #fecaca; }
+        .wf-tag.is-muted { background: #f1f5f9; color: #475569; border-color: #e2e8f0; }
+
+        /* ── KPI Grid ── */
+        .lc-kpi-grid {
+            display: grid;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: 0.85rem;
+            margin-bottom: 1rem;
+        }
+
+        @media (max-width: 1000px) {
+            .lc-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        }
+
+        @media (max-width: 540px) {
+            .lc-kpi-grid { grid-template-columns: 1fr; }
+        }
+
+        .lc-kpi-card {
+            background: #ffffff;
+            border: 1px solid #e2e8f0;
+            border-radius: 12px;
+            padding: 0.9rem 1.05rem;
+            box-shadow: 0 1px 4px rgba(15, 23, 42, 0.025);
+        }
+
+        .lc-kpi-lbl {
+            font-size: 0.72rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+            color: #64748b;
+        }
+
+        .lc-kpi-val {
+            margin-top: 0.28rem;
+            font-size: 1.06rem;
+            font-weight: 800;
+            color: #0f172a;
+        }
+
+        .lc-kpi-sub {
+            margin-top: 0.18rem;
+            font-size: 0.74rem;
+            color: #64748b;
+            font-weight: 500;
+        }
+
+        /* ── 8-Step Progress Rail ── */
+        .lc-stepper-card {
+            background: #ffffff;
+            border: 1px solid #e2e8f0;
+            border-radius: 12px;
+            padding: 0.9rem 1.1rem;
+            margin-bottom: 1rem;
+        }
+
+        .lc-stepper-title {
+            font-size: 0.7rem;
+            font-weight: 800;
+            text-transform: uppercase;
+            letter-spacing: 0.07em;
+            color: #64748b;
+            margin-bottom: 0.65rem;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 0.5rem;
+            flex-wrap: wrap;
+        }
+
+        .lc-stepper-rail {
+            display: grid;
+            grid-template-columns: repeat(8, minmax(0, 1fr));
+            gap: 0.5rem;
+        }
+
+        @media (max-width: 1020px) {
+            .lc-stepper-rail { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+        }
+
+        @media (max-width: 560px) {
+            .lc-stepper-rail { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        }
+
+        .lc-step-node {
+            box-sizing: border-box;
+            min-width: 0;
+            border: 1px solid #e2e8f0;
+            border-radius: 9px;
+            padding: 0.54rem 0.5rem;
+            background: #f8fafc;
+            text-align: center;
+            text-decoration: none;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            gap: 2px;
+            transition: all 0.14s ease;
+        }
+
+        .lc-step-node:hover {
+            border-color: #93c5fd;
+            background: #f0f9ff;
+        }
+
+        .lc-step-node.is-done { background: #f0fdf4; border-color: #86efac; }
+        .lc-step-node.is-active { background: #eff6ff; border-color: #2563eb; box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.14); }
+        .lc-step-node.is-error { background: #fef2f2; border-color: #fca5a5; }
+        .lc-step-num { font-size: 0.64rem; font-weight: 700; color: #64748b; text-transform: uppercase; }
+        .lc-step-node.is-done .lc-step-num { color: #15803d; }
+        .lc-step-node.is-active .lc-step-num { color: #1d4ed8; }
+        .lc-step-lbl { font-size: 0.72rem; font-weight: 700; color: #0f172a; line-height: 1.2; word-break: break-word; }
+
+        /* ── Overview Cards Grid ── */
+        .lp-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 1rem;
+            margin-bottom: 1rem;
+        }
+
+        @media (max-width: 960px) {
+            .lp-grid { grid-template-columns: 1fr; }
+        }
+
+        .lp-card {
+            background: #ffffff;
+            border: 1px solid #e2e8f0;
+            border-radius: 14px;
+            padding: 1.2rem 1.35rem;
+            box-shadow: 0 1px 6px rgba(15, 23, 42, 0.025);
+        }
+
+        .lp-card.span-2 {
+            grid-column: 1 / -1;
+        }
+
+        .lp-card-head {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.75rem;
+            padding-bottom: 0.75rem;
+            margin-bottom: 0.9rem;
+            border-bottom: 1px solid #f1f5f9;
+            flex-wrap: wrap;
+        }
+
+        .lp-card-title {
+            margin: 0;
+            font-size: 0.96rem;
+            font-weight: 800;
+            color: #0f172a;
+        }
+
+        .lp-kv-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 0.65rem;
+        }
+
+        @media (max-width: 580px) {
+            .lp-kv-grid { grid-template-columns: 1fr; }
+        }
+
+        .lp-kv {
+            background: #f8fafc;
+            border: 1px solid #e2e8f0;
+            border-radius: 9px;
+            padding: 0.6rem 0.78rem;
+        }
+
+        .lp-kv.full { grid-column: 1 / -1; }
+
+        .lp-kv-lbl {
+            font-size: 0.67rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+            color: #64748b;
+        }
+
+        .lp-kv-val {
+            font-size: 0.84rem;
+            font-weight: 700;
+            color: #0f172a;
+            margin-top: 3px;
+            word-break: break-word;
+        }
+
+        .lp-wf-blocks {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 0.85rem;
+        }
+
+        @media (max-width: 960px) {
+            .lp-wf-blocks { grid-template-columns: 1fr; }
+        }
+
+        .lp-wf-subcard {
+            background: #f8fafc;
+            border: 1px solid #e2e8f0;
+            border-radius: 11px;
+            padding: 0.9rem 1rem;
+            display: flex;
+            flex-direction: column;
+            gap: 0.55rem;
+        }
+
+        .lp-doc-list {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.4rem;
+        }
+
+        .lp-doc-chip {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            padding: 4px 9px;
+            background: #ffffff;
+            border: 1px solid #cbd5e1;
+            border-radius: 7px;
+            font-size: 0.74rem;
+            font-weight: 600;
+            color: #0f172a;
+            text-decoration: none;
+        }
+
+        .lp-doc-chip:hover {
+            border-color: #2563eb;
+            color: #1d4ed8;
+        }
+
+        /* ── Tabs Container ── */
+        .lc-tabs-card {
+            background: #ffffff;
+            border: 1px solid #e2e8f0;
+            border-radius: 14px;
+            overflow: hidden;
+            box-shadow: 0 2px 8px rgba(15, 23, 42, 0.03);
+        }
+
+        .lc-tab-nav {
+            display: flex;
+            background: #f8fafc;
+            border-bottom: 1px solid #e2e8f0;
+            overflow-x: auto;
+            gap: 2px;
+            padding: 0.35rem 0.65rem 0;
         }
 
         .tab-btn {
-            padding: 1.2rem 2rem;
-            background: none;
+            padding: 0.78rem 1.05rem;
+            background: transparent;
             border: none;
+            border-bottom: 2.5px solid transparent;
             cursor: pointer;
-            font-weight: 600;
-            color: var(--text-muted);
-            transition: all 0.3s ease;
-            position: relative;
+            font-family: inherit;
+            font-size: 0.82rem;
+            font-weight: 700;
+            color: #64748b;
+            white-space: nowrap;
+            transition: all 0.14s ease;
         }
 
-        .tab-btn:hover {
-            color: var(--primary-color);
-        }
+        .tab-btn:hover { color: #0f172a; }
 
         .tab-btn.active {
-            color: var(--primary-color);
-            background: #fff;
-        }
-
-        .tab-btn.active::after {
-            content: '';
-            position: absolute;
-            bottom: 0;
-            left: 0;
-            width: 100%;
-            height: 3px;
-            background: var(--accent-gold);
+            color: #1d4ed8;
+            border-bottom-color: #1d4ed8;
+            background: #ffffff;
+            border-radius: 8px 8px 0 0;
         }
 
         .tab-content {
-            padding: 2.5rem;
+            padding: 1.35rem;
             display: none;
         }
 
@@ -179,171 +463,471 @@
             display: block;
         }
 
-        /* Status Badge override */
-        .badge-large {
-            padding: 0.5rem 1rem;
-            font-size: 0.85rem;
+        /* ── Inputs & Subcomponents in Tabs ── */
+        .lc-input {
+            width: 100%;
+            box-sizing: border-box;
+            padding: 0.55rem 0.75rem;
+            border: 1px solid #cbd5e1;
+            border-radius: 8px;
+            font-family: inherit;
+            font-size: 0.84rem;
+            color: #0f172a;
+            background: #ffffff;
+            outline: none;
         }
+
+        .lc-input:focus {
+            border-color: #2563eb;
+            box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+        }
+
+        .lc-modal-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(15, 23, 42, 0.55);
+            z-index: 10000;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            padding: 1rem;
+        }
+
+        .lc-modal-box {
+            background: #ffffff;
+            border-radius: 14px;
+            border: 1px solid #e2e8f0;
+            width: 100%;
+            max-width: 520px;
+            padding: 1.35rem;
+            box-shadow: 0 24px 48px rgba(15, 23, 42, 0.2);
+        }
+
+        .lp-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.83rem;
+        }
+
+        .lp-table th {
+            text-align: left;
+            padding: 0.72rem 0.85rem;
+            font-size: 0.7rem;
+            font-weight: 800;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+            color: #64748b;
+            background: #f8fafc;
+            border-bottom: 1px solid #e2e8f0;
+        }
+
+        .lp-table td {
+            padding: 0.78rem 0.85rem;
+            border-bottom: 1px solid #f1f5f9;
+            vertical-align: middle;
+        }
+
+        .fu-timeline, .task-timeline { display: flex; flex-direction: column; gap: 0.7rem; }
+        .fu-item, .task-item {
+            display: flex;
+            align-items: flex-start;
+            gap: 0.85rem;
+            background: #ffffff;
+            border: 1px solid #e2e8f0;
+            border-radius: 11px;
+            padding: 0.9rem 1.05rem;
+        }
+        .fu-item.done, .task-item.completed { border-left: 4px solid #16a34a; opacity: 0.82; }
+        .fu-item.pending, .task-item.pending { border-left: 4px solid #2563eb; }
+        .fu-item.overdue { border-left: 4px solid #dc2626; }
+        .task-item.in-progress { border-left: 4px solid #d97706; }
+        .task-item.cancelled { border-left: 4px solid #dc2626; opacity: 0.65; }
     </style>
-    <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/logo2.png') }}">
 </head>
 
 <body class="dashboard-page">
     {% include 'includes/navbar.html' %}
 
-    <!-- Flash Messages -->
+    <!-- Flash Toasts -->
     <div id="flash-toast-container" style="position: fixed; top: 20px; right: 20px; z-index: 9999; display: flex; flex-direction: column; gap: 10px;">
-        {% with msgs = get_flashed_messages(with_categories=true, category_filter=['leadssuccess','leadserror']) %}
+        {% with msgs = get_flashed_messages(with_categories=true, category_filter=['leadssuccess','leadserror','leadswarning']) %}
         {% for cat, msg in msgs %}
-        <div class="flash-toast" style="padding: 12px 24px; border-radius: 8px; box-shadow: 0 4px 12px rgba(0,0,0,0.15); font-weight: 600; font-size: 14px; color: white; animation: slideInRight 0.3s ease-out; background: {% if cat == 'leadssuccess' %}#10b981{% else %}#ef4444{% endif %};">
+        <div class="flash-toast" style="padding: 11px 18px; border-radius: 10px; box-shadow: 0 8px 24px rgba(15,23,42,0.14); font-weight: 600; font-size: 0.84rem; border: 1px solid {{ '#86efac' if cat == 'leadssuccess' else ('#fde68a' if cat == 'leadswarning' else '#fecaca') }}; background: {{ '#ecfdf5' if cat == 'leadssuccess' else ('#fffbeb' if cat == 'leadswarning' else '#fef2f2') }}; color: {{ '#166534' if cat == 'leadssuccess' else ('#b45309' if cat == 'leadswarning' else '#991b1b') }};">
             {% if cat == 'leadssuccess' %}✓{% else %}⚠{% endif %} {{ msg }}
         </div>
         {% endfor %}
         {% endwith %}
     </div>
-    <style>@keyframes slideInRight { from { transform: translateX(100%); opacity: 0; } to { transform: translateX(0); opacity: 1; } }</style>
 
-    <main class="profile-container">
-        <!-- Breadcrumbs -->
-        <div style="margin-bottom: 1.5rem; font-size: 0.9rem; color: var(--text-muted);">
-            <a href="{{ url_for('leads.leads_list') }}" style="color: var(--accent-gold); text-decoration: none;">Leads</a> / Lead
-            Profile
+    <main class="lc-shell">
+        <div class="lc-breadcrumb">
+            <a href="{{ url_for('leads.leads_list') }}">Lead Workplace</a>
+            <span>›</span>
+            <span>{{ wf.lead_code if wf else ('Lead #' ~ lead.id) }}</span>
+            <span>›</span>
+            <span>360° Lead Profile</span>
         </div>
 
         <!-- Header -->
-        <section class="profile-header">
-            <div class="profile-identity">
-                <div class="identity-avatar">
-                    {{ lead.name[0] | upper }}
-                </div>
-                <div class="identity-text">
-                    <h1>{{ lead.name }}</h1>
-                    <span>Lead ID: #{{ lead.id }} • Created on {{ lead.created_at.strftime('%d %b, %Y') if lead.created_at else 'N/A' }}</span>
-                </div>
-            </div>
-
-            <div class="profile-actions">
-                <div style="margin-right: 1.5rem; display:flex; align-items:center;">
-                    <span class="status-badge status-pending badge-large">{{ lead.status.value if lead.status else '—' }}</span>
-                </div>
-                <!-- Quick Upload Button -->
-                <button class="btn-action gold" onclick="openTab(null, 'documents'); document.getElementById('docUploadModal').style.display='flex'">
-                    📤 Upload Document
-                </button>
-
-                <a href="{{ url_for('leads.lead_workflow', lead_id=lead.id) }}" class="btn-action gold"
-                    style="text-decoration: none;">
-                    ⚡ Lead Workflow
-                </a>
-
-                <a href="{{ url_for('leads.edit_lead', lead_id=lead.id) }}" class="btn-action outline"
-                    style="text-decoration: none;">
-                    ✏ Edit Profile
-                </a>
-                <form action="{{ url_for('leads.delete_lead', lead_id=lead.id) }}" method="POST" style="display: inline;"
-                    onsubmit="initiateDeleteLead(event, this);">
-                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
-                    {% if csrf_token is defined %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>{% endif %}
-                    <button type="submit" class="btn-action dark" style="background: #dc3545; color: white;">🗑
-                        Delete</button>
-                </form>
-            </div>
-        </section>
-
-        <!-- Information Grid -->
-        <div class="profile-grid">
-            <!-- Contact & Company -->
-            <div class="details-panel" style="display: flex; flex-direction: column;">
-                <h2 class="panel-section-title"><span>📞</span> Contact & Company Details</h2>
-                <div class="info-row">
-                    <div class="info-label">Email Address</div>
-                    <div class="info-value">{{ lead.email }}</div>
-                </div>
-                <div class="info-row">
-                    <div class="info-label">Phone Number</div>
-                    <div class="info-value">{{ lead.phone_number }}</div>
-                </div>
-                <div class="info-row">
-                    <div class="info-label">Company Name</div>
-                    <div class="info-value">{{ lead.company or '—' }}</div>
-                </div>
-                <div class="info-row">
-                    <div class="info-label">Source</div>
-                    <div class="info-value">{{ lead.source.value if lead.source else 'Unknown' }}</div>
-                </div>
-                <div class="info-row">
-                    <div class="info-label">City</div>
-                    <div class="info-value">{{ lead.city or '—' }}</div>
-                </div>
-                <div class="info-row">
-                    <div class="info-label">Full Address</div>
-                    <div class="info-value">{{ lead.address or '—' }}</div>
-                </div>
-
-                <h3
-                    style="font-size: 0.9rem; color: var(--text-muted); margin-top: 1.5rem; margin-bottom: 1rem; text-transform: uppercase; letter-spacing: 1px;">
-                    Internal Notes</h3>
-                <div class="notes-box">
-                    {% if lead.notes %}
-                    {{ lead.notes }}
-                    {% else %}
-                    <span style="font-style: italic; opacity: 0.6;">No additional notes available for this lead.</span>
-                    {% endif %}
-                </div>
-            </div>
-
-            <!-- Assignment & History -->
-            <div class="details-panel">
-                <h2 class="panel-section-title"><span>🔖</span> Assignment & History</h2>
-                <div class="info-row">
-                    <div class="info-label">Assigned To</div>
-                    <div class="info-value">
-                        {% if lead.assignee %}
-                        {{ lead.assignee.name }}
-                        {% else %}
-                        <span style="opacity: 0.5;">Unassigned</span>
+        <header class="lc-header">
+            <div class="lc-identity">
+                <div class="lc-avatar">{{ lead.name[0] | upper }}</div>
+                <div style="min-width:0;">
+                    <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+                        <span class="lc-id-chip">{{ wf.lead_code if wf else ('#' ~ lead.id) }}</span>
+                        <span class="wf-tag {{ 'is-done' if (wf and wf.is_converted_customer) else ('is-err' if (wf and wf.customer_decision == 'LOST') else 'is-active') }}">
+                            {{ lead.status_display or 'New' }}
+                        </span>
+                        {% if lead.gst_number %}
+                        <span class="wf-tag is-muted">GST: {{ lead.gst_number }}</span>
                         {% endif %}
                     </div>
-                </div>
-                <div class="info-row">
-                    <div class="info-label">Current Stage</div>
-                    <div class="info-value">{{ lead.status.value }}</div>
-                </div>
-                <div class="info-row">
-                    <div class="info-label">Created By</div>
-                    <div class="info-value">{{ lead.creator.name if lead.creator else 'System' }}</div>
-                </div>
-                <div class="info-row">
-                    <div class="info-label">Last Updated</div>
-                    <div class="info-value">{{ lead.updated_at | ist('%d %b, %Y %H:%M') if lead.updated_at else 'N/A'
-                        }}</div>
-                </div>
-
-                <div
-                    style="margin-top: 2rem; padding: 1.5rem; background: rgba(212, 175, 55, 0.05); border-radius: 8px; border: 1px dashed var(--accent-gold);">
-                    <p style="margin: 0; font-size: 0.9rem; color: var(--primary-color); font-weight: 500;">
-                        {% if lead.converted_customer %}
-                        ✅ This lead has been successfully converted into a Customer.
-                        <br><a href="/view-customer/{{ lead.converted_customer.id }}"
-                            style="color: var(--accent-gold); font-weight: 700; display: inline-block; margin-top: 8px;">View
-                            Customer →</a>
-                        {% else %}
-                        💡 This lead is currently active in your acquisition funnel.
-                        <br><a href="/convert-lead/{{ lead.id }}"
-                            style="color: var(--accent-gold); font-weight: 700; display: inline-block; margin-top: 8px;"
-                            onclick="openConfirmModal(event, null, \'Convert to Customer?\', this.href)">Convert to Active Customer →</a>
-                        {% endif %}
+                    <h1 class="lc-title">{{ lead.name }}</h1>
+                    <p class="lc-subtitle">
+                        {{ lead.company or 'Direct Client' }} · 📍 {{ lead.city or 'City Pending' }} · Owner: {{ lead.assignee.name if lead.assignee else 'Unassigned' }} · Created {{ lead.created_at.strftime('%d %b %Y') if lead.created_at else 'N/A' }}
                     </p>
                 </div>
             </div>
+
+            <div class="lc-actions-bar">
+                <a href="{{ url_for('leads.lead_workflow', lead_id=lead.id) }}" class="lc-btn lc-btn-primary">⚡ Lead Workflow</a>
+                <a href="{{ url_for('leads.edit_lead', lead_id=lead.id) }}" class="lc-btn"
+                   onclick="return openProfileEditChoiceModal(event)">✏️ Edit</a>
+                <button type="button" class="lc-btn" onclick="openTab(null, 'documents'); document.getElementById('docUploadModal').style.display='flex'">📤 Upload Doc</button>
+                <button type="button" class="lc-btn lc-btn-danger" onclick="openDeleteLeadModal()">🗑 Delete</button>
+                <a href="{{ url_for('leads.leads_list') }}" class="lc-btn">← Lead Workplace</a>
+            </div>
+        </header>
+
+        <!-- 4 KPI Cards -->
+        {% if wf %}
+        <div class="lc-kpi-grid">
+            <div class="lc-kpi-card">
+                <div class="lc-kpi-lbl">Lifecycle Stage</div>
+                <div class="lc-kpi-val" style="color:#1d4ed8;">{{ wf.current_stage_label }}</div>
+                <div class="lc-kpi-sub">Step {{ wf.active_step_num }} of 8 · Updated {{ lead.updated_at | ist('%d %b, %H:%M') if lead.updated_at else 'N/A' }}</div>
+            </div>
+            <div class="lc-kpi-card">
+                <div class="lc-kpi-lbl">Sizes &amp; Measurement</div>
+                <div class="lc-kpi-val">
+                    {% if wf.size_verified %}Verified ✓
+                    {% elif wf.sizes_available == 'NO' %}{{ wf.measurement_status|replace('_', ' ')|title }}
+                    {% elif wf.sizes_available == 'YES' %}Sizes Received
+                    {% else %}Awaiting Check{% endif %}
+                </div>
+                <div class="lc-kpi-sub">{{ wf.docs['SIZE_SHEET']|length }} Size Sheet(s) · {{ wf.measurement_submissions|length }} Portal Submission(s)</div>
+            </div>
+            <div class="lc-kpi-card">
+                <div class="lc-kpi-lbl">Quotation</div>
+                <div class="lc-kpi-val">
+                    {% if wf.active_quote %}₹{{ "{:,.0f}".format(wf.active_quote.amount) }}
+                    {% elif wf.external_quotation_amount is not none %}₹{{ "{:,.0f}".format(wf.external_quotation_amount) }}
+                    {% elif wf.quotation_status == 'SENT_TO_CUSTOMER' %}Sent to Customer
+                    {% else %}Pending{% endif %}
+                </div>
+                <div class="lc-kpi-sub">
+                    {% if wf.active_quote %}{{ wf.active_quote.number }} · {{ wf.quotation_status|replace('_', ' ')|title }}
+                    {% elif wf.external_quotation_ref %}{{ wf.external_quotation_ref }} · {{ wf.quotation_status|replace('_', ' ')|title }}
+                    {% else %}{{ wf.quotation_status|replace('_', ' ')|title }}{% endif %}
+                </div>
+            </div>
+            <div class="lc-kpi-card">
+                <div class="lc-kpi-lbl">Decision &amp; Orders</div>
+                <div class="lc-kpi-val" style="color:{{ '#15803d' if wf.is_converted_customer or wf.customer_decision == 'WON' else ('#dc2626' if wf.customer_decision == 'LOST' else '#0f172a') }};">
+                    {% if wf.is_converted_customer %}Converted to Customer
+                    {% elif wf.customer_decision != 'PENDING' %}{{ wf.customer_decision|title }} Lead
+                    {% else %}In Progress{% endif %}
+                </div>
+                <div class="lc-kpi-sub">{{ wf.linked_orders|length }} Linked Order(s) · {{ follow_ups|length }} Follow-up(s)</div>
+            </div>
         </div>
 
-        <!-- Lower Tabs Section -->
-        <div class="tabs-container">
-            <div class="tab-nav">
-                <button class="tab-btn active" onclick="openTab(event, 'overview')">Activity Log</button>
-                <button class="tab-btn" onclick="openTab(event, 'manual-activity')">Activity Timeline</button>
-                <button class="tab-btn" onclick="openTab(event, 'comments-tab')">Comments</button>
+        <!-- 8-Step Interactive Progress Rail -->
+        <section class="lc-stepper-card">
+            <div class="lc-stepper-title">
+                <span>Dynamic Lead Lifecycle Progress (Click any stage to edit in Workflow)</span>
+                <a href="{{ url_for('leads.lead_workflow', lead_id=lead.id) }}" style="color:#1d4ed8; text-decoration:none; font-size:0.74rem; text-transform:none; letter-spacing:0;">Open Workflow Studio →</a>
+            </div>
+            <div class="lc-stepper-rail">
+                {% set step_anchors = {
+                    1: '',
+                    2: '#box-requirements',
+                    3: '#box-sizes',
+                    4: '#box-measurement',
+                    5: '#box-quotation',
+                    6: '#box-quotation-status',
+                    7: '#box-decision',
+                    8: '#box-conversion'
+                } %}
+                {% for st in wf.steps_rail %}
+                <a href="{{ url_for('leads.lead_workflow', lead_id=lead.id) }}{{ step_anchors.get(st.num, '') }}" class="lc-step-node is-{{ st.state }}">
+                    <span class="lc-step-num">{% if st.state == 'done' %}✓ {% endif %}Step {{ st.num }}</span>
+                    <span class="lc-step-lbl">{{ st.label }}</span>
+                </a>
+                {% endfor %}
+            </div>
+        </section>
+        {% endif %}
+
+        <!-- Top Overview Cards -->
+        <div class="lp-grid">
+            <!-- Contact & Site Details -->
+            <section class="lp-card">
+                <div class="lp-card-head">
+                    <h2 class="lp-card-title">01. Contact, Site &amp; Notes</h2>
+                    <a href="{{ url_for('leads.edit_lead', lead_id=lead.id) }}" class="lc-btn" style="padding:0.32rem 0.7rem; font-size:0.74rem;">✏️ Edit Details</a>
+                </div>
+                <div class="lp-kv-grid">
+                    <div class="lp-kv">
+                        <div class="lp-kv-lbl">Phone Number</div>
+                        <div class="lp-kv-val">{{ lead.phone_number or '—' }}</div>
+                    </div>
+                    <div class="lp-kv">
+                        <div class="lp-kv-lbl">Email Address</div>
+                        <div class="lp-kv-val">{{ lead.email or '—' }}</div>
+                    </div>
+                    <div class="lp-kv">
+                        <div class="lp-kv-lbl">Company / Project</div>
+                        <div class="lp-kv-val">{{ lead.company or '—' }}</div>
+                    </div>
+                    <div class="lp-kv">
+                        <div class="lp-kv-lbl">Lead Source</div>
+                        <div class="lp-kv-val">{{ lead.source.value if lead.source else 'Other' }}</div>
+                    </div>
+                    <div class="lp-kv">
+                        <div class="lp-kv-lbl">City &amp; State</div>
+                        <div class="lp-kv-val">{{ lead.city or '—' }}{% if lead.state %}, {{ lead.state }}{% endif %}</div>
+                    </div>
+                    <div class="lp-kv">
+                        <div class="lp-kv-lbl">Pincode</div>
+                        <div class="lp-kv-val">{{ lead.pincode or '—' }}</div>
+                    </div>
+                    <div class="lp-kv full">
+                        <div class="lp-kv-lbl">Full Site Address</div>
+                        <div class="lp-kv-val">{{ lead.address or '—' }}</div>
+                    </div>
+                    <div class="lp-kv full">
+                        <div class="lp-kv-lbl">Initial Notes &amp; Brief</div>
+                        <div class="lp-kv-val" style="font-weight:500; color:#334155; white-space:pre-wrap;">{{ lead.notes or 'No initial notes recorded.' }}</div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- GST, Business & Ownership -->
+            <section class="lp-card">
+                <div class="lp-card-head">
+                    <h2 class="lp-card-title">02. GST, Business &amp; Ownership</h2>
+                    <span class="wf-tag {{ 'is-done' if lead.gst_status and 'active' in lead.gst_status|lower else 'is-muted' }}">
+                        {{ lead.gst_status or ('GST Registered' if lead.gst_number else 'No GSTIN') }}
+                    </span>
+                </div>
+                <div class="lp-kv-grid">
+                    <div class="lp-kv">
+                        <div class="lp-kv-lbl">GST Number (GSTIN)</div>
+                        <div class="lp-kv-val">{{ lead.gst_number or 'Unregistered' }}</div>
+                    </div>
+                    <div class="lp-kv">
+                        <div class="lp-kv-lbl">Trade Name</div>
+                        <div class="lp-kv-val">{{ lead.trade_name or '—' }}</div>
+                    </div>
+                    <div class="lp-kv">
+                        <div class="lp-kv-lbl">Business / Project Type</div>
+                        <div class="lp-kv-val">{{ lead.business_type or '—' }}</div>
+                    </div>
+                    <div class="lp-kv">
+                        <div class="lp-kv-lbl">Assigned Owner</div>
+                        <div class="lp-kv-val">{{ lead.assignee.name if lead.assignee else 'Unassigned' }}</div>
+                    </div>
+                    <div class="lp-kv">
+                        <div class="lp-kv-lbl">Created By</div>
+                        <div class="lp-kv-val">{{ lead.creator.name if lead.creator else 'System' }}</div>
+                    </div>
+                    <div class="lp-kv">
+                        <div class="lp-kv-lbl">Last Updated</div>
+                        <div class="lp-kv-val">{{ lead.updated_at | ist('%d %b %Y, %I:%M %p') if lead.updated_at else 'N/A' }}</div>
+                    </div>
+                </div>
+
+                <div style="margin-top:0.85rem; padding:0.85rem 1rem; border-radius:10px; border:1px solid {{ '#bbf7d0' if lead.converted_customer else '#bfdbfe' }}; background:{{ '#f0fdf4' if lead.converted_customer else '#eff6ff' }}; display:flex; justify-content:space-between; align-items:center; gap:0.75rem; flex-wrap:wrap;">
+                    {% if lead.converted_customer %}
+                    <div style="font-size:0.82rem; color:#166534; font-weight:600;">
+                        ✅ Converted to Customer: <strong>{{ lead.converted_customer.name }}</strong>
+                    </div>
+                    <a href="{{ url_for('customers.view_customer', customer_id=lead.converted_customer.id) }}" class="lc-btn lc-btn-success" style="padding:0.4rem 0.8rem; font-size:0.76rem;">View Customer →</a>
+                    {% else %}
+                    <div style="font-size:0.82rem; color:#1e3a8a; font-weight:600;">
+                        💡 Active in pipeline — manage progression in Workflow Studio or convert directly.
+                    </div>
+                    <a href="{{ url_for('leads.convert_lead', lead_id=lead.id) }}" class="lc-btn lc-btn-primary" style="padding:0.4rem 0.8rem; font-size:0.76rem;"
+                       onclick="openConfirmModal(event, null, 'Convert this lead to an active Customer?', this.href)">Convert to Customer →</a>
+                    {% endif %}
+                </div>
+            </section>
+
+            <!-- Comprehensive Dynamic Workflow Details -->
+            {% if wf %}
+            <section class="lp-card span-2">
+                <div class="lp-card-head">
+                    <div>
+                        <h2 class="lp-card-title">03. Dynamic Workflow, Measurement, Quotation &amp; OMS Summary</h2>
+                        <p style="margin:2px 0 0; font-size:0.76rem; color:#64748b;">Complete lifecycle details synchronized with Lead Workflow Studio &amp; Technician Portal</p>
+                    </div>
+                    <a href="{{ url_for('leads.lead_workflow', lead_id=lead.id) }}" class="lc-btn lc-btn-primary" style="padding:0.42rem 0.85rem; font-size:0.78rem;">Edit in Workflow Studio →</a>
+                </div>
+
+                <div class="lp-wf-blocks">
+                    <!-- Requirements -->
+                    <div class="lp-wf-subcard">
+                        <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem;">
+                            <strong style="font-size:0.86rem;">📋 Requirements &amp; Drawings</strong>
+                            <div style="display:flex; align-items:center; gap:0.45rem;">
+                                <span class="wf-tag {{ 'is-done' if wf.requirement_done else 'is-warn' }}">
+                                    {{ 'Collected' if wf.requirement_done else 'Pending' }}
+                                </span>
+                                <a href="{{ url_for('leads.lead_workflow', lead_id=lead.id) }}#box-requirements" style="font-size:0.74rem; font-weight:700; color:#1d4ed8; text-decoration:none;">Edit →</a>
+                            </div>
+                        </div>
+                        <div style="font-size:0.82rem; color:#334155; line-height:1.45;">
+                            {{ wf.requirement_summary or 'No requirement specifications saved yet.' }}
+                        </div>
+                        {% if wf.docs['REQUIREMENT'] %}
+                        <div class="lp-doc-list">
+                            {% for d in wf.docs['REQUIREMENT'] %}
+                            <a href="{{ url_for('documents.download_document', doc_id=d.id) }}" class="lp-doc-chip">📄 {{ d.name }} ({{ d.file_size_kb }} KB)</a>
+                            {% endfor %}
+                        </div>
+                        {% endif %}
+                    </div>
+
+                    <!-- Sizes & Measurement -->
+                    <div class="lp-wf-subcard">
+                        <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem;">
+                            <strong style="font-size:0.86rem;">📏 Sizes, Site Measurement &amp; WhatsApp</strong>
+                            <div style="display:flex; align-items:center; gap:0.45rem;">
+                                <span class="wf-tag {{ 'is-done' if wf.size_verified else ('is-warn' if wf.sizes_available == 'NO' else 'is-muted') }}">
+                                    {% if wf.size_verified %}Verified ✓{% elif wf.sizes_available %}{{ wf.measurement_status|replace('_', ' ')|title }}{% else %}Pending{% endif %}
+                                </span>
+                                <a href="{{ url_for('leads.lead_workflow', lead_id=lead.id) }}#box-{{ 'measurement' if wf.sizes_available == 'NO' else 'sizes' }}" style="font-size:0.74rem; font-weight:700; color:#1d4ed8; text-decoration:none;">Edit →</a>
+                            </div>
+                        </div>
+                        <div class="lp-kv-grid">
+                            <div class="lp-kv" style="background:#ffffff;">
+                                <div class="lp-kv-lbl">Sizes Available?</div>
+                                <div class="lp-kv-val">{{ wf.sizes_available or 'Not Answered' }}</div>
+                            </div>
+                            <div class="lp-kv" style="background:#ffffff;">
+                                <div class="lp-kv-lbl">Assigned Technician</div>
+                                <div class="lp-kv-val">{{ wf.measurement_assignee_name or 'Unassigned' }}</div>
+                            </div>
+                            <div class="lp-kv" style="background:#ffffff;">
+                                <div class="lp-kv-lbl">Scheduled Visit</div>
+                                <div class="lp-kv-val">{{ wf.measurement_scheduled_display or 'Not Scheduled' }}</div>
+                            </div>
+                            <div class="lp-kv" style="background:#ffffff;">
+                                <div class="lp-kv-lbl">Mobile Portal &amp; WhatsApp</div>
+                                <div class="lp-kv-val">
+                                    {{ wf.portal_status.label if wf.portal_status else 'Not Issued' }}
+                                    {% if wf.whatsapp_log %} · WA: {{ wf.whatsapp_log.display_status or wf.whatsapp_log.status }}{% endif %}
+                                </div>
+                            </div>
+                        </div>
+                        {% if wf.size_notes or wf.measurement_remarks %}
+                        <div style="font-size:0.78rem; color:#475569;">
+                            {% if wf.size_notes %}<div><strong>Size Notes:</strong> {{ wf.size_notes }}</div>{% endif %}
+                            {% if wf.measurement_remarks %}<div><strong>Field Remarks:</strong> {{ wf.measurement_remarks }}</div>{% endif %}
+                        </div>
+                        {% endif %}
+                        {% if wf.docs['SIZE_SHEET'] %}
+                        <div class="lp-doc-list">
+                            {% for d in wf.docs['SIZE_SHEET'] %}
+                            <a href="{{ url_for('documents.download_document', doc_id=d.id) }}" class="lp-doc-chip">📐 {{ d.name }} ({{ d.file_size_kb }} KB)</a>
+                            {% endfor %}
+                        </div>
+                        {% endif %}
+                    </div>
+
+                    <!-- Quotation Details -->
+                    <div class="lp-wf-subcard">
+                        <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem;">
+                            <strong style="font-size:0.86rem;">📑 Quotation &amp; Proposal</strong>
+                            <div style="display:flex; align-items:center; gap:0.45rem;">
+                                <span class="wf-tag {{ 'is-done' if wf.quotation_status == 'SENT_TO_CUSTOMER' else 'is-active' }}">
+                                    {{ wf.quotation_status|replace('_', ' ')|title }}
+                                </span>
+                                <a href="{{ url_for('leads.lead_workflow', lead_id=lead.id) }}#box-quotation" style="font-size:0.74rem; font-weight:700; color:#1d4ed8; text-decoration:none;">Edit →</a>
+                            </div>
+                        </div>
+                        <div class="lp-kv-grid">
+                            <div class="lp-kv" style="background:#ffffff;">
+                                <div class="lp-kv-lbl">Quotation Reference</div>
+                                <div class="lp-kv-val">
+                                    {% if wf.active_quote %}
+                                    <a href="{{ url_for('quotations.view_quotation', quotation_id=wf.active_quote.id) }}" style="color:#1d4ed8; text-decoration:none;">{{ wf.active_quote.number }} →</a>
+                                    {% elif wf.external_quotation_ref %}
+                                    {{ wf.external_quotation_ref }}
+                                    {% else %}—{% endif %}
+                                </div>
+                            </div>
+                            <div class="lp-kv" style="background:#ffffff;">
+                                <div class="lp-kv-lbl">Quoted Amount</div>
+                                <div class="lp-kv-val">
+                                    {% if wf.active_quote %}₹{{ "{:,.0f}".format(wf.active_quote.amount) }}
+                                    {% elif wf.external_quotation_amount is not none %}₹{{ "{:,.0f}".format(wf.external_quotation_amount) }}
+                                    {% else %}—{% endif %}
+                                </div>
+                            </div>
+                        </div>
+                        {% if wf.docs['QUOTATION_PDF'] %}
+                        <div class="lp-doc-list">
+                            {% for d in wf.docs['QUOTATION_PDF'] %}
+                            <a href="{{ url_for('documents.download_document', doc_id=d.id) }}" class="lp-doc-chip">📄 {{ d.name }} ({{ d.file_size_kb }} KB)</a>
+                            {% endfor %}
+                        </div>
+                        {% endif %}
+                    </div>
+
+                    <!-- Customer Decision & OMS Orders -->
+                    <div class="lp-wf-subcard">
+                        <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem;">
+                            <strong style="font-size:0.86rem;">🏆 Customer Decision &amp; OMS Handoff</strong>
+                            <div style="display:flex; align-items:center; gap:0.45rem;">
+                                <span class="wf-tag {{ 'is-done' if wf.customer_decision == 'WON' or wf.is_converted_customer else ('is-err' if wf.customer_decision == 'LOST' else ('is-warn' if wf.customer_decision == 'HOLD' else 'is-muted')) }}">
+                                    {{ 'Converted' if wf.is_converted_customer else (wf.customer_decision|title if wf.customer_decision != 'PENDING' else 'Pending') }}
+                                </span>
+                                <a href="{{ url_for('leads.lead_workflow', lead_id=lead.id) }}#box-{{ 'conversion' if wf.customer_decision == 'WON' else 'decision' }}" style="font-size:0.74rem; font-weight:700; color:#1d4ed8; text-decoration:none;">Edit →</a>
+                            </div>
+                        </div>
+                        <div style="font-size:0.82rem; color:#334155;">
+                            {% if wf.decision_notes %}
+                            <div><strong>Decision Notes:</strong> {{ wf.decision_notes }}</div>
+                            {% else %}
+                            <div>No hold/loss decision notes recorded.</div>
+                            {% endif %}
+                            {% if wf.hold_followup_at %}
+                            <div style="margin-top:3px;"><strong>Hold Follow-up Target:</strong> {{ wf.hold_followup_at }}</div>
+                            {% endif %}
+                        </div>
+                        {% if wf.linked_orders %}
+                        <div class="lp-doc-list">
+                            {% for o in wf.linked_orders %}
+                            <a href="{{ url_for('orders.order_workplace', order_id=o.id) }}" class="lp-doc-chip" style="border-color:#86efac;">
+                                📦 {{ o.number }} · {{ o.status|replace('_', ' ')|title }} · ₹{{ "{:,.0f}".format(o.amount) }} →
+                            </a>
+                            {% endfor %}
+                        </div>
+                        {% endif %}
+                    </div>
+                </div>
+            </section>
+            {% endif %}
+        </div>
+
+        <!-- Lower Interactive Tabs -->
+        <div class="lc-tabs-card">
+            <div class="lc-tab-nav">
+                <button class="tab-btn active" onclick="openTab(event, 'overview')">Activity Log ({{ system_logs | length }})</button>
+                <button class="tab-btn" onclick="openTab(event, 'manual-activity')">Activity Timeline ({{ activities | length }})</button>
+                <button class="tab-btn" onclick="openTab(event, 'comments-tab')">Comments ({{ comments | length }})</button>
                 <button class="tab-btn" onclick="openTab(event, 'followups')">📞 Follow-Ups
                     {% if follow_ups is defined %}
                         {% set pending_count = (follow_ups | selectattr('is_done', 'equalto', False) | list | length) %}
@@ -356,310 +940,178 @@
                     <span style="background:#ef4444;color:#fff;border-radius:20px;padding:1px 7px;font-size:0.7rem;margin-left:4px;">{{ pending_count }}</span>
                     {% endif %}
                 </button>
-                <button class="tab-btn" onclick="openTab(event, 'tasks')">Tasks related to lead</button>
-                <button class="tab-btn" onclick="openTab(event, 'documents')">Documents & Attachments</button>
+                <button class="tab-btn" onclick="openTab(event, 'tasks')">Tasks ({{ lead_tasks | length }})</button>
+                <button class="tab-btn" onclick="openTab(event, 'documents')">Documents &amp; Measurement Photos</button>
             </div>
 
+            <!-- Tab 1: System Log -->
             <div id="overview" class="tab-content active">
-                <!-- ══════════════ SYSTEM LOG BLOCK (1st Position) ══════════════ -->
-                <div style="margin-bottom: 3rem;">
-                    <h3 style="font-family: var(--font-heading); color: var(--primary-color); font-size: 1.1rem; margin: 0 0 1.2rem 0;">🕑 Automatic Activity Log</h3>
-                    
-                    {% if system_logs %}
-                    <div style="display: flex; flex-direction: column; gap: 0; max-width: 100%;">
-                        {% for log in system_logs %}
-                        <div style="display: flex; gap: 15px; position: relative;">
-                            <!-- Dot + line -->
-                            <div style="display: flex; flex-direction: column; align-items: center; flex-shrink: 0; margin-top: 3px;">
-                                <div style="width: 32px; height: 32px; border-radius: 50%; background: rgba(212,175,55,0.12); border: 1.5px solid rgba(212,175,55,0.4); display: flex; align-items: center; justify-content: center; font-size: 0.9rem; flex-shrink: 0;">{{ log.icon }}</div>
-                                {% if not loop.last %}
-                                <div style="width: 2px; flex: 1; min-height: 24px; background: linear-gradient(to bottom, rgba(212,175,55,0.3), rgba(212,175,55,0.05)); margin: 4px 0;"></div>
-                                {% endif %}
-                            </div>
-                            <!-- Content -->
-                            <div style="padding-bottom: 1.5rem; flex: 1; min-width: 0;">
-                                <p style="margin: 0; font-size: 0.95rem; color: var(--primary-color); line-height: 1.5; word-break: break-word;">{{ log.message }}</p>
-                                <span style="font-size: 0.8rem; color: var(--text-muted); display: block; margin-top: 4px;">
-                                    {{ log.created_at | ist('%d %b %Y, %I:%M %p') }}
-                                </span>
-                            </div>
+                <h3 style="margin:0 0 1rem; font-size:0.98rem; font-weight:800;">🕑 Automatic Activity Log</h3>
+                {% if system_logs %}
+                <div style="display:flex; flex-direction:column; gap:0;">
+                    {% for log in system_logs %}
+                    <div style="display:flex; gap:14px;">
+                        <div style="display:flex; flex-direction:column; align-items:center; flex-shrink:0; margin-top:2px;">
+                            <div style="width:30px; height:30px; border-radius:50%; background:#eff6ff; border:1px solid #bfdbfe; display:flex; align-items:center; justify-content:center; font-size:0.85rem;">{{ log.icon }}</div>
+                            {% if not loop.last %}
+                            <div style="width:2px; flex:1; min-height:20px; background:#e2e8f0; margin:4px 0;"></div>
+                            {% endif %}
                         </div>
-                        {% endfor %}
+                        <div style="padding-bottom:1.15rem; flex:1; min-width:0;">
+                            <p style="margin:0; font-size:0.88rem; color:#0f172a; line-height:1.5;">{{ log.message }}</p>
+                            <span style="font-size:0.75rem; color:#64748b; display:block; margin-top:3px;">{{ log.created_at | ist('%d %b %Y, %I:%M %p') }}</span>
+                        </div>
                     </div>
-                    {% else %}
-                    <div style="text-align: center; padding: 4rem 1rem; color: var(--text-muted); background: #f8fafc; border-radius: 12px; border: 2px dashed rgba(13,27,42,0.1);">
-                        <div style="font-size: 3rem; margin-bottom: 12px; opacity: 0.3;">🕑</div>
-                        <p style="font-size: 1rem; margin: 0;">No activity recorded yet.<br>Automatic actions will appear here.</p>
-                    </div>
-                    {% endif %}
+                    {% endfor %}
                 </div>
-            </div> <!-- End of Overview tab -->
+                {% else %}
+                <div style="text-align:center; padding:2.5rem 1rem; color:#64748b; background:#f8fafc; border-radius:10px; border:1px dashed #cbd5e1;">
+                    No system activity recorded yet.
+                </div>
+                {% endif %}
+            </div>
 
-            <div id="manual-activity" class="tab-content" style="display: none;">
-                <!-- Header row for Manual Activity -->
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; flex-wrap: wrap; gap: 10px;">
-                    <h3 style="font-family: var(--font-heading); color: var(--primary-color); font-size: 1.1rem; margin: 0;">Activity Timeline</h3>
-                    <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
-                        <form method="GET" action="{{ url_for('leads.view_lead', lead_id=lead.id) }}" style="margin: 0; display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
-                            <input type="text" name="act_q" value="{{ request.args.get('act_q', '') }}" placeholder="Search activities..." style="padding: 0.45rem 0.8rem; border: 1px solid #ddd; border-radius: 6px; font-size: 0.85rem; max-width: 180px;">
-                            <select name="act_filter" onchange="this.form.submit()" style="padding: 0.45rem 0.8rem; border: 1px solid #ddd; border-radius: 6px; font-size: 0.85rem;">
+            <!-- Tab 2: Manual Activity -->
+            <div id="manual-activity" class="tab-content">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1.1rem; flex-wrap:wrap; gap:0.75rem;">
+                    <h3 style="margin:0; font-size:0.98rem; font-weight:800;">Manual Activity Timeline</h3>
+                    <div style="display:flex; gap:0.5rem; flex-wrap:wrap; align-items:center;">
+                        <form method="GET" action="{{ url_for('leads.view_lead', lead_id=lead.id) }}" style="margin:0; display:flex; gap:0.5rem; flex-wrap:wrap; align-items:center;">
+                            <input type="text" name="act_q" value="{{ request.args.get('act_q', '') }}" placeholder="Search activities..." class="lc-input" style="max-width:190px; padding:0.42rem 0.7rem;">
+                            <select name="act_filter" onchange="this.form.submit()" class="lc-input" style="max-width:150px; padding:0.42rem 0.7rem;">
                                 <option value="all" {% if request.args.get('act_filter','all') == 'all' %}selected{% endif %}>All Types</option>
                                 {% for t in ActivityType %}
-                                    <option value="{{ t.value }}" {% if request.args.get('act_filter') == t.value %}selected{% endif %}>{{ t.value }}</option>
+                                <option value="{{ t.value }}" {% if request.args.get('act_filter') == t.value %}selected{% endif %}>{{ t.value }}</option>
                                 {% endfor %}
                             </select>
                         </form>
-                        <button class="btn-action gold" style="padding: 0.45rem 1rem; font-size: 0.85rem;" onclick="document.getElementById('leadActivityModal').style.display='flex'">+ Add Activity</button>
+                        <button type="button" class="lc-btn lc-btn-primary" onclick="document.getElementById('leadActivityModal').style.display='flex'">+ Add Activity</button>
                     </div>
                 </div>
 
-                <!-- Timeline entries -->
                 {% set act_q = request.args.get('act_q', '').lower() %}
                 {% set act_filter = request.args.get('act_filter', 'all') %}
-                {% set filtered = activities | selectattr('description', 'defined') | list %}
                 {% if activities %}
                     {% set ns = namespace(shown=0) %}
-                    <div style="position: relative; padding-left: 20px; border-left: 2px solid rgba(212,175,55,0.3);">
+                    <div style="display:flex; flex-direction:column; gap:0.75rem;">
                         {% for act in activities %}
                             {% if (act_filter == 'all' or act.activity_type.value == act_filter) and (not act_q or act_q in act.description|lower or act_q in act.activity_type.value|lower) %}
                             {% set ns.shown = ns.shown + 1 %}
-                            <div style="position: relative; margin-bottom: 1.8rem;">
-                                <!-- Timeline dot -->
-                                <div style="position: absolute; left: -26.5px; top: 8px; width: 11px; height: 11px; border-radius: 50%; background: var(--accent-gold); border: 2px solid white; box-shadow: 0 0 0 2px rgba(212,175,55,0.25);"></div>
-                                <div style="background: rgba(13,27,42,0.015); border: 1px solid rgba(13,27,42,0.06); border-radius: 8px; padding: 1.2rem;">
-                                    <!-- Header -->
-                                    <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 8px;">
-                                        <div>
-                                            <span style="font-weight: 700; font-size: 0.9rem; color: var(--primary-color);">
-                                                {% if act.creator %}{{ act.creator.name }}{% else %}Unknown{% endif %}
-                                            </span>
-                                            <span style="margin-left: 8px; background: rgba(212,175,55,0.15); color: var(--accent-gold); padding: 2px 8px; border-radius: 20px; font-size: 0.72rem; font-weight: 700; text-transform: uppercase;">{{ act.activity_type.value }}</span>
-                                            <span style="margin-left: 8px; font-size: 0.78rem; color: var(--text-muted);">{{ act.created_at | ist('%d %b %Y, %I:%M %p') }}</span>
-                                        </div>
-                                        {% if is_manager or (current_user.employee and act.created_by == current_user.employee.id) %}
-                                        <form action="{{ url_for('leads.delete_lead_activity', activity_id=act.id) }}" method="POST" onsubmit="openConfirmModal(event, this, \'Delete this activity?\')" style="margin: 0;">
-                                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
-                                            <button type="submit" style="background: none; border: none; cursor: pointer; color: #dc3545; font-size: 0.95rem; padding: 0;" title="Delete">🗑️</button>
-                                        </form>
-                                        {% endif %}
+                            <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:0.95rem 1.05rem;">
+                                <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem; margin-bottom:0.45rem;">
+                                    <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
+                                        <strong style="font-size:0.86rem;">{{ act.creator.name if act.creator else 'Unknown' }}</strong>
+                                        <span class="wf-tag is-active">{{ act.activity_type.value }}</span>
+                                        <span style="font-size:0.75rem; color:#64748b;">{{ act.created_at | ist('%d %b %Y, %I:%M %p') }}</span>
                                     </div>
-                                    <!-- Description -->
-                                    <p style="margin: 0; font-size: 0.93rem; line-height: 1.6; color: var(--text-color); white-space: pre-wrap;">{{ act.description }}</p>
+                                    {% if is_manager or (current_user.employee and act.created_by == current_user.employee.id) %}
+                                    <form action="{{ url_for('leads.delete_lead_activity', activity_id=act.id) }}" method="POST" onsubmit="openConfirmModal(event, this, 'Delete this activity?')" style="margin:0;">
+                                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                                        <button type="submit" class="lc-btn lc-btn-danger" style="padding:0.25rem 0.55rem; font-size:0.74rem;" title="Delete">Delete</button>
+                                    </form>
+                                    {% endif %}
                                 </div>
+                                <p style="margin:0; font-size:0.86rem; line-height:1.55; color:#1e293b; white-space:pre-wrap;">{{ act.description }}</p>
                             </div>
                             {% endif %}
                         {% endfor %}
                         {% if ns.shown == 0 %}
-                        <div style="text-align: center; padding: 3rem 2rem; background: rgba(13,27,42,0.02); border-radius: 8px; border: 1px dashed rgba(13,27,42,0.15); margin-left: -20px;">
-                            <div style="font-size: 2rem; margin-bottom: 10px;">🔍</div>
-                            <h4 style="margin: 0 0 5px 0; color: var(--primary-color);">No matching activities</h4>
-                            <p style="color: var(--text-muted); margin: 0; font-size: 0.9rem;">Try changing filters or <a href="{{ url_for('leads.view_lead', lead_id=lead.id) }}" style="color: var(--accent-gold);">clear them</a>.</p>
+                        <div style="text-align:center; padding:2rem; background:#f8fafc; border-radius:10px; border:1px dashed #cbd5e1; color:#64748b;">
+                            No matching activities. <a href="{{ url_for('leads.view_lead', lead_id=lead.id) }}" style="color:#1d4ed8; font-weight:600;">Clear filters</a>.
                         </div>
                         {% endif %}
                     </div>
                 {% else %}
-                    <div style="text-align: center; padding: 3rem 2rem; background: rgba(13,27,42,0.02); border-radius: 8px; border: 1px dashed rgba(13,27,42,0.15);">
-                        <div style="font-size: 2.5rem; margin-bottom: 10px;">📝</div>
-                        <h4 style="margin: 0 0 5px 0; color: var(--primary-color);">No Activity Yet</h4>
-                        <p style="color: var(--text-muted); margin: 0; font-size: 0.9rem;">Start logging calls, meetings, or notes for this lead.</p>
-                        <button class="btn-action gold" style="margin-top: 1rem; padding: 0.5rem 1.2rem;" onclick="document.getElementById('leadActivityModal').style.display='flex'">+ Log First Activity</button>
+                    <div style="text-align:center; padding:2.5rem; background:#f8fafc; border-radius:10px; border:1px dashed #cbd5e1; color:#64748b;">
+                        No activity logged yet. Click <strong>+ Add Activity</strong> to log calls, meetings, or notes.
                     </div>
                 {% endif %}
 
                 <!-- Add Activity Modal -->
-                <div id="leadActivityModal" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); z-index: 10000; justify-content: center; align-items: center;">
-                    <div style="background: white; padding: 2rem; border-radius: 12px; width: 480px; max-width: 95%; max-height: 90vh; overflow-y: auto; box-shadow: 0 10px 40px rgba(0,0,0,0.2);">
-                        <h3 style="margin-bottom: 1.5rem; color: var(--primary-color);">Log Activity</h3>
+                <div id="leadActivityModal" class="lc-modal-overlay" onclick="if(event.target===this) this.style.display='none'">
+                    <div class="lc-modal-box">
+                        <h3 style="margin:0 0 1rem; font-size:1.05rem; font-weight:800;">Log Activity</h3>
                         <form action="{{ url_for('leads.add_activity', lead_id=lead.id) }}" method="POST">
                             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
-                            <div style="margin-bottom: 1.2rem;">
-                                <label style="display: block; margin-bottom: 0.5rem; color: var(--text-muted); font-size: 0.9rem; font-weight: 600;">Activity Type <span style="color: red;">*</span></label>
-                                <select name="activity_type" required style="width: 100%; padding: 0.7rem 1rem; border: 1px solid #ddd; border-radius: 8px; font-size: 0.95rem;">
+                            <div style="margin-bottom:0.85rem;">
+                                <label style="display:block; margin-bottom:0.35rem; font-size:0.74rem; font-weight:700; text-transform:uppercase; color:#475569;">Activity Type *</label>
+                                <select name="activity_type" required class="lc-input">
                                     {% for t in ActivityType %}
-                                        <option value="{{ t.value }}">{{ t.value }}</option>
+                                    <option value="{{ t.value }}">{{ t.value }}</option>
                                     {% endfor %}
                                 </select>
                             </div>
-                            <div style="margin-bottom: 1.5rem;">
-                                <label style="display: block; margin-bottom: 0.5rem; color: var(--text-muted); font-size: 0.9rem; font-weight: 600;">Message / Notes <span style="color: red;">*</span></label>
-                                <textarea name="description" required rows="4" placeholder="What happened? Who did you speak with?" style="width: 100%; padding: 0.7rem 1rem; border: 1px solid #ddd; border-radius: 8px; font-size: 0.95rem; resize: vertical;"></textarea>
+                            <div style="margin-bottom:1rem;">
+                                <label style="display:block; margin-bottom:0.35rem; font-size:0.74rem; font-weight:700; text-transform:uppercase; color:#475569;">Message / Notes *</label>
+                                <textarea name="description" required rows="4" class="lc-input" placeholder="What happened? Who did you speak with?"></textarea>
                             </div>
-                            <div style="display: flex; gap: 1rem; justify-content: flex-end;">
-                                <button type="button" class="btn-action outline" onclick="document.getElementById('leadActivityModal').style.display='none'">Cancel</button>
-                                <button type="submit" class="btn-action gold">Log Activity</button>
+                            <div style="display:flex; gap:0.6rem; justify-content:flex-end;">
+                                <button type="button" class="lc-btn" onclick="document.getElementById('leadActivityModal').style.display='none'">Cancel</button>
+                                <button type="submit" class="lc-btn lc-btn-primary">Log Activity</button>
                             </div>
                         </form>
                     </div>
                 </div>
-            </div> <!-- End of manual-activity tab -->
+            </div>
 
-            <div id="comments-tab" class="tab-content" style="display: none;">
-                <!-- ══════════════ COMMENTS SECTION ══════════════ -->
-                <div id="lead-comments-block" style="margin-top: 1.5rem; background: #fff; border: 1px solid rgba(13,27,42,0.08); border-radius: 14px; padding: 2rem;">
-                    <h3 style="font-family: var(--font-heading); color: var(--primary-color); font-size: 1.05rem; margin: 0 0 1.5rem 0; display: flex; align-items: center; gap: 8px;">
-                        💬 Comments
-                        <span style="background: rgba(212,175,55,0.15); color: var(--accent-gold); border-radius: 20px; padding: 2px 10px; font-size: 0.78rem; font-weight: 700;">{{ comments | length }}</span>
-                    </h3>
-
-                    <!-- Input row -->
-                    <form action="{{ url_for('leads.add_lead_comment', lead_id=lead.id) }}" method="POST" style="display: flex; align-items: flex-start; gap: 12px; margin-bottom: 2rem;">
+            <!-- Tab 3: Comments -->
+            <div id="comments-tab" class="tab-content">
+                <div id="lead-comments-block">
+                    <h3 style="margin:0 0 1rem; font-size:0.98rem; font-weight:800;">💬 Team Comments ({{ comments | length }})</h3>
+                    <form action="{{ url_for('leads.add_lead_comment', lead_id=lead.id) }}" method="POST" style="display:flex; gap:0.75rem; align-items:flex-start; margin-bottom:1.25rem; flex-wrap:wrap;">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
-                        <div style="width: 38px; height: 38px; border-radius: 50%; background: var(--accent-gold); color: white; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 0.95rem; flex-shrink: 0;">
-                            {{ current_user.employee.name[0] | upper if current_user.employee else '?' }}
-                        </div>
-                        <div style="flex: 1; display: flex; gap: 8px; align-items: flex-start;">
-                            <textarea name="comment" required rows="2" placeholder="Write a comment…"
-                                onkeydown="if(event.ctrlKey && event.key==='Enter'){ this.form.submit(); }"
-                                style="flex: 1; padding: 0.65rem 1rem; border: 1.5px solid #e2e8f0; border-radius: 10px; font-size: 0.93rem; resize: none; font-family: inherit; transition: border 0.2s; outline: none;"
-                                onfocus="this.style.borderColor='var(--accent-gold)'"
-                                onblur="this.style.borderColor='#e2e8f0'"></textarea>
-                            <button type="submit" class="btn-action gold" style="padding: 0.65rem 1.2rem; font-size: 0.9rem; border-radius: 10px; white-space: nowrap;">Publish</button>
-                        </div>
+                        <textarea name="comment" required rows="2" placeholder="Write an internal comment..." class="lc-input" style="flex:1; min-width:220px;"
+                            onkeydown="if(event.ctrlKey && event.key==='Enter'){ this.form.submit(); }"></textarea>
+                        <button type="submit" class="lc-btn lc-btn-primary">Publish Comment</button>
                     </form>
 
-                    <!-- Comment list -->
                     {% if comments %}
-                        <div style="display: flex; flex-direction: column; gap: 1.2rem;">
-                            {% for c in comments %}
-                            <div style="display: flex; align-items: flex-start; gap: 12px;">
-                                <!-- Avatar -->
-                                {% if c.author %}
-                                <div style="width: 38px; height: 38px; border-radius: 50%; background: rgba(13,27,42,0.08); display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 0.9rem; color: var(--primary-color); flex-shrink: 0;">
-                                    {{ c.author.name[0] | upper }}
-                                </div>
-                                {% else %}
-                                <div style="width: 38px; height: 38px; border-radius: 50%; background: #eee; flex-shrink: 0;"></div>
+                    <div style="display:flex; flex-direction:column; gap:0.75rem;">
+                        {% for c in comments %}
+                        <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:0.85rem 1rem;">
+                            <div style="display:flex; align-items:center; gap:0.5rem; margin-bottom:0.35rem;">
+                                <strong style="font-size:0.84rem;">{{ c.author.name if c.author else 'Unknown' }}</strong>
+                                <span style="font-size:0.75rem; color:#64748b;">{{ c.created_at | ist('%d %b %Y, %I:%M %p') }}</span>
+                                {% if is_manager or (current_user.employee and c.created_by == current_user.employee.id) %}
+                                <form action="{{ url_for('leads.delete_lead_comment', comment_id=c.id) }}" method="POST" onsubmit="openConfirmModal(event, this, 'Delete comment?')" style="margin:0; margin-left:auto;">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                                    <button type="submit" class="lc-btn lc-btn-danger" style="padding:0.2rem 0.55rem; font-size:0.72rem;">Delete</button>
+                                </form>
                                 {% endif %}
-                                <div style="flex: 1;">
-                                    <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 4px;">
-                                        <span style="font-weight: 700; font-size: 0.9rem; color: var(--primary-color);">{{ c.author.name if c.author else 'Unknown' }}</span>
-                                        <span style="font-size: 0.78rem; color: var(--text-muted);">• {{ c.created_at | ist('%d %b %Y, %I:%M %p') }}</span>
-                                        {% if is_manager or (current_user.employee and c.created_by == current_user.employee.id) %}
-                                        <form action="{{ url_for('leads.delete_lead_comment', comment_id=c.id) }}" method="POST" onsubmit="openConfirmModal(event, this, \'Delete comment?\')" style="margin: 0; margin-left: auto;">
-                                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
-                                            <button type="submit" style="background: none; border: none; cursor: pointer; color: #dc3545; font-size: 0.85rem; padding: 0;" title="Delete">🗑️</button>
-                                        </form>
-                                        {% endif %}
-                                    </div>
-                                    <div style="background: #f8fafc; border-radius: 10px; padding: 0.75rem 1rem; font-size: 0.92rem; line-height: 1.6; color: var(--text-color); white-space: pre-wrap; border: 1px solid rgba(13,27,42,0.05);">{{ c.comment }}</div>
-                                </div>
                             </div>
-                            {% endfor %}
+                            <div style="font-size:0.86rem; color:#1e293b; white-space:pre-wrap; line-height:1.5;">{{ c.comment }}</div>
                         </div>
+                        {% endfor %}
+                    </div>
                     {% else %}
-                        <div style="text-align: center; padding: 2rem; color: var(--text-muted); background: rgba(13,27,42,0.02); border-radius: 8px; border: 1px dashed rgba(13,27,42,0.12);">
-                            <div style="font-size: 2rem; margin-bottom: 8px;">💬</div>
-                            <p style="margin: 0; font-size: 0.9rem;">No comments yet. Be the first to add one!</p>
-                        </div>
+                    <div style="text-align:center; padding:2rem; color:#64748b; background:#f8fafc; border-radius:10px; border:1px dashed #cbd5e1;">
+                        No comments yet.
+                    </div>
                     {% endif %}
                 </div>
-            
-            </div> <!-- End of comments-tab -->
+            </div>
 
-            <!-- ══════════════ FOLLOW-UPS TAB ══════════════ -->
+            <!-- Tab 4: Follow-Ups -->
             <div id="followups" class="tab-content">
-                <style>
-                    .fu-form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
-                    .fu-form-grid .full-width { grid-column: 1 / -1; }
-                    .fu-field label { display:block; font-size:0.82rem; color:var(--text-muted); margin-bottom:0.4rem; font-weight:600; text-transform:uppercase; letter-spacing:0.04em; }
-                    .fu-field input, .fu-field select, .fu-field textarea {
-                        width:100%; padding:0.7rem 1rem; border:1px solid #e2e8f0;
-                        border-radius:8px; font-family:var(--font-body); font-size:0.9rem;
-                        color:var(--primary-color); background:#f8fafc;
-                        outline:none; transition:border 0.2s;
-                    }
-                    .fu-field input:focus, .fu-field select:focus, .fu-field textarea:focus { border-color: var(--accent-gold); background:#fff; }
-                    .fu-schedule-box {
-                        background: linear-gradient(135deg, rgba(212,175,55,0.05), rgba(13,27,42,0.02));
-                        border: 1px solid rgba(212,175,55,0.2);
-                        border-radius: 14px; padding: 1.8rem; margin-bottom: 2rem;
-                    }
-                    .fu-schedule-box h3 { font-family:var(--font-heading); color:var(--primary-color); font-size:1.1rem; margin-bottom:1.2rem; }
-
-                    /* FU Timeline */
-                    .fu-timeline { display:flex; flex-direction:column; gap:0.8rem; }
-                    .fu-item {
-                        display:flex; align-items:flex-start; gap:1rem;
-                        background:#fff; border:1px solid rgba(13,27,42,0.06);
-                        border-radius:12px; padding:1.1rem 1.4rem;
-                        box-shadow:0 2px 8px rgba(0,0,0,0.02);
-                        transition: all 0.3s ease;
-                    }
-                    .fu-item:hover { box-shadow: 0 5px 20px rgba(0,0,0,0.06); transform: translateX(4px); }
-                    .fu-item.done { opacity:0.75; border-left:4px solid #10b981; }
-                    .fu-item.pending { border-left:4px solid var(--accent-gold); }
-                    .fu-item.overdue { border-left:4px solid #ef4444; }
-
-                    .fu-icon-circle {
-                        width:38px; height:38px; border-radius:10px;
-                        background:rgba(212,175,55,0.1); color:var(--accent-gold);
-                        display:flex; align-items:center; justify-content:center;
-                        font-size:1rem; flex-shrink:0;
-                    }
-                    .fu-item-body { flex:1; }
-                    .fu-item-top { display:flex; justify-content:space-between; align-items:center; margin-bottom:4px; }
-                    .fu-item-method { font-weight:700; color:var(--primary-color); font-size:0.92rem; }
-                    .fu-item-date { font-size:0.8rem; color:var(--text-muted); }
-                    .fu-item-notes { font-size:0.88rem; color:var(--text-muted); margin-top:4px; }
-                    .fu-item-chips { display:flex; gap:0.5rem; flex-wrap:wrap; margin-top:6px; }
-                    .fu-chip-small {
-                        font-size:0.72rem; font-weight:700; text-transform:uppercase;
-                        padding:2px 9px; border-radius:20px; letter-spacing:0.04em;
-                    }
-                    .chip-done    { background:rgba(16,185,129,0.1); color:#10b981; }
-                    .chip-pending { background:rgba(212,175,55,0.1); color:var(--accent-gold); }
-                    .chip-overdue { background:rgba(239,68,68,0.1);  color:#ef4444; }
-                    .chip-outcome { background:rgba(99,102,241,0.1); color:#6366f1; }
-
-                    .fu-item-actions { display:flex; gap:0.5rem; flex-shrink:0; align-items:center; }
-                    .fu-mini-btn {
-                        padding:0.35rem 0.8rem; border-radius:20px; font-size:0.75rem; font-weight:600;
-                        cursor:pointer; border:none; text-decoration:none;
-                        display:inline-flex; align-items:center; gap:3px;
-                        transition:all 0.2s ease;
-                    }
-                    .fu-mini-done { background:rgba(16,185,129,0.1); color:#10b981; border:1px solid rgba(16,185,129,0.2); }
-                    .fu-mini-done:hover { background:#10b981; color:#fff; }
-                    .fu-mini-del  { background:rgba(239,68,68,0.08); color:#ef4444; border:1px solid rgba(239,68,68,0.15); }
-                    .fu-mini-del:hover { background:#ef4444; color:#fff; }
-
-                    /* Next follow-up banner */
-                    .next-fu-banner {
-                        display:flex; align-items:center; gap:1rem;
-                        background:linear-gradient(135deg,rgba(16,185,129,0.08),rgba(16,185,129,0.03));
-                        border:1px solid rgba(16,185,129,0.2); border-radius:12px;
-                        padding:1rem 1.4rem; margin-bottom:1.5rem;
-                    }
-                    .next-fu-banner .nxt-icon { font-size:1.4rem; }
-                    .next-fu-banner .nxt-label { font-size:0.8rem; color:var(--text-muted); text-transform:uppercase; letter-spacing:0.05em; }
-                    .next-fu-banner .nxt-val   { font-weight:700; color:var(--primary-color); font-size:0.95rem; }
-                </style>
-
                 {% if next_follow_up is defined %}
                     {% set next_fu = next_follow_up %}
                 {% else %}
                     {% set next_fu = (lead.next_follow_up if lead.next_follow_up else None) %}
                 {% endif %}
                 {% if next_fu %}
-                <div class="next-fu-banner">
-                    <span class="nxt-icon">🗓️</span>
-                    <div>
-                        <div class="nxt-label">Next Follow-Up Scheduled</div>
-                        <div class="nxt-val">{{ next_fu.follow_up_date | ist('%d %b %Y at %H:%M') if next_fu.follow_up_date else 'N/A' }} · via {{ next_fu.method.value if next_fu.method else '—' }}</div>
-                    </div>
+                <div style="display:flex; align-items:center; gap:0.75rem; background:#ecfdf5; border:1px solid #86efac; border-radius:10px; padding:0.8rem 1rem; margin-bottom:1rem; font-size:0.84rem; color:#166534;">
+                    <strong>🗓️ Next Follow-Up:</strong> {{ next_fu.follow_up_date | ist('%d %b %Y at %H:%M') if next_fu.follow_up_date else 'N/A' }} · via {{ next_fu.method.value if next_fu.method else '—' }}
                 </div>
                 {% endif %}
 
-                <!-- Schedule Form -->
-                <div class="fu-schedule-box">
-                    <h3>➕ Schedule a Follow-Up</h3>
+                <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:11px; padding:1rem; margin-bottom:1.25rem;">
+                    <h3 style="margin:0 0 0.85rem; font-size:0.94rem; font-weight:800;">➕ Schedule a Follow-Up</h3>
                     <form action="{{ url_for('leads.add_follow_up', lead_id=lead.id) }}" method="POST">
-                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
-                        {% if csrf_token is defined %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>{% endif %}
-                        <div class="fu-form-grid">
-                            <div class="fu-field">
-                                <label>Method *</label>
-                                <select name="method" required>
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                        <div class="lp-kv-grid">
+                            <div>
+                                <label style="display:block; font-size:0.72rem; font-weight:700; text-transform:uppercase; color:#475569; margin-bottom:4px;">Method *</label>
+                                <select name="method" required class="lc-input">
                                     <option value="Call">📞 Call</option>
                                     <option value="Email">📧 Email</option>
                                     <option value="WhatsApp">💬 WhatsApp</option>
@@ -669,9 +1121,9 @@
                                     <option value="Other">📌 Other</option>
                                 </select>
                             </div>
-                            <div class="fu-field">
-                                <label>Outcome (if already done)</label>
-                                <select name="outcome">
+                            <div>
+                                <label style="display:block; font-size:0.72rem; font-weight:700; text-transform:uppercase; color:#475569; margin-bottom:4px;">Outcome (if already done)</label>
+                                <select name="outcome" class="lc-input">
                                     <option value="">-- None --</option>
                                     <option value="Interested">Interested</option>
                                     <option value="Not Interested">Not Interested</option>
@@ -682,90 +1134,74 @@
                                     <option value="Other">Other</option>
                                 </select>
                             </div>
-                            <div class="fu-field">
-                                <label>Follow-Up Date &amp; Time *</label>
-                                <input type="datetime-local" name="follow_up_date" required>
+                            <div>
+                                <label style="display:block; font-size:0.72rem; font-weight:700; text-transform:uppercase; color:#475569; margin-bottom:4px;">Follow-Up Date &amp; Time *</label>
+                                <input type="datetime-local" name="follow_up_date" required class="lc-input">
                             </div>
-                            <div class="fu-field">
-                                <label>Next Follow-Up (optional)</label>
-                                <input type="datetime-local" name="next_follow_up_date">
+                            <div>
+                                <label style="display:block; font-size:0.72rem; font-weight:700; text-transform:uppercase; color:#475569; margin-bottom:4px;">Next Follow-Up (optional)</label>
+                                <input type="datetime-local" name="next_follow_up_date" class="lc-input">
                             </div>
-                            <div class="fu-field full-width">
-                                <label>Notes / Summary</label>
-                                <textarea name="notes" rows="2" placeholder="What was discussed, key points..."></textarea>
+                            <div style="grid-column:1 / -1;">
+                                <label style="display:block; font-size:0.72rem; font-weight:700; text-transform:uppercase; color:#475569; margin-bottom:4px;">Notes / Summary</label>
+                                <textarea name="notes" rows="2" class="lc-input" placeholder="What was discussed, key points..."></textarea>
                             </div>
                         </div>
-                        <div style="margin-top:1.2rem; text-align:right;">
-                            <button type="submit" class="btn-action gold">📅 Schedule Follow-Up</button>
+                        <div style="margin-top:0.85rem; text-align:right;">
+                            <button type="submit" class="lc-btn lc-btn-primary">📅 Schedule Follow-Up</button>
                         </div>
                     </form>
                 </div>
 
-                <!-- Follow-Up History -->
-                <h3 style="font-family:var(--font-heading); color:var(--primary-color); margin-bottom:1rem; font-size:1rem;">Follow-Up History</h3>
-                {% if follow_ups is defined %}
-                    {% set all_fus = follow_ups %}
-                {% elif lead.follow_ups is defined %}
-                    {% set all_fus = lead.follow_ups %}
-                {% else %}
-                    {% set all_fus = [] %}
-                {% endif %}
+                <h3 style="margin:0 0 0.75rem; font-size:0.94rem; font-weight:800;">Follow-Up History</h3>
+                {% set all_fus = follow_ups if follow_ups is defined else [] %}
                 {% if all_fus %}
                 <div class="fu-timeline">
                     {% set icons = {'Call':'📞','Email':'📧','WhatsApp':'💬','Meeting':'🤝','Site Visit':'🏗️','SMS':'📱','Other':'📌'} %}
                     {% for fu in all_fus %}
                     {% set is_overdue = (not fu.is_done and (now_utc is defined and fu.follow_up_date and fu.follow_up_date < now_utc)) %}
                     <div class="fu-item {{ 'done' if fu.is_done else ('overdue' if is_overdue else 'pending') }}">
-                        <div class="fu-icon-circle">
-                            {{ icons.get(fu.method.value if fu.method else '', '📌') }}
-                        </div>
-                        <div class="fu-item-body">
-                            <div class="fu-item-top">
-                                <span class="fu-item-method">{{ fu.method.value if fu.method else '—' }}</span>
-                                <span class="fu-item-date">{{ fu.follow_up_date | ist('%d %b %Y, %H:%M') if fu.follow_up_date else 'N/A' }}</span>
+                        <div style="font-size:1.15rem;">{{ icons.get(fu.method.value if fu.method else '', '📌') }}</div>
+                        <div style="flex:1; min-width:0;">
+                            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem;">
+                                <strong style="font-size:0.88rem;">{{ fu.method.value if fu.method else '—' }}</strong>
+                                <span style="font-size:0.76rem; color:#64748b;">{{ fu.follow_up_date | ist('%d %b %Y, %H:%M') if fu.follow_up_date else 'N/A' }}</span>
                             </div>
-                            {% if fu.notes %}<div class="fu-item-notes">{{ fu.notes }}</div>{% endif %}
-                            <div class="fu-item-chips">
-                                {% if fu.is_done %}
-                                <span class="fu-chip-small chip-done">✅ Done</span>
-                                {% else %}
-                                <span class="fu-chip-small chip-pending">⏳ Pending</span>
-                                {% endif %}
-                                {% if fu.outcome %}<span class="fu-chip-small chip-outcome">{{ fu.outcome.value if fu.outcome else fu.outcome }}</span>{% endif %}
-                                {% if fu.next_follow_up_date %}<span class="fu-chip-small" style="background:rgba(13,27,42,0.06);color:var(--text-muted);">Next: {{ fu.next_follow_up_date.strftime('%d %b') }}</span>{% endif %}
-                                <span class="fu-chip-small" style="background:rgba(13,27,42,0.04);color:var(--text-muted);">By {{ fu.creator.name if fu.creator else 'System' }}</span>
+                            {% if fu.notes %}<div style="font-size:0.82rem; color:#475569; margin-top:3px;">{{ fu.notes }}</div>{% endif %}
+                            <div style="display:flex; gap:0.4rem; flex-wrap:wrap; margin-top:6px;">
+                                <span class="wf-tag {{ 'is-done' if fu.is_done else ('is-err' if is_overdue else 'is-warn') }}">{{ 'Done' if fu.is_done else ('Overdue' if is_overdue else 'Pending') }}</span>
+                                {% if fu.outcome %}<span class="wf-tag is-active">{{ fu.outcome.value if fu.outcome else fu.outcome }}</span>{% endif %}
+                                {% if fu.next_follow_up_date %}<span class="wf-tag is-muted">Next: {{ fu.next_follow_up_date.strftime('%d %b') }}</span>{% endif %}
+                                <span class="wf-tag is-muted">By {{ fu.creator.name if fu.creator else 'System' }}</span>
                             </div>
                         </div>
-                        <div class="fu-item-actions">
+                        <div style="display:flex; gap:0.4rem; align-items:center;">
                             {% if not fu.is_done %}
-                            <button class="fu-mini-btn fu-mini-done" onclick="openMarkDone({{ fu.id }})">✅ Done</button>
+                            <button type="button" class="lc-btn lc-btn-success" style="padding:0.3rem 0.65rem; font-size:0.74rem;" onclick="openMarkDone({{ fu.id }})">✓ Done</button>
                             {% endif %}
-                            <form action="{{ url_for('leads.delete_follow_up', fu_id=fu.id) }}" method="POST" onsubmit="openConfirmModal(event, this, \'Delete this follow-up?\')" style="display:inline;">
-                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
-                                {% if csrf_token is defined %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>{% endif %}
-                                <button type="submit" class="fu-mini-btn fu-mini-del">🗑</button>
+                            <form action="{{ url_for('leads.delete_follow_up', fu_id=fu.id) }}" method="POST" onsubmit="openConfirmModal(event, this, 'Delete this follow-up?')" style="display:inline;">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                                <button type="submit" class="lc-btn lc-btn-danger" style="padding:0.3rem 0.6rem; font-size:0.74rem;">Delete</button>
                             </form>
                         </div>
                     </div>
                     {% endfor %}
                 </div>
                 {% else %}
-                <div style="text-align:center; padding:2.5rem; background:#f8fafc; border-radius:12px; border:2px dashed rgba(13,27,42,0.08);">
-                    <div style="font-size:2.5rem; opacity:0.2; margin-bottom:0.8rem;">📞</div>
-                    <p style="color:var(--text-muted); font-weight:500;">No follow-ups logged yet. Schedule your first one above.</p>
+                <div style="text-align:center; padding:2rem; background:#f8fafc; border-radius:10px; border:1px dashed #cbd5e1; color:#64748b;">
+                    No follow-ups logged yet.
                 </div>
                 {% endif %}
 
-                <!-- Mark Done Inline Modal -->
-                <div id="markDoneModal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.45); z-index:9999; align-items:center; justify-content:center;">
-                    <div style="background:white; border-radius:16px; width:430px; padding:2rem; box-shadow:0 20px 60px rgba(0,0,0,0.2);">
-                        <h3 style="color:var(--primary-color); margin-bottom:1.5rem; font-family:var(--font-heading);">✅ Mark as Done</h3>
-                                <form id="markDoneForm" method="POST">
-                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
-                                    {% if csrf_token is defined %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>{% endif %}
-                            <div style="margin-bottom:1rem;">
-                                <label style="display:block; font-size:0.82rem; color:var(--text-muted); margin-bottom:0.4rem; font-weight:600;">Outcome</label>
-                                <select name="outcome" style="width:100%; padding:0.7rem 1rem; border:1px solid #e2e8f0; border-radius:8px; font-family:var(--font-body); font-size:0.9rem;">
+                <!-- Mark Done Modal -->
+                <div id="markDoneModal" class="lc-modal-overlay" onclick="if(event.target===this) closeMarkDone()">
+                    <div class="lc-modal-box" style="max-width:420px;">
+                        <h3 style="margin:0 0 1rem; font-size:1.05rem; font-weight:800;">✅ Mark Follow-Up Done</h3>
+                        <form id="markDoneForm" method="POST">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                            <div style="margin-bottom:0.85rem;">
+                                <label style="display:block; font-size:0.72rem; font-weight:700; text-transform:uppercase; color:#475569; margin-bottom:4px;">Outcome</label>
+                                <select name="outcome" class="lc-input">
                                     <option value="">-- Select Outcome --</option>
                                     <option value="Interested">Interested</option>
                                     <option value="Not Interested">Not Interested</option>
@@ -776,242 +1212,132 @@
                                     <option value="Other">Other</option>
                                 </select>
                             </div>
-                            <div style="margin-bottom:1.5rem;">
-                                <label style="display:block; font-size:0.82rem; color:var(--text-muted); margin-bottom:0.4rem; font-weight:600;">Notes (optional)</label>
-                                <textarea name="notes" rows="2" placeholder="Quick summary..." style="width:100%; padding:0.7rem 1rem; border:1px solid #e2e8f0; border-radius:8px; font-family:var(--font-body); font-size:0.9rem;"></textarea>
+                            <div style="margin-bottom:1rem;">
+                                <label style="display:block; font-size:0.72rem; font-weight:700; text-transform:uppercase; color:#475569; margin-bottom:4px;">Notes (optional)</label>
+                                <textarea name="notes" rows="2" class="lc-input" placeholder="Quick summary..."></textarea>
                             </div>
-                            <div style="display:flex; gap:0.8rem; justify-content:flex-end;">
-                                <button type="button" class="btn-action outline" onclick="closeMarkDone()">Cancel</button>
-                                <button type="submit" class="btn-action gold">Confirm Done</button>
+                            <div style="display:flex; gap:0.6rem; justify-content:flex-end;">
+                                <button type="button" class="lc-btn" onclick="closeMarkDone()">Cancel</button>
+                                <button type="submit" class="lc-btn lc-btn-primary">Confirm Done</button>
                             </div>
                         </form>
                     </div>
                 </div>
             </div>
 
+            <!-- Tab 5: Tasks -->
             <div id="tasks" class="tab-content">
-                <style>
-                    .task-form-box {
-                        background: linear-gradient(135deg, rgba(99,102,241,0.05), rgba(13,27,42,0.02));
-                        border: 1px solid rgba(99,102,241,0.2);
-                        border-radius: 14px; padding: 1.8rem; margin-bottom: 2rem;
-                    }
-                    .task-form-box h3 { font-family:var(--font-heading); color:var(--primary-color); font-size:1.1rem; margin-bottom:1.2rem; }
-                    .task-form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
-                    .task-form-grid .full-width { grid-column: 1 / -1; }
-                    .task-field label { display:block; font-size:0.82rem; color:var(--text-muted); margin-bottom:0.4rem; font-weight:600; text-transform:uppercase; letter-spacing:0.04em; }
-                    .task-field input, .task-field select, .task-field textarea {
-                        width:100%; padding:0.7rem 1rem; border:1px solid #e2e8f0;
-                        border-radius:8px; font-family:var(--font-body); font-size:0.9rem;
-                        color:var(--primary-color); background:#f8fafc;
-                        outline:none; transition:border 0.2s; box-sizing: border-box;
-                    }
-                    .task-field input:focus, .task-field select:focus, .task-field textarea:focus { border-color: #6366f1; background:#fff; }
-
-                    .task-timeline { display:flex; flex-direction:column; gap:0.8rem; }
-                    .task-item {
-                        display:flex; align-items:flex-start; gap:1rem;
-                        background:#fff; border:1px solid rgba(13,27,42,0.06);
-                        border-radius:12px; padding:1.1rem 1.4rem;
-                        box-shadow:0 2px 8px rgba(0,0,0,0.02);
-                        transition: all 0.3s ease;
-                    }
-                    .task-item:hover { box-shadow: 0 5px 20px rgba(0,0,0,0.06); transform: translateX(4px); }
-                    .task-item.completed { opacity:0.75; border-left:4px solid #10b981; }
-                    .task-item.pending { border-left:4px solid #6366f1; }
-                    .task-item.in-progress { border-left:4px solid var(--accent-gold); }
-                    .task-item.cancelled { border-left:4px solid #ef4444; opacity:0.6; }
-
-                    .task-icon-circle {
-                        width:38px; height:38px; border-radius:10px;
-                        background:rgba(99,102,241,0.1); color:#6366f1;
-                        display:flex; align-items:center; justify-content:center;
-                        font-size:1rem; flex-shrink:0;
-                    }
-                    .task-item-body { flex:1; }
-                    .task-item-top { display:flex; justify-content:space-between; align-items:center; margin-bottom:4px; }
-                    .task-item-title { font-weight:700; color:var(--primary-color); font-size:0.95rem; }
-                    .task-item-due { font-size:0.8rem; color:var(--text-muted); }
-                    .task-item-desc { font-size:0.88rem; color:var(--text-muted); margin-top:4px; }
-                    .task-item-chips { display:flex; gap:0.5rem; flex-wrap:wrap; margin-top:6px; }
-                    .task-chip {
-                        font-size:0.72rem; font-weight:700; text-transform:uppercase;
-                        padding:2px 9px; border-radius:20px; letter-spacing:0.04em;
-                    }
-                    .chip-completed { background:rgba(16,185,129,0.1); color:#10b981; }
-                    .chip-pending-task { background:rgba(99,102,241,0.1); color:#6366f1; }
-                    .chip-inprogress { background:rgba(212,175,55,0.1); color:var(--accent-gold); }
-                    .chip-cancelled-task { background:rgba(239,68,68,0.1); color:#ef4444; }
-
-                    .task-item-actions { display:flex; gap:0.5rem; flex-shrink:0; align-items:center; }
-                    .task-mini-btn {
-                        padding:0.35rem 0.8rem; border-radius:20px; font-size:0.75rem; font-weight:600;
-                        cursor:pointer; border:none; text-decoration:none;
-                        display:inline-flex; align-items:center; gap:3px;
-                        transition:all 0.2s ease;
-                    }
-                    .task-mini-complete { background:rgba(16,185,129,0.1); color:#10b981; border:1px solid rgba(16,185,129,0.2); }
-                    .task-mini-complete:hover { background:#10b981; color:#fff; }
-                    .task-mini-del { background:rgba(239,68,68,0.08); color:#ef4444; border:1px solid rgba(239,68,68,0.15); }
-                    .task-mini-del:hover { background:#ef4444; color:#fff; }
-
-                    #taskFormToggle { display: none; }
-                </style>
-
-                <!-- Task Count header -->
-                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1.5rem;">
-                    <h3 style="font-family:var(--font-heading); color:var(--primary-color); font-size:1rem; margin:0;">
-                        📋 Tasks for {{ lead.name }}
-                        {% if lead_tasks is defined and lead_tasks %}
-                        <span style="background:rgba(99,102,241,0.1);color:#6366f1;border-radius:20px;padding:2px 9px;font-size:0.75rem;margin-left:6px;">{{ lead_tasks | length }}</span>
-                        {% endif %}
-                    </h3>
-                    <button class="task-mini-btn" style="background:rgba(99,102,241,0.1);color:#6366f1;border:1px solid rgba(99,102,241,0.2);padding:0.4rem 1rem;font-size:0.82rem;" onclick="document.getElementById('taskFormToggle').style.display = document.getElementById('taskFormToggle').style.display === 'none' ? 'block' : 'none';">
-                        ➕ New Task
-                    </button>
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem; flex-wrap:wrap; gap:0.5rem;">
+                    <h3 style="margin:0; font-size:0.96rem; font-weight:800;">📋 Tasks for {{ lead.name }}</h3>
+                    <button type="button" class="lc-btn lc-btn-primary" onclick="const el=document.getElementById('taskFormToggle'); el.style.display=(el.style.display==='none' || !el.style.display)?'block':'none';">+ New Task</button>
                 </div>
 
-                <!-- Always-available create form (toggle) -->
-                <div id="taskFormToggle">
-                    <div class="task-form-box">
-                        <h3>➕ Create a New Task</h3>
-                        <form action="{{ url_for('leads.add_lead_task', lead_id=lead.id) }}" method="POST">
-                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
-                            <div class="task-form-grid">
-                                <div class="task-field full-width">
-                                    <label>Task Title *</label>
-                                    <input type="text" name="title" placeholder="e.g. Send quotation, Follow up call..." required>
-                                </div>
-                                <div class="task-field">
-                                    <label>Due Date & Time</label>
-                                    <input type="datetime-local" name="due_date">
-                                </div>
-                                <div class="task-field">
-                                    <label>Assign To</label>
-                                    <select name="assigned_to">
-                                        <option value="">-- Unassigned --</option>
-                                        {% for emp in employees %}
-                                        <option value="{{ emp.id }}">{{ emp.name }}</option>
-                                        {% endfor %}
-                                    </select>
-                                </div>
-                                <div class="task-field full-width">
-                                    <label>Description (optional)</label>
-                                    <textarea name="description" rows="2" placeholder="Additional details about this task..."></textarea>
-                                </div>
+                <div id="taskFormToggle" style="display:{{ 'block' if not lead_tasks else 'none' }}; background:#f8fafc; border:1px solid #e2e8f0; border-radius:11px; padding:1rem; margin-bottom:1.15rem;">
+                    <form action="{{ url_for('leads.add_lead_task', lead_id=lead.id) }}" method="POST">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                        <div class="lp-kv-grid">
+                            <div style="grid-column:1 / -1;">
+                                <label style="display:block; font-size:0.72rem; font-weight:700; text-transform:uppercase; color:#475569; margin-bottom:4px;">Task Title *</label>
+                                <input type="text" name="title" class="lc-input" placeholder="e.g. Send revised quotation..." required>
                             </div>
-                            <div style="margin-top:1.2rem; display:flex; gap:0.8rem; justify-content:flex-end;">
-                                <button type="button" class="btn-action outline" style="padding:0.5rem 1.2rem; font-size:0.88rem;" onclick="document.getElementById('taskFormToggle').style.display='none'">Cancel</button>
-                                <button type="submit" class="btn-action gold">✅ Create Task</button>
+                            <div>
+                                <label style="display:block; font-size:0.72rem; font-weight:700; text-transform:uppercase; color:#475569; margin-bottom:4px;">Due Date &amp; Time</label>
+                                <input type="datetime-local" name="due_date" class="lc-input">
                             </div>
-                        </form>
-                    </div>
+                            <div>
+                                <label style="display:block; font-size:0.72rem; font-weight:700; text-transform:uppercase; color:#475569; margin-bottom:4px;">Assign To</label>
+                                <select name="assigned_to" class="lc-input">
+                                    <option value="">-- Unassigned --</option>
+                                    {% for emp in employees %}
+                                    <option value="{{ emp.id }}">{{ emp.name }}</option>
+                                    {% endfor %}
+                                </select>
+                            </div>
+                            <div style="grid-column:1 / -1;">
+                                <label style="display:block; font-size:0.72rem; font-weight:700; text-transform:uppercase; color:#475569; margin-bottom:4px;">Description</label>
+                                <textarea name="description" rows="2" class="lc-input" placeholder="Additional task instructions..."></textarea>
+                            </div>
+                        </div>
+                        <div style="margin-top:0.85rem; display:flex; gap:0.5rem; justify-content:flex-end;">
+                            <button type="button" class="lc-btn" onclick="document.getElementById('taskFormToggle').style.display='none'">Cancel</button>
+                            <button type="submit" class="lc-btn lc-btn-primary">Create Task ✓</button>
+                        </div>
+                    </form>
                 </div>
 
-                {% if lead_tasks is defined and lead_tasks %}
+                {% if lead_tasks %}
                 <div class="task-timeline">
                     {% for task in lead_tasks %}
                     {% set status_val = task.status.value if task.status else 'Pending' %}
-                    {% set is_overdue = (task.due_date and not task.status.value == 'Completed' and task.due_date < now_utc) %}
+                    {% set is_overdue = (task.due_date and status_val != 'Completed' and task.due_date < now_utc) %}
                     <div class="task-item {{ 'completed' if status_val == 'Completed' else ('in-progress' if status_val == 'In Progress' else ('cancelled' if status_val == 'Cancelled' else 'pending')) }}">
-                        <div class="task-icon-circle">
-                            {% if status_val == 'Completed' %}✅
-                            {% elif status_val == 'In Progress' %}⚙️
-                            {% elif status_val == 'Cancelled' %}❌
-                            {% else %}📌
-                            {% endif %}
-                        </div>
-                        <div class="task-item-body">
-                            <div class="task-item-top">
-                                <span class="task-item-title">{{ task.title }}</span>
-                                <span class="task-item-due">
-                                    {% if task.due_date %}
-                                        {% if is_overdue %}<span style="color:#ef4444;font-weight:700;">⚠ Overdue · </span>{% endif %}
-                                        Due: {{ task.due_date | ist('%d %b %Y, %H:%M') }}
-                                    {% else %}
-                                        No due date
-                                    {% endif %}
+                        <div style="flex:1; min-width:0;">
+                            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.4rem;">
+                                <strong style="font-size:0.88rem;">{{ task.title }}</strong>
+                                <span style="font-size:0.75rem; color:#64748b;">
+                                    {% if task.due_date %}{% if is_overdue %}<strong style="color:#dc2626;">Overdue · </strong>{% endif %}Due {{ task.due_date | ist('%d %b %Y, %H:%M') }}{% else %}No due date{% endif %}
                                 </span>
                             </div>
-                            {% if task.description %}<div class="task-item-desc">{{ task.description }}</div>{% endif %}
-                            <div class="task-item-chips">
-                                {% if status_val == 'Completed' %}
-                                <span class="task-chip chip-completed">✅ Completed</span>
-                                {% elif status_val == 'In Progress' %}
-                                <span class="task-chip chip-inprogress">⚙️ In Progress</span>
-                                {% elif status_val == 'Cancelled' %}
-                                <span class="task-chip chip-cancelled-task">❌ Cancelled</span>
-                                {% else %}
-                                <span class="task-chip chip-pending-task">📌 Pending</span>
-                                {% endif %}
-                                {% if is_overdue %}<span class="task-chip" style="background:rgba(239,68,68,0.1);color:#ef4444;">Overdue</span>{% endif %}
-                                {% if task.assignee %}
-                                <span class="task-chip" style="background:rgba(13,27,42,0.05);color:var(--text-muted);">👤 {{ task.assignee.name }}</span>
-                                {% endif %}
-                                <span class="task-chip" style="background:rgba(13,27,42,0.04);color:var(--text-muted);">By {{ task.creator.username if task.creator else 'System' }}</span>
+                            {% if task.description %}<div style="font-size:0.82rem; color:#475569; margin-top:3px;">{{ task.description }}</div>{% endif %}
+                            <div style="display:flex; gap:0.4rem; flex-wrap:wrap; margin-top:6px;">
+                                <span class="wf-tag {{ 'is-done' if status_val == 'Completed' else ('is-err' if status_val == 'Cancelled' else 'is-active') }}">{{ status_val }}</span>
+                                {% if task.assignee %}<span class="wf-tag is-muted">👤 {{ task.assignee.name }}</span>{% endif %}
+                                <span class="wf-tag is-muted">By {{ task.creator.username if task.creator else 'System' }}</span>
                             </div>
                         </div>
-                        <div class="task-item-actions">
+                        <div style="display:flex; gap:0.4rem; align-items:center;">
                             {% if status_val != 'Completed' and status_val != 'Cancelled' %}
                             <form action="{{ url_for('leads.complete_lead_task', task_id=task.id) }}" method="POST" style="display:inline;">
                                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
-                                <button type="submit" class="task-mini-btn task-mini-complete">✅ Done</button>
+                                <button type="submit" class="lc-btn lc-btn-success" style="padding:0.3rem 0.65rem; font-size:0.74rem;">✓ Done</button>
                             </form>
                             {% endif %}
-                            <form action="{{ url_for('leads.delete_lead_task', task_id=task.id) }}" method="POST" onsubmit="openConfirmModal(event, this, \'Delete this task?\')" style="display:inline;">
+                            <form action="{{ url_for('leads.delete_lead_task', task_id=task.id) }}" method="POST" onsubmit="openConfirmModal(event, this, 'Delete this task?')" style="display:inline;">
                                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
-                                <button type="submit" class="task-mini-btn task-mini-del">🗑</button>
+                                <button type="submit" class="lc-btn lc-btn-danger" style="padding:0.3rem 0.6rem; font-size:0.74rem;">Delete</button>
                             </form>
                         </div>
                     </div>
                     {% endfor %}
                 </div>
-                {% else %}
-                <!-- No tasks yet — show the create form automatically -->
-                <script>document.addEventListener('DOMContentLoaded', function(){ document.getElementById('taskFormToggle').style.display = 'block'; });</script>
-                <div style="text-align:center; padding:2rem 2.5rem; background:#f8fafc; border-radius:12px; border:2px dashed rgba(99,102,241,0.15); margin-bottom:1.5rem;">
-                    <div style="font-size:2.5rem; opacity:0.2; margin-bottom:0.8rem;">📋</div>
-                    <h3 style="color:var(--primary-color); font-size:1rem; margin-bottom:0.4rem;">No Tasks Yet</h3>
-                    <p style="color:var(--text-muted); font-weight:500; font-size:0.9rem;">Use the form above to create the first task for this lead.</p>
-                </div>
                 {% endif %}
             </div>
 
-
-                <div id="documents" class="tab-content">
-                <div style="margin-bottom: 2rem; display: flex; justify-content: space-between; align-items: center;">
-                    <h3 style="color: var(--primary-color); font-family: var(--font-heading);">Uploaded Documents</h3>
-                    <button class="btn-action gold" onclick="document.getElementById('docUploadModal').style.display='flex'">+ Upload Document</button>
+            <!-- Tab 6: Documents & Technician Measurement Submissions -->
+            <div id="documents" class="tab-content">
+                <div style="margin-bottom:1.1rem; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.6rem;">
+                    <h3 style="margin:0; font-size:0.98rem; font-weight:800;">Uploaded Documents &amp; Measurement Photos</h3>
+                    <button type="button" class="lc-btn lc-btn-primary" onclick="document.getElementById('docUploadModal').style.display='flex'">+ Upload Document</button>
                 </div>
 
                 {% if portal_summary is defined and portal_summary and portal_summary.submissions %}
-                <div style="margin-bottom: 1.5rem; padding: 1rem 1.15rem; background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 10px;">
-                    <h4 style="margin: 0 0 0.75rem; color: var(--primary-color); font-size: 0.96rem;">📸 Technician Measurement Submissions</h4>
+                <div style="margin-bottom:1.25rem; padding:1rem 1.15rem; background:#f8fafc; border:1px solid #cbd5e1; border-radius:11px;">
+                    <h4 style="margin:0 0 0.75rem; color:#0f172a; font-size:0.92rem; font-weight:800;">📸 Technician Measurement Submissions</h4>
                     {% for sub in portal_summary.submissions %}
-                    <div style="background: white; border: 1px solid #e2e8f0; border-radius: 8px; padding: 0.75rem; margin-bottom: 0.75rem;">
-                        <div style="font-size: 0.82rem; color: #334155; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem;">
+                    <div style="background:#ffffff; border:1px solid #e2e8f0; border-radius:9px; padding:0.75rem; margin-bottom:0.65rem;">
+                        <div style="font-size:0.8rem; color:#334155; display:flex; justify-content:space-between; flex-wrap:wrap; gap:0.5rem;">
                             <span><strong>Technician:</strong> {{ sub.technician_name }} · <strong>Submitted:</strong> {{ sub.submitted_at_display }}</span>
-                            <span style="font-weight: 700; color: #15803d;">{{ sub.photo_count }} Photo(s)</span>
+                            <span style="font-weight:700; color:#15803d;">{{ sub.photo_count }} Photo(s)</span>
                         </div>
                         {% if sub.remarks %}
-                        <p style="margin: 0.45rem 0 0; font-size: 0.83rem; color: #0f172a;"><strong>Remarks:</strong> {{ sub.remarks }}</p>
+                        <p style="margin:0.45rem 0 0; font-size:0.82rem; color:#0f172a;"><strong>Remarks:</strong> {{ sub.remarks }}</p>
                         {% endif %}
                         {% if sub.photos %}
-                        <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 0.65rem; margin-top: 0.65rem;">
+                        <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(120px, 1fr)); gap:0.6rem; margin-top:0.6rem;">
                             {% for p in sub.photos %}
-                            <div style="border: 1px solid #cbd5e1; border-radius: 8px; overflow: hidden; background: #fff;">
+                            <div style="border:1px solid #cbd5e1; border-radius:8px; overflow:hidden; background:#ffffff;">
                                 <a href="{{ url_for('documents.view_document', doc_id=p.id, filename=p.name) }}" target="_blank" rel="noopener">
                                     <img src="{{ url_for('documents.view_document', doc_id=p.id, filename=p.name) }}" alt="{{ p.name }}"
-                                        style="width: 100%; height: 90px; object-fit: cover; display: block; background:#f1f5f9;"
+                                        style="width:100%; height:90px; object-fit:cover; display:block; background:#f1f5f9;"
                                         onerror="this.style.display='none'; if(this.nextElementSibling) this.nextElementSibling.style.display='flex';">
-                                    <div style="display:none; width:100%; height:90px; align-items:center; justify-content:center; flex-direction:column; background:#fdf8ec; color:#0d1b2a; font-size:0.72rem; font-weight:700; text-align:center; padding:4px;">
+                                    <div style="display:none; width:100%; height:90px; align-items:center; justify-content:center; flex-direction:column; background:#f8fafc; color:#0f172a; font-size:0.72rem; font-weight:700; text-align:center; padding:4px;">
                                         <span>{{ p.file_type or 'IMG' }}</span>
                                         <span style="font-size:0.65rem; font-weight:500; color:#64748b;">Download to view</span>
                                     </div>
                                 </a>
-                                <div style="padding: 4px 6px; font-size: 0.72rem; display: flex; justify-content: space-between; align-items: center;">
-                                    <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{{ p.name }}</span>
-                                    <a href="{{ url_for('documents.download_document', doc_id=p.id) }}" title="Download" style="text-decoration: none; font-weight: 700;">↓</a>
+                                <div style="padding:4px 6px; font-size:0.72rem; display:flex; justify-content:space-between; align-items:center;">
+                                    <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">{{ p.name }}</span>
+                                    <a href="{{ url_for('documents.download_document', doc_id=p.id) }}" title="Download" style="text-decoration:none; font-weight:700; color:#1d4ed8;">↓</a>
                                 </div>
                             </div>
                             {% endfor %}
@@ -1022,44 +1348,37 @@
                 </div>
                 {% endif %}
 
-                {% if docs is defined %}
-                    {% set docs = docs %}
-                {% elif lead.documents is defined %}
-                    {% set docs = lead.documents %}
-                {% else %}
-                    {% set docs = [] %}
-                {% endif %}
+                {% set docs = docs if docs is defined else (lead.documents.all() if lead.documents is defined else []) %}
                 {% if docs %}
-                <div class="table-responsive">
-                    <table class="customer-table" style="width: 100%;">
+                <div style="overflow-x:auto; border:1px solid #e2e8f0; border-radius:10px;">
+                    <table class="lp-table">
                         <thead>
                             <tr>
                                 <th>Filename</th>
-                                <th>Type</th>
+                                <th>Category / Type</th>
                                 <th>Uploaded By</th>
                                 <th>Date</th>
-                                <th style="text-align: right;">Actions</th>
+                                <th style="text-align:right;">Actions</th>
                             </tr>
                         </thead>
                         <tbody>
                             {% for doc in docs %}
                             <tr>
                                 <td>
-                                    <div style="font-weight: 600;">{{ doc.original_name }}</div>
-                                    <div style="font-size: 0.8rem; color: var(--text-muted);">{{ doc.description or 'No description' }}</div>
+                                    <div style="font-weight:700; color:#0f172a;">{{ doc.original_name }}</div>
+                                    <div style="font-size:0.75rem; color:#64748b;">{{ doc.description or 'No description' }}</div>
                                 </td>
-                                <td><span style="text-transform: uppercase; font-size: 0.75rem; background: #eee; padding: 2px 6px; border-radius: 4px;">{{ doc.file_type }}</span></td>
-                                <td>{{ doc.uploader.name if doc.uploader else 'Unknown' }}</td>
-                                <td>{{ doc.uploaded_at.strftime('%d %b, %Y') }}</td>
-                                <td style="text-align: right;">
-                                    <div style="display: flex; gap: 10px; justify-content: flex-end;">
-                                        <a href="{{ url_for('documents.download_document', doc_id=doc.id) }}" title="Download" style="text-decoration: none;">📥</a>
-                                        <form action="{{ url_for('documents.delete_document', doc_id=doc.id) }}" method="POST" onsubmit="openConfirmModal(event, this, \'Delete this document?\')" style="display:inline;">
-                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
-                                            {% if csrf_token is defined %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>{% endif %}
-                                            <button type="submit" style="background: none; border: none; cursor: pointer;" title="Delete">🗑️</button>
-                                        </form>
-                                    </div>
+                                <td>
+                                    <span class="wf-tag is-muted">{{ doc.workflow_category or doc.file_type }}</span>
+                                </td>
+                                <td>{{ doc.uploader.name if doc.uploader else 'System' }}</td>
+                                <td>{{ doc.uploaded_at.strftime('%d %b, %Y') if doc.uploaded_at else '—' }}</td>
+                                <td style="text-align:right; white-space:nowrap;">
+                                    <a href="{{ url_for('documents.download_document', doc_id=doc.id) }}" class="lc-btn" style="padding:0.28rem 0.65rem; font-size:0.74rem;">↓ Download</a>
+                                    <form action="{{ url_for('documents.delete_document', doc_id=doc.id) }}" method="POST" onsubmit="openConfirmModal(event, this, 'Delete this document?')" style="display:inline;">
+                                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                                        <button type="submit" class="lc-btn lc-btn-danger" style="padding:0.28rem 0.6rem; font-size:0.74rem;">Delete</button>
+                                    </form>
                                 </td>
                             </tr>
                             {% endfor %}
@@ -1067,172 +1386,225 @@
                     </table>
                 </div>
                 {% else %}
-                <div style="text-align: center; padding: 3rem; background: #f8fafc; border-radius: 12px; border: 2px dashed rgba(13,27,42,0.1);">
-                    <div style="font-size: 3rem; margin-bottom: 1rem; opacity: 0.2;">📄</div>
-                    <p style="color: var(--text-muted); font-weight: 500;">No documents uploaded for this lead yet.</p>
+                <div style="text-align:center; padding:2.5rem; background:#f8fafc; border-radius:10px; border:1px dashed #cbd5e1; color:#64748b;">
+                    No documents uploaded for this lead yet.
                 </div>
                 {% endif %}
 
-                <!-- Upload Modal (Simplistic for now) -->
-                <div id="docUploadModal" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); z-index: 10000; justify-content: center; align-items: center;">
-                    <div style="background: white; padding: 2rem; border-radius: 12px; width: 400px; box-shadow: 0 10px 40px rgba(0,0,0,0.2);">
-                        <h3 style="margin-bottom: 1.5rem; color: var(--primary-color);">Upload Lead Document</h3>
+                <!-- Upload Modal -->
+                <div id="docUploadModal" class="lc-modal-overlay" onclick="if(event.target===this) this.style.display='none'">
+                    <div class="lc-modal-box" style="max-width:440px;">
+                        <h3 style="margin:0 0 1rem; font-size:1.05rem; font-weight:800;">Upload Lead Document</h3>
                         <form action="{{ url_for('documents.upload_document') }}" method="POST" enctype="multipart/form-data">
-                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
-                            {% if csrf_token is defined %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>{% endif %}
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
                             <input type="hidden" name="entity_type" value="lead">
                             <input type="hidden" name="entity_id" value="{{ lead.id }}">
-                            <div style="margin-bottom: 1.2rem;">
-                                <label style="display: block; margin-bottom: 0.5rem; color: var(--text-muted); font-size: 0.9rem;">Select File</label>
-                                <input type="file" name="file" required style="width: 100%; padding: 0.5rem; border: 1px solid #ddd; border-radius: 6px;">
+                            <div style="margin-bottom:0.85rem;">
+                                <label style="display:block; margin-bottom:4px; font-size:0.72rem; font-weight:700; text-transform:uppercase; color:#475569;">Select File</label>
+                                <input type="file" name="file" required class="lc-input">
                             </div>
-                            <div style="margin-bottom: 1.5rem;">
-                                <label style="display: block; margin-bottom: 0.5rem; color: var(--text-muted); font-size: 0.9rem;">Description (Optional)</label>
-                                <input type="text" name="description" placeholder="e.g. Agreement Copy" style="width: 100%; padding: 0.7rem; border: 1px solid #ddd; border-radius: 6px;">
+                            <div style="margin-bottom:1rem;">
+                                <label style="display:block; margin-bottom:4px; font-size:0.72rem; font-weight:700; text-transform:uppercase; color:#475569;">Description (Optional)</label>
+                                <input type="text" name="description" class="lc-input" placeholder="e.g. Agreement Copy / Drawing">
                             </div>
-                            <div style="display: flex; gap: 1rem; justify-content: flex-end;">
-                                <button type="button" class="btn-action outline" onclick="document.getElementById('docUploadModal').style.display='none'">Cancel</button>
-                                <button type="submit" class="btn-action gold">Start Upload</button>
+                            <div style="display:flex; gap:0.6rem; justify-content:flex-end;">
+                                <button type="button" class="lc-btn" onclick="document.getElementById('docUploadModal').style.display='none'">Cancel</button>
+                                <button type="submit" class="lc-btn lc-btn-primary">Upload File</button>
                             </div>
                         </form>
                     </div>
                 </div>
-            </div> <!-- End of documents tab -->
-        </div><!-- /tabs-container -->
+            </div>
+        </div>
     </main>
 
-    <script>
-        function openTab(evt, tabName) {
-            var i, tabcontent, tablinks;
-            tabcontent = document.getElementsByClassName("tab-content");
-            for (i = 0; i < tabcontent.length; i++) {
-                tabcontent[i].style.display = "none";
-                tabcontent[i].classList.remove("active");
-            }
-            tablinks = document.getElementsByClassName("tab-btn");
-            for (i = 0; i < tablinks.length; i++) {
-                tablinks[i].className = tablinks[i].className.replace(" active", "");
-                if (tablinks[i].getAttribute('onclick').includes(tabName)) {
-                    tablinks[i].classList.add("active");
-                }
-            }
-            document.getElementById(tabName).style.display = "block";
-            document.getElementById(tabName).classList.add("active");
-        }
+    <!-- 2-Option Edit Choice Modal -->
+    <div id="lpEditChoiceModal" class="lc-modal-overlay" onclick="if(event.target===this) closeProfileEditChoiceModal()">
+        <div class="lc-modal-box" style="max-width:580px;">
+            <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:0.75rem; margin-bottom:0.9rem;">
+                <div>
+                    <div class="lc-id-chip" style="display:inline-block; margin-bottom:3px;">{{ wf.lead_code if wf else ('#' ~ lead.id) }}</div>
+                    <h3 style="margin:0; font-size:1.08rem; font-weight:800;">Edit {{ lead.name }}</h3>
+                    <p style="margin:3px 0 0; font-size:0.79rem; color:#64748b;">Choose whether to edit core lead details or update a specific workflow stage.</p>
+                </div>
+                <button type="button" onclick="closeProfileEditChoiceModal()" style="border:none; background:none; font-size:1.35rem; cursor:pointer; color:#64748b; line-height:1;">&times;</button>
+            </div>
+            <div style="display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:0.75rem;">
+                <a href="{{ url_for('leads.edit_lead', lead_id=lead.id) }}" style="display:flex; flex-direction:column; gap:5px; padding:0.9rem 1rem; border:1.5px solid #cbd5e1; border-radius:11px; text-decoration:none; background:#ffffff; color:#0f172a;">
+                    <span style="font-size:0.7rem; font-weight:800; text-transform:uppercase; letter-spacing:0.05em; color:#1d4ed8;">Option 1</span>
+                    <strong style="font-size:0.92rem;">✏️ Edit Lead Details</strong>
+                    <span style="font-size:0.76rem; color:#64748b; line-height:1.4;">Contact info, GSTIN, city, address, source, assignee, status &amp; notes</span>
+                </a>
+                <div style="display:flex; flex-direction:column; gap:5px; padding:0.9rem 1rem; border:1.5px solid #2563eb; border-radius:11px; background:#eff6ff; color:#0f172a;">
+                    <span style="font-size:0.7rem; font-weight:800; text-transform:uppercase; letter-spacing:0.05em; color:#1d4ed8;">Option 2</span>
+                    <strong style="font-size:0.92rem; color:#1e3a8a;">⚡ Edit in Workflow</strong>
+                    <span style="font-size:0.76rem; color:#475569; line-height:1.4;">Select a workflow step below to open and edit directly</span>
+                </div>
+            </div>
+            <div style="margin-top:0.95rem; padding:0.9rem; background:#f8fafc; border:1px solid #e2e8f0; border-radius:11px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem; margin-bottom:0.65rem; flex-wrap:wrap;">
+                    <span style="font-size:0.74rem; font-weight:800; text-transform:uppercase; letter-spacing:0.05em; color:#334155;">In Which Workflow Step?</span>
+                    <a href="{{ url_for('leads.lead_workflow', lead_id=lead.id) }}" style="font-size:0.76rem; font-weight:700; color:#1d4ed8; text-decoration:none;">Open Full Workflow Studio →</a>
+                </div>
+                <div style="display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:0.5rem;">
+                    <a href="{{ url_for('leads.lead_workflow', lead_id=lead.id) }}#box-requirements" class="lc-btn" style="justify-content:flex-start; font-size:0.78rem; padding:0.55rem 0.72rem;">02. Requirements Upload</a>
+                    <a href="{{ url_for('leads.lead_workflow', lead_id=lead.id) }}#box-sizes" class="lc-btn" style="justify-content:flex-start; font-size:0.78rem; padding:0.55rem 0.72rem;">03. Sizes Available &amp; Sheet</a>
+                    <a href="{{ url_for('leads.lead_workflow', lead_id=lead.id) }}#box-measurement" class="lc-btn" style="justify-content:flex-start; font-size:0.78rem; padding:0.55rem 0.72rem;">03b. Site Measurement &amp; Tech</a>
+                    <a href="{{ url_for('leads.lead_workflow', lead_id=lead.id) }}#box-quotation" class="lc-btn" style="justify-content:flex-start; font-size:0.78rem; padding:0.55rem 0.72rem;">04. Quotation &amp; Status</a>
+                    <a href="{{ url_for('leads.lead_workflow', lead_id=lead.id) }}#box-decision" class="lc-btn" style="justify-content:flex-start; font-size:0.78rem; padding:0.55rem 0.72rem;">05. Won / Hold / Lost Decision</a>
+                    <a href="{{ url_for('leads.lead_workflow', lead_id=lead.id) }}#box-conversion" class="lc-btn" style="justify-content:flex-start; font-size:0.78rem; padding:0.55rem 0.72rem;">06. Customer &amp; Order Handoff</a>
+                </div>
+            </div>
+        </div>
+    </div>
 
-        // ---- Mark Follow-Up Done Modal ----
-        function openMarkDone(fuId) {
-            document.getElementById('markDoneForm').action = '/lead/follow-up/' + fuId + '/done';
-            const modal = document.getElementById('markDoneModal');
-            modal.style.display = 'flex';
-        }
-        function closeMarkDone() {
-            document.getElementById('markDoneModal').style.display = 'none';
-        }
-        document.getElementById('markDoneModal').addEventListener('click', function(e) {
-            if (e.target === this) closeMarkDone();
-        });
+    <!-- Delete Lead Modal -->
+    <div id="deleteLeadModal" class="lc-modal-overlay" onclick="if(event.target===this) closeDeleteLeadModal()">
+        <div class="lc-modal-box" style="max-width:430px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.75rem;">
+                <h3 style="margin:0; font-size:1.05rem; font-weight:800; color:#991b1b;">Delete Lead</h3>
+                <button type="button" onclick="closeDeleteLeadModal()" style="border:none; background:none; font-size:1.3rem; cursor:pointer; color:#64748b;">&times;</button>
+            </div>
+            <p style="margin:0 0 1rem; font-size:0.86rem; color:#475569; line-height:1.5;">
+                Are you sure you want to delete <strong style="color:#0f172a;">{{ lead.name }}</strong>? It will be archived and removed from active leads.
+            </p>
+            <form action="{{ url_for('leads.delete_lead', lead_id=lead.id) }}" method="POST">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                <div style="display:flex; gap:0.6rem; justify-content:flex-end;">
+                    <button type="button" class="lc-btn" onclick="closeDeleteLeadModal()">Cancel</button>
+                    <button type="submit" class="lc-btn" style="background:#dc2626; border-color:#dc2626; color:#ffffff;">Delete Lead</button>
+                </div>
+            </form>
+        </div>
+    </div>
 
-        // Auto-open tab based on URL hash or ?tab= param
-        window.onload = function() {
-            const urlParams = new URLSearchParams(window.location.search);
-            let tab = urlParams.get('tab') || (window.location.hash ? window.location.hash.substring(1) : null);
-            
-            // Handle redirects to comments
-            if (tab === 'lead-comments-block') {
-                tab = 'overview';
-                setTimeout(() => {
-                    document.getElementById('lead-comments-block').scrollIntoView({behavior: 'smooth'});
-                }, 100);
-            }
-
-            if (tab && document.getElementById(tab) && document.getElementById(tab).classList.contains('tab-content')) {
-                openTab(null, tab);
-                if (tab === 'documents' && urlParams.get('upload') === 'true') {
-                    document.getElementById('docUploadModal').style.display = 'flex';
-                }
-            }
-        }
-    </script>
-
-    <!-- Custom Delete Lead Modal -->
-    <div id="deleteLeadModal" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); z-index: 10000; justify-content: center; align-items: center;">
-        <div style="background: white; padding: 2rem; border-radius: 12px; width: 400px; max-width: 90%; box-shadow: 0 10px 40px rgba(0,0,0,0.2); text-align: center;">
-            <div style="font-size: 3rem; color: #ef4444; margin-bottom: 1rem;">⚠️</div>
-            <h3 style="margin-bottom: 1rem; color: var(--primary-color); font-size: 1.3rem;">Delete Lead?</h3>
-            <p style="color: var(--text-muted); margin-bottom: 1.5rem; font-size: 0.95rem; line-height: 1.5;">Are you sure you want to permanently delete this lead? This action cannot be undone.</p>
-            <div style="display: flex; gap: 1rem; justify-content: center;">
-                <button type="button" class="btn-action outline" onclick="closeDeleteLeadModal()">Cancel</button>
-                <button type="button" class="btn-action" style="background: #ef4444; color: white;" onclick="executeDeleteLead()">Delete</button>
+    <!-- Shared Confirm Modal -->
+    <div id="confirmModal" class="lc-modal-overlay" onclick="if(event.target===this) closeConfirmModal()">
+        <div class="lc-modal-box" style="max-width:410px; text-align:center;">
+            <h3 id="confirmModalTitle" style="margin:0 0 0.65rem; font-size:1.05rem; font-weight:800;"></h3>
+            <p style="margin:0 0 1.15rem; font-size:0.85rem; color:#64748b;">This action cannot be undone.</p>
+            <div style="display:flex; gap:0.6rem; justify-content:center;">
+                <button type="button" class="lc-btn" onclick="closeConfirmModal()">Cancel</button>
+                <button type="button" class="lc-btn" style="background:#dc2626; border-color:#dc2626; color:#ffffff;" onclick="executeConfirm()">Confirm</button>
             </div>
         </div>
     </div>
 
     <script>
-        let pendingDeleteForm = null;
+        function openTab(evt, tabName) {
+            const tabcontent = document.getElementsByClassName("tab-content");
+            for (let i = 0; i < tabcontent.length; i++) {
+                tabcontent[i].style.display = "none";
+                tabcontent[i].classList.remove("active");
+            }
+            const tablinks = document.getElementsByClassName("tab-btn");
+            for (let i = 0; i < tablinks.length; i++) {
+                tablinks[i].classList.remove("active");
+                const handler = tablinks[i].getAttribute('onclick') || '';
+                if (handler.includes(tabName)) {
+                    tablinks[i].classList.add("active");
+                }
+            }
+            const pane = document.getElementById(tabName);
+            if (pane) {
+                pane.style.display = "block";
+                pane.classList.add("active");
+            }
+        }
 
-        function initiateDeleteLead(e, formElement) {
-            e.preventDefault();
-            pendingDeleteForm = formElement;
-            document.getElementById('deleteLeadModal').style.display = 'flex';
+        function openProfileEditChoiceModal(evt) {
+            if (evt && (evt.metaKey || evt.ctrlKey || evt.shiftKey || evt.altKey)) return true;
+            if (evt) evt.preventDefault();
+            const m = document.getElementById('lpEditChoiceModal');
+            if (m) m.style.display = 'flex';
+            return false;
+        }
+
+        function closeProfileEditChoiceModal() {
+            const m = document.getElementById('lpEditChoiceModal');
+            if (m) m.style.display = 'none';
+        }
+
+        function openDeleteLeadModal() {
+            const m = document.getElementById('deleteLeadModal');
+            if (m) m.style.display = 'flex';
         }
 
         function closeDeleteLeadModal() {
-            document.getElementById('deleteLeadModal').style.display = 'none';
-            pendingDeleteForm = null;
+            const m = document.getElementById('deleteLeadModal');
+            if (m) m.style.display = 'none';
         }
 
-        function executeDeleteLead() {
-            if (pendingDeleteForm) {
-                pendingDeleteForm.submit();
+        function openMarkDone(fuId) {
+            const form = document.getElementById('markDoneForm');
+            const modal = document.getElementById('markDoneModal');
+            if (form) form.action = '/lead/follow-up/' + fuId + '/done';
+            if (modal) modal.style.display = 'flex';
+        }
+
+        function closeMarkDone() {
+            const modal = document.getElementById('markDoneModal');
+            if (modal) modal.style.display = 'none';
+        }
+
+        let _pendingForm = null;
+        let _pendingUrl = null;
+        let _pendingCallback = null;
+
+        function openConfirmModal(e, form, msg, url = null, callback = null) {
+            if (e) e.preventDefault();
+            _pendingForm = form;
+            _pendingUrl = url;
+            _pendingCallback = callback;
+            const titleEl = document.getElementById('confirmModalTitle');
+            if (titleEl) titleEl.textContent = msg;
+            const modal = document.getElementById('confirmModal');
+            if (modal) modal.style.display = 'flex';
+        }
+
+        function closeConfirmModal() {
+            const modal = document.getElementById('confirmModal');
+            if (modal) modal.style.display = 'none';
+            _pendingForm = null;
+            _pendingUrl = null;
+            _pendingCallback = null;
+        }
+
+        function executeConfirm() {
+            if (_pendingCallback) {
+                const cb = _pendingCallback;
+                closeConfirmModal();
+                cb();
+            } else if (_pendingUrl) {
+                window.location.href = _pendingUrl;
+            } else if (_pendingForm) {
+                _pendingForm.submit();
             }
         }
+
+        window.addEventListener('DOMContentLoaded', function () {
+            setTimeout(() => {
+                document.querySelectorAll('.flash-toast').forEach(el => {
+                    el.style.transition = 'opacity 0.4s ease';
+                    el.style.opacity = '0';
+                    setTimeout(() => el.remove(), 400);
+                });
+            }, 3500);
+
+            const urlParams = new URLSearchParams(window.location.search);
+            let tab = urlParams.get('tab') || (window.location.hash ? window.location.hash.substring(1) : null);
+            if (tab === 'lead-comments-block') {
+                tab = 'comments-tab';
+            }
+            if (tab && document.getElementById(tab) && document.getElementById(tab).classList.contains('tab-content')) {
+                openTab(null, tab);
+                if (tab === 'documents' && urlParams.get('upload') === 'true') {
+                    const uploadModal = document.getElementById('docUploadModal');
+                    if (uploadModal) uploadModal.style.display = 'flex';
+                }
+            }
+        });
     </script>
-
-<!-- Shared Confirm Modal -->
-<div id="confirmModal" style="display:none;position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.5);z-index:20000;justify-content:center;align-items:center;">
-    <div style="background:white;padding:2rem;border-radius:12px;width:400px;max-width:90%;box-shadow:0 10px 40px rgba(0,0,0,0.2);text-align:center;">
-        <div style="font-size:3rem;color:#ef4444;margin-bottom:1rem;">⚠️</div>
-        <h3 id="confirmModalTitle" style="margin-bottom:1rem;color:var(--primary-color);font-size:1.3rem;"></h3>
-        <p style="color:var(--text-muted);margin-bottom:1.5rem;font-size:0.95rem;line-height:1.5;">This action cannot be undone.</p>
-        <div style="display:flex;gap:1rem;justify-content:center;">
-            <button type="button" class="btn-action outline" onclick="closeConfirmModal()">Cancel</button>
-            <button type="button" class="btn-action" style="background:#ef4444;color:white;" onclick="executeConfirm()">Confirm</button>
-        </div>
-    </div>
-</div>
-<script>
-    let _pendingForm = null;
-    let _pendingUrl = null;
-    let _pendingCallback = null;
-    function openConfirmModal(e, form, msg, url=null, callback=null) {
-        if(e) e.preventDefault();
-        _pendingForm = form;
-        _pendingUrl = url;
-        _pendingCallback = callback;
-        document.getElementById('confirmModalTitle').textContent = msg;
-        document.getElementById('confirmModal').style.display = 'flex';
-    }
-    function closeConfirmModal() {
-        document.getElementById('confirmModal').style.display = 'none';
-        _pendingForm = null;
-        _pendingUrl = null;
-        _pendingCallback = null;
-    }
-    function executeConfirm() {
-        if (_pendingCallback) {
-            closeConfirmModal();
-            _pendingCallback();
-        } else if (_pendingUrl) {
-            window.location.href = _pendingUrl;
-        } else if (_pendingForm) {
-            _pendingForm.submit();
-        }
-    }
-</script>
-
 </body>
 
 </html>
-
-

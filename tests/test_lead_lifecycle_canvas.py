@@ -405,6 +405,158 @@ class LeadLifecycleCanvasTestCase(unittest.TestCase):
         # Foreign-org view/delete remains isolated
         self.assertEqual(client.get(f"/view-lead/{foreign_lead.id}").status_code, 404)
 
+        # Deleted lead returns 404 on view and edit
+        self.assertEqual(client.get(f"/view-lead/{scratch_id}").status_code, 404)
+        self.assertEqual(client.get(f"/edit-lead/{scratch_id}").status_code, 404)
+
+    def test_06_optimized_view_and_edit_workflow_choices_and_details(self):
+        emp1 = Employee.query.filter_by(organization_id=self.org1_id).first()
+        no_emp_admin = User.query.filter_by(username="lc_no_emp_admin").first()
+        if not no_emp_admin:
+            no_emp_admin = User(
+                username="lc_no_emp_admin",
+                email="lc_no_emp@glass.test",
+                password=generate_password_hash("Pass123!"),
+                role=UserRole.ADMIN,
+                organization_id=self.org1_id,
+            )
+            db.session.add(no_emp_admin)
+            db.session.flush()
+
+        rich_lead = Lead(
+            name="Rich UI View Edit Lead",
+            email="richui@lc.test",
+            phone_number="9822233344",
+            company="Rich Facade Pvt Ltd",
+            city="Mumbai",
+            state="Maharashtra",
+            pincode="400001",
+            address="BKC Plot 9",
+            gst_number="27AAACR5055K1Z1",
+            trade_name="Rich Glass Trade",
+            business_type="Pvt Ltd",
+            gst_status="Active",
+            source=LeadSource.REFERRAL,
+            status=LeadStatus.ACTIVE,
+            organization_id=self.org1_id,
+            assigned_to=emp1.id,
+            created_by=emp1.id,
+        )
+        db.session.add(rich_lead)
+        db.session.flush()
+
+        rich_wf = LeadWorkflow(
+            lead_id=rich_lead.id,
+            organization_id=self.org1_id,
+            workflow_stage="QUOTATION_PREPARATION",
+            requirement_summary="12mm Toughened Acoustic Glass Partitions",
+            requirement_uploaded=True,
+            sizes_available="NO",
+            measurement_status="SCHEDULED",
+            measurement_assigned_to_id=emp1.id,
+            measurement_assignment_version=1,
+            size_verified=True,
+            size_notes="380 Sq.Ft Verified",
+            quotation_created="YES",
+            external_quotation_ref="QTN-RICH-900",
+            external_quotation_amount=315000.0,
+            quotation_status="SENT_TO_CUSTOMER",
+            customer_decision="PENDING",
+        )
+        db.session.add(rich_wf)
+        db.session.flush()
+        portal_tok, raw_tok = MeasurementPortalService.issue_token_for_workflow(
+            self.org1_id, rich_lead, rich_wf, actor_id=emp1.id
+        )
+        db.session.commit()
+        self.assertIsNotNone(portal_tok)
+
+        client = self._login(self.u1_id)
+
+        # 1. Workplace page includes 2-option Edit Choice Modal
+        workplace_html = client.get("/leads").get_data(as_text=True)
+        for token in (
+            'id="lcEditChoiceModal"',
+            "Edit Lead Details",
+            "Edit in Workflow",
+            "In Which Workflow Step?",
+            'data-wf-anchor="box-requirements"',
+            'data-wf-anchor="box-measurement"',
+            'data-wf-anchor="box-quotation"',
+            'data-wf-anchor="box-decision"',
+        ):
+            self.assertIn(token, workplace_html)
+
+        # 2. View Lead page renders new lc-shell UI, GST details, workflow summary, edit choice modal, without raw token
+        profile_html = client.get(f"/view-lead/{rich_lead.id}").get_data(as_text=True)
+        for token in (
+            "lc-shell",
+            "27AAACR5055K1Z1",
+            "Rich Glass Trade",
+            "12mm Toughened Acoustic Glass Partitions",
+            "QTN-RICH-900",
+            "315,000",
+            "Dynamic Lead Lifecycle Progress",
+            'id="lpEditChoiceModal"',
+        ):
+            self.assertIn(token, profile_html)
+        self.assertNotIn(raw_tok, profile_html)
+
+        # 3. Edit Lead page renders current UI, both edit options, workflow step choices & Converted status
+        edit_html = client.get(f"/edit-lead/{rich_lead.id}").get_data(as_text=True)
+        for token in (
+            "Edit in Lead Details OR Edit in a Workflow Step",
+            "In Which Workflow Do You Want to Edit?",
+            f"/leads/{rich_lead.id}/workflow#box-requirements",
+            f"/leads/{rich_lead.id}/workflow#box-measurement",
+            f"/leads/{rich_lead.id}/workflow#box-quotation",
+            f"/leads/{rich_lead.id}/workflow#box-decision",
+            'value="Converted to Customer"',
+        ):
+            self.assertIn(token, edit_html)
+
+        # 4. Employee-less admin can edit and jump straight to chosen workflow step
+        no_emp_client = self._login(no_emp_admin.id)
+        post_wf = no_emp_client.post(
+            f"/edit-lead/{rich_lead.id}",
+            data={
+                "name": "Rich UI View Edit Lead",
+                "phone": "9822233344",
+                "email": "richui@lc.test",
+                "company": "Rich Facade Pvt Ltd",
+                "city": "Mumbai",
+                "source": LeadSource.REFERRAL.value,
+                "status": LeadStatus.CONVERTED_TO_CUSTOMER.value,
+                "assigned_to": str(emp1.id),
+                "save_action": "workflow",
+                "workflow_step": "box-quotation",
+            },
+            follow_redirects=False,
+        )
+        self.assertEqual(post_wf.status_code, 302)
+        self.assertTrue(post_wf.headers.get("Location", "").endswith(f"/leads/{rich_lead.id}/workflow#box-quotation"))
+
+        db.session.expire_all()
+        self.assertEqual(Lead.query.get(rich_lead.id).status, LeadStatus.CONVERTED_TO_CUSTOMER)
+
+        # 5. save_action=profile redirects cleanly to 360 profile
+        post_prof = client.post(
+            f"/edit-lead/{rich_lead.id}",
+            data={
+                "name": "Rich UI View Edit Lead",
+                "phone": "9822233344",
+                "email": "richui@lc.test",
+                "city": "Mumbai",
+                "source": LeadSource.REFERRAL.value,
+                "status": LeadStatus.ACTIVE.value,
+                "assigned_to": str(emp1.id),
+                "save_action": "profile",
+            },
+            follow_redirects=False,
+        )
+        self.assertEqual(post_prof.status_code, 302)
+        self.assertTrue(post_prof.headers.get("Location", "").endswith(f"/view-lead/{rich_lead.id}"))
+
 
 if __name__ == "__main__":
     unittest.main()

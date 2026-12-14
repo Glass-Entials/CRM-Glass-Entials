@@ -1017,7 +1017,11 @@
                     <div class="lc-card-actions">
                         <a href="{{ url_for('leads.lead_workflow', lead_id=card.id) }}" class="lc-mini-btn" style="background:#eff6ff; border-color:#bfdbfe; color:#1d4ed8;">Workflow →</a>
                         <a href="{{ url_for('leads.view_lead', lead_id=card.id) }}" class="lc-mini-btn" title="View Lead 360° Profile">View</a>
-                        <a href="{{ url_for('leads.edit_lead', lead_id=card.id) }}" class="lc-mini-btn" title="Edit Lead">Edit</a>
+                        <a href="{{ url_for('leads.edit_lead', lead_id=card.id) }}" class="lc-mini-btn" title="Edit Lead Details or Workflow"
+                           data-lead-id="{{ card.id }}" data-lead-name="{{ card.name }}" data-lead-code="{{ card.lead_code }}"
+                           data-edit-url="{{ url_for('leads.edit_lead', lead_id=card.id) }}"
+                           data-workflow-url="{{ url_for('leads.lead_workflow', lead_id=card.id) }}"
+                           onclick="return openEditChoiceModal(event, this)">Edit</a>
                         <button type="button" class="lc-mini-btn" onclick="openLogFollowupModal({{ card.id }})">+ Follow-up</button>
                         <a href="{{ url_for('quotations.add_quotation', lead_id=card.id, from_workflow=1) }}" class="lc-mini-btn">+ Quote</a>
                         {% if card.order_id %}
@@ -1074,7 +1078,11 @@
                             <td style="text-align:right; white-space:nowrap;">
                                 <a href="{{ url_for('leads.lead_workflow', lead_id=card.id) }}" class="lc-mini-btn" style="background:#eff6ff; border-color:#bfdbfe; color:#1d4ed8;">Workflow</a>
                                 <a href="{{ url_for('leads.view_lead', lead_id=card.id) }}" class="lc-mini-btn">View</a>
-                                <a href="{{ url_for('leads.edit_lead', lead_id=card.id) }}" class="lc-mini-btn">Edit</a>
+                                <a href="{{ url_for('leads.edit_lead', lead_id=card.id) }}" class="lc-mini-btn"
+                                   data-lead-id="{{ card.id }}" data-lead-name="{{ card.name }}" data-lead-code="{{ card.lead_code }}"
+                                   data-edit-url="{{ url_for('leads.edit_lead', lead_id=card.id) }}"
+                                   data-workflow-url="{{ url_for('leads.lead_workflow', lead_id=card.id) }}"
+                                   onclick="return openEditChoiceModal(event, this)">Edit</a>
                                 {% if card.order_id %}
                                 <a href="{{ url_for('orders.order_workplace', order_id=card.order_id) }}" class="lc-mini-btn is-gold">Order</a>
                                 {% endif %}
@@ -1361,6 +1369,48 @@
         </div>
     </div>
 
+    <!-- 2-Option Edit Choice Modal (Lead Details vs Workflow Step) -->
+    <div id="lcEditChoiceModal" class="lc-modal-overlay" onclick="if(event.target===this) closeEditChoiceModal()">
+        <div class="lc-modal-box" style="max-width:580px;">
+            <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:0.75rem; margin-bottom:0.9rem;">
+                <div>
+                    <div id="lcEditChoiceCode" class="lc-lead-id" style="margin-bottom:2px;">LEAD</div>
+                    <h3 style="margin:0; font-size:1.08rem; font-weight:800; color:#0f172a;">Edit <span id="lcEditChoiceLeadName">Lead</span></h3>
+                    <p style="margin:3px 0 0; font-size:0.79rem; color:#64748b;">Choose whether to update core lead details or jump directly into a workflow stage.</p>
+                </div>
+                <button type="button" onclick="closeEditChoiceModal()" style="border:none; background:none; font-size:1.35rem; cursor:pointer; color:#64748b; line-height:1;">&times;</button>
+            </div>
+
+            <div style="display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:0.75rem;">
+                <a id="lcEditDetailsLink" href="#" style="display:flex; flex-direction:column; gap:5px; padding:0.9rem 1rem; border:1.5px solid #cbd5e1; border-radius:11px; text-decoration:none; background:#ffffff; color:#0f172a; transition:all 0.14s ease;">
+                    <span style="font-size:0.7rem; font-weight:800; text-transform:uppercase; letter-spacing:0.05em; color:#1d4ed8;">Option 1</span>
+                    <strong style="font-size:0.92rem;">✏️ Edit Lead Details</strong>
+                    <span style="font-size:0.76rem; color:#64748b; line-height:1.4;">Contact, GSTIN, city, site address, source, owner, status &amp; notes</span>
+                </a>
+                <button type="button" id="lcEditWorkflowBtn" onclick="toggleEditWorkflowSteps(true)" style="text-align:left; display:flex; flex-direction:column; gap:5px; padding:0.9rem 1rem; border:1.5px solid #bfdbfe; border-radius:11px; background:#eff6ff; color:#0f172a; cursor:pointer; font-family:inherit; transition:all 0.14s ease;">
+                    <span style="font-size:0.7rem; font-weight:800; text-transform:uppercase; letter-spacing:0.05em; color:#1d4ed8;">Option 2</span>
+                    <strong style="font-size:0.92rem; color:#1e3a8a;">⚡ Edit in Workflow</strong>
+                    <span style="font-size:0.76rem; color:#475569; line-height:1.4;">Pick which workflow stage to edit (Requirements, Measurement, Quote, Decision)</span>
+                </button>
+            </div>
+
+            <div id="lcEditWorkflowPicker" style="margin-top:0.95rem; padding:0.9rem; background:#f8fafc; border:1px solid #e2e8f0; border-radius:11px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem; margin-bottom:0.65rem; flex-wrap:wrap;">
+                    <span style="font-size:0.74rem; font-weight:800; text-transform:uppercase; letter-spacing:0.05em; color:#334155;">In Which Workflow Step?</span>
+                    <a id="lcEditWorkflowStudioLink" href="#" style="font-size:0.76rem; font-weight:700; color:#1d4ed8; text-decoration:none;">Open Full Workflow Studio →</a>
+                </div>
+                <div style="display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:0.5rem;">
+                    <a data-wf-anchor="box-requirements" href="#" class="lc-btn" style="justify-content:flex-start; font-size:0.78rem; padding:0.55rem 0.72rem;">02. Requirements Upload</a>
+                    <a data-wf-anchor="box-sizes" href="#" class="lc-btn" style="justify-content:flex-start; font-size:0.78rem; padding:0.55rem 0.72rem;">03. Sizes Available &amp; Sheet</a>
+                    <a data-wf-anchor="box-measurement" href="#" class="lc-btn" style="justify-content:flex-start; font-size:0.78rem; padding:0.55rem 0.72rem;">03b. Site Measurement &amp; Tech</a>
+                    <a data-wf-anchor="box-quotation" href="#" class="lc-btn" style="justify-content:flex-start; font-size:0.78rem; padding:0.55rem 0.72rem;">04. Quotation &amp; Status</a>
+                    <a data-wf-anchor="box-decision" href="#" class="lc-btn" style="justify-content:flex-start; font-size:0.78rem; padding:0.55rem 0.72rem;">05. Won / Hold / Lost Decision</a>
+                    <a data-wf-anchor="box-conversion" href="#" class="lc-btn" style="justify-content:flex-start; font-size:0.78rem; padding:0.55rem 0.72rem;">06. Customer &amp; Order Handoff</a>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <script>
         let ACTIVE_STAGE_KEY = '';
         let OVERDUE_ONLY = false;
@@ -1491,6 +1541,52 @@
 
         function closeDeleteLeadModal() {
             const modal = document.getElementById('lcDeleteLeadModal');
+            if (modal) modal.style.display = 'none';
+        }
+
+        function toggleEditWorkflowSteps(focusPicker) {
+            const picker = document.getElementById('lcEditWorkflowPicker');
+            const wfBtn = document.getElementById('lcEditWorkflowBtn');
+            if (picker) picker.style.display = 'block';
+            if (wfBtn && focusPicker) {
+                wfBtn.style.borderColor = '#2563eb';
+                wfBtn.style.boxShadow = '0 0 0 3px rgba(37, 99, 235, 0.14)';
+            }
+        }
+
+        function openEditChoiceModal(evt, triggerEl) {
+            if (evt && (evt.metaKey || evt.ctrlKey || evt.shiftKey || evt.altKey)) {
+                return true;
+            }
+            if (evt) evt.preventDefault();
+            const ds = triggerEl && triggerEl.dataset ? triggerEl.dataset : {};
+            const editUrl = ds.editUrl || (triggerEl && triggerEl.getAttribute('href')) || '';
+            const workflowUrl = ds.workflowUrl || '';
+            const leadName = ds.leadName || 'Lead';
+            const leadCode = ds.leadCode || 'LEAD';
+            const modal = document.getElementById('lcEditChoiceModal');
+            if (!modal || !editUrl) return true;
+
+            const nameEl = document.getElementById('lcEditChoiceLeadName');
+            const codeEl = document.getElementById('lcEditChoiceCode');
+            const detailsLink = document.getElementById('lcEditDetailsLink');
+            const studioLink = document.getElementById('lcEditWorkflowStudioLink');
+            if (nameEl) nameEl.textContent = leadName;
+            if (codeEl) codeEl.textContent = leadCode;
+            if (detailsLink) detailsLink.href = editUrl;
+            if (studioLink && workflowUrl) studioLink.href = workflowUrl;
+
+            modal.querySelectorAll('[data-wf-anchor]').forEach(link => {
+                const anchor = link.getAttribute('data-wf-anchor');
+                link.href = workflowUrl ? (workflowUrl + '#' + anchor) : editUrl;
+            });
+
+            modal.style.display = 'flex';
+            return false;
+        }
+
+        function closeEditChoiceModal() {
+            const modal = document.getElementById('lcEditChoiceModal');
             if (modal) modal.style.display = 'none';
         }
 

@@ -680,6 +680,28 @@
                 }
             }
         });
+
+        document.addEventListener('DOMContentLoaded', function () {
+            const rawHash = (window.location.hash || '').replace(/^#/, '');
+            if (!rawHash || !rawHash.startsWith('box-')) return;
+            const target = document.getElementById(rawHash);
+            if (target) {
+                setTimeout(() => {
+                    target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    const origShadow = target.style.boxShadow;
+                    target.style.boxShadow = '0 0 0 4px rgba(37, 99, 235, 0.25)';
+                    setTimeout(() => {
+                        if (document.body.contains(target)) target.style.boxShadow = origShadow;
+                    }, 2200);
+                }, 80);
+            } else {
+                const activeCard = document.querySelector('.wf-card.is-active-step');
+                if (activeCard) {
+                    activeCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                }
+                showWfToast('Complete earlier required workflow steps first to unlock this section.', 'warn');
+            }
+        });
     </script>
 </body>
 
