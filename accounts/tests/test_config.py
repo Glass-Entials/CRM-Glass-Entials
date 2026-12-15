@@ -9,6 +9,7 @@ from unittest.mock import patch
 from accounts.config import (
     build_accounts_config,
     resolve_accounts_database_uri,
+    resolve_accounts_redis_uri,
     validate_accounts_config,
 )
 
@@ -141,7 +142,46 @@ class AccountsConfigValidationTests(unittest.TestCase):
         validate_accounts_config(built)
         self.assertEqual(built["SQLALCHEMY_DATABASE_URI"], shared_uri)
 
-    def test_wsgi_loads_root_dotenv_before_evaluating_accounts_config(self):
+    def test_redis_uri_resolution_prefers_accounts_redis_url_and_isolates_key_prefix(self):
+        self.assertEqual(
+            resolve_accounts_redis_uri(
+                {
+                    "REDIS_URL": "redis://127.0.0.1:6379/0",
+                    "ACCOUNTS_REDIS_URL": "redis://127.0.0.1:6379/7",
+                }
+            ),
+            "redis://127.0.0.1:6379/7",
+        )
+        self.assertEqual(
+            resolve_accounts_redis_uri({"REDIS_URL": "redis://127.0.0.1:6379/0"}),
+            "redis://127.0.0.1:6379/0",
+        )
+        self.assertEqual(resolve_accounts_redis_uri({}), "memory://")
+        cfg = build_accounts_config({"ACCOUNTS_REDIS_URL": "redis://127.0.0.1:6379/7"})
+        self.assertEqual(cfg["RATELIMIT_KEY_PREFIX"], "accounts_rl")
+
+    def test_accounts_package_init_is_lazy_before_wsgi_dotenv_runs(self):
+        repo_root = Path(__file__).resolve().parents[2]
+        script = (
+            "import sys\n"
+            "import accounts\n"
+            "for mod in ('accounts.app', 'accounts.config', 'accounts.extensions', 'model'):\n"
+            "    assert mod not in sys.modules, f'Eagerly imported {mod}'\n"
+            "from accounts import create_app\n"
+            "assert callable(create_app)\n"
+            "print('LAZY_INIT_OK')\n"
+        )
+        proc = subprocess.run(
+            [sys.executable, "-c", script],
+            cwd=str(repo_root),
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertEqual(proc.returncode, 0, msg=proc.stderr or proc.stdout)
+        self.assertIn("LAZY_INIT_OK", proc.stdout)
+
+    def test_wsgi_loads_root_dotenv_before_evaluating_accounts_config_and_limiter_redis(self):
         repo_root = Path(__file__).resolve().parents[2]
         with tempfile.TemporaryDirectory() as tmpdir:
             temp_db = (Path(tmpdir) / "dotenv_loaded_accounts.db").as_posix()
@@ -152,27 +192,44 @@ class AccountsConfigValidationTests(unittest.TestCase):
                         "ACCOUNTS_ENV=development",
                         f"ACCOUNTS_DATABASE_URL=sqlite:///{temp_db}",
                         "ACCOUNTS_SECRET_KEY=dotenv-injected-accounts-secret-key-val",
+                        "REDIS_URL=redis://127.0.0.1:6379/0",
+                        "ACCOUNTS_REDIS_URL=redis://127.0.0.1:6379/7",
                     ]
                 ),
                 encoding="utf-8",
             )
 
             script = (
-                "import os, dotenv\n"
+                "import os, sys, dotenv\n"
                 "real_load_dotenv = dotenv.load_dotenv\n"
                 "calls = []\n"
                 "def fake_load(path, *a, **kw):\n"
+                "    for mod in ('accounts.app', 'accounts.config', 'accounts.extensions'):\n"
+                "        assert mod not in sys.modules, f'{mod} imported before load_dotenv'\n"
                 "    calls.append(os.path.normpath(path))\n"
                 f"    return real_load_dotenv({str(fake_dotenv)!r}, override=True)\n"
                 "dotenv.load_dotenv = fake_load\n"
-                "for k in ('ACCOUNTS_ENV', 'ACCOUNTS_DATABASE_URL', 'ACCOUNTS_SECRET_KEY', 'FLASK_ENV', 'DATABASE_URL'):\n"
+                "for k in ('ACCOUNTS_ENV', 'ACCOUNTS_DATABASE_URL', 'ACCOUNTS_SECRET_KEY', 'ACCOUNTS_REDIS_URL', 'REDIS_URL', 'FLASK_ENV', 'DATABASE_URL'):\n"
                 "    os.environ.pop(k, None)\n"
                 "import accounts.wsgi as w\n"
+                "from accounts.extensions import acc_limiter\n"
+                "from utils.extensions import limiter as crm_limiter\n"
+                "from limits.storage.redis import RedisStorage\n"
                 f"expected_path = os.path.normpath(os.path.join({str(repo_root)!r}, '.env'))\n"
                 "assert calls == [expected_path], f'unexpected calls: {calls}'\n"
                 "assert w.application.config['ACCOUNTS_SECRET_KEY'] == 'dotenv-injected-accounts-secret-key-val'\n"
                 f"assert w.application.config['SQLALCHEMY_DATABASE_URI'] == 'sqlite:///{temp_db}'\n"
-                "print('WSGI_DOTENV_ORDER_OK')\n"
+                "assert w.application.config['RATELIMIT_STORAGE_URI'] == 'redis://127.0.0.1:6379/7'\n"
+                "assert w.application.config['RATELIMIT_KEY_PREFIX'] == 'accounts_rl'\n"
+                "assert isinstance(acc_limiter._storage, RedisStorage), type(acc_limiter._storage)\n"
+                "conn_kwargs = acc_limiter._storage.storage.connection_pool.connection_kwargs\n"
+                "assert conn_kwargs.get('host') == '127.0.0.1'\n"
+                "assert conn_kwargs.get('port') == 6379\n"
+                "assert conn_kwargs.get('db') == 7\n"
+                "assert acc_limiter._key_prefix == 'accounts_rl'\n"
+                "assert acc_limiter is not crm_limiter\n"
+                "assert crm_limiter._key_prefix != acc_limiter._key_prefix\n"
+                "print('WSGI_DOTENV_AND_REDIS_OK')\n"
             )
             proc = subprocess.run(
                 [sys.executable, "-c", script],
@@ -182,7 +239,7 @@ class AccountsConfigValidationTests(unittest.TestCase):
                 timeout=30,
             )
             self.assertEqual(proc.returncode, 0, msg=proc.stderr or proc.stdout)
-            self.assertIn("WSGI_DOTENV_ORDER_OK", proc.stdout)
+            self.assertIn("WSGI_DOTENV_AND_REDIS_OK", proc.stdout)
 
 
 if __name__ == "__main__":

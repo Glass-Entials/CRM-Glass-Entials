@@ -153,6 +153,18 @@ def validate_accounts_config(config_mapping: dict) -> None:
     config_mapping["SECRET_KEY"] = config_mapping.get("ACCOUNTS_SECRET_KEY")
 
 
+def resolve_accounts_redis_uri(env=None) -> str:
+    """Resolve Accounts rate-limiter storage URI preferring ACCOUNTS_REDIS_URL."""
+    source = os.environ if env is None else env
+    accounts_redis = str(source.get("ACCOUNTS_REDIS_URL") or "").strip()
+    if accounts_redis:
+        return accounts_redis
+    shared_redis = str(source.get("REDIS_URL") or "").strip()
+    if shared_redis:
+        return shared_redis
+    return "memory://"
+
+
 def build_accounts_config(env=None) -> dict:
     """Evaluate environment-dependent Accounts configuration dynamically."""
     source = os.environ if env is None else env
@@ -203,10 +215,10 @@ def build_accounts_config(env=None) -> dict:
         "MAX_CONTENT_LENGTH": int(
             source.get("ACCOUNTS_MAX_CONTENT_LENGTH") or (5 * 1024 * 1024)
         ),
-        "RATELIMIT_STORAGE_URI": (
-            str(source.get("ACCOUNTS_REDIS_URL") or "").strip()
-            or str(source.get("REDIS_URL") or "").strip()
-            or "memory://"
+        "RATELIMIT_STORAGE_URI": resolve_accounts_redis_uri(source),
+        "RATELIMIT_KEY_PREFIX": (
+            str(source.get("ACCOUNTS_RATELIMIT_KEY_PREFIX") or "").strip()
+            or "accounts_rl"
         ),
     }
 

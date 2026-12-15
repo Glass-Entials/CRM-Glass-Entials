@@ -9,14 +9,14 @@ from flask_wtf.csrf import CSRFProtect
 
 from model import db
 
-# Independent Accounts runtime extensions (never shared with CRM's Flask app)
+# Independent Accounts runtime extensions (never shared with CRM's Flask app).
+# Omit storage_uri here so Flask-Limiter resolves RATELIMIT_STORAGE_URI and
+# RATELIMIT_KEY_PREFIX from app.config at create_app() time (post-dotenv).
 acc_login_manager = LoginManager()
 acc_csrf = CSRFProtect()
 acc_limiter = Limiter(
     key_func=get_remote_address,
-    storage_uri=os.environ.get("ACCOUNTS_REDIS_URL")
-    or os.environ.get("REDIS_URL")
-    or "memory://",
+    key_prefix="accounts_rl",
     default_limits=["1000 per day", "300 per hour"],
 )
 acc_migrate = Migrate(directory=os.path.join(os.path.dirname(__file__), "migrations"))
