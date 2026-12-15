@@ -1,60 +1,56 @@
-# GlassEntials Accounts Portal — Stage 2 Architecture & Security Review Report
+# GlassEntials Accounts Portal — Stage 2.1 Architecture Remediation & Readiness Review
 
-**Scope:** Second-stage Principal Software Architect, Database Architect, and Application Security Review of `docs/accounts/` against the existing GlassEntials CRM repository (`e:\projects\CRM GlassEntials`).  
-**Status:** Documentation & Architecture Review Only — Zero Application Code Implemented.  
-**Reviewed Baseline:** Stage 1 (`SRS.md`, `ARCHITECTURE.md`, `ADR.md`, `OPEN_QUESTIONS.md`) + Stage 2 Authoritative Deliverables ([DATABASE_DESIGN.md](./DATABASE_DESIGN.md), [RBAC_MATRIX.md](./RBAC_MATRIX.md), [IMPLEMENTATION_PLAN.md](./IMPLEMENTATION_PLAN.md)).
-
----
-
-## 1. Stage 1 Inconsistencies Discovered & Resolved
-
-| # | Stage 1 Gap / Ambiguity | Verified Impact | Stage 2 Resolution | Updated Deliverable |
-| :--- | :--- | :--- | :--- | :--- |
-| **1** | **Subscription vs Workspace Collation (`ARCHITECTURE.md` vs CRM `model.py`)** | Stage 1 stored `subscription_tier` / `subscription_status` inside `acc_org_workspace`, while CRM `saas_subscription` mandates `organization_id FK -> organization.id NOT NULL`, which cannot represent `accounts_only` orgs. | Decoupled lifecycle `status` (`acc_organization`) from accounting config (`acc_org_workspace`), removed billing columns from `acc_org_workspace`, and drafted unapproved `Proposed ADR-013` (`acc_plan` / `acc_subscription`) + `OQ-PO-003`. | [ADR.md](./ADR.md), [DATABASE_DESIGN.md](./DATABASE_DESIGN.md) |
-| **2** | **Ambiguous Password Hashing (`SRS.md`)** | Stage 1 allowed either `Argon2id` or Werkzeug `scrypt` without locking one standard. | Locked **Argon2id** (`argon2-cffi`, already in `requirements.txt`) as the single canonical hash for `acc_user.password_hash` and OTPs. | [SRS.md](./SRS.md), [DATABASE_DESIGN.md](./DATABASE_DESIGN.md) |
-| **3** | **Incomplete Path A Identity Resolution & Conflict Handling** | Did not explicitly address unlinked verified-email collisions, mismatched `crm_user_id` links, or idempotent Admin re-clicks. | Added strict 5-case identity resolution rules (auto-create when safe, explicit re-auth before linking existing `acc_user`, `409 Conflict` on mismatch, idempotent re-entry with fresh `jti`). | [ARCHITECTURE.md](./ARCHITECTURE.md), [SRS.md](./SRS.md) |
-| **4** | **Underspecified Path B `pending_owner` Lock** | Left requester/admin interim privileges ambiguous while waiting for Designated Owner acceptance (`OQ-INT-003`). | Enforced `acc_organization.status = 'pending_owner'` locking all financial, master-data, and team operations (`403 Forbidden`) until Owner accepts and verifies identity. | [RBAC_MATRIX.md](./RBAC_MATRIX.md), [ARCHITECTURE.md](./ARCHITECTURE.md) |
-| **5** | **Shared DB Credential Read-Only Enforcement Missing App Guard (`ADR-005`)** | Same MySQL credentials allow SQL writes to CRM tables unless guarded in code. | Added 3-layer defense: `CRMReaderRepository` DTO isolation + SQLAlchemy `before_flush` `CRMWriteForbiddenError` session guard + `test_crm_readonly_guard.py`. | [ARCHITECTURE.md](./ARCHITECTURE.md), [IMPLEMENTATION_PLAN.md](./IMPLEMENTATION_PLAN.md) |
-| **6** | **OAuth PKCE & Mobile E.164 Consistency** | CRM `services/oauth_service.py` lacks PKCE (`S256`); mobile format varied across routes. | Mandated PKCE (`S256`) + `state` + verified email linking confirmation + strict canonical E.164 (`acc_user.phone_e164`). | [DATABASE_DESIGN.md](./DATABASE_DESIGN.md), [ARCHITECTURE.md](./ARCHITECTURE.md) |
-| **7** | **Missing Authoritative DDL Schema, RBAC Matrix, 10 Diagrams & Execution Roadmap** | Stage 1 lacked exact columns/indexes, 5-role table, full 10-diagram set, and Phase 0–9 verification gates. | Created [DATABASE_DESIGN.md](./DATABASE_DESIGN.md), [RBAC_MATRIX.md](./RBAC_MATRIX.md), [IMPLEMENTATION_PLAN.md](./IMPLEMENTATION_PLAN.md), and expanded [ARCHITECTURE.md](./ARCHITECTURE.md) to all 10 Mermaid diagrams. | All `docs/accounts/*` |
+- **Scope:** Independent Principal Software Architect, Database Architect, and Application Security Review of all `docs/accounts/` deliverables against the existing GlassEntials CRM codebase (`e:\projects\CRM GlassEntials`).
+- **Repository Baseline Recorded Pre-Edit:** Branch `main`, HEAD `b35af73deeaafd6622855a89049f6508457fdd31`, clean working tree prior to Stage 2.1 edits.
+- **Execution Constraint:** Documentation-only remediation. Zero Python files, migrations, DB changes, Nginx configs, or systemd units were altered.
 
 ---
 
-## 2. Preserved Architectural Decisions (`ADR-001` – `ADR-012`)
+## 1. Stage 2 -> Stage 2.1 Technical Inconsistencies & Weaknesses Remediated
 
-All 12 approved ADRs in [ADR.md](./ADR.md) were preserved without silent alteration:
-- Independent `acc_user`, `acc_organization`, M:N `acc_org_member`, 5-role RBAC, independent sessions & secret keys, and independent `acc_alembic_version` migrations (`ADR-001`..`ADR-005`).
-- Both CRM activation paths (Path A & Path B), anti-`unique_code` abuse, initial Owner rules (`ADR-004`, `ADR-006`).
-- Public & invitation registration, 4 login methods, Email OTP password recovery, Business Switcher, Owner designation, and CRM-linked vs Accounts-only business creation (`ADR-007`..`ADR-012`).
-- The newly identified commercial subscription gap is isolated explicitly as **`Proposed ADR-013 (Draft Proposal — Unapproved)`** in [ADR.md](./ADR.md).
-
----
-
-## 3. Architecture & Security Risk Register
-
-| ID | Category | Finding / Risk | Severity | Mitigating Control in Stage 2 Design | Residual Status |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **R-01** | **Infrastructure / Runtime** | Tracked repo routes `/admin` to `8000`; live VPS port `8001` (believed to host Super Admin) and `8002` are unverified locally. | **Critical** | Prohibit blind port allocation; gate systemd/Nginx setup on VPS `ss -tlnp` & `/etc/nginx/sites-enabled/*` check (`OQ-INF-001`). | Open (`OQ-INF-001`) |
-| **R-02** | **Database / FK DDL** | Creating `acc_*` FKs to legacy CRM tables (`organization.id`, `user.id`, `customer.id`, etc.) could fail if live tables have mismatched engines or `INT` signedness. | **Critical** | Run `information_schema.TABLES` & `SHOW CREATE TABLE` check on live `crm_db` before writing Phase 1 migrations (`OQ-INF-004`). | Open (`OQ-INF-004`) |
-| **R-03** | **Migration Safety** | Alembic `autogenerate` without strict filtering would try to drop CRM's ~60 tables inside `crm_db`. | **High** | Strict `include_object` (`acc_*` only), separate `acc_alembic_version`, plus mandatory `test_migrations_isolation.py` CI gate. | Mitigated in Design |
-| **R-04** | **Shared DB Write Hazard** | Shared MySQL DB credentials (`ADR-005`) mean MySQL permissions alone do not block accidental writes to CRM tables. | **High** | Dual-layer `CRMReaderRepository` + SQLAlchemy `before_flush` `CRMWriteForbiddenError` guard + automated test suite. | Mitigated in Design |
-| **R-05** | **Authentication / Linking** | Auto-linking OAuth or CRM handoffs by unverified or mismatched email risks account takeover. | **High** | Require verified emails, PKCE + `state`, 5-case Path A resolution requiring explicit re-auth on unlinked matching email, and `409` on cross-link conflict. | Mitigated in Design |
-| **R-06** | **Authorization / Lifecycle** | Stale session cookies or Path B pre-acceptance races could grant privilege escalation or last-owner lockouts. | **High** | `token_version` session validation, `pending_owner` `403` workspace gate, `SELECT ... FOR UPDATE` last-owner check, and [RBAC_MATRIX.md](./RBAC_MATRIX.md). | Pending PO `[PO]` sign-off (`OQ-PO-004`) |
-| **R-07** | **Multi-Worker Rate Limits** | Multi-worker Gunicorn (`gthread`) without Redis degrades OTP rate limits to per-worker `memory://`. | **High** | Verify Redis provisioning (`OQ-INF-003`) + pair with Nginx IP rate-limit zones + DB-backed `attempt_count` cap. | Open (`OQ-INF-003`) |
-| **R-08** | **CRM Suspension Impact** | Unspecified behavior if linked CRM tenant goes `SUSPENDED` / `ARCHIVED`. | **High** | Never auto-delete `acc_*` ledgers; pause CRM sync immediately; PO decision on read-only export vs owner-only access (`OQ-PO-002`). | Open (`OQ-PO-002`) |
+| ID | Finding / Defect Uncovered | Severity | Remediation Applied Across `docs/accounts/` |
+| :--- | :--- | :---: | :--- |
+| **R-09** | **ORM `before_flush` Alone Cannot Block Raw/Core/Bulk DB Writes:** Stage 2 claimed read-only protection via `CRMReaderRepository` + `before_flush`, which is bypassed by SQLAlchemy Core DML (`insert`/`update`/`delete`), 2.0 `do_orm_execute` bulk queries, `text()` SQL, and raw DBAPI connections under shared DB credentials (`ADR-005`). | **Critical** | Created [SECURITY_MODEL.md](./SECURITY_MODEL.md) defining a **5-layer read-only guard** (`CRMReaderRepository` DTOs + `before_flush` + `do_orm_execute` + `before_cursor_execute` DML check + CI static/test guards across all 5 write vectors) AND explicitly documented what shared MySQL credentials cannot enforce at the MySQL server grant layer (`OQ-FE-001`). |
+| **R-10** | **Phone Column Naming Conflict:** `DATABASE_DESIGN.md` defined `acc_user.phone_number` while `ARCHITECTURE.md`, `SRS.md`, and normalized lookup contracts referenced `phone_e164`. | **High** | Unified every schema table, index (`uq_acc_user_phone_e164`), Mermaid ERD, API rule, and E.164 normalization contract (`NULL` on empty, default `+91` for 10 digits) strictly to **`phone_e164`**. |
+| **R-11** | **Ambiguous OTP Cryptography:** Stage 2 left OTP hashing ambiguous (`Argon2id or keyed HMAC-SHA256`), without separating domain keys or per-row salts/nonces. | **High** | Standardized distinct cryptographic schemes in [SECURITY_MODEL.md](./SECURITY_MODEL.md) and [DATABASE_DESIGN.md](./DATABASE_DESIGN.md): **Argon2id** exclusively for passwords; **Keyed HMAC-SHA256** (`ACCOUNTS_OTP_HMAC_SECRET` + `otp_nonce` + `hmac.compare_digest`) for 6-digit OTPs (never plain SHA-256); **SHA-256** for `token_urlsafe(32)` invites; **HMAC-SHA256** (`CRM_ACCOUNTS_HANDOFF_SECRET`, `<=120s`, `acc_handoff_nonce`) for CRM handoffs; **PKCE `S256`** + session `state` for OAuth. |
+| **R-12** | **Period-Management Bundling & Policy Ambiguity:** `RBAC_MATRIX.md` bundled period operations into one `periods.manage` key and lacked clear defaults vs open PO confirmations. | **High** | Split into 6 distinct actions (`fiscal_year.manage`, `period.view`, `period.close`, `period.lock`, `period.unlock`, `period.reopen` -> 25 total permissions), preserving `owner`-only `period.reopen`, `admin` blocked from `owner` assignment, `pending_owner` `403` locks, and providing explicit Recommended Safe Defaults for all 9 `[PO]` cells while marking them unapproved (`OQ-PO-004`). |
+| **R-13** | **Membership Rejoin History Broken by Static Unique Constraint:** `UNIQUE(acc_organization_id, acc_user_id)` on `acc_org_member` prevented preserving removal history upon user rejoin or risked overwriting past audit rows. | **High** | Redesigned `acc_org_member` in [DATABASE_DESIGN.md](./DATABASE_DESIGN.md) with MySQL generated column `active_slot_key` (`UNIQUE` across `'active'` and `'suspended'` rows; `NULL` on `'removed'`), preserving removal history, blocking suspended-user invite bypass, enforcing `pending_slot_key` for duplicate invites, and mandating `SELECT ... FOR UPDATE` transactions. |
+| **R-14** | **Phase 0 Gate & Blocker Mismatches:** `ARCHITECTURE_REVIEW.md`, `IMPLEMENTATION_PLAN.md`, `OPEN_QUESTIONS.md`, and `SRS.md` disagreed on which OQs block local coding vs staging DDL vs UAT vs Phase 9 VPS deploy, and skipped `OQ-INF-002`. | **High** | Reconciled all IDs (`OQ-INF-001..005`, `OQ-PO-001..009`, `OQ-FE-001`) into phase-gated tracks in [OPEN_QUESTIONS.md](./OPEN_QUESTIONS.md) and [IMPLEMENTATION_PLAN.md](./IMPLEMENTATION_PLAN.md), added complete Phase 0–9 exit criteria/rollbacks, and created [REQUIREMENT_TRACEABILITY.md](./REQUIREMENT_TRACEABILITY.md). |
+| **A-01** | **Path B Post-Approval Requester Role & CRM Suspension Gap:** Requester post-approval role and full CRM suspension/restoration behavior were under-specified. | **Medium** | Specified Path B `requested_role` (default `'accountant'`, activated post-Owner-acceptance, subject to `OQ-PO-001`) and defined the full CRM suspension/archival/user-deactivation/restore matrix (`ARCHITECTURE.md` Section 8, non-deletion of ledgers, `OQ-PO-002`). |
+| **A-02** | **Repo Path Precision (`alembic.ini` & `requirements.txt` verification):** Stage 1/2 docs cited `alembic.ini` without explicitly verifying path `migrations/alembic.ini`, and `argon2-cffi` / `Flask-Limiter` / `Model` details needed direct confirmation. | **Low** | Verified directly in `migrations/alembic.ini`, `migrations/env.py`, `utils/extensions.py`, `utils/tenant.py`, `services/oauth_service.py`, `routes/org.py`, `routes/accounts.py`, `nginx.conf`, `gunicorn.conf.py`, `glassentials.service`, `config.py`, `app.py`, `model.py`, and `requirements.txt`. |
 
 ---
 
-## 4. Blocking Items Before Coding Starts (Phase 0 Gate)
+## 2. Preserved ADRs & Unapproved Proposals
 
-Implementation MUST NOT begin Phase 1 migrations or auth until the following blockers in [OPEN_QUESTIONS.md](./OPEN_QUESTIONS.md) are resolved:
-1. **Infra Preflight:** `OQ-INF-001` (live VPS `ss -tlnp` ports `8001`/`8002`) and `OQ-INF-004` (live `crm_db` engine/collation check).
-2. **Product Owner Sign-Offs:** `OQ-PO-001` (Path B CRM approval UI & interim requester role), `OQ-PO-002` (CRM suspension handling), `OQ-PO-003` (`Proposed ADR-013` subscription model), and `OQ-PO-004` (finalizing `[PO]` RBAC matrix cells).
+- **Approved Baseline Preserved Intact (`ADR-001` through `ADR-012`):** Zero approved ADRs were weakened, reinterpreted, or replaced ([ADR.md](./ADR.md)).
+- **Explicitly Unapproved Draft Proposal:** **`Proposed ADR-013` (`acc_plan` & `acc_subscription`)** remains strictly marked **Draft / Unapproved** until the Product Owner resolves `OQ-PO-003` ahead of Phase 6.
 
 ---
 
-## 5. Final Readiness Verdict
+## 3. Updated Architecture & Security Risk Register
 
-**Verdict: READY FOR PHASE 0 SIGN-OFF (APPROVED ARCHITECTURE BASELINE — NOT YET READY FOR PRODUCTION CODING UNTIL BLOCKERS CLOSE)**
+| Risk ID | Category | Risk Summary | Severity | Mitigation Status in Stage 2.1 | Residual Classification |
+| :--- | :--- | :--- | :---: | :--- | :--- |
+| **RISK-01** | **Infra / Ports** | Tracked repo shows `admin.glassentials.in` on `8000`; live VPS port `8001` / `8002` status cannot be proven from local repo files. | **Critical** | Gated systemd/Nginx provisioning on VPS `ss -tlnp` check (`OQ-INF-001`, `OQ-INF-002`). | External Dependency (`Phase 9` Deploy Blocker) |
+| **RISK-02** | **Database DDL** | Live `crm_db` table engines, signedness, `utf8mb4` collation, and MySQL generated-column support (`5.7.6+` / `8.0`) not yet queried live. | **Critical** | Gated shared-DB DDL on read-only `information_schema` inspection (`OQ-INF-004`). | Implementation Blocker (`Phase 1` Staging/Prod DDL) |
+| **RISK-03** | **CRM Read-Only Boundary** | Shared MySQL DB credentials allow raw SQL/pymysql writes outside SQLAlchemy controls unless separate DB user exists. | **High** | 5-layer `CRMReaderRepository` + ORM/Core/engine DML guards + CI tests + documented limitation + optional `OQ-FE-001`. | Mitigated in Runtime; DB-grant hardening deferred (`OQ-FE-001`) |
+| **RISK-04** | **Migration Safety** | Alembic `autogenerate` could inspect/drop CRM tables if misconfigured. | **High** | Strict `include_object` (`acc_*` only), separate `acc_alembic_version`, mandatory `test_migrations_isolation.py` CI gate. | Mitigated in Design |
+| **RISK-05** | **Path B & CRM Lifecycle** | CRM Admin approval UX (`OQ-PO-001`), CRM suspension behavior (`OQ-PO-002`), and CRM employee deactivation policy (`OQ-PO-008`) need PO policy approval. | **Critical** | Safe defaults & `pending_owner` `403` locks specified; CRM sync pauses safely without deleting ledgers. | Product Owner Approval (`Phase 5` Blocker) |
+| **RISK-06** | **RBAC & Billing** | `[PO]` RBAC defaults (`OQ-PO-004`) and `Proposed ADR-013` subscription model (`OQ-PO-003`) require Product Owner sign-off. | **High** | Explicit defaults + non-approved draft markers documented. | Product Owner Approval (`Phase 2 Freeze` / `Phase 6` Blocker) |
+| **RISK-07** | **External Auth & Mail** | Multi-worker rate limiting needs Redis (`OQ-INF-003`), OAuth needs Console callback URIs (`OQ-PO-005`), OTPs need reliable SMTP (`OQ-PO-007`). | **High** | Nginx zones + Redis requirement + safe dev mock fallbacks documented. | External Dependency (`Phase 3 UAT` / `Phase 9` Blocker) |
 
-All Stage 1 ambiguities across schema ownership, password/OAuth/OTP security, RBAC boundaries, CRM read-only isolation, Alembic safety, identity conflict resolution, and onboarding diagrams are cleanly resolved across the Stage 2 `docs/accounts/` suite. Once Phase 0 live-VPS checks (`OQ-INF-001`, `OQ-INF-004`) and the 4 critical/high Product Owner decisions (`OQ-PO-001`..`004`) are signed off, engineering can proceed directly into Phase 1 (`accounts/` scaffold & isolated migrations) with high confidence and zero architectural guesswork.
+---
+
+## 4. Definitive Implementation Readiness Verdict
+
+### Can Local Phase 1 Implementation Begin Safely Today?
+- **YES — Safe Local Development (`Phase 1`–`Phase 4` Track A) Is READY TO START.**
+  Creating the isolated `accounts/` package locally, writing Phase 1–5 `acc_*` models, implementing the 5-layer CRM read-only guard, running `test_migrations_isolation.py`, and building auth/RBAC/switcher unit & integration suites against a local isolated dev/test database **does NOT disturb production CRM** and is **NOT blocked** by live VPS port checks or external OAuth/SMTP consoles.
+
+### Exact Prerequisites Required Before Downstream Gates
+1. **Before Staging/Production `crm_db` Migration (Phase 1 Shared-DB Gate):** Execute `OQ-INF-004` read-only MySQL `crm_db` verification (`InnoDB`, signed `INT`, `utf8mb4`, MySQL version).
+2. **Before Freezing Phase 2/3/5/6 Policies:** Obtain Product Owner sign-offs on `OQ-PO-004` (`[PO]` RBAC matrix), `OQ-PO-006` (mandatory 2FA), `OQ-PO-001`/`002`/`008` (CRM Path B & suspension/unlink policy), and `OQ-PO-003` (`Proposed ADR-013`).
+3. **Before Phase 3 External UAT & Phase 9 Production Launch:** Close `OQ-INF-001`, `OQ-INF-002`, `OQ-INF-003`, `OQ-INF-005`, `OQ-PO-005`, and `OQ-PO-007`.
+
+**Overall Stage 2.1 Verdict:** **ARCHITECTURE FINALIZED & DEFENSIBLE — READY FOR CONTROLLED PHASE 1 LOCAL IMPLEMENTATION**, with strict Phase 0 external/PO gates cleanly isolated and enforced before shared-DB migration, CRM integration, billing, and production launch.

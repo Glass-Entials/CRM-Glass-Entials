@@ -1,61 +1,131 @@
 # GlassEntials Accounts Portal — Phased Implementation Plan (Phases 0–9)
 
-**Target System:** GlassEntials Accounts (`https://accounts.glassentials.in`)  
-**Repository Placement:** `accounts/` inside `e:\projects\CRM GlassEntials`  
-**Document Type:** Engineering Execution Roadmap (Pre-Implementation Planning Only)  
-**Companion Documents:** [ARCHITECTURE.md](./ARCHITECTURE.md) · [DATABASE_DESIGN.md](./DATABASE_DESIGN.md) · [RBAC_MATRIX.md](./RBAC_MATRIX.md) · [SRS.md](./SRS.md) · [OPEN_QUESTIONS.md](./OPEN_QUESTIONS.md)
+- **Target System:** GlassEntials Accounts (`https://accounts.glassentials.in`)
+- **Repository Placement:** `accounts/` inside `e:\projects\CRM GlassEntials`
+- **Document Type:** Final Stage 2.1 Execution Roadmap (Documentation & Planning Only — Zero Code Implemented)
+- **Companion Documents:** [ARCHITECTURE.md](./ARCHITECTURE.md) · [SECURITY_MODEL.md](./SECURITY_MODEL.md) · [DATABASE_DESIGN.md](./DATABASE_DESIGN.md) · [RBAC_MATRIX.md](./RBAC_MATRIX.md) · [SRS.md](./SRS.md) · [OPEN_QUESTIONS.md](./OPEN_QUESTIONS.md)
 
 ---
 
-## 1. Execution Principles
+## 1. Execution Independence & Prerequisite Separation
 
-1. **Sequential Gate Discipline:** Phase 0 (VPS & PO sign-offs) and Phase 1 (Core skeleton & Alembic isolation) must pass verification gates before tenant/activation/accounting modules are built.
-2. **Zero CRM Regression Guarantee:** Every phase enforces CRM table preservation via `acc_*` prefixing, `acc_alembic_version`, `CRMReaderRepository`, and `before_flush` write guards.
-3. **Production-First Security Baseline:** Argon2id, PKCE (`S256`), E.164 normalization, `token_version` revocation, and host-only cookies ship from Day 1 — never bolted on later.
+Safe local development **does NOT wait** for live VPS root access or external OAuth consoles:
 
----
-
-## 2. Phase Roadmap (Phases 0–9)
-
-| Phase | Name | Key Deliverables | Hard Prerequisites / Exit Gates |
-| :--- | :--- | :--- | :--- |
-| **Phase 0** | **Architecture, VPS Preflight & PO Sign-Off** | 1. Live VPS `ss -tlnp`, `/etc/nginx/sites-enabled/*`, `/etc/systemd/system/*` check (`OQ-INF-001`)<br>2. Live `crm_db` `information_schema.TABLES` engine/collation check (`OQ-INF-004`)<br>3. Redis (`OQ-INF-003`) & SMTP (`OQ-PO-007`) verification<br>4. PO sign-off on `OQ-PO-001..005` (`Proposed ADR-013`, `[PO]` RBAC cells, Path B CRM surface, suspension rule, OAuth callback URIs) | All Critical `OQ-INF-*` and `OQ-PO-*` resolved before DDL or auth deployment |
-| **Phase 1** | **Package Skeleton, Config, Migrations & Read Guard** | 1. Create `accounts/` skeleton (`app.py` factory, `wsgi.py`, `config.py`, `extensions.py`)<br>2. Startup config fail-closed validator (`ACCOUNTS_SECRET_KEY`, `CRM_ACCOUNTS_HANDOFF_SECRET`)<br>3. Core models (`acc_user`, `acc_oauth_identity`, `acc_password_reset_otp`, `acc_organization`, `acc_org_workspace`, `acc_org_member`, `acc_invitation`, `acc_activation_request`, `acc_handoff_nonce`, `acc_audit_log`)<br>4. `accounts/migrations/` with `version_table="acc_alembic_version"` + `include_object` + initial DDL<br>5. `CRMReaderRepository` + `before_flush` `CRMWriteForbiddenError` guard | `test_migrations_isolation.py` proves 0 CRM DDL ops; `test_crm_readonly_guard.py` passes; staging MySQL `upgrade`/`downgrade`/`upgrade` clean |
-| **Phase 2** | **Security Core & 5-Role RBAC Enforcement** | 1. Implement `accounts/security/permissions.py` matching [RBAC_MATRIX.md](./RBAC_MATRIX.md)<br>2. Implement `@acc_login_required` (`token_version` check), `@require_active_org` (`pending_owner`/suspended block), `@require_acc_permissions`<br>3. Rate limit helpers (`Flask-Limiter`) & audit logger (`acc_audit_log`) | Unit + integration suite verifies all 5 roles, `pending_owner` 403 locks, and cross-org IDOR protection |
-| **Phase 3** | **Identity, Public Registration, Logins, PKCE OAuth & Email OTP** | 1. Public registration + Email OTP (`email_verify`) + Argon2id + E.164 mobile normalization<br>2. Email+Password & Mobile+Password login + optional Email 2FA<br>3. Google & Microsoft OAuth 2.0 with PKCE (`S256`), `state`, `#EXT#` rejection, and `acc_oauth_identity` linking<br>4. Email OTP password recovery (10m TTL, 5 tries cap, `token_version` bump, anti-enumeration) | All auth, OTP brute-force, PKCE state tampering, and OAuth linking tests pass |
-| **Phase 4** | **Organizations, Switcher, Business Creation & Invitations** | 1. `accounts_only` business creation + Creator vs Designated Owner (`acc_invitation` + `pending_owner`)<br>2. Team membership UI & routes (invite, accept, role change, suspend, last-owner protection)<br>3. Organization / Business Switcher UI (active card, role-gated links, session-only switch POST)<br>4. Private org logo upload/serving (Pillow validation if enabled per `OQ-PO-009`) | Multi-tab switcher concurrency test passes with 0 CRM `user`/`employee` DB mutations |
-| **Phase 5** | **CRM Activation Integration (Path A & Path B)** | 1. CRM-side minimal additive hook (`routes/org.py`): signed Path A handoff generator & Path B approval UI/endpoint (per `OQ-PO-001`)<br>2. Accounts Path A consumer: HMAC-SHA256 verify, TTL `<=120s`, `acc_handoff_nonce` replay guard, live CRM Admin verify, 5-case identity resolution, idempotency<br>3. Accounts Path B consumer: exact `unique_code` request + CRM Admin approval handoff + Owner invite flow | Full Path A (all 5 identity cases + replay) & Path B (`unique_code` anti-hijack, duplicate 409, `pending_owner`) tests pass |
-| **Phase 6** | **Accounting Core Foundation (`acc_plan`, `acc_subscription`, COA, Fiscal Years)** | 1. Implement approved `Proposed ADR-013` subscription schema (`acc_plan` / `acc_subscription`) & Switcher Subscription management view<br>2. Implement `acc_fiscal_year`, `acc_accounting_period` (open/closed/locked), `acc_account_group`, `acc_ledger_account` (default Indian SME COA template) | Unbalanced period/COA constraints validated in MySQL InnoDB tests |
-| **Phase 7** | **Double-Entry Journals, Vouchers & Financial Statements** | 1. `acc_voucher` & `acc_journal_entry` / `acc_journal_line` (`DECIMAL(14,2)`), strict `SUM(debit) == SUM(credit)` atomic posting inside `SELECT ... FOR UPDATE`<br>2. Closed-period protection, reversal vouchers, immutable audit trail<br>3. Trial Balance, P&L, Balance Sheet, Party Ledger views | Concurrency & precision tests prove zero rounding drift and zero posting to locked periods |
-| **Phase 8** | **One-Way CRM Financial Read & Sync (`acc_crm_sync_ledger`)** | 1. Read-only CRM customer/vendor/order/invoice/payment/expense dashboards via `CRMReaderRepository`<br>2. Idempotent one-way import into `acc_voucher`/`acc_journal_entry` tracked via `acc_crm_sync_ledger`<br>3. Automatic sync pause when linked CRM org is `SUSPENDED`/`ARCHIVED` (`OQ-PO-002`) | Idempotency tests prove re-sync creates zero duplicate vouchers and CRM tables stay untouched |
-| **Phase 9** | **End-to-End Security Review, Staging MySQL Validation & Go-Live** | 1. Full staging MySQL 8.0 deployment verification (`crm_db` clone + CRM & Accounts running side-by-side on ports `8000` + `8002`)<br>2. Penetration/security checklist (CSRF, IDOR, OTP rate limit, cookie isolation, OAuth callback verification, error leakage)<br>3. Production deployment & smoke verification | Zero failing security tests; live health checks `200 OK`; CRM regression suite green |
+| Track | Work Permitted / Required | Governing Prerequisites |
+| :--- | :--- | :--- |
+| **Track A: Safe Local Development & Testing (Ready Now)** | Local `accounts/` scaffold, `create_app()`, unit/integration tests (`Auth`, `HMAC OTP`, `Argon2id`, `PKCE mock`, `25-perm RBAC`, `Membership rejoin`, `before_flush/before_execute` CRM write guard, `include_object` Alembic isolation) against isolated local dev/test DB. | Stage 2.1 baseline documentation (`docs/accounts/*` complete). |
+| **Track B: Staging / Prod Shared-DB DDL (`crm_db`)** | Executing `acc_*` Alembic migrations on shared staging or production `crm_db`. | **`OQ-INF-004`** live `crm_db` engine/signed-`INT`/collation/MySQL-version check + `mysqldump` snapshot. |
+| **Track C: Product Owner Policy Locks** | Phase 2/6 final RBAC `[PO]` matrix freeze (`OQ-PO-004`), Phase 3 mandatory 2FA (`OQ-PO-006`), Phase 5 Path B CRM hook & CRM suspension rule (`OQ-PO-001`, `002`, `008`), Phase 6 billing schema (`OQ-PO-003` / `Proposed ADR-013`). | Explicit Product Owner sign-offs on respective `OQ-PO-*` IDs before shipping those phase milestones. |
+| **Track D: External Infra & Live VPS Go-Live** | Phase 3 OAuth/SMTP UAT (`OQ-PO-005`, `007`, `OQ-INF-003`), Phase 9 VPS systemd/Nginx/TLS provisioning (`OQ-INF-001`, `002`, `005`). | VPS `ss -tlnp`, Google/Azure callback registration, transactional SMTP, Redis, secrets setup. |
 
 ---
 
-## 3. Comprehensive Testing Strategy
+## 2. Detailed Phase Specifications (Phases 0–9)
 
-| Test Suite File | Scope & Critical Assertions |
-| :--- | :--- |
-| `accounts/tests/test_migrations_isolation.py` | Runs Alembic `compare_metadata` against a DB containing all CRM tables + `alembic_version`; asserts `include_object` emits **0** ops for CRM tables and `acc_alembic_version` upgrades/downgrades cleanly. |
-| `accounts/tests/test_crm_readonly_guard.py` | Attempts `insert`/`update`/`delete` on CRM tables via `acc_db.session` and verifies `before_flush` raises `CRMWriteForbiddenError` before SQL reaches MySQL. |
-| `accounts/tests/test_auth_and_otp.py` | Tests Argon2id hashing, E.164 phone normalization collisions, Email OTP `10m` expiry, `5`-attempt lock, `60s` cooldown, IP/email rate limiting, `token_version` session invalidation, and non-enumerating errors. |
-| `accounts/tests/test_oauth_pkce_linking.py` | Tests PKCE `code_verifier`/`S256` challenge validation, `state` mismatch rejection, `#EXT#` rejection, verified-email linking prompt, and duplicate subject conflict (`409`). |
-| `accounts/tests/test_business_switcher_rbac.py` | Exercises every cell of [RBAC_MATRIX.md](./RBAC_MATRIX.md) across all 5 roles, `pending_owner` `403` locks, cross-tenant IDOR access attempts (`org_A` vs `org_B`), last-owner removal block, and zero CRM DB mutation on switch. |
-| `accounts/tests/test_org_activation.py` | Tests Path A signed handoff (TTL, replay via `acc_handoff_nonce`, non-admin CRM rejection, all 5 identity resolution cases, idempotency), Path B (`unique_code` alone denied, duplicate org `409`, CRM Admin approval + Owner invite acceptance). |
-| **Existing CRM Regression Suite** | Re-runs existing CRM tests (`pytest` / `unittest`) to confirm CRM `routes/accounts.py`, `routes/org.py`, auth, and WhatsMarketing remain 100% unaffected. |
+### Phase 0 — Architecture Sign-Off & Technical Preflight
+- **Objective:** Lock authoritative Stage 2.1 security/DB specs and execute live read-only infrastructure/PO preflight checks blocking shared-DB DDL or production provisioning.
+- **Scope:** Review & sign-off `docs/accounts/*`; run read-only MySQL `crm_db` inspection (`OQ-INF-004`) and VPS listener check (`OQ-INF-001`, `002`); assign owners/dates to `OQ-PO-001..008`.
+- **Dependencies:** Stage 2.1 documentation complete.
+- **Files / Changes:** Documentation only (`docs/accounts/*`); zero application files created.
+- **Security & Testing:** Verify ADR preservation (`ADR-001`..`ADR-012`) and `Proposed ADR-013` non-approval status.
+- **Acceptance Criteria & Exit Gate:** `OQ-INF-004` completed before any staging/prod DDL; PO sign-off schedule confirmed; zero unresolved technical contradictions in `docs/accounts/`.
+- **Rollback:** N/A (read-only phase).
 
----
+### Phase 1 — Package Skeleton, Config Validation, Core Models, Isolated Migrations & 5-Layer Read Guard
+- **Objective:** Build the standalone `accounts/` application skeleton, Phase 1–5 models, isolated `acc_alembic_version` migrations, and 5-layer CRM read-only guard without touching CRM.
+- **Scope:** Flask `create_app()`, `accounts/wsgi.py`, `accounts/config.py` fail-closed validator (`ACCOUNTS_SECRET_KEY`, `ACCOUNTS_OTP_HMAC_SECRET`, `CRM_ACCOUNTS_HANDOFF_SECRET`), all 10 Phase 1–5 `acc_*` models (`phone_e164`, `otp_nonce`, `active_slot_key`, `pending_slot_key`, `pending_req_key`), `crm_readonly.py` stubs, `CRMReaderRepository`, `db_guard.py` (`before_flush`, `do_orm_execute`, `before_cursor_execute`), `accounts/migrations/` (`env.py` `include_object`).
+- **Dependencies:** Local dev ready immediately; running `upgrade` on shared `crm_db` gated by **`OQ-INF-004`**.
+- **Files Created (Inside `accounts/` Only):** `accounts/__init__.py`, `app.py`, `wsgi.py`, `config.py`, `extensions.py`, `models/*.py`, `repositories/crm_reader.py`, `security/db_guard.py`, `migrations/alembic.ini`, `migrations/env.py`, initial migration script.
+- **Database Changes:** Initial `acc_*` Phase 1–5 tables tracked strictly in `acc_alembic_version`. Zero changes to CRM tables or CRM `alembic_version`.
+- **Security Requirements:** Fail-closed secret validator, 5-layer CRM write prohibition (`SECURITY_MODEL.md` Section 3), host-only cookie defaults (`accounts_session`).
+- **Automated Tests:** `accounts/tests/test_migrations_isolation.py` (`compare_metadata` asserts 0 CRM ops) + `accounts/tests/test_crm_readonly_guard.py` (ORM, Core DML, bulk ORM, raw `text()`, and negative baseline).
+- **Acceptance Criteria & Exit Gate:** Local Flask app boots cleanly, CRM test suite remains unaffected, and both `test_migrations_isolation.py` and `test_crm_readonly_guard.py` pass cleanly.
+- **Rollback:** `alembic -c accounts/migrations/alembic.ini downgrade base` (touches `acc_*` only); delete unreferenced `accounts/` files.
 
-## 4. Production Deployment Sequence & Rollback Plan
+### Phase 2 — Security Core, `token_version` & 25-Permission RBAC Engine
+- **Objective:** Implement centralized RBAC, `@acc_login_required`, `@require_active_org`, `@require_acc_permissions`, rate-limiting helpers, and append-only `acc_audit_log` recording.
+- **Scope:** `permissions.py` implementing all 25 permissions ([RBAC_MATRIX.md](./RBAC_MATRIX.md)) using documented safe defaults while awaiting **`OQ-PO-004`** sign-off, `pending_owner` `403` workspace locks, `acc_audit_log` writer.
+- **Dependencies:** Phase 1 complete; `OQ-PO-004` required before RBAC policy freeze.
+- **Files Created:** `accounts/security/permissions.py`, `decorators.py`, `tokens.py`, `rate_limits.py`, audit helper.
+- **Database Changes:** None beyond Phase 1 tables.
+- **Security Requirements:** Never cache org role/status in cookies; query active `acc_org_member` + `acc_organization` + `token_version` on every request; fail closed `403` and audit failed checks.
+- **Automated Tests:** `accounts/tests/test_business_switcher_rbac.py` (all 25 permissions x 5 roles, `pending_owner` `403` enforcement, cross-tenant IDOR verification).
+- **Acceptance Criteria & Exit Gate:** 100% pass across 5-role matrix & IDOR boundary tests.
+- **Rollback:** Revert `accounts/security/` module commits cleanly.
 
-### 4.1 Exact Deployment Order (After Phase 9 Sign-Off)
-1. **Live Preflight & Backup:** Verify `ss -tlnp` confirms port `8002` free (`OQ-INF-001`), inspect `crm_db` engines (`OQ-INF-004`), and take a timestamped `mysqldump` snapshot of `crm_db`.
-2. **Provision Secrets & Directories:** Create `ACCOUNTS_UPLOAD_FOLDER`, provision distinct `ACCOUNTS_SECRET_KEY` and shared `CRM_ACCOUNTS_HANDOFF_SECRET` in both CRM and Accounts configs, verify Google/Microsoft callback URIs (`OQ-PO-005`).
-3. **Run Isolated Accounts Migrations:** Run `alembic -c accounts/migrations/alembic.ini upgrade head`; confirm `acc_alembic_version` advanced and CRM `alembic_version` + CRM tables remain untouched.
-4. **Start `accounts.service`:** Install systemd unit binding `127.0.0.1:8002` (`gthread`), verify local loopback health (`curl http://127.0.0.1:8002/health`).
-5. **Enable Nginx & TLS:** Add `accounts.glassentials.in` Nginx vhost, run `nginx -t`, issue Let's Encrypt TLS certificate, reload Nginx, and verify cookie isolation + security headers.
-6. **Deploy Minimal CRM Hook (if not already deployed in step 2):** Update CRM config with `CRM_ACCOUNTS_HANDOFF_SECRET` and restart `crm.service` during maintenance window; run smoke tests on both `glassentials.in` and `accounts.glassentials.in`.
+### Phase 3 — Identity, Public Registration, Logins, PKCE OAuth & Keyed-HMAC Email OTP
+- **Objective:** Deliver full independent user authentication (`ADR-002`, `ADR-007`, `ADR-008`, `ADR-009`).
+- **Scope:** Public registration (`0` orgs) + Email verification OTP; Email+Password & E.164 `phone_e164`+Password logins; Argon2id hashing; keyed HMAC-SHA256 Email OTP password recovery (`10m` TTL, `60s` cooldown, `5` attempts cap, `token_version` bump); optional Email 2FA; Google & Microsoft PKCE (`S256`) + `state` + `#EXT#` rejection + explicit linking confirmation.
+- **Dependencies:** Phase 2 complete. Staging/UAT external delivery gated by **`OQ-INF-003`** (Redis), **`OQ-PO-005`** (OAuth Console callbacks), **`OQ-PO-007`** (SMTP), **`OQ-PO-006`** (mandatory 2FA rule). Local dev/mocked suites unblocked.
+- **Files Created:** `accounts/auth/routes.py`, `services.py`, `forms.py`, `oauth.py`, `accounts/utils/email.py`, `templates/auth/*`, `templates/emails/*`.
+- **Database Changes:** Uses `acc_user`, `acc_oauth_identity`, `acc_password_reset_otp`, `acc_audit_log`.
+- **Security Requirements:** Generic non-enumerating errors, CSRF everywhere, Redis-backed rate limits in production, PKCE `S256`, no plain SHA-256 on OTPs, no raw tokens logged.
+- **Automated Tests:** `accounts/tests/test_auth_and_otp.py` + `accounts/tests/test_oauth_pkce_linking.py`.
+- **Acceptance Criteria & Exit Gate:** All 4 login methods, OTP lockout/cooldown, `token_version` global revocation, and PKCE/OAuth conflict tests pass.
+- **Rollback:** Disable `acc_auth` routes or stop Accounts service; zero CRM auth impact.
 
-### 4.2 Safe Rollback Plan (Zero Data-Destructive CRM Impact)
-- **Rollback Accounts Application:** `systemctl stop accounts.service` and disable the `accounts.glassentials.in` Nginx server block (`rm /etc/nginx/sites-enabled/accounts && nginx -t && systemctl reload nginx`). CRM on port `8000` continues running unaffected.
-- **Rollback Accounts Schema (Only If Required):** Run `alembic -c accounts/migrations/alembic.ini downgrade <prev_rev>` strictly on `acc_alembic_version` (touching only `acc_*` tables) or restore pre-deploy `crm_db` backup if pre-launch. Never run destructive `DROP` on any CRM table.
+### Phase 4 — Standalone Business Creation, Invitations, Rejoin Lifecycle & Business Switcher
+- **Objective:** Implement `accounts_only` organization creation (`ADR-011`, `ADR-012`), full team invitation/rejoin/last-owner workflows (`ADR-003`, `ADR-007`), and the interactive Business Switcher (`ADR-010`).
+- **Scope:** Standalone org + `acc_org_workspace` creation (Self Owner vs Designated Owner `pending_owner`), invitation lifecycle (`SHA-256`, `pending_slot_key`, single-use `FOR UPDATE` accept, revoke, expire, rejoin preserving history via `active_slot_key`, suspended member rejection), last-owner `FOR UPDATE` lock & Owner replacement, session-only Business Switcher (`POST` + CSRF), private org logo upload/serving (`OQ-PO-009` defaults).
+- **Dependencies:** Phase 3 complete.
+- **Files Created:** `accounts/organizations/*`, `accounts/memberships/*`, `accounts/dashboard/routes.py`, `templates/base.html`, `templates/organizations/*`.
+- **Database Changes:** Uses `acc_organization`, `acc_org_workspace`, `acc_org_member`, `acc_invitation`, `acc_audit_log`.
+- **Security Requirements:** Zero CRM DB inserts on `accounts_only` flow; `admin` blocked from `owner` role; `accounts_session` switch only.
+- **Automated Tests:** `accounts/tests/test_membership_lifecycle.py` + Switcher/Owner designation suites.
+- **Acceptance Criteria & Exit Gate:** Multi-org concurrent tab switch test passes with zero CRM DB writes; duplicate active/suspended invites blocked; removed users rejoin with preserved history.
+- **Rollback:** Disable blueprint routes cleanly without touching CRM.
+
+### Phase 5 — CRM Organization Activation Integration (Path A & Path B)
+- **Objective:** Connect CRM Organizations safely into Accounts (`ADR-004`, `ADR-006`) without `unique_code` hijacking.
+- **Scope:**
+  - *CRM side (minimal additive hook):* Signed Path A handoff redirect + Path B approval view/endpoint in [routes/org.py](file:///e:/projects/CRM%20GlassEntials/routes/org.py) (`OQ-PO-001`).
+  - *Accounts side:* Path A verifier (`CRM_ACCOUNTS_HANDOFF_SECRET`, `exp <= 120s`, `acc_handoff_nonce`, live CRM Admin check, 5-case identity resolution, idempotent Admin re-entry, `409` duplicate block); Path B exact `unique_code` request + Admin approval handoff + Owner invitation + `requested_role` activation (`OQ-PO-001`, `OQ-PO-002`, `OQ-PO-008`).
+- **Dependencies:** Phase 4 complete + **`OQ-PO-001`**, **`OQ-PO-002`**, **`OQ-PO-008`** resolved.
+- **Files Created / Touched:** `accounts/activation/*`; minimal additive hook in CRM [routes/org.py](file:///e:/projects/CRM%20GlassEntials/routes/org.py) & `templates/org/settings.html` + `config.py` (`CRM_ACCOUNTS_HANDOFF_SECRET`).
+- **Database Changes:** Uses `acc_activation_request`, `acc_handoff_nonce`, `acc_organization(crm_linked)`. Zero CRM schema changes!
+- **Security Requirements:** Replay rejected (`403`), cross-link conflict rejected (`409`), unlinked email requires explicit confirmation, exact code lookup rate-limited.
+- **Automated Tests:** `accounts/tests/test_org_activation.py` + existing CRM org/settings tests.
+- **Acceptance Criteria & Exit Gate:** All Path A 5 identity cases, replay protection, Path B anti-hijack, and CRM regression tests pass.
+- **Rollback:** Remove `CRM_ACCOUNTS_HANDOFF_SECRET` / CRM org button; existing CRM org settings work identically.
+
+### Phase 6 — Commercial Subscriptions (`Proposed ADR-013`), Fiscal Years & Chart of Accounts
+- **Objective:** Implement approved subscription schema (`OQ-PO-003`) and core fiscal/COA setup.
+- **Scope:** Add `acc_plan`, `acc_subscription`, `acc_fiscal_year`, `acc_accounting_period` (`open`/`closed`/`locked`), `acc_account_group`, `acc_ledger_account`, Indian SME COA template, and RBAC period controls (`fiscal_year.manage`, `period.view`/`close`/`lock`/`unlock`/`reopen`).
+- **Dependencies:** Phase 4/5 + **`OQ-PO-003`** & **`OQ-PO-004`** sign-off.
+- **Database Changes:** Additive `accounts/migrations/` revision (`acc_plan`, `acc_subscription`, `acc_fiscal_year`, `acc_accounting_period`, `acc_account_group`, `acc_ledger_account`).
+- **Automated Tests:** Period overlap rejection, period transition state-machine, COA tenant isolation, and subscription entitlement checks.
+- **Exit Gate:** Alembic migration + period/COA/subscription tests green.
+- **Rollback:** Downgrade Phase 6 `acc_alembic_version` revision cleanly.
+
+### Phase 7 — Double-Entry Vouchers, Immutable Journals & Financial Reporting
+- **Objective:** Implement high-integrity voucher posting (`DECIMAL(14,2)`), immutable journals, counter-reversals, and statutory financial statements (`Section 5.D`).
+- **Scope:** `acc_voucher_sequence`, `acc_voucher`, `acc_journal_entry`, `acc_journal_line`; Trial Balance, P&L, Balance Sheet, Party Ledgers.
+- **Dependencies:** Phase 6 complete.
+- **Database Changes:** Additive `accounts/migrations/` revision for voucher/journal tables with `DECIMAL(14,2)` and `CHECK` constraints.
+- **Security & Integrity Requirements:** `SELECT ... FOR UPDATE` on voucher + sequence + period; strict `SUM(debit) == SUM(credit) > 0`; zero edits/deletes on posted entries; idempotency keys; `acc_audit_log` tracking.
+- **Automated Tests:** `test_accounting_integrity.py` (concurrent posting, decimal rounding precision, locked period block, reversal balance check, idempotent retry).
+- **Exit Gate:** Zero ledger imbalance across concurrent/precision suites.
+- **Rollback:** Feature flag / downgrade Phase 7 `acc_` revision prior to go-live.
+
+### Phase 8 — Read-Only CRM Financial Views & One-Way Sync (`acc_crm_sync_ledger`)
+- **Objective:** Surface CRM customer/vendor/order/invoice/payment/expense records safely inside Accounts and import them idempotently into `acc_journal_entry` without mutating CRM.
+- **Scope:** `accounts/accounting/crm_sync.py`, `acc_crm_sync_ledger`, normalized `DECIMAL(14,2)` conversion from legacy CRM `Float` amounts, CRM suspension/archival pause integration (`OQ-PO-002`).
+- **Dependencies:** Phases 5 & 7 complete + **`OQ-PO-002`** finalized.
+- **Database Changes:** Additive `acc_crm_sync_ledger` table.
+- **Security & Integrity Requirements:** `CRMReaderRepository` only; 5-layer write guard verifies 0 CRM mutations; atomic rollback on failed sync; sync stops immediately when CRM tenant is `SUSPENDED`/`ARCHIVED`.
+- **Automated Tests:** `test_crm_sync_and_accounting.py` (idempotent repeat sync, partial failure rollback & retry, CRM suspension pause without deleting ledgers).
+- **Exit Gate:** Sync idempotency & CRM suspension preservation tests pass.
+- **Rollback:** Disable `crm_sync_enabled` per workspace; existing synced entries remain balanced/auditable.
+
+### Phase 9 — End-to-End Staging MySQL Validation, Security Audit & Production Rollout
+- **Objective:** Validate full multi-service deployment (`crm.service` `:8000` + `accounts.service` `:8002`) against a disposable MySQL 8.0 clone, complete security penetration checks, and deploy safely to production.
+- **Scope:** Full VPS preflight (`OQ-INF-001..005`), OAuth/SMTP/Redis verification (`OQ-PO-005`, `007`), load/concurrency validation, systemd + Nginx + TLS rollout (`accounts.glassentials.in`).
+- **Dependencies:** Phases 1–8 + **all Critical/High `OQ-INF-*` and `OQ-PO-*` closed**.
+- **Automated Tests & Security Sign-Off:** Re-run entire Accounts suite + entire CRM regression suite on MySQL 8.0 staging DB + migration `upgrade`/`downgrade`/`upgrade` smoke test.
+- **Production Rollout Sequence:**
+  1. Re-run read-only VPS `ss -tlnp` (`8002` free) & MySQL `crm_db` backup (`mysqldump`).
+  2. Provision `ACCOUNTS_UPLOAD_FOLDER` & production secrets (`ACCOUNTS_SECRET_KEY`, `ACCOUNTS_OTP_HMAC_SECRET`, `CRM_ACCOUNTS_HANDOFF_SECRET`).
+  3. Run `alembic -c accounts/migrations/alembic.ini upgrade head`; verify `acc_alembic_version` and intact CRM `alembic_version`.
+  4. Start `accounts.service` (`127.0.0.1:8002`) -> probe `http://127.0.0.1:8002/health` -> enable `accounts.glassentials.in` Nginx vhost + TLS (`nginx -t` -> reload).
+  5. Enable minimal CRM Path A/B config/hooks (`CRM_ACCOUNTS_HANDOFF_SECRET`) and run post-deploy smoke tests across `glassentials.in` and `accounts.glassentials.in`.
+- **Rollback:** `systemctl stop accounts.service` + remove `accounts` Nginx vhost + `nginx -t` + reload; downgrade only `acc_alembic_version` revisions if pre-launch schema rollback needed. Production CRM on port `8000` remains completely untouched.
