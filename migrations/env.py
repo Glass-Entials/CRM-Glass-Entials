@@ -50,6 +50,15 @@ def get_metadata():
     return target_db.metadata
 
 
+def crm_include_object(object_, name, type_, reflected, compare_to):
+    """Exclude Accounts-owned `acc_*` schema objects from CRM Alembic migrations."""
+    if type_ == "table":
+        return not (name and name.startswith("acc_"))
+    table = getattr(object_, "table", None)
+    table_name = getattr(table, "name", "")
+    return not table_name.startswith("acc_")
+
+
 def run_migrations_offline():
     """Run migrations in 'offline' mode.
 
@@ -63,7 +72,12 @@ def run_migrations_offline():
 
     """
     url = config.get_main_option("sqlalchemy.url")
-    context.configure(url=url, target_metadata=get_metadata(), literal_binds=True)
+    context.configure(
+        url=url,
+        target_metadata=get_metadata(),
+        literal_binds=True,
+        include_object=crm_include_object,
+    )
 
     with context.begin_transaction():
         context.run_migrations()
@@ -95,7 +109,10 @@ def run_migrations_online():
 
     with connectable.connect() as connection:
         context.configure(
-            connection=connection, target_metadata=get_metadata(), **conf_args
+            connection=connection,
+            target_metadata=get_metadata(),
+            include_object=crm_include_object,
+            **conf_args,
         )
 
         with context.begin_transaction():

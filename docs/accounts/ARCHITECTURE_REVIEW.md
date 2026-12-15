@@ -23,7 +23,7 @@
 
 ## 2. Preserved ADRs & Unapproved Proposals
 
-- **Approved Baseline Preserved Intact (`ADR-001` through `ADR-012`):** Zero approved ADRs were weakened, reinterpreted, or replaced ([ADR.md](./ADR.md)).
+- **Approved Baseline Preserved Intact (`ADR-001` through `ADR-012` + `ADR-005-A1` Option A):** Zero approved ADRs were weakened or replaced ([ADR.md](./ADR.md)). Authorized **`ADR-005-A1`** unifies ORM models inside root `model.py` (shared `model.db`) with bidirectional Alembic `include_object` isolation (`accounts/migrations/env.py` + CRM `migrations/env.py`) and engine/context-scoped `db_guard.py`.
 - **Explicitly Unapproved Draft Proposal:** **`Proposed ADR-013` (`acc_plan` & `acc_subscription`)** remains strictly marked **Draft / Unapproved** until the Product Owner resolves `OQ-PO-003` ahead of Phase 6.
 
 ---

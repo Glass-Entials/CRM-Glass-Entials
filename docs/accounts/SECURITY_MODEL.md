@@ -69,39 +69,39 @@ Because `ADR-005` requires CRM and Accounts to share the `crm_db` database and c
 Accounts therefore enforces a **5-layer architectural + runtime + CI boundary** and explicitly documents the remaining shared-credential limits:
 
 ### Layer 1: Dedicated Read-Only Repository Interface (`accounts/repositories/crm_reader.py`)
-- Business services (`activation`, `dashboard`, `accounting/crm_sync`) are **architecturally prohibited** from querying CRM models directly.
+- Business services (`activation`, `dashboard`, `accounting/crm_sync`) are **architecturally prohibited** from querying or mutating CRM ORM classes directly.
 - All CRM reads flow exclusively through `CRMReaderRepository`, which:
-  - Always requires and injects `crm_organization_id` (`acc_organization.crm_organization_id`).
-  - Returns **immutable frozen dataclasses (DTOs)** (e.g., `CRMCustomerDTO`, `CRMInvoiceDTO`, `CRMOrganizationDTO`) detached from any SQLAlchemy Session — never returning live ORM mapped instances.
+  - Always requires and injects `crm_organization_id` (`acc_organization.crm_organization_id`), returning `None` / empty / `PermissionError` if unlinked.
+  - Returns **immutable frozen dataclasses (DTOs)** (e.g., `CRMOrganizationDTO`, `CRMCustomerDTO`, `CRMInvoiceDTO`) detached from `model.db.session` — never returning live mutable CRM ORM entities.
 
-### Layer 2: ORM Flush Protection (`before_flush` Event Guard)
-- `accounts/security/db_guard.py` attaches `@event.listens_for(acc_db.session, "before_flush")`.
-- Any object in `session.new | session.dirty | session.deleted` whose mapped table name does **not** begin with `"acc_"` immediately aborts flush and raises `CRMWriteForbiddenError`.
+### Layer 2: Scoped ORM Flush Protection (`before_flush` Event Guard)
+- Because `ADR-005-A1` uses shared `model.db` from root [model.py](file:///e:/projects/CRM%20GlassEntials/model.py), `before_flush` MUST be scoped strictly to active Accounts contexts/engines (`has_app_context() and current_app.config.get("ACCOUNTS_READONLY_CRM_GUARD", False)` OR `session.get_bind() in _GUARDED_ENGINES`) so CRM operations are **never** blocked even when both apps run in one process.
+- When active, any object in `session.new | session.dirty | session.deleted` whose mapped table name does **not** begin with `"acc_"` immediately aborts flush and raises `CRMWriteForbiddenError`.
 
-### Layer 3: SQLAlchemy Execution & Core/Bulk DML Guard (`before_cursor_execute` + `do_orm_execute`)
-- Attach an engine-level listener `@event.listens_for(engine, "before_cursor_execute")` inside `accounts/security/db_guard.py` (bypassed *only* when explicitly running Alembic CLI against `acc_alembic_version` / `acc_*` DDL, OR validated cleanly even during runtime):
-  - Inspect `statement.lstrip()` for mutating SQL statements (`INSERT`, `UPDATE`, `DELETE`, `REPLACE`, `ALTER`, `DROP`, `TRUNCATE`, `CREATE`, `RENAME`, `CALL`).
-  - Extract target table identifier(s) and **reject (`CRMWriteForbiddenError`)** any write/DDL statement whose target is not prefixed with `acc_` (specifically permitting `acc_*` and `acc_alembic_version`, rejecting `alembic_version`, `organization`, `user`, `invoice`, `payment`, `expense`, `order_master`, etc.).
-- Attach `@event.listens_for(acc_db.session, "do_orm_execute")` to intercept `execute_state.is_update` or `execute_state.is_delete` (SQLAlchemy 2.0 `update(Model)` / `delete(Model)` bulk ORM statements that bypass `before_flush`), aborting with `CRMWriteForbiddenError` whenever any non-`acc_` mapper is targeted.
+### Layer 3: Scoped ORM Bulk & Core/Engine AST Protection (`do_orm_execute` + `before_execute`)
+- Attach `@event.listens_for(db.session, "do_orm_execute")` (scoped by `_is_accounts_guard_active(execute_state.session)`):
+  - Rejects (`CRMWriteForbiddenError`) ORM `insert`, `update`, `delete` statements (`is_update`, `is_delete`, `is_insert`) targeting any non-`acc_` mapper or table.
+- Attach `@event.listens_for(acc_engine, "before_execute")` specifically onto Accounts' own Flask-SQLAlchemy engine instance (`with acc_app.app_context(): acc_engine = db.engine`), leaving CRM's engine untouched:
+  - Inspects SQLAlchemy `ClauseElement` ASTs (`Insert`, `Update`, `Delete`, `CreateTable`, `DropTable`, `CreateIndex`, `DropIndex`) directly via `isinstance(...)` and `clauseelement.table.name` — zero fragile regex needed for Core/ORM constructs — and rejects any write/DDL on non-`acc_` tables (and rejects `DropTable` / `Alter` against CRM tables deterministically).
 
-### Layer 4: Static & Runtime Architectural Boundaries
-- Forbid importing root `model.py` (`CRM` models) anywhere in `accounts/`. CRM table metadata stubs live solely in `accounts/models/crm_readonly.py` (never added to writable `acc_` business packages).
-- Prohibit `db.engine.raw_connection()` or standalone `pymysql.connect()` calls inside `accounts/` (enforced via code review & automated CI AST/regex check).
-- MySQL triggers are **not** used because triggers cannot easily distinguish `crm.service` vs `accounts.service` connections sharing the same DB user without adding CRM schema changes or connection-session variables in CRM code (violating zero-CRM-modification rules).
+### Layer 4: Engine `before_cursor_execute` Fail-Closed SQL Guard & Architectural Boundaries
+- Attached specifically onto `acc_engine` (`before_cursor_execute`) for raw `text()`, `exec_driver_sql()`, CTE writes (`WITH ... UPDATE`), multi-statement `;` strings, or stored procedure calls (`CALL`):
+  - Strips SQL comments and string literals safely, rejects multi-statement SQL (`;`) by default, allows single clean read-only statements (`SELECT` without `INTO OUTFILE`/`INTO DUMPFILE`, `SHOW`, `EXPLAIN`, `PRAGMA`, transaction control `BEGIN`/`COMMIT`/`ROLLBACK`/`SAVEPOINT`/`RELEASE`), and for any mutating DML/DDL checks the target table strictly starts with `acc_` (specifically permitting `acc_*` and `acc_alembic_version`; blocking `alembic_version`, `organization`, `user`, etc. — plus rejecting ambiguous/unrecognized mutating SQL paths fail-closed).
+- Note on Alembic migrations: `accounts/migrations/env.py` connects using an isolated migration engine (or explicitly validates `acc_*` DDL only), while runtime `before_execute` / `before_cursor_execute` strictly protect `acc_app`'s engine even outside `app_context`.
+- Root CRM models remain untouched in [model.py](file:///e:/projects/CRM%20GlassEntials/model.py); `accounts/` services never call `db.engine.raw_connection()` or direct `pymysql.connect()` (verified via CI static AST checks).
 
 ### Layer 5: Automated CRM Write-Guard Test Suite (`accounts/tests/test_crm_readonly_guard.py`)
-Must explicitly verify that `CRMWriteForbiddenError` is raised on **all five vectors**:
-1. **ORM `insert`/`update`/`delete` attempts** (`before_flush` triggers on CRM read stub).
-2. **SQLAlchemy Core DML** (`sa.insert(crm_tbl)`, `sa.update(crm_tbl)`, `sa.delete(crm_tbl)` caught by `before_cursor_execute`).
-3. **Bulk ORM / Core 2.0 operations** (`session.execute(update(CRMEntity)...)`, `session.query(CRMEntity).delete()` caught by `do_orm_execute` + `before_cursor_execute`).
-4. **Raw `text()` SQL writes via SQLAlchemy session/engine** (`session.execute(text("UPDATE customer SET ..."))`, `text("DROP TABLE organization")` caught by `before_cursor_execute`).
-5. **End-to-end negative regression during normal Accounts workflows** (public register, OAuth login, `accounts_only` org creation, org switching, Path A/B activation, and CRM read queries emit **0** write statements against CRM tables).
+Must explicitly verify that `CRMWriteForbiddenError` is raised on **all vectors**:
+1. **ORM `insert`/`update`/`delete` attempts** (`before_flush` triggers on CRM models).
+2. **SQLAlchemy Core DML** (`sa.insert(User.__table__)`, `sa.update(Organization.__table__)`, `sa.delete(...)` caught by `before_execute` AST guard).
+3. **Bulk ORM / Core 2.0 operations** (`db.session.execute(update(Organization)...)`, `db.session.query(Customer).delete()` caught by `do_orm_execute` + `before_execute`).
+4. **Raw `text()` & driver SQL writes** (`db.session.execute(text("UPDATE user SET ..."))`, CTE `WITH x AS (...) DELETE FROM organization`, multi-statement `"SELECT 1; DELETE FROM user;"`, `"CALL proc()"` caught fail-closed by `before_cursor_execute`).
+5. **Coexistence & Positive Reads:** `CRMReaderRepository` reads succeed cleanly inside `acc_app`, AND legitimate ORM/Core writes to CRM models inside `crm_app` in the **same test process** succeed unimpeded!
 
 ### Explicit Shared-Credential Architectural Limitation (Honest Disclosure)
-Under `ADR-005` ("CRM and Accounts use the same MySQL database and same DB credentials initially"):
-- **What IS guaranteed:** Any code executing through Accounts' SQLAlchemy `acc_db.session` or `acc_db.engine` (ORM, bulk, Core, and `text()`) cannot mutate CRM tables cleanly due to `before_flush`, `do_orm_execute`, and `before_cursor_execute`.
-- **What CANNOT be guaranteed at the MySQL server level while credentials are shared:** A bug or compromise in Python that bypasses SQLAlchemy completely (e.g., direct `pymysql.connect()` or shelling out to `mysql`) or calls a write-capable MySQL stored procedure would hold the same MySQL `GRANT` privileges as CRM.
-- **Recommended Non-Breaking Hardening Path (Future Optional Enhancement):** Once Accounts stabilizes, provision a dedicated MySQL user `crm_accounts_app` with `GRANT SELECT, INSERT, UPDATE, DELETE ON crm_db.acc_*` (plus DDL only via migration role) and `GRANT SELECT ON crm_db.<crm_tables>`. Zero code redesign is needed when switching credentials later.
+Under `ADR-005` & `ADR-005-A1` (shared `crm_db` credentials + shared root `model.py`):
+- **What IS guaranteed:** Supported SQLAlchemy execution paths on Accounts' engine/session (ORM, bulk, Core AST, and raw SQL executed through `acc_app`'s SQLAlchemy engine) block mutations to CRM-owned tables.
+- **What CANNOT be guaranteed:** Any code calling raw `pymysql.connect()` or `engine.raw_connection().cursor().execute(...)` outside SQLAlchemy engine events, or executing mutating MySQL stored procedures, inherits the shared MySQL user's full privileges. Shared MySQL credentials cannot provide MySQL server-level read-only enforcement (`OQ-FE-001` recommends a future least-privilege MySQL user `crm_accounts_app`).
 
 ---
 

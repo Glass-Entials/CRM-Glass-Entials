@@ -5679,3 +5679,638 @@ class OrderClosureChecklist(db.Model):
         return f"<OrderClosureChecklist id={self.id} order={self.order_id}>"
 
 
+# ===========================================================================
+# GLASSENTIALS ACCOUNTS PORTAL MODELS (Option A — ADR-005-A1)
+# All Accounts-owned tables use the `acc_` prefix inside shared `db.metadata`.
+# Zero backrefs or mutations are added to CRM-owned models above.
+# ===========================================================================
+
+from sqlalchemy import Computed as _SaComputed, CheckConstraint as _SaCheckConstraint, and_ as _sa_and, case as _sa_case, column as _sa_column
+from sqlalchemy.ext.compiler import compiles as _sa_compiles
+from sqlalchemy.sql.expression import ColumnElement as _SaColumnElement
+
+
+class _AccConcatColon(_SaColumnElement):
+    """Cross-dialect colon concatenation expression for generated slot keys."""
+
+    inherit_cache = True
+
+    def __init__(self, *cols):
+        self.cols = cols
+
+
+@_sa_compiles(_AccConcatColon, "mysql")
+def _compile_acc_concat_mysql(element, compiler, **kw):
+    return "CONCAT(" + ", ':', ".join(compiler.process(c, **kw) for c in element.cols) + ")"
+
+
+@_sa_compiles(_AccConcatColon, "sqlite")
+def _compile_acc_concat_sqlite(element, compiler, **kw):
+    return " || ':' || ".join(
+        "CAST(" + compiler.process(c, **kw) + " AS TEXT)" for c in element.cols
+    )
+
+
+class AccOAuthProvider(Enum):
+    GOOGLE = "google"
+    MICROSOFT = "microsoft"
+
+
+class AccOtpPurpose(Enum):
+    PASSWORD_RESET = "password_reset"
+    EMAIL_VERIFY = "email_verify"
+    LOGIN_2FA = "login_2fa"
+
+
+class AccOrganizationOrigin(Enum):
+    CRM_LINKED = "crm_linked"
+    ACCOUNTS_ONLY = "accounts_only"
+
+
+class AccOrganizationStatus(Enum):
+    PENDING_OWNER = "pending_owner"
+    ACTIVE = "active"
+    SUSPENDED = "suspended"
+    ARCHIVED = "archived"
+
+
+class AccAccountingMethod(Enum):
+    ACCRUAL = "accrual"
+    CASH = "cash"
+
+
+class AccOrgRole(Enum):
+    OWNER = "owner"
+    ADMIN = "admin"
+    ACCOUNTANT = "accountant"
+    FINANCE_EXECUTIVE = "finance_executive"
+    VIEWER = "viewer"
+
+
+class AccRequestedRole(Enum):
+    ADMIN = "admin"
+    ACCOUNTANT = "accountant"
+    FINANCE_EXECUTIVE = "finance_executive"
+    VIEWER = "viewer"
+
+
+class AccMemberStatus(Enum):
+    ACTIVE = "active"
+    SUSPENDED = "suspended"
+    REMOVED = "removed"
+
+
+class AccInvitationPurpose(Enum):
+    MEMBER_JOIN = "member_join"
+    DESIGNATED_OWNER = "designated_owner"
+
+
+class AccActivationRequestStatus(Enum):
+    PENDING = "pending"
+    APPROVED = "approved"
+    REJECTED = "rejected"
+    EXPIRED = "expired"
+    CANCELLED = "cancelled"
+
+
+class AccHandoffType(Enum):
+    PATH_A_ACTIVATE = "path_a_activate"
+    PATH_B_APPROVE = "path_b_approve"
+    SSO_LAUNCH = "sso_launch"
+
+
+class AccUser(db.Model, UserMixin):
+    """Independent identity master for GlassEntials Accounts (ADR-002)."""
+
+    __tablename__ = "acc_user"
+
+    id = db.Column(db.Integer, primary_key=True)
+    crm_user_id = db.Column(
+        db.Integer, db.ForeignKey("user.id", ondelete="SET NULL"), nullable=True
+    )
+    full_name = db.Column(db.String(120), nullable=False)
+    email = db.Column(db.String(150), nullable=False)
+    phone_e164 = db.Column(db.String(20), nullable=True)
+    password_hash = db.Column(db.String(255), nullable=True)
+    email_verified_at = db.Column(db.DateTime, nullable=True)
+    phone_verified_at = db.Column(db.DateTime, nullable=True)
+    is_active = db.Column(
+        db.Boolean, nullable=False, default=True, server_default=db.text("1")
+    )
+    two_fa_enabled = db.Column(
+        db.Boolean, nullable=False, default=False, server_default=db.text("0")
+    )
+    token_version = db.Column(
+        db.Integer, nullable=False, default=1, server_default=db.text("1")
+    )
+    last_login_at = db.Column(db.DateTime, nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = db.Column(
+        db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False
+    )
+
+    __table_args__ = (
+        UniqueConstraint("email", name="uq_acc_user_email"),
+        UniqueConstraint("phone_e164", name="uq_acc_user_phone_e164"),
+        UniqueConstraint("crm_user_id", name="uq_acc_user_crm_user_id"),
+        Index("ix_acc_user_active", "is_active"),
+    )
+
+    crm_user = db.relationship("User", foreign_keys=[crm_user_id], viewonly=True)
+    oauth_identities = db.relationship(
+        "AccOAuthIdentity", back_populates="user", cascade="all, delete-orphan"
+    )
+    otp_records = db.relationship(
+        "AccPasswordResetOtp", back_populates="user", cascade="all, delete-orphan"
+    )
+    memberships = db.relationship(
+        "AccOrgMember",
+        foreign_keys="AccOrgMember.acc_user_id",
+        back_populates="user",
+        cascade="all, delete-orphan",
+    )
+
+    @validates("email")
+    def _normalize_email(self, key, value):
+        return value.strip().lower() if isinstance(value, str) else value
+
+    @validates("phone_e164")
+    def _normalize_blank_phone(self, key, value):
+        if isinstance(value, str):
+            stripped = value.strip()
+            return stripped or None
+        return value
+
+    def __repr__(self):
+        return f"<AccUser id={self.id} email={self.email}>"
+
+
+class AccOAuthIdentity(db.Model):
+    """Links Google and Microsoft Entra ID subjects to an AccUser (ADR-008)."""
+
+    __tablename__ = "acc_oauth_identity"
+
+    id = db.Column(db.Integer, primary_key=True)
+    acc_user_id = db.Column(
+        db.Integer, db.ForeignKey("acc_user.id", ondelete="CASCADE"), nullable=False
+    )
+    provider = db.Column(
+        db.Enum(AccOAuthProvider, values_callable=lambda x: [e.value for e in x]),
+        nullable=False,
+    )
+    provider_subject_id = db.Column(db.String(255), nullable=False)
+    provider_email = db.Column(db.String(150), nullable=False)
+    email_verified = db.Column(
+        db.Boolean, nullable=False, default=False, server_default=db.text("0")
+    )
+    linked_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    last_used_at = db.Column(db.DateTime, nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint("provider", "provider_subject_id", name="uq_acc_oauth_provider_sub"),
+        UniqueConstraint("acc_user_id", "provider", name="uq_acc_oauth_user_provider"),
+        Index("ix_acc_oauth_user", "acc_user_id"),
+    )
+
+    user = db.relationship("AccUser", back_populates="oauth_identities")
+
+
+class AccPasswordResetOtp(db.Model):
+    """Keyed HMAC-SHA256 Email OTP tokens for verify, password reset, and 2FA (ADR-009)."""
+
+    __tablename__ = "acc_password_reset_otp"
+
+    id = db.Column(db.Integer, primary_key=True)
+    acc_user_id = db.Column(
+        db.Integer, db.ForeignKey("acc_user.id", ondelete="CASCADE"), nullable=False
+    )
+    purpose = db.Column(
+        db.Enum(AccOtpPurpose, values_callable=lambda x: [e.value for e in x]),
+        nullable=False,
+    )
+    email = db.Column(db.String(150), nullable=False)
+    otp_nonce = db.Column(db.String(32), nullable=False)
+    otp_hash = db.Column(db.String(64), nullable=False)
+    attempt_count = db.Column(
+        db.Integer, nullable=False, default=0, server_default=db.text("0")
+    )
+    max_attempts = db.Column(
+        db.Integer, nullable=False, default=5, server_default=db.text("5")
+    )
+    expires_at = db.Column(db.DateTime, nullable=False)
+    used_at = db.Column(db.DateTime, nullable=True)
+    invalidated_at = db.Column(db.DateTime, nullable=True)
+    created_ip = db.Column(db.String(45), nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    __table_args__ = (
+        Index(
+            "ix_acc_otp_lookup",
+            "acc_user_id",
+            "purpose",
+            "used_at",
+            "invalidated_at",
+        ),
+        Index("ix_acc_otp_email_created", "email", "created_at"),
+    )
+
+    user = db.relationship("AccUser", back_populates="otp_records")
+
+    @validates("email")
+    def _normalize_email(self, key, value):
+        return value.strip().lower() if isinstance(value, str) else value
+
+
+class AccOrganization(db.Model):
+    """Accounts tenant master supporting crm_linked and accounts_only businesses (ADR-001)."""
+
+    __tablename__ = "acc_organization"
+
+    id = db.Column(db.Integer, primary_key=True)
+    crm_organization_id = db.Column(
+        db.Integer,
+        db.ForeignKey("organization.id", ondelete="RESTRICT"),
+        nullable=True,
+    )
+    name = db.Column(db.String(150), nullable=False)
+    legal_name = db.Column(db.String(200), nullable=True)
+    slug = db.Column(db.String(140), nullable=False)
+    acc_code = db.Column(db.String(16), nullable=False)
+    origin = db.Column(
+        db.Enum(AccOrganizationOrigin, values_callable=lambda x: [e.value for e in x]),
+        nullable=False,
+    )
+    status = db.Column(
+        db.Enum(AccOrganizationStatus, values_callable=lambda x: [e.value for e in x]),
+        nullable=False,
+        default=AccOrganizationStatus.PENDING_OWNER,
+        server_default=db.text("'pending_owner'"),
+    )
+    gstin = db.Column(db.String(15), nullable=True)
+    pan = db.Column(db.String(10), nullable=True)
+    state_name = db.Column(db.String(100), nullable=True)
+    state_code = db.Column(db.String(5), nullable=True)
+    logo_filename = db.Column(db.String(255), nullable=True)
+    created_by_acc_user_id = db.Column(
+        db.Integer, db.ForeignKey("acc_user.id", ondelete="RESTRICT"), nullable=False
+    )
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = db.Column(
+        db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False
+    )
+    archived_at = db.Column(db.DateTime, nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint("crm_organization_id", name="uq_acc_org_crm_org_id"),
+        UniqueConstraint("slug", name="uq_acc_org_slug"),
+        UniqueConstraint("acc_code", name="uq_acc_org_code"),
+        Index("ix_acc_org_status", "status"),
+        Index("ix_acc_org_origin", "origin"),
+    )
+
+    crm_organization = db.relationship(
+        "Organization", foreign_keys=[crm_organization_id], viewonly=True
+    )
+    created_by = db.relationship("AccUser", foreign_keys=[created_by_acc_user_id])
+    workspace = db.relationship(
+        "AccOrgWorkspace",
+        back_populates="organization",
+        uselist=False,
+        cascade="all, delete-orphan",
+    )
+    members = db.relationship(
+        "AccOrgMember", back_populates="organization", cascade="all, delete-orphan"
+    )
+    invitations = db.relationship(
+        "AccInvitation", back_populates="organization", cascade="all, delete-orphan"
+    )
+
+    def __repr__(self):
+        return f"<AccOrganization id={self.id} code={self.acc_code} status={self.status}>"
+
+
+class AccOrgWorkspace(db.Model):
+    """1:1 accounting configuration and CRM sync state per AccOrganization."""
+
+    __tablename__ = "acc_org_workspace"
+
+    id = db.Column(db.Integer, primary_key=True)
+    acc_organization_id = db.Column(
+        db.Integer,
+        db.ForeignKey("acc_organization.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    fiscal_year_start_month = db.Column(
+        db.SmallInteger, nullable=False, default=4, server_default=db.text("4")
+    )
+    base_currency = db.Column(
+        db.String(3), nullable=False, default="INR", server_default=db.text("'INR'")
+    )
+    accounting_method = db.Column(
+        db.Enum(AccAccountingMethod, values_callable=lambda x: [e.value for e in x]),
+        nullable=False,
+        default=AccAccountingMethod.ACCRUAL,
+        server_default=db.text("'accrual'"),
+    )
+    crm_sync_enabled = db.Column(
+        db.Boolean, nullable=False, default=False, server_default=db.text("0")
+    )
+    crm_sync_paused_reason = db.Column(db.String(100), nullable=True)
+    last_crm_sync_at = db.Column(db.DateTime, nullable=True)
+    activated_at = db.Column(db.DateTime, nullable=True)
+    activated_by_acc_user_id = db.Column(
+        db.Integer, db.ForeignKey("acc_user.id", ondelete="SET NULL"), nullable=True
+    )
+    settings_json = db.Column(db.JSON, nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = db.Column(
+        db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False
+    )
+
+    __table_args__ = (
+        UniqueConstraint("acc_organization_id", name="uq_acc_ws_org"),
+        _SaCheckConstraint(
+            "fiscal_year_start_month BETWEEN 1 AND 12",
+            name="ck_acc_ws_fy_start_month",
+        ),
+    )
+
+    organization = db.relationship("AccOrganization", back_populates="workspace")
+    activated_by = db.relationship("AccUser", foreign_keys=[activated_by_acc_user_id])
+
+
+class AccOrgMember(db.Model):
+    """Many-to-many org membership preserving removal history across rejoins (ADR-003)."""
+
+    __tablename__ = "acc_org_member"
+
+    id = db.Column(db.Integer, primary_key=True)
+    acc_organization_id = db.Column(
+        db.Integer,
+        db.ForeignKey("acc_organization.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    acc_user_id = db.Column(
+        db.Integer, db.ForeignKey("acc_user.id", ondelete="CASCADE"), nullable=False
+    )
+    role = db.Column(
+        db.Enum(AccOrgRole, values_callable=lambda x: [e.value for e in x]),
+        nullable=False,
+    )
+    status = db.Column(
+        db.Enum(AccMemberStatus, values_callable=lambda x: [e.value for e in x]),
+        nullable=False,
+        default=AccMemberStatus.ACTIVE,
+        server_default=db.text("'active'"),
+    )
+    active_slot_key = db.Column(
+        db.String(64),
+        _SaComputed(
+            _sa_case(
+                (
+                    _sa_column("status").in_(["active", "suspended"]),
+                    _AccConcatColon(
+                        _sa_column("acc_organization_id"), _sa_column("acc_user_id")
+                    ),
+                ),
+                else_=None,
+            ),
+            persisted=True,
+        ),
+        nullable=True,
+    )
+    invited_by_acc_user_id = db.Column(
+        db.Integer, db.ForeignKey("acc_user.id", ondelete="SET NULL"), nullable=True
+    )
+    removed_by_acc_user_id = db.Column(
+        db.Integer, db.ForeignKey("acc_user.id", ondelete="SET NULL"), nullable=True
+    )
+    removal_reason = db.Column(db.String(255), nullable=True)
+    joined_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = db.Column(
+        db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False
+    )
+    removed_at = db.Column(db.DateTime, nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint("active_slot_key", name="uq_acc_member_active_slot"),
+        Index("ix_acc_member_user_status", "acc_user_id", "status"),
+        Index("ix_acc_member_org_user", "acc_organization_id", "acc_user_id"),
+        Index(
+            "ix_acc_member_org_role_status", "acc_organization_id", "role", "status"
+        ),
+    )
+
+    organization = db.relationship("AccOrganization", back_populates="members")
+    user = db.relationship(
+        "AccUser", foreign_keys=[acc_user_id], back_populates="memberships"
+    )
+    invited_by = db.relationship("AccUser", foreign_keys=[invited_by_acc_user_id])
+    removed_by = db.relationship("AccUser", foreign_keys=[removed_by_acc_user_id])
+
+
+class AccInvitation(db.Model):
+    """Single-use SHA-256 expiring invitations for members and designated owners."""
+
+    __tablename__ = "acc_invitation"
+
+    id = db.Column(db.Integer, primary_key=True)
+    acc_organization_id = db.Column(
+        db.Integer,
+        db.ForeignKey("acc_organization.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    email = db.Column(db.String(150), nullable=False)
+    role = db.Column(
+        db.Enum(AccOrgRole, values_callable=lambda x: [e.value for e in x]),
+        nullable=False,
+    )
+    invitation_purpose = db.Column(
+        db.Enum(AccInvitationPurpose, values_callable=lambda x: [e.value for e in x]),
+        nullable=False,
+        default=AccInvitationPurpose.MEMBER_JOIN,
+        server_default=db.text("'member_join'"),
+    )
+    token_hash = db.Column(db.String(64), nullable=False)
+    pending_slot_key = db.Column(
+        db.String(192),
+        _SaComputed(
+            _sa_case(
+                (
+                    _sa_and(
+                        _sa_column("accepted_at").is_(None),
+                        _sa_column("revoked_at").is_(None),
+                    ),
+                    _AccConcatColon(
+                        _sa_column("acc_organization_id"), _sa_column("email")
+                    ),
+                ),
+                else_=None,
+            ),
+            persisted=True,
+        ),
+        nullable=True,
+    )
+    invited_by_acc_user_id = db.Column(
+        db.Integer, db.ForeignKey("acc_user.id", ondelete="SET NULL"), nullable=True
+    )
+    invited_by_crm_user_id = db.Column(
+        db.Integer, db.ForeignKey("user.id", ondelete="SET NULL"), nullable=True
+    )
+    accepted_by_acc_user_id = db.Column(
+        db.Integer, db.ForeignKey("acc_user.id", ondelete="SET NULL"), nullable=True
+    )
+    expires_at = db.Column(db.DateTime, nullable=False)
+    accepted_at = db.Column(db.DateTime, nullable=True)
+    revoked_at = db.Column(db.DateTime, nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("token_hash", name="uq_acc_invite_token_hash"),
+        UniqueConstraint("pending_slot_key", name="uq_acc_invite_pending_slot"),
+        Index("ix_acc_invite_org_email", "acc_organization_id", "email"),
+        Index("ix_acc_invite_expires", "expires_at"),
+    )
+
+    organization = db.relationship("AccOrganization", back_populates="invitations")
+    invited_by_acc_user = db.relationship(
+        "AccUser", foreign_keys=[invited_by_acc_user_id]
+    )
+    invited_by_crm_user = db.relationship(
+        "User", foreign_keys=[invited_by_crm_user_id], viewonly=True
+    )
+    accepted_by_acc_user = db.relationship(
+        "AccUser", foreign_keys=[accepted_by_acc_user_id]
+    )
+
+    @validates("email")
+    def _normalize_email(self, key, value):
+        return value.strip().lower() if isinstance(value, str) else value
+
+
+class AccActivationRequest(db.Model):
+    """Path B staff/accountant CRM organization activation requests (ADR-004)."""
+
+    __tablename__ = "acc_activation_request"
+
+    id = db.Column(db.Integer, primary_key=True)
+    crm_organization_id = db.Column(
+        db.Integer,
+        db.ForeignKey("organization.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    requester_acc_user_id = db.Column(
+        db.Integer, db.ForeignKey("acc_user.id", ondelete="CASCADE"), nullable=False
+    )
+    requested_role = db.Column(
+        db.Enum(
+            AccRequestedRole,
+            values_callable=lambda x: [e.value for e in x],
+        ),
+        nullable=False,
+        default=AccRequestedRole.ACCOUNTANT,
+        server_default=db.text("'accountant'"),
+    )
+    requester_note = db.Column(db.Text, nullable=True)
+    status = db.Column(
+        db.Enum(
+            AccActivationRequestStatus, values_callable=lambda x: [e.value for e in x]
+        ),
+        nullable=False,
+        default=AccActivationRequestStatus.PENDING,
+        server_default=db.text("'pending'"),
+    )
+    pending_req_key = db.Column(
+        db.String(64),
+        _SaComputed(
+            _sa_case(
+                (
+                    _sa_column("status") == "pending",
+                    _AccConcatColon(
+                        _sa_column("crm_organization_id"),
+                        _sa_column("requester_acc_user_id"),
+                    ),
+                ),
+                else_=None,
+            ),
+            persisted=True,
+        ),
+        nullable=True,
+    )
+    reviewed_by_crm_user_id = db.Column(
+        db.Integer, db.ForeignKey("user.id", ondelete="SET NULL"), nullable=True
+    )
+    designated_owner_email = db.Column(db.String(150), nullable=True)
+    review_note = db.Column(db.Text, nullable=True)
+    reviewed_at = db.Column(db.DateTime, nullable=True)
+    expires_at = db.Column(db.DateTime, nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = db.Column(
+        db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False
+    )
+
+    __table_args__ = (
+        UniqueConstraint("pending_req_key", name="uq_acc_act_req_pending"),
+        Index("ix_acc_act_req_crm_org_status", "crm_organization_id", "status"),
+        Index("ix_acc_act_req_requester", "requester_acc_user_id", "status"),
+    )
+
+    crm_organization = db.relationship(
+        "Organization", foreign_keys=[crm_organization_id], viewonly=True
+    )
+    requester = db.relationship("AccUser", foreign_keys=[requester_acc_user_id])
+    reviewed_by_crm_user = db.relationship(
+        "User", foreign_keys=[reviewed_by_crm_user_id], viewonly=True
+    )
+
+    @validates("designated_owner_email")
+    def _normalize_email(self, key, value):
+        return value.strip().lower() if isinstance(value, str) else value
+
+
+class AccHandoffNonce(db.Model):
+    """Single-use replay guard for HMAC-SHA256 signed CRM handoff tokens (ADR-004)."""
+
+    __tablename__ = "acc_handoff_nonce"
+
+    id = db.Column(db.Integer, primary_key=True)
+    jti = db.Column(db.String(64), nullable=False)
+    handoff_type = db.Column(
+        db.Enum(AccHandoffType, values_callable=lambda x: [e.value for e in x]),
+        nullable=False,
+    )
+    crm_organization_id = db.Column(db.Integer, nullable=False)
+    crm_user_id = db.Column(db.Integer, nullable=False)
+    expires_at = db.Column(db.DateTime, nullable=False)
+    consumed_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("jti", name="uq_acc_handoff_jti"),
+        Index("ix_acc_handoff_expires", "expires_at"),
+    )
+
+
+class AccAuditLog(db.Model):
+    """Append-only immutable audit trail for Accounts security and governance."""
+
+    __tablename__ = "acc_audit_log"
+
+    id = db.Column(db.Integer, primary_key=True)
+    acc_organization_id = db.Column(db.Integer, nullable=True)
+    actor_acc_user_id = db.Column(db.Integer, nullable=True)
+    actor_crm_user_id = db.Column(db.Integer, nullable=True)
+    event_type = db.Column(db.String(80), nullable=False)
+    entity_type = db.Column(db.String(80), nullable=True)
+    entity_id = db.Column(db.String(64), nullable=True)
+    summary = db.Column(db.String(255), nullable=False)
+    meta_json = db.Column(db.JSON, nullable=True)
+    ip_address = db.Column(db.String(45), nullable=True)
+    user_agent = db.Column(db.String(255), nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    __table_args__ = (
+        Index("ix_acc_audit_org_created", "acc_organization_id", "created_at"),
+        Index("ix_acc_audit_event", "event_type", "created_at"),
+    )
+
+

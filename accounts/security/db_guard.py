@@ -1,0 +1,301 @@
+"""Scoped multi-layer CRM read-only protection for Accounts (ADR-005 & ADR-005-A1)."""
+
+from __future__ import annotations
+
+import re
+from weakref import WeakSet
+
+from flask import current_app, has_app_context
+from sqlalchemy import event, inspect as sa_inspect
+from sqlalchemy.sql.ddl import DDLElement
+from sqlalchemy.sql.dml import Delete, Insert, Update
+
+from model import db
+
+
+class CRMWriteForbiddenError(RuntimeError):
+    """Raised whenever an Accounts execution path attempts to write to a CRM table."""
+
+
+_GUARDED_ENGINES: WeakSet = WeakSet()
+_SESSION_GUARDS_ATTACHED = False
+_GUARDED_ENGINE_EVENTS_ATTACHED: WeakSet = WeakSet()
+
+_ALLOWED_READONLY_SQL_VERBS = frozenset(
+    {
+        "SELECT",
+        "SHOW",
+        "EXPLAIN",
+        "DESCRIBE",
+        "DESC",
+        "PRAGMA",
+        "BEGIN",
+        "COMMIT",
+        "ROLLBACK",
+        "SAVEPOINT",
+        "RELEASE",
+    }
+)
+
+_FORBIDDEN_WRITE_VERBS = frozenset(
+    {
+        "INSERT",
+        "UPDATE",
+        "DELETE",
+        "REPLACE",
+        "MERGE",
+        "CREATE",
+        "ALTER",
+        "DROP",
+        "TRUNCATE",
+        "RENAME",
+        "CALL",
+        "DO",
+        "LOAD",
+        "GRANT",
+        "REVOKE",
+        "LOCK",
+        "UNLOCK",
+    }
+)
+
+_STRING_OR_COMMENT_RE = re.compile(
+    r"/\*[\s\S]*?\*/|--[^\r\n]*|'(?:\\.|''|[^'])*'|\"(?:\\.|\"\"|[^\"])*\"",
+)
+_IDENT_PART = r"(?:`([^`]+)`|\"([^\"]+)\"|([A-Za-z_][A-Za-z0-9_$]*))"
+_QUALIFIED_IDENT_RE = re.compile(
+    rf"^(?:{_IDENT_PART}\s*\.\s*)?{_IDENT_PART}", re.IGNORECASE
+)
+_DML_TARGETS = (
+    (re.compile(rf"^\s*INSERT\s+(?:IGNORE\s+)?(?:INTO\s+)?(?:{_IDENT_PART}\s*\.\s*)?{_IDENT_PART}", re.IGNORECASE), "INSERT"),
+    (re.compile(rf"^\s*REPLACE\s+(?:INTO\s+)?(?:{_IDENT_PART}\s*\.\s*)?{_IDENT_PART}", re.IGNORECASE), "REPLACE"),
+    (re.compile(rf"^\s*UPDATE\s+(?:LOW_PRIORITY\s+)?(?:IGNORE\s+)?(?:{_IDENT_PART}\s*\.\s*)?{_IDENT_PART}", re.IGNORECASE), "UPDATE"),
+    (re.compile(rf"^\s*DELETE\s+(?:LOW_PRIORITY\s+)?(?:QUICK\s+)?(?:IGNORE\s+)?FROM\s+(?:{_IDENT_PART}\s*\.\s*)?{_IDENT_PART}", re.IGNORECASE), "DELETE"),
+    (re.compile(rf"^\s*CREATE\s+(?:TEMPORARY\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:{_IDENT_PART}\s*\.\s*)?{_IDENT_PART}", re.IGNORECASE), "CREATE TABLE"),
+    (re.compile(rf"^\s*CREATE\s+(?:UNIQUE\s+|FULLTEXT\s+|SPATIAL\s+)?INDEX\s+(?:{_IDENT_PART}\s+ON\s+)(?:{_IDENT_PART}\s*\.\s*)?{_IDENT_PART}", re.IGNORECASE), "CREATE INDEX"),
+    (re.compile(rf"^\s*ALTER\s+TABLE\s+(?:{_IDENT_PART}\s*\.\s*)?{_IDENT_PART}", re.IGNORECASE), "ALTER TABLE"),
+    (re.compile(rf"^\s*DROP\s+(?:TEMPORARY\s+)?TABLE\s+(?:IF\s+EXISTS\s+)?(?:{_IDENT_PART}\s*\.\s*)?{_IDENT_PART}", re.IGNORECASE), "DROP TABLE"),
+    (re.compile(rf"^\s*TRUNCATE\s+(?:TABLE\s+)?(?:{_IDENT_PART}\s*\.\s*)?{_IDENT_PART}", re.IGNORECASE), "TRUNCATE"),
+)
+
+
+def is_accounts_table_name(table_name: str | None) -> bool:
+    """Return True strictly for Accounts-owned `acc_*` tables."""
+    if not table_name:
+        return False
+    normalized = table_name.strip().strip("`\"").lower()
+    if "." in normalized:
+        normalized = normalized.rsplit(".", 1)[-1].strip("`\"")
+    return normalized.startswith("acc_")
+
+
+def _is_accounts_guard_active(session=None, engine=None) -> bool:
+    """Determine cleanly whether the current call belongs to Accounts rather than CRM."""
+    if engine is not None:
+        if engine in _GUARDED_ENGINES:
+            if has_app_context() and "ACCOUNTS_READONLY_CRM_GUARD" in current_app.config:
+                return bool(current_app.config["ACCOUNTS_READONLY_CRM_GUARD"])
+            return True
+        return False
+
+    if has_app_context():
+        if "ACCOUNTS_READONLY_CRM_GUARD" in current_app.config:
+            return bool(current_app.config["ACCOUNTS_READONLY_CRM_GUARD"])
+        return False
+
+    if session is not None:
+        try:
+            bind = session.get_bind()
+            return getattr(bind, "engine", bind) in _GUARDED_ENGINES
+        except Exception:
+            return False
+    return False
+
+
+def _strip_comments_and_literals(sql: str) -> tuple[str, str]:
+    """Return (comment_stripped_sql, placeholder_sql_with_literals_masked)."""
+    def _mask(match):
+        text = match.group(0)
+        if text.startswith("--") or text.startswith("/*"):
+            return " "
+        return " '' "
+
+    masked = _STRING_OR_COMMENT_RE.sub(_mask, sql)
+    no_comments = _STRING_OR_COMMENT_RE.sub(
+        lambda m: " " if (m.group(0).startswith("--") or m.group(0).startswith("/*")) else m.group(0),
+        sql,
+    )
+    return no_comments.strip(), masked.strip()
+
+
+def _extract_target_from_match(match: re.Match) -> str:
+    """Extract the final identifier captured (supports optional schema prefix)."""
+    groups = [g for g in match.groups() if g is not None]
+    return groups[-1] if groups else ""
+
+
+def _validate_ast_clause(clauseelement) -> None:
+    """Layer 3: Deterministically inspect SQLAlchemy DML & DDL ASTs (no regex)."""
+    if isinstance(clauseelement, (Insert, Update, Delete)):
+        target_name = getattr(clauseelement.table, "name", None)
+        if not is_accounts_table_name(target_name):
+            raise CRMWriteForbiddenError(
+                f"Blocked Accounts Core/AST write to non-acc_ table '{target_name}'."
+            )
+        # Disallow multi-table DELETE / UPDATE targeting CRM tables via extra_froms
+        if isinstance(clauseelement, Update):
+            extra_froms = getattr(clauseelement, "_extra_froms", ()) or ()
+            if extra_froms:
+                for from_obj in extra_froms:
+                    fname = getattr(from_obj, "name", None)
+                    if fname and not is_accounts_table_name(fname):
+                        # Only SELECT-joins can be ambiguous in UPDATE..JOIN; fail closed.
+                        raise CRMWriteForbiddenError(
+                            f"Blocked ambiguous multi-table UPDATE referencing '{fname}'."
+                        )
+        return
+
+    if isinstance(clauseelement, DDLElement):
+        target = getattr(clauseelement, "element", None)
+        target_name = getattr(target, "name", None) or getattr(
+            getattr(target, "table", None), "name", None
+        )
+        if not is_accounts_table_name(target_name):
+            raise CRMWriteForbiddenError(
+                f"Blocked Accounts DDL operation on non-acc_ object '{target_name}'."
+            )
+
+
+def _validate_raw_sql_statement(statement: str) -> None:
+    """Layer 4: Fail-closed SQL inspection for raw text() / driver SQL statements."""
+    raw_clean, masked = _strip_comments_and_literals(statement)
+    if not masked:
+        return
+
+    # Strip at most one harmless trailing semicolon, then block any remaining multi-statement batches.
+    masked_no_trailing = masked.rstrip().rstrip(";").strip()
+    if ";" in masked_no_trailing:
+        raise CRMWriteForbiddenError(
+            "Blocked multi-statement SQL execution inside Accounts."
+        )
+
+    upper = masked_no_trailing.upper()
+    tokens = re.findall(r"[A-Z_][A-Z0-9_$]*", upper)
+    if not tokens:
+        raise CRMWriteForbiddenError("Blocked empty or unrecognized SQL statement.")
+
+    first_verb = tokens[0]
+
+    # CTE statements (WITH ... SELECT / WITH ... UPDATE / WITH ... DELETE)
+    if first_verb == "WITH":
+        for tok in tokens[1:]:
+            if tok in _FORBIDDEN_WRITE_VERBS:
+                raise CRMWriteForbiddenError(
+                    f"Blocked mutating CTE SQL ('{tok}') inside Accounts."
+                )
+        # Allow pure read-only WITH ... SELECT queries unless dangerous INTO OUTFILE/DUMPFILE present
+        if "SELECT" in tokens[1:] and not re.search(r"\bINTO\s+(?:OUTFILE|DUMPFILE)\b", upper):
+            return
+        raise CRMWriteForbiddenError("Blocked unrecognized CTE SQL inside Accounts.")
+
+    if first_verb in _ALLOWED_READONLY_SQL_VERBS:
+        if first_verb == "SELECT" and re.search(r"\bINTO\s+(?:OUTFILE|DUMPFILE)\b", upper):
+            raise CRMWriteForbiddenError("Blocked SELECT INTO OUTFILE/DUMPFILE inside Accounts.")
+        return
+
+    if first_verb in _FORBIDDEN_WRITE_VERBS:
+        for pattern, op_name in _DML_TARGETS:
+            match = pattern.match(raw_clean.rstrip().rstrip(";"))
+            if match:
+                target_table = _extract_target_from_match(match)
+                if not is_accounts_table_name(target_table):
+                    raise CRMWriteForbiddenError(
+                        f"Blocked Accounts raw {op_name} on non-acc_ table '{target_table}'."
+                    )
+                if op_name in ("UPDATE", "DELETE") and re.search(r"\bJOIN\b", upper):
+                    raise CRMWriteForbiddenError(
+                        f"Blocked multi-table raw {op_name} with JOIN inside Accounts."
+                    )
+                return
+
+        raise CRMWriteForbiddenError(
+            f"Blocked unsupported or ambiguous SQL '{first_verb}' path inside Accounts."
+        )
+
+    # Reject unknown verbs fail-closed (except safe driver SET charset/isolation calls)
+    if first_verb == "SET" and re.match(
+        r"^SET\s+(?:NAMES\b|CHARACTER\s+SET\b|SESSION\s+TRANSACTION\b|TIME_ZONE\b)",
+        upper,
+    ):
+        return
+
+    raise CRMWriteForbiddenError(
+        f"Blocked unrecognized SQL command '{first_verb}' inside Accounts."
+    )
+
+
+def _before_flush_guard(session, flush_context, instances):
+    """Layer 2: ORM Unit-of-Work flush protection."""
+    if not _is_accounts_guard_active(session=session):
+        return
+
+    for obj in list(session.new) + list(session.dirty) + list(session.deleted):
+        mapper = sa_inspect(obj).mapper
+        table_name = getattr(mapper.persist_selectable, "name", None)
+        if not is_accounts_table_name(table_name):
+            raise CRMWriteForbiddenError(
+                f"Blocked Accounts ORM write on CRM-owned table '{table_name}'."
+            )
+
+
+def _do_orm_execute_guard(execute_state):
+    """Layer 3 (ORM side): Bulk ORM insert/update/delete protection."""
+    if not _is_accounts_guard_active(session=execute_state.session):
+        return
+
+    if execute_state.is_insert or execute_state.is_update or execute_state.is_delete:
+        stmt = execute_state.statement
+        mapper = execute_state.bind_mapper
+        if mapper is not None:
+            table_name = getattr(mapper.persist_selectable, "name", None)
+            if not is_accounts_table_name(table_name):
+                raise CRMWriteForbiddenError(
+                    f"Blocked Accounts bulk ORM write on non-acc_ table '{table_name}'."
+                )
+        _validate_ast_clause(stmt)
+
+
+def _attach_engine_guards(engine) -> None:
+    """Register Accounts engine to _GUARDED_ENGINES and attach engine listeners once."""
+    _GUARDED_ENGINES.add(engine)
+    if engine in _GUARDED_ENGINE_EVENTS_ATTACHED:
+        return
+    _GUARDED_ENGINE_EVENTS_ATTACHED.add(engine)
+
+    @event.listens_for(engine, "before_execute")
+    def _before_execute_ast(conn, clauseelement, multiparams, params, execution_options):
+        if _is_accounts_guard_active(engine=conn.engine):
+            _validate_ast_clause(clauseelement)
+
+    @event.listens_for(engine, "before_cursor_execute")
+    def _before_cursor_execute_sql(conn, cursor, statement, parameters, context, executemany):
+        if not _is_accounts_guard_active(engine=conn.engine):
+            return
+        compiled_clause = getattr(context, "compiled", None)
+        stmt_ast = getattr(compiled_clause, "statement", None) if compiled_clause else None
+        if isinstance(stmt_ast, (Insert, Update, Delete, DDLElement)):
+            _validate_ast_clause(stmt_ast)
+            return
+        _validate_raw_sql_statement(statement)
+
+
+def install_crm_read_guard(app) -> None:
+    """Install scoped ORM session & Accounts-engine CRM write protection."""
+    global _SESSION_GUARDS_ATTACHED
+    if not _SESSION_GUARDS_ATTACHED:
+        event.listen(db.session, "before_flush", _before_flush_guard)
+        event.listen(db.session, "do_orm_execute", _do_orm_execute_guard)
+        _SESSION_GUARDS_ATTACHED = True
+
+    with app.app_context():
+        _attach_engine_guards(db.engine)

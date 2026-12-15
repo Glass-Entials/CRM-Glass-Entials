@@ -51,7 +51,7 @@ Verified findings from `e:\projects\CRM GlassEntials`:
 
 ## 5. Proposed System Overview
 
-GlassEntials Accounts (`accounts/`) uses Flask Application Factory (`create_app()`), its own `acc_db` SQLAlchemy instance, isolated Alembic history (`acc_alembic_version` filtering exclusively `acc_*` tables), **Argon2id** passwords, **Keyed HMAC-SHA256** Email OTPs, independent `ACCOUNTS_SECRET_KEY`, 5-layer CRM read-only guards, and an independent `accounts.service` Gunicorn process on proposed port `8002` behind Nginx for `accounts.glassentials.in`.
+GlassEntials Accounts (`accounts/`) uses Flask Application Factory (`create_app()`), reuses shared `model.db` from root [model.py](file:///e:/projects/CRM%20GlassEntials/model.py) (`ADR-005-A1` — zero duplicate ORM registry), runs bidirectional isolated Alembic migrations (`acc_alembic_version` filtering `acc_*` only; CRM [migrations/env.py](file:///e:/projects/CRM%20GlassEntials/migrations/env.py) excluding `acc_*`), enforces **Argon2id** passwords, **Keyed HMAC-SHA256** Email OTPs, independent `ACCOUNTS_SECRET_KEY`, scoped 5-layer CRM read-only guards, and an independent `accounts.service` Gunicorn process on proposed port `8002` behind Nginx for `accounts.glassentials.in`.
 
 ---
 
@@ -138,7 +138,7 @@ Full cryptographic and guard specifications reside in [SECURITY_MODEL.md](./SECU
 ## 10. Database & Migration Requirements (`NFR-DB`)
 
 - **NFR-DB-001:** MySQL 8.0+ `crm_db`, `InnoDB`, `utf8mb4_unicode_ci`, `acc_` prefix, signed `INT` PK/FK types (`ADR-005`, `OQ-INF-004`).
-- **NFR-DB-002:** Independent Alembic directory `accounts/migrations/`, `version_table="acc_alembic_version"`, strict `include_object` filtering `acc_*` tables only (`ADR-005`).
+- **NFR-DB-002:** Independent Alembic directory `accounts/migrations/`, `version_table="acc_alembic_version"`, strict `include_object` filtering `acc_*` tables only; CRM [migrations/env.py](file:///e:/projects/CRM%20GlassEntials/migrations/env.py) excludes `acc_*` (`ADR-005`, `ADR-005-A1`).
 - **NFR-DB-003:** Core Phase 1–5 tables (`acc_user`, `acc_oauth_identity`, `acc_password_reset_otp`, `acc_organization`, `acc_org_workspace`, `acc_org_member`, `acc_invitation`, `acc_activation_request`, `acc_handoff_nonce`, `acc_audit_log`) + Phase 6–8 tables in [DATABASE_DESIGN.md](./DATABASE_DESIGN.md).
 
 ---

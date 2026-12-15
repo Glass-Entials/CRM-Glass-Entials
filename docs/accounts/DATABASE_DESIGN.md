@@ -1,9 +1,10 @@
 # GlassEntials Accounts Portal — Database Design & Schema Specification
 
 - **Database:** Shared MySQL 8.0+ (`crm_db`, `InnoDB`, `utf8mb4_unicode_ci`) per `ADR-005`
-- **Migration History:** Independent `accounts/migrations/` tracked in `acc_alembic_version`
+- **Model Registry (Option A — `ADR-005-A1`):** Accounts ORM models reside in project-root [model.py](file:///e:/projects/CRM%20GlassEntials/model.py) on shared `model.db` (`acc_*` table prefix), with zero `accounts/models/` duplicate registry.
+- **Migration History:** Independent `accounts/migrations/` tracked in `acc_alembic_version` (bidirectional `include_object`: Accounts manages `acc_*` only; CRM [migrations/env.py](file:///e:/projects/CRM%20GlassEntials/migrations/env.py) excludes `acc_*`).
 - **Ownership Boundary:** Accounts owns all `acc_*` tables exclusively. CRM tables remain CRM-owned (read-only from Accounts; see [SECURITY_MODEL.md](./SECURITY_MODEL.md)).
-- **Document Scope:** Stage 2.1 authoritative schema design (Phase 1–5 concrete tables + Phase 6–8 accounting & subscription domain design). Zero code/DDL executed.
+- **Document Scope:** Phase 1–5 concrete tables implemented in Phase 1 + Phase 6–8 future accounting & subscription design.
 
 ---
 
@@ -21,7 +22,7 @@
      - All others must match strict E.164 `^\+[1-9]\d{6,14}$`.
      - Blank/empty strings normalize to SQL `NULL` so `uq_acc_user_phone_e164` permits multiple OAuth/email users without phone numbers.
 5. **Fixed-Point Financials (Section 5.D):** All monetary columns in `acc_*` tables MUST use fixed-point `DECIMAL(14, 2)` (never `FLOAT`).
-6. **MySQL InnoDB & CRM Foreign Key Compatibility (`OQ-INF-004`):** Parent/child integer keys use signed `INT` matching CRM's `organization.id`, `user.id`, `customer.id`, `vendor.id`, and `order_master.id`. Note on MySQL generated columns used below (`GENERATED ALWAYS AS (...) STORED`): supported in MySQL `>= 5.7.6` and `8.0+`, verified during `OQ-INF-004`.
+6. **Cross-Dialect `InnoDB` & Generated Column Compatibility (`OQ-INF-004`):** Parent/child integer keys use signed `INT` matching CRM's `organization.id` and `user.id`. Generated slot columns (`active_slot_key`, `pending_slot_key`, `pending_req_key`) use a cross-dialect SQLAlchemy `Computed(..., persisted=True)` expression compiling to `CONCAT(...)` on MySQL (`>= 5.7.6` / `8.0+`) and `CAST(... AS TEXT) || ...` on SQLite (`>= 3.31`), enabling both local SQLite tests and production MySQL `STORED` constraints.
 
 ---
 

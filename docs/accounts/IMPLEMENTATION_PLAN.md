@@ -32,13 +32,15 @@ Safe local development **does NOT wait** for live VPS root access or external OA
 - **Rollback:** N/A (read-only phase).
 
 ### Phase 1 — Package Skeleton, Config Validation, Core Models, Isolated Migrations & 5-Layer Read Guard
-- **Objective:** Build the standalone `accounts/` application skeleton, Phase 1–5 models, isolated `acc_alembic_version` migrations, and 5-layer CRM read-only guard without touching CRM.
-- **Scope:** Flask `create_app()`, `accounts/wsgi.py`, `accounts/config.py` fail-closed validator (`ACCOUNTS_SECRET_KEY`, `ACCOUNTS_OTP_HMAC_SECRET`, `CRM_ACCOUNTS_HANDOFF_SECRET`), all 10 Phase 1–5 `acc_*` models (`phone_e164`, `otp_nonce`, `active_slot_key`, `pending_slot_key`, `pending_req_key`), `crm_readonly.py` stubs, `CRMReaderRepository`, `db_guard.py` (`before_flush`, `do_orm_execute`, `before_cursor_execute`), `accounts/migrations/` (`env.py` `include_object`).
+- **Objective:** Build the standalone `accounts/` application skeleton, Phase 1–5 `acc_*` models in root `model.py` (`ADR-005-A1`), isolated `acc_alembic_version` migrations + CRM `migrations/env.py` exclusion filter, and scoped 5-layer CRM read-only guard without disrupting CRM.
+- **Scope:** Flask `create_app()`, `accounts/wsgi.py`, `accounts/config.py` fail-closed validator (`ACCOUNTS_SECRET_KEY`, `ACCOUNTS_OTP_HMAC_SECRET`, `CRM_ACCOUNTS_HANDOFF_SECRET`), all 10 Phase 1–5 `acc_*` models added to root `model.py` (`phone_e164`, `otp_nonce`, `active_slot_key`, `pending_slot_key`, `pending_req_key`), `CRMReaderRepository`, `db_guard.py` (scoped `before_flush`, `do_orm_execute`, `before_execute` AST, `before_cursor_execute`), `accounts/migrations/` (`env.py` `include_object`), and minimal `acc_*` exclusion in CRM `migrations/env.py`.
 - **Dependencies:** Local dev ready immediately; running `upgrade` on shared `crm_db` gated by **`OQ-INF-004`**.
-- **Files Created (Inside `accounts/` Only):** `accounts/__init__.py`, `app.py`, `wsgi.py`, `config.py`, `extensions.py`, `models/*.py`, `repositories/crm_reader.py`, `security/db_guard.py`, `migrations/alembic.ini`, `migrations/env.py`, initial migration script.
+- **Files Created / Modified (Strictly Scoped):**
+  - Root: `model.py` (append-only `acc_*` models), `migrations/env.py` (narrow `include_object` excluding `acc_*`).
+  - Inside `accounts/`: `__init__.py`, `app.py`, `wsgi.py`, `config.py`, `extensions.py`, `repositories/crm_reader.py`, `security/db_guard.py`, `migrations/alembic.ini`, `migrations/env.py`, initial migration script, and `tests/*.py`.
 - **Database Changes:** Initial `acc_*` Phase 1–5 tables tracked strictly in `acc_alembic_version`. Zero changes to CRM tables or CRM `alembic_version`.
-- **Security Requirements:** Fail-closed secret validator, 5-layer CRM write prohibition (`SECURITY_MODEL.md` Section 3), host-only cookie defaults (`accounts_session`).
-- **Automated Tests:** `accounts/tests/test_migrations_isolation.py` (`compare_metadata` asserts 0 CRM ops) + `accounts/tests/test_crm_readonly_guard.py` (ORM, Core DML, bulk ORM, raw `text()`, and negative baseline).
+- **Security Requirements:** Fail-closed secret validator, scoped 5-layer CRM write prohibition (`SECURITY_MODEL.md` Section 3 — verifying CRM app writes remain unblocked), host-only cookie defaults (`accounts_session`).
+- **Automated Tests:** `accounts/tests/test_app_factory.py`, `test_config.py`, `test_models.py`, `test_migrations_isolation.py` (both Accounts & CRM `env.py` `include_object` assertions), and `test_crm_readonly_guard.py` (ORM, Core AST, bulk ORM, raw `text()`, and coexisting CRM app write baseline).
 - **Acceptance Criteria & Exit Gate:** Local Flask app boots cleanly, CRM test suite remains unaffected, and both `test_migrations_isolation.py` and `test_crm_readonly_guard.py` pass cleanly.
 - **Rollback:** `alembic -c accounts/migrations/alembic.ini downgrade base` (touches `acc_*` only); delete unreferenced `accounts/` files.
 

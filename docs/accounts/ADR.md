@@ -15,6 +15,7 @@
 | [ADR-003](#adr-003-organization-membership--rbac) | Organization Membership & RBAC | Approved | M:N `acc_org_member` (`active_slot_key`) + 5 org-scoped roles |
 | [ADR-004](#adr-004-crm-organization-activation) | CRM Organization Activation | Approved | Signed CRM handoff (Path A) & CRM Admin approval (Path B) |
 | [ADR-005](#adr-005-database-credentials--migration-isolation) | Database Credentials & Migration Isolation | Approved | Shared MySQL `crm_db`, `acc_` prefix, `acc_alembic_version`, 5-layer RO guard |
+| [ADR-005-A1](#adr-005-a1-unified-root-modelpy-and-shared-modeldb-registry) | Unified Root `model.py` & Shared `model.db` Registry | **Approved (Option A)** | Accounts `acc_*` models in root `model.py` on shared `db`; bidirectional `env.py` isolation |
 | [ADR-006](#adr-006-initial-owner-creation) | Initial Owner Creation | Approved | Activating Admin (Path A) or Invited Designated Owner (Path B) |
 | [ADR-007](#adr-007-user-registration) | User Registration | Approved | Public self-registration & single-use SHA-256 expiring invitations |
 | [ADR-008](#adr-008-login-methods) | Login Methods | Approved | Email+Password, `phone_e164`+Password, Google OAuth, Microsoft OAuth (PKCE) |
@@ -87,7 +88,24 @@
   - Every Accounts-owned table uses the `acc_` prefix.
   - CRM tables remain exclusively CRM-owned; Accounts treats CRM tables as read-only.
   - Accounts maintains an independent Alembic directory (`accounts/migrations/`) and version table (`acc_alembic_version`), filtering schema comparison via `include_object` for `acc_*` tables only.
-- **Stage 2.1 Security Boundary & Honest Limitation:** Shared MySQL credentials cannot stop raw out-of-band DBAPI writes at the MySQL `GRANT` layer. Therefore Accounts enforces CRM read-only guarantees across 5 Python/CI layers (`CRMReaderRepository` DTOs, `before_flush`, `do_orm_execute`, `before_cursor_execute` DML inspection, and `test_crm_readonly_guard.py`) and recommends optional future separation of DB credentials as an additive non-breaking enhancement ([SECURITY_MODEL.md](./SECURITY_MODEL.md)).
+- **Stage 2.1 Security Boundary & Honest Limitation:** Shared MySQL credentials cannot stop raw out-of-band DBAPI writes at the MySQL `GRANT` layer. Therefore Accounts enforces CRM read-only guarantees across 5 Python/CI layers (`CRMReaderRepository` DTOs, `before_flush`, `do_orm_execute`, `before_execute` AST + `before_cursor_execute` DML inspection, and `test_crm_readonly_guard.py`) and recommends optional future separation of DB credentials as an additive non-breaking enhancement ([SECURITY_MODEL.md](./SECURITY_MODEL.md)).
+
+---
+
+## ADR-005-A1: Unified Root `model.py` and Shared `model.db` Registry
+
+- **Status:** **Approved (Authorized Option A — Supersedes Prior Separate `acc_db` Extension Requirement)**
+- **Context:**
+  GlassEntials CRM defines its single global `db = SQLAlchemy()` instance and all CRM ORM models in root [model.py](file:///e:/projects/CRM%20GlassEntials/model.py) (note: no `models.py` exists at project root; `model.py` is the canonical root file). Maintaining a separate `acc_db = SQLAlchemy()` and separate `accounts/models/` package while placing `acc_*` models in root `model.py` creates a dual-registry conflict because models inheriting from `model.db.Model` belong exclusively to `model.db.metadata`.
+- **Decision (Authorized Option A):**
+  - All CRM and Accounts (`acc_*`) ORM model definitions reside in the single project-root [model.py](file:///e:/projects/CRM%20GlassEntials/model.py) using its shared `model.db` extension — eliminating any separate `acc_db` extension, `accounts/models/` package, or duplicate model registry.
+  - Accounts retains its own completely independent Flask application factory (`accounts/app.py`), configuration, `ACCOUNTS_SECRET_KEY`, `accounts_session` host-only cookie, authentication/login manager (`acc_login_manager`), CSRF/limiter extensions, WSGI entrypoint, and independent Alembic migration history (`accounts/migrations/` -> `acc_alembic_version`).
+  - Migration isolation is preserved despite shared `model.db.metadata` via **bidirectional `include_object` filtering**:
+    1. `accounts/migrations/env.py` inspects ONLY `acc_*` objects (`version_table="acc_alembic_version"`).
+    2. CRM's root [migrations/env.py](file:///e:/projects/CRM%20GlassEntials/migrations/env.py) adds a narrowly scoped `include_object` exclusion filter ignoring all `acc_*` objects (`version_table="alembic_version"`).
+- **Consequences & Trade-Offs:**
+  - *Why `model.db` is used / Why `acc_db` was removed:* Single authoritative ORM registry prevents duplicate table definitions, stale FK stubs, and cross-registry session bugs.
+  - *Operational / Security Trade-Off:* Because CRM and Accounts ORM classes share `model.db.metadata`, `db_guard.py` MUST scope SQLAlchemy write-guard listeners strictly to Accounts engine instances (`_GUARDED_ENGINES`) and active `ACCOUNTS_READONLY_CRM_GUARD` app contexts so legitimate CRM operations are never blocked — even when both apps initialize inside the same test process. Shared DB credentials still mean out-of-band raw DBAPI access cannot be blocked at MySQL `GRANT` level ([SECURITY_MODEL.md](./SECURITY_MODEL.md)).
 
 ---
 

@@ -1,0 +1,128 @@
+"""Independent Flask Application Factory for GlassEntials Accounts Portal."""
+
+from __future__ import annotations
+
+from flask import Flask, jsonify
+from flask_talisman import Talisman
+from sqlalchemy import text
+from werkzeug.middleware.proxy_fix import ProxyFix
+
+from accounts.config import AccountsConfig, validate_accounts_config
+from accounts.extensions import (
+    acc_csrf,
+    acc_limiter,
+    acc_login_manager,
+    acc_migrate,
+    db,
+)
+from accounts.security.db_guard import CRMWriteForbiddenError, install_crm_read_guard
+from model import AccUser
+
+
+def _configure_login_manager(app: Flask) -> None:
+    acc_login_manager.init_app(app)
+    acc_login_manager.session_protection = "strong"
+    acc_login_manager.login_view = None
+
+    @acc_login_manager.user_loader
+    def _load_acc_user(user_id: str):
+        try:
+            uid = int(user_id)
+        except (TypeError, ValueError):
+            return None
+        return db.session.get(AccUser, uid)
+
+
+def _register_core_routes(app: Flask) -> None:
+    @app.route("/health", methods=["GET"])
+    def health():
+        try:
+            db.session.execute(text("SELECT 1"))
+            return (
+                jsonify(
+                    {
+                        "status": "ok",
+                        "service": "glassentials-accounts",
+                        "db": "connected",
+                    }
+                ),
+                200,
+            )
+        except Exception:
+            return (
+                jsonify(
+                    {
+                        "status": "error",
+                        "service": "glassentials-accounts",
+                        "db": "unavailable",
+                    }
+                ),
+                503,
+            )
+
+
+def _register_error_handlers(app: Flask) -> None:
+    @app.errorhandler(400)
+    def handle_400(_err):
+        return jsonify({"error": "bad_request"}), 400
+
+    @app.errorhandler(403)
+    def handle_403(_err):
+        return jsonify({"error": "forbidden"}), 403
+
+    @app.errorhandler(404)
+    def handle_404(_err):
+        return jsonify({"error": "not_found"}), 404
+
+    @app.errorhandler(429)
+    def handle_429(_err):
+        return jsonify({"error": "rate_limit_exceeded"}), 429
+
+    @app.errorhandler(CRMWriteForbiddenError)
+    def handle_crm_write_forbidden(_err):
+        return jsonify({"error": "crm_write_forbidden"}), 403
+
+    @app.errorhandler(500)
+    def handle_500(_err):
+        return jsonify({"error": "internal_server_error"}), 500
+
+
+def create_app(test_config: dict | None = None) -> Flask:
+    """Create and configure an isolated GlassEntials Accounts Flask application."""
+    app = Flask("accounts")
+    app.config.from_object(AccountsConfig)
+    if test_config:
+        app.config.update(test_config)
+
+    # Enforce strict CRM read-only guard on Accounts by default.
+    app.config.setdefault("ACCOUNTS_READONLY_CRM_GUARD", True)
+
+    validate_accounts_config(app.config)
+
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_port=1)
+
+    Talisman(
+        app,
+        force_https=bool(app.config.get("SESSION_COOKIE_SECURE", False)),
+        strict_transport_security=bool(app.config.get("SESSION_COOKIE_SECURE", False)),
+        frame_options="DENY",
+        content_security_policy={
+            "default-src": "'self'",
+            "img-src": ["'self'", "data:"],
+            "style-src": ["'self'"],
+            "script-src": ["'self'"],
+        },
+        referrer_policy="strict-origin-when-cross-origin",
+    )
+
+    db.init_app(app)
+    acc_csrf.init_app(app)
+    acc_limiter.init_app(app)
+    acc_migrate.init_app(app, db)
+    _configure_login_manager(app)
+
+    install_crm_read_guard(app)
+    _register_core_routes(app)
+    _register_error_handlers(app)
+
+    return app

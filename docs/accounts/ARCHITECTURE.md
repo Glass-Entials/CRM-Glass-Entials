@@ -91,10 +91,10 @@ flowchart LR
     GuardChain --> AccMod["accounting/\nPhase 6-8 COA · Journals\nPeriods · One-Way CRM Sync"]
 
     AuthMod & OrgMod & MemMod & ActMod & AccMod --> SecCore["security/\npermissions.py · tokens.py · rate_limits.py"]
-    SecCore --> AccModels["models/ (acc_* ORM)\nSQLAlchemy acc_db"]
+    SecCore --> AccModels["Root model.py (acc_* ORM)\nShared model.db (Option A)"]
     ActMod & AccMod --> CRMRepo["repositories/crm_reader.py\nStrict Read-Only DTO Queries"]
 
-    AccModels --> FlushGuard["db_guard.py Layer 2-3\nbefore_flush + do_orm_execute\n+ before_cursor_execute DML Guard"]
+    AccModels --> FlushGuard["db_guard.py (Scoped to acc_app Engine)\nbefore_flush + do_orm_execute\n+ before_execute AST + before_cursor_execute"]
     CRMRepo --> FlushGuard
     FlushGuard --> DB[("MySQL crm_db\n(acc_* RW / CRM RO)")]
 ```
@@ -108,28 +108,19 @@ Accounts runs as a self-contained Flask factory package (`accounts/`) alongside 
 ```text
 CRM GlassEntials/
 ├── app.py                                # Existing CRM app (untouched)
-├── model.py                              # Existing CRM models (untouched)
+├── model.py                              # Unified root ORM models (CRM models + acc_* Accounts models on shared db)
 ├── routes/                               # Existing CRM blueprints (routes/accounts.py = legacy CRM Invoices)
-├── migrations/                           # Existing CRM Alembic (alembic_version)
-├── docs/accounts/                        # Stage 2.1 Authoritative Architecture & Security Suite
-└── accounts/                             # NEW: Independent Accounts Portal Flask Package
+├── migrations/                           # Existing CRM Alembic (alembic_version, include_object excludes acc_*)
+├── docs/accounts/                        # Stage 2.1 Option A Authoritative Architecture & Security Suite
+└── accounts/                             # NEW: Independent Accounts Portal Flask Package (NO models/ dir!)
     ├── __init__.py
     ├── app.py                            # create_app(), ProxyFix, Talisman, CSRFProtect, error handlers, db_guard init
     ├── wsgi.py                           # Exports `application = create_app()` for Gunicorn
     ├── config.py                         # AccountsConfig (ACCOUNTS_SECRET_KEY, ACCOUNTS_OTP_HMAC_SECRET, CRM_ACCOUNTS_HANDOFF_SECRET)
-    ├── extensions.py                     # acc_db = SQLAlchemy(), acc_login_manager, acc_csrf, acc_limiter, acc_migrate
+    ├── extensions.py                     # Re-exports shared `db` from root model.py; defines independent acc_login_manager, acc_csrf, acc_limiter, acc_migrate
     ├── gunicorn.conf.py                  # Bind 127.0.0.1:8002 (proposed), worker_class="gthread", workers=2..4, threads=4
     ├── accounts.service.example          # Reference systemd unit
     ├── nginx.accounts.conf.example       # Reference Nginx vhost for accounts.glassentials.in
-    │
-    ├── models/                           # Phase 1-5 acc_* models + Phase 6-8 future accounting models
-    │   ├── user.py                       # acc_user (phone_e164), acc_oauth_identity, acc_password_reset_otp (otp_nonce)
-    │   ├── organization.py               # acc_organization, acc_org_workspace
-    │   ├── membership.py                 # acc_org_member (active_slot_key partial unique history guard)
-    │   ├── invitation.py                 # acc_invitation (pending_slot_key)
-    │   ├── activation.py                 # acc_activation_request (pending_req_key), acc_handoff_nonce
-    │   ├── audit.py                      # acc_audit_log
-    │   └── crm_readonly.py               # Lightweight CRM Table stubs solely for FK target resolution & read queries
     │
     ├── repositories/
     │   └── crm_reader.py                 # Read-only repository returning immutable frozen DTOs scoped by crm_organization_id
@@ -137,15 +128,15 @@ CRM GlassEntials/
     ├── security/
     │   ├── permissions.py                # Canonical 25-permission 5-role matrix (RBAC_MATRIX.md)
     │   ├── decorators.py                 # @acc_login_required (token_version), @require_active_org, @require_acc_permissions
-    │   ├── db_guard.py                   # before_flush + do_orm_execute + before_cursor_execute CRM write guard
+    │   ├── db_guard.py                   # Scoped before_flush + do_orm_execute + before_execute AST + before_cursor_execute CRM write guard
     │   ├── tokens.py                     # Argon2id passwords, keyed HMAC-SHA256 OTP, SHA-256 invites, HMAC handoffs
     │   └── rate_limits.py                # Login, OTP, and unique_code lookup throttling
     │
-    ├── auth/                             # routes.py, services.py (E.164 normalization), forms.py, oauth.py (PKCE S256)
-    ├── organizations/                    # Switcher routes/services, business creation, settings, logo handling
-    ├── memberships/                      # Invite lifecycle, rejoin preserving history, last-owner FOR UPDATE guard
-    ├── activation/                       # Path A 5-case identity resolution, Path B exact-code request & approval handoff
-    ├── dashboard/                        # Active org KPIs + read-only CRM overview DTOs
+    ├── auth/                             # Phase 3+: routes.py, services.py (E.164 normalization), forms.py, oauth.py (PKCE S256)
+    ├── organizations/                    # Phase 4+: Switcher routes/services, business creation, settings, logo handling
+    ├── memberships/                      # Phase 4+: Invite lifecycle, rejoin preserving history, last-owner FOR UPDATE guard
+    ├── activation/                       # Phase 5+: Path A 5-case identity resolution, Path B exact-code request & approval handoff
+    ├── dashboard/                        # Phase 4+: Active org KPIs + read-only CRM overview DTOs
     ├── accounting/                       # Phase 6-8: plans/subs, COA, fiscal periods, double-entry journals, crm_sync.py
     ├── utils/                            # Transactional email delivery + validation helpers
     ├── templates/ & static/              # Isolated Accounts UI (no static mixing with CRM uploads)
@@ -255,10 +246,9 @@ erDiagram
     ACC_ORG |o--o{ ACC_AUDIT : "immutable audit"
 ```
 
-### 4.2 Alembic Migration Isolation (`ADR-005`)
-- `accounts/migrations/env.py` configures `version_table="acc_alembic_version"` across both online and offline runs.
-- `crm_readonly.py` declares lightweight read-only metadata `Table` stubs (`organization`, `user`, `customer`, `vendor`, `order_master`) solely for SQLAlchemy FK target resolution.
-- `include_object` rejects every non-`acc_` object (`table`, `column`, `index`, `unique_constraint`, `foreign_key_constraint`) so Alembic **never** inspects or emits DDL for CRM tables:
+### 4.2 Bidirectional Alembic Migration Isolation (`ADR-005` & `ADR-005-A1`)
+Because CRM and Accounts ORM models share `model.db.metadata` in root [model.py](file:///e:/projects/CRM%20GlassEntials/model.py), migration ownership is isolated strictly via **bidirectional `include_object` filtering**:
+- **`accounts/migrations/env.py`:** Configures `version_table="acc_alembic_version"` and inspects `target_metadata = db.metadata` filtered to **ONLY `acc_*`** objects:
   ```python
   def include_object(obj, name, type_, reflected, compare_to):
       if type_ == "table":
@@ -266,7 +256,10 @@ erDiagram
       table = getattr(obj, "table", None)
       return getattr(table, "name", "").startswith("acc_")
   ```
-- **Automated CI Gate (`test_migrations_isolation.py`):** Pre-populates an ephemeral schema with CRM tables + `alembic_version`, invokes `alembic.autogenerate.produce_migrations`, and asserts **zero** ops on non-`acc_` tables.
+- **CRM Root [migrations/env.py](file:///e:/projects/CRM%20GlassEntials/migrations/env.py):** Continues using `version_table="alembic_version"` and adds a narrowly scoped `include_object` exclusion filter ignoring every `acc_*` table/column/index/constraint (`not name.startswith("acc_")`) so CRM migrations never create, alter, or drop Accounts tables.
+- **Automated CI Gate (`test_migrations_isolation.py`):** Pre-populates an ephemeral schema with CRM tables + `alembic_version`, runs `alembic.autogenerate.produce_migrations` under **both** `env.py` filters, and asserts:
+  1. Accounts autogenerate emits **0** ops on non-`acc_` tables.
+  2. CRM autogenerate emits **0** ops on `acc_*` tables.
 
 ### 4.3 Membership Lifecycle & Rejoin Guarantees (R-13 Remediation)
 - **Active + Suspended Uniqueness with Full Removal History:** `acc_org_member.active_slot_key` (`GENERATED ALWAYS AS (IF(status IN ('active', 'suspended'), CONCAT(acc_organization_id, ':', acc_user_id), NULL)) STORED`, `UNIQUE`) guarantees:
