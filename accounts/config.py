@@ -28,12 +28,10 @@ _MIN_PROD_SECRET_LENGTH = 32
 
 def is_accounts_production_mode(config_mapping=None) -> bool:
     """Return True when Accounts is configured to run in production mode."""
-    source = config_mapping or os.environ
+    source = os.environ if config_mapping is None else config_mapping
     env_val = str(
         source.get("ACCOUNTS_ENV")
         or source.get("FLASK_ENV")
-        or os.environ.get("ACCOUNTS_ENV")
-        or os.environ.get("FLASK_ENV")
         or "development"
     )
     return env_val.strip().lower() == "production"
@@ -50,15 +48,15 @@ def _default_dev_db_uri() -> str:
 
 
 def resolve_accounts_database_uri(env=None) -> str:
-    """Resolve Accounts SQLAlchemy URI safely per ADR-005 without touching prod in dev."""
-    source = env or os.environ
+    """Resolve Accounts DB URI strictly from ACCOUNTS_DATABASE_URL or dev SQLite.
+
+    Never inherits CRM's generic DATABASE_URL implicitly; production requires an
+    explicit ACCOUNTS_DATABASE_URL (which may target shared crm_db when configured).
+    """
+    source = os.environ if env is None else env
     explicit = str(source.get("ACCOUNTS_DATABASE_URL") or "").strip()
     if explicit:
         return explicit
-
-    shared_db_url = str(source.get("DATABASE_URL") or "").strip()
-    if shared_db_url:
-        return shared_db_url
 
     if is_accounts_production_mode(source):
         return ""
@@ -155,54 +153,65 @@ def validate_accounts_config(config_mapping: dict) -> None:
     config_mapping["SECRET_KEY"] = config_mapping.get("ACCOUNTS_SECRET_KEY")
 
 
+def build_accounts_config(env=None) -> dict:
+    """Evaluate environment-dependent Accounts configuration dynamically."""
+    source = os.environ if env is None else env
+    accounts_env = str(
+        source.get("ACCOUNTS_ENV")
+        or source.get("FLASK_ENV")
+        or "development"
+    )
+    prod_mode = is_accounts_production_mode({"ACCOUNTS_ENV": accounts_env})
+
+    secret_key = str(source.get("ACCOUNTS_SECRET_KEY") or "").strip() or (
+        "" if prod_mode else "accounts-local-dev-secret-key-not-for-prod"
+    )
+    otp_hmac_secret = str(source.get("ACCOUNTS_OTP_HMAC_SECRET") or "").strip() or (
+        "" if prod_mode else "accounts-local-dev-otp-hmac-key-not-for-prod"
+    )
+    handoff_secret = str(source.get("CRM_ACCOUNTS_HANDOFF_SECRET") or "").strip() or (
+        "" if prod_mode else "accounts-local-dev-handoff-key-not-for-prod"
+    )
+
+    return {
+        "ACCOUNTS_ENV": accounts_env,
+        "TESTING": False,
+        "ACCOUNTS_SECRET_KEY": secret_key,
+        "SECRET_KEY": secret_key,
+        "ACCOUNTS_OTP_HMAC_SECRET": otp_hmac_secret,
+        "CRM_ACCOUNTS_HANDOFF_SECRET": handoff_secret,
+        "SQLALCHEMY_DATABASE_URI": resolve_accounts_database_uri(source),
+        "SQLALCHEMY_TRACK_MODIFICATIONS": False,
+        "SQLALCHEMY_ENGINE_OPTIONS": {
+            "pool_pre_ping": True,
+            "pool_recycle": 280,
+        },
+        "SESSION_COOKIE_NAME": "accounts_session",
+        "SESSION_COOKIE_DOMAIN": None,
+        "SESSION_COOKIE_HTTPONLY": True,
+        "SESSION_COOKIE_SAMESITE": "Lax",
+        "SESSION_COOKIE_SECURE": (
+            True
+            if prod_mode
+            else str(source.get("ACCOUNTS_SESSION_COOKIE_SECURE") or "false").lower() == "true"
+        ),
+        "PERMANENT_SESSION_LIFETIME": timedelta(
+            seconds=int(source.get("ACCOUNTS_SESSION_LIFETIME") or 28800)
+        ),
+        "WTF_CSRF_TIME_LIMIT": int(source.get("WTF_CSRF_TIME_LIMIT") or 28800),
+        "ACCOUNTS_READONLY_CRM_GUARD": True,
+        "MAX_CONTENT_LENGTH": int(
+            source.get("ACCOUNTS_MAX_CONTENT_LENGTH") or (5 * 1024 * 1024)
+        ),
+        "RATELIMIT_STORAGE_URI": (
+            str(source.get("ACCOUNTS_REDIS_URL") or "").strip()
+            or str(source.get("REDIS_URL") or "").strip()
+            or "memory://"
+        ),
+    }
+
+
 class AccountsConfig:
     """Default configuration for the independent GlassEntials Accounts Flask app."""
 
-    ACCOUNTS_ENV = os.environ.get(
-        "ACCOUNTS_ENV", os.environ.get("FLASK_ENV", "development")
-    )
-    TESTING = False
-
-    # Fail closed in production; non-production explicit local defaults allow safe boot/dev.
-    _is_prod = is_accounts_production_mode({"ACCOUNTS_ENV": ACCOUNTS_ENV})
-    ACCOUNTS_SECRET_KEY = os.environ.get("ACCOUNTS_SECRET_KEY") or (
-        "" if _is_prod else "accounts-local-dev-secret-key-not-for-prod"
-    )
-    SECRET_KEY = ACCOUNTS_SECRET_KEY
-    ACCOUNTS_OTP_HMAC_SECRET = os.environ.get("ACCOUNTS_OTP_HMAC_SECRET") or (
-        "" if _is_prod else "accounts-local-dev-otp-hmac-key-not-for-prod"
-    )
-    CRM_ACCOUNTS_HANDOFF_SECRET = os.environ.get("CRM_ACCOUNTS_HANDOFF_SECRET") or (
-        "" if _is_prod else "accounts-local-dev-handoff-key-not-for-prod"
-    )
-
-    SQLALCHEMY_DATABASE_URI = resolve_accounts_database_uri()
-    SQLALCHEMY_TRACK_MODIFICATIONS = False
-    SQLALCHEMY_ENGINE_OPTIONS = {
-        "pool_pre_ping": True,
-        "pool_recycle": 280,
-    }
-
-    # Strict session & cookie isolation from CRM (ADR-002)
-    SESSION_COOKIE_NAME = "accounts_session"
-    SESSION_COOKIE_DOMAIN = None
-    SESSION_COOKIE_HTTPONLY = True
-    SESSION_COOKIE_SAMESITE = "Lax"
-    SESSION_COOKIE_SECURE = (
-        True
-        if _is_prod
-        else os.environ.get("ACCOUNTS_SESSION_COOKIE_SECURE", "false").lower() == "true"
-    )
-    PERMANENT_SESSION_LIFETIME = timedelta(
-        seconds=int(os.environ.get("ACCOUNTS_SESSION_LIFETIME", 28800))
-    )
-    WTF_CSRF_TIME_LIMIT = int(os.environ.get("WTF_CSRF_TIME_LIMIT", 28800))
-
-    # Multi-layer CRM read-only guard switch (scoped exclusively to Accounts)
-    ACCOUNTS_READONLY_CRM_GUARD = True
-    MAX_CONTENT_LENGTH = int(os.environ.get("ACCOUNTS_MAX_CONTENT_LENGTH", 5 * 1024 * 1024))
-    RATELIMIT_STORAGE_URI = (
-        os.environ.get("ACCOUNTS_REDIS_URL")
-        or os.environ.get("REDIS_URL")
-        or "memory://"
-    )
+    locals().update(build_accounts_config())

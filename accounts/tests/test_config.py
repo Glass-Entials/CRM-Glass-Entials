@@ -1,8 +1,16 @@
 import os
+import subprocess
+import sys
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
-from accounts.config import validate_accounts_config
+from accounts.config import (
+    build_accounts_config,
+    resolve_accounts_database_uri,
+    validate_accounts_config,
+)
 
 
 def _valid_prod_config() -> dict:
@@ -92,6 +100,89 @@ class AccountsConfigValidationTests(unittest.TestCase):
         cfg["TESTING"] = True
         with self.assertRaises(RuntimeError):
             validate_accounts_config(cfg)
+
+    def test_dev_without_accounts_db_url_uses_isolated_dev_db_never_crm_database_url(self):
+        env = {
+            "ACCOUNTS_ENV": "development",
+            "DATABASE_URL": "mysql+pymysql://crm_user:crm_pass@prod-db:3306/crm_db",
+        }
+        uri = resolve_accounts_database_uri(env)
+        self.assertTrue(uri.startswith("sqlite:///"))
+        self.assertTrue(uri.endswith("/var/accounts_dev.db"))
+        self.assertNotIn("prod-db", uri)
+
+        built = build_accounts_config(env)
+        self.assertEqual(built["SQLALCHEMY_DATABASE_URI"], uri)
+
+    def test_production_without_accounts_db_url_fails_closed_even_if_crm_database_url_set(self):
+        env = {
+            "ACCOUNTS_ENV": "production",
+            "DATABASE_URL": "mysql+pymysql://crm_user:crm_pass@prod-db:3306/crm_db",
+            "ACCOUNTS_SECRET_KEY": "A" * 40,
+            "ACCOUNTS_OTP_HMAC_SECRET": "B" * 40,
+            "CRM_ACCOUNTS_HANDOFF_SECRET": "C" * 40,
+        }
+        self.assertEqual(resolve_accounts_database_uri(env), "")
+        built = build_accounts_config(env)
+        with self.assertRaises(ValueError):
+            validate_accounts_config(built)
+
+    def test_production_with_explicit_accounts_db_url_targeting_shared_crm_db_passes(self):
+        shared_uri = "mysql+pymysql://crm_user:crm_pass@127.0.0.1:3306/crm_db"
+        env = {
+            "ACCOUNTS_ENV": "production",
+            "ACCOUNTS_DATABASE_URL": shared_uri,
+            "ACCOUNTS_SECRET_KEY": "A" * 40,
+            "ACCOUNTS_OTP_HMAC_SECRET": "B" * 40,
+            "CRM_ACCOUNTS_HANDOFF_SECRET": "C" * 40,
+        }
+        self.assertEqual(resolve_accounts_database_uri(env), shared_uri)
+        built = build_accounts_config(env)
+        validate_accounts_config(built)
+        self.assertEqual(built["SQLALCHEMY_DATABASE_URI"], shared_uri)
+
+    def test_wsgi_loads_root_dotenv_before_evaluating_accounts_config(self):
+        repo_root = Path(__file__).resolve().parents[2]
+        with tempfile.TemporaryDirectory() as tmpdir:
+            temp_db = (Path(tmpdir) / "dotenv_loaded_accounts.db").as_posix()
+            fake_dotenv = Path(tmpdir) / ".env"
+            fake_dotenv.write_text(
+                "\n".join(
+                    [
+                        "ACCOUNTS_ENV=development",
+                        f"ACCOUNTS_DATABASE_URL=sqlite:///{temp_db}",
+                        "ACCOUNTS_SECRET_KEY=dotenv-injected-accounts-secret-key-val",
+                    ]
+                ),
+                encoding="utf-8",
+            )
+
+            script = (
+                "import os, dotenv\n"
+                "real_load_dotenv = dotenv.load_dotenv\n"
+                "calls = []\n"
+                "def fake_load(path, *a, **kw):\n"
+                "    calls.append(os.path.normpath(path))\n"
+                f"    return real_load_dotenv({str(fake_dotenv)!r}, override=True)\n"
+                "dotenv.load_dotenv = fake_load\n"
+                "for k in ('ACCOUNTS_ENV', 'ACCOUNTS_DATABASE_URL', 'ACCOUNTS_SECRET_KEY', 'FLASK_ENV', 'DATABASE_URL'):\n"
+                "    os.environ.pop(k, None)\n"
+                "import accounts.wsgi as w\n"
+                f"expected_path = os.path.normpath(os.path.join({str(repo_root)!r}, '.env'))\n"
+                "assert calls == [expected_path], f'unexpected calls: {calls}'\n"
+                "assert w.application.config['ACCOUNTS_SECRET_KEY'] == 'dotenv-injected-accounts-secret-key-val'\n"
+                f"assert w.application.config['SQLALCHEMY_DATABASE_URI'] == 'sqlite:///{temp_db}'\n"
+                "print('WSGI_DOTENV_ORDER_OK')\n"
+            )
+            proc = subprocess.run(
+                [sys.executable, "-c", script],
+                cwd=str(repo_root),
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            self.assertEqual(proc.returncode, 0, msg=proc.stderr or proc.stdout)
+            self.assertIn("WSGI_DOTENV_ORDER_OK", proc.stdout)
 
 
 if __name__ == "__main__":

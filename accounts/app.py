@@ -7,7 +7,7 @@ from flask_talisman import Talisman
 from sqlalchemy import text
 from werkzeug.middleware.proxy_fix import ProxyFix
 
-from accounts.config import AccountsConfig, validate_accounts_config
+from accounts.config import build_accounts_config, validate_accounts_config
 from accounts.extensions import (
     acc_csrf,
     acc_limiter,
@@ -90,7 +90,7 @@ def _register_error_handlers(app: Flask) -> None:
 def create_app(test_config: dict | None = None) -> Flask:
     """Create and configure an isolated GlassEntials Accounts Flask application."""
     app = Flask("accounts")
-    app.config.from_object(AccountsConfig)
+    app.config.from_mapping(build_accounts_config())
     if test_config:
         app.config.update(test_config)
 
