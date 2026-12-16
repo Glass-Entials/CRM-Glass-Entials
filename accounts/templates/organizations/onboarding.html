@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% block title %}Onboarding | GlassEntials Accounts{% endblock %}
+
+{% block content %}
+<div class="ws-page-header">
+    <div>
+        <h1 class="ws-heading">Welcome, {{ user.full_name }}</h1>
+        <p class="ws-sub">Set up a standalone accounting business or accept an organization invitation.</p>
+    </div>
+    <a class="ws-btn ws-btn--primary" href="{{ url_for('acc_org.create_business') }}">Create Standalone Business</a>
+</div>
+
+{% if pending_invites %}
+<section class="ws-card">
+    <h2 class="ws-card-title">Pending Invitations for {{ user.email }}</h2>
+    <p class="ws-card-desc">Accept an invitation below to activate your workspace membership immediately.</p>
+    <div class="ws-table-wrap">
+        <table class="ws-table">
+            <thead>
+                <tr>
+                    <th>Business</th>
+                    <th>Assigned Role</th>
+                    <th>Expires</th>
+                    <th>Action</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for inv, inv_org in pending_invites %}
+                <tr>
+                    <td>
+                        <strong>{{ inv_org.name }}</strong>
+                        <div class="ws-muted">{{ inv_org.acc_code }}</div>
+                    </td>
+                    <td><span class="ws-badge">{{ inv.role.value.replace('_', ' ') | title }}</span></td>
+                    <td>{{ inv.expires_at.strftime('%d %b %Y, %H:%M UTC') }}</td>
+                    <td>
+                        <form method="post" action="{{ url_for('acc_member.accept_invite_direct', invite_id=inv.id) }}">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <button class="ws-btn ws-btn--primary ws-btn--sm" type="submit">Accept &amp; Join</button>
+                        </form>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% endif %}
+
+<div class="ws-grid-2">
+    <section class="ws-card">
+        <h2 class="ws-card-title">Create Standalone Business</h2>
+        <p class="ws-card-desc">Launch an independent Chart of Accounts and financial workspace directly in Accounts without modifying CRM.</p>
+        <a class="ws-btn ws-btn--primary" href="{{ url_for('acc_org.create_business') }}">Create Business</a>
+    </section>
+
+    <section class="ws-card">
+        <h2 class="ws-card-title">Existing Workspaces</h2>
+        <p class="ws-card-desc">
+            {% if memberships %}
+                You belong to {{ memberships | length }} workspace(s). Pick one or check pending owner approvals.
+            {% else %}
+                You do not belong to any business workspace yet.
+            {% endif %}
+        </p>
+        <a class="ws-btn" href="{{ url_for('acc_org.select_workspace') }}">View All Businesses</a>
+    </section>
+</div>
+{% endblock %}

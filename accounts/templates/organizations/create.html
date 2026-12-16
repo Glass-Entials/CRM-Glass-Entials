@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% block title %}Create Standalone Business | GlassEntials Accounts{% endblock %}
+
+{% block content %}
+<div class="ws-page-header">
+    <div>
+        <h1 class="ws-heading">Create a standalone business</h1>
+        <p class="ws-sub">Configure an independent Accounts business (`accounts_only`). Zero changes are written to CRM.</p>
+    </div>
+    <a class="ws-btn" href="{{ url_for('acc_org.select_workspace') }}">Back to Businesses</a>
+</div>
+
+<section class="ws-card">
+    <form method="post" action="{{ url_for('acc_org.create_business') }}" novalidate>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+        <div class="ws-form-grid">
+            <div>
+                <label class="ws-label" for="name">Business Display Name</label>
+                <input class="ws-input" id="name" name="name" type="text" value="{{ form_data.get('name', '') }}" placeholder="GlassEntials Architectural Pvt Ltd" required>
+            </div>
+
+            <div>
+                <label class="ws-label" for="legal_name">Registered Legal Name (optional)</label>
+                <input class="ws-input" id="legal_name" name="legal_name" type="text" value="{{ form_data.get('legal_name', '') }}">
+            </div>
+
+            <div>
+                <label class="ws-label" for="slug">Workspace URL Slug (optional)</label>
+                <input class="ws-input" id="slug" name="slug" type="text" value="{{ form_data.get('slug', '') }}" placeholder="auto-generated if blank">
+            </div>
+
+            <div>
+                <label class="ws-label" for="base_currency">Base Currency (ISO)</label>
+                <input class="ws-input" id="base_currency" name="base_currency" type="text" value="{{ form_data.get('base_currency', 'INR') }}" maxlength="3" required>
+            </div>
+
+            <div>
+                <label class="ws-label" for="fiscal_year_start_month">Fiscal Year Start Month</label>
+                <select class="ws-select" id="fiscal_year_start_month" name="fiscal_year_start_month">
+                    <option value="4" {% if form_data.get('fiscal_year_start_month', '4') == '4' %}selected{% endif %}>April (India FY Apr–Mar)</option>
+                    <option value="1" {% if form_data.get('fiscal_year_start_month') == '1' %}selected{% endif %}>January (Calendar Year)</option>
+                </select>
+            </div>
+
+            <div>
+                <label class="ws-label" for="accounting_method">Accounting Method</label>
+                <select class="ws-select" id="accounting_method" name="accounting_method">
+                    <option value="accrual" {% if form_data.get('accounting_method', 'accrual') == 'accrual' %}selected{% endif %}>Accrual</option>
+                    <option value="cash" {% if form_data.get('accounting_method') == 'cash' %}selected{% endif %}>Cash</option>
+                </select>
+            </div>
+
+            <div>
+                <label class="ws-label" for="gstin">GSTIN (optional)</label>
+                <input class="ws-input" id="gstin" name="gstin" type="text" value="{{ form_data.get('gstin', '') }}" placeholder="27ABCDE1234F1Z5">
+            </div>
+
+            <div>
+                <label class="ws-label" for="pan">PAN (optional)</label>
+                <input class="ws-input" id="pan" name="pan" type="text" value="{{ form_data.get('pan', '') }}" placeholder="ABCDE1234F">
+            </div>
+
+            <div>
+                <label class="ws-label" for="state_name">State Name (optional)</label>
+                <input class="ws-input" id="state_name" name="state_name" type="text" value="{{ form_data.get('state_name', '') }}">
+            </div>
+
+            <div>
+                <label class="ws-label" for="state_code">State Code (optional)</label>
+                <input class="ws-input" id="state_code" name="state_code" type="text" value="{{ form_data.get('state_code', '') }}" placeholder="27">
+            </div>
+
+            <div>
+                <label class="ws-label" for="owner_mode">Initial Business Owner</label>
+                <select class="ws-select" id="owner_mode" name="owner_mode">
+                    <option value="self" {% if form_data.get('owner_mode', 'self') == 'self' %}selected{% endif %}>I am the Owner (Activate immediately)</option>
+                    <option value="designated" {% if form_data.get('owner_mode') == 'designated' %}selected{% endif %}>Designate another Owner by email (Pending Owner)</option>
+                </select>
+            </div>
+
+            <div>
+                <label class="ws-label" for="designated_owner_email">Designated Owner Email (if designating another)</label>
+                <input class="ws-input" id="designated_owner_email" name="designated_owner_email" type="email" value="{{ form_data.get('designated_owner_email', '') }}" placeholder="founder@company.com">
+            </div>
+
+            <div class="ws-form-full">
+                <button class="ws-btn ws-btn--primary" type="submit">Create Standalone Business</button>
+            </div>
+        </div>
+    </form>
+</section>
+{% endblock %}

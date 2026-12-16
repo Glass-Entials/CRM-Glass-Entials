@@ -79,9 +79,13 @@
 
 <div class="acc-footer-links">
     <span>Session Version v{{ user.token_version }}</span>
-    <form method="post" action="{{ url_for('acc_auth.logout') }}">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <button class="acc-btn acc-btn--compact" type="submit">Sign Out</button>
-    </form>
+    <div class="acc-footer-actions">
+        <a class="acc-btn acc-btn--compact acc-btn--primary" href="{{ url_for('acc_dash.home') }}">Open Workspace</a>
+        <a class="acc-btn acc-btn--compact" href="{{ url_for('acc_org.onboarding') }}">Onboarding</a>
+        <form method="post" action="{{ url_for('acc_auth.logout') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="acc-btn acc-btn--compact" type="submit">Sign Out</button>
+        </form>
+    </div>
 </div>
 {% endblock %}

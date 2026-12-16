@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+{% block title %}Select Business | GlassEntials Accounts{% endblock %}
+
+{% block content %}
+<div class="ws-page-header">
+    <div>
+        <h1 class="ws-heading">Your Business Workspaces</h1>
+        <p class="ws-sub">Select a workspace to switch your isolated session context without leaving Accounts.</p>
+    </div>
+    <a class="ws-btn ws-btn--primary" href="{{ url_for('acc_org.create_business') }}">+ Create Standalone Business</a>
+</div>
+
+{% if pending_invites %}
+<section class="ws-card">
+    <h2 class="ws-card-title">Pending Invitations</h2>
+    <div class="ws-table-wrap">
+        <table class="ws-table">
+            <thead>
+                <tr>
+                    <th>Business</th>
+                    <th>Role</th>
+                    <th>Expires</th>
+                    <th>Action</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for inv, inv_org in pending_invites %}
+                <tr>
+                    <td><strong>{{ inv_org.name }}</strong></td>
+                    <td><span class="ws-badge">{{ inv.role.value.replace('_', ' ') | title }}</span></td>
+                    <td>{{ inv.expires_at.strftime('%d %b %Y, %H:%M UTC') }}</td>
+                    <td>
+                        <form method="post" action="{{ url_for('acc_member.accept_invite_direct', invite_id=inv.id) }}">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <button class="ws-btn ws-btn--primary ws-btn--sm" type="submit">Accept Invitation</button>
+                        </form>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% endif %}
+
+<section class="ws-card">
+    <h2 class="ws-card-title">Memberships</h2>
+    {% if memberships %}
+    <div class="ws-table-wrap">
+        <table class="ws-table">
+            <thead>
+                <tr>
+                    <th>Business</th>
+                    <th>Code</th>
+                    <th>Your Role</th>
+                    <th>Member Status</th>
+                    <th>Workspace Status</th>
+                    <th>Action</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for mem, org_item in memberships %}
+                <tr>
+                    <td>
+                        <strong>{{ org_item.name }}</strong>
+                        {% if active_org_id and active_org_id == org_item.id %}
+                            <span class="ws-badge ws-badge--success">Active Session</span>
+                        {% endif %}
+                    </td>
+                    <td>{{ org_item.acc_code }}</td>
+                    <td><span class="ws-badge">{{ mem.role.value.replace('_', ' ') | title }}</span></td>
+                    <td>
+                        {% if mem.status.value == 'active' %}
+                            <span class="ws-badge ws-badge--success">Active</span>
+                        {% else %}
+                            <span class="ws-badge ws-badge--danger">{{ mem.status.value | title }}</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        {% if org_item.status.value == 'active' %}
+                            <span class="ws-badge ws-badge--success">Active</span>
+                        {% elif org_item.status.value == 'pending_owner' %}
+                            <span class="ws-badge ws-badge--warn">Pending Owner</span>
+                        {% else %}
+                            <span class="ws-badge ws-badge--danger">{{ org_item.status.value | title }}</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        {% if mem.status.value == 'active' and org_item.status.value == 'active' %}
+                            <form method="post" action="{{ url_for('acc_org.switch_workspace') }}">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <input type="hidden" name="target_org_id" value="{{ org_item.id }}">
+                                <button class="ws-btn ws-btn--primary ws-btn--sm" type="submit">Open Workspace</button>
+                            </form>
+                        {% else %}
+                            <span class="ws-muted">Locked</span>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+        <p class="ws-muted">No active memberships found. Create a standalone business to begin.</p>
+    {% endif %}
+</section>
+{% endblock %}

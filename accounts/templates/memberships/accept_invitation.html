@@ -1,0 +1,61 @@
+{% extends "auth/base_auth.html" %}
+{% block title %}Accept Invitation | GlassEntials Accounts{% endblock %}
+
+{% block content %}
+<div class="acc-card-header">
+    <h1 class="acc-heading">Workspace Invitation</h1>
+    {% if org and invitation %}
+        <p class="acc-subtitle">
+            Join <strong>{{ org.name }}</strong> ({{ org.acc_code }}) as <strong>{{ invitation.role.value.replace('_', ' ') | title }}</strong>.
+        </p>
+    {% endif %}
+</div>
+
+{% if state == 'valid' and invitation and org %}
+    {% if signed_in_user %}
+        <p class="acc-subtitle">Signed in as <strong>{{ signed_in_user.email }}</strong>.</p>
+        <form method="post" action="{{ url_for('acc_member.accept_invitation', raw_token=raw_token) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="acc-btn acc-btn--primary" type="submit">Accept Invitation &amp; Open Workspace</button>
+        </form>
+    {% elif existing_account %}
+        <p class="acc-subtitle">An Accounts profile already exists for <strong>{{ invitation.email }}</strong>. Sign in to accept this invitation.</p>
+        <a class="acc-btn acc-btn--primary" href="{{ login_next_url }}">Sign In as {{ invitation.email }}</a>
+    {% else %}
+        <form method="post" action="{{ url_for('acc_member.accept_invitation', raw_token=raw_token) }}" novalidate>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+            <div class="acc-form-group">
+                <label class="acc-label">Invited Email</label>
+                <input class="acc-input" type="email" value="{{ invitation.email }}" disabled>
+            </div>
+
+            <div class="acc-form-group">
+                <label class="acc-label" for="full_name">Full Name</label>
+                <input class="acc-input" id="full_name" name="full_name" type="text" required>
+            </div>
+
+            <div class="acc-form-group">
+                <label class="acc-label" for="phone">Mobile Number (optional)</label>
+                <input class="acc-input" id="phone" name="phone" type="tel" placeholder="9876543210 or +919876543210">
+            </div>
+
+            <div class="acc-form-group">
+                <label class="acc-label" for="password">Create Password</label>
+                <input class="acc-input" id="password" name="password" type="password" required>
+            </div>
+
+            <div class="acc-form-group">
+                <label class="acc-label" for="confirm_password">Confirm Password</label>
+                <input class="acc-input" id="confirm_password" name="confirm_password" type="password" required>
+            </div>
+
+            <button class="acc-btn acc-btn--primary" type="submit">Create Account &amp; Accept Invitation</button>
+        </form>
+    {% endif %}
+{% else %}
+    <div class="acc-footer-links">
+        <a class="acc-link" href="{{ url_for('acc_auth.login') }}">Return to Sign In</a>
+    </div>
+{% endif %}
+{% endblock %}

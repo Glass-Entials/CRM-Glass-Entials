@@ -2,7 +2,7 @@
 
 - **Target System:** GlassEntials Accounts (`https://accounts.glassentials.in`)
 - **Repository Placement:** `accounts/` inside `e:\projects\CRM GlassEntials`
-- **Document Type:** Execution Roadmap (Phases 1–3 Implemented; Phases 4–9 Pending)
+- **Document Type:** Execution Roadmap (Phases 1–4 Implemented; Phases 5–9 Pending)
 - **Companion Documents:** [ARCHITECTURE.md](./ARCHITECTURE.md) · [SECURITY_MODEL.md](./SECURITY_MODEL.md) · [DATABASE_DESIGN.md](./DATABASE_DESIGN.md) · [RBAC_MATRIX.md](./RBAC_MATRIX.md) · [SRS.md](./SRS.md) · [OPEN_QUESTIONS.md](./OPEN_QUESTIONS.md)
 
 ---
@@ -66,14 +66,14 @@ Safe local development **does NOT wait** for live VPS root access or external OA
 - **Acceptance Criteria & Exit Gate:** All 4 login methods, OTP lockout/cooldown, `token_version` global revocation, and PKCE/OAuth conflict tests pass.
 - **Rollback:** Disable `acc_auth` routes or stop Accounts service; zero CRM auth impact.
 
-### Phase 4 — Standalone Business Creation, Invitations, Rejoin Lifecycle & Business Switcher
+### Phase 4 — Standalone Business Creation, Invitations, Rejoin Lifecycle & Business Switcher *(Implemented on `feat/accounts-phase4-business-memberships` — See [PHASE_4_IMPLEMENTATION_REPORT.md](./PHASE_4_IMPLEMENTATION_REPORT.md))*
 - **Objective:** Implement `accounts_only` organization creation (`ADR-011`, `ADR-012`), full team invitation/rejoin/last-owner workflows (`ADR-003`, `ADR-007`), and the interactive Business Switcher (`ADR-010`).
-- **Scope:** Standalone org + `acc_org_workspace` creation (Self Owner vs Designated Owner `pending_owner`), invitation lifecycle (`SHA-256`, `pending_slot_key`, single-use `FOR UPDATE` accept, revoke, expire, rejoin preserving history via `active_slot_key`, suspended member rejection), last-owner `FOR UPDATE` lock & Owner replacement, session-only Business Switcher (`POST` + CSRF), private org logo upload/serving (`OQ-PO-009` defaults).
+- **Scope:** Standalone org + `acc_org_workspace` creation (Self Owner vs Designated Owner `pending_owner`), invitation lifecycle (`SHA-256`, `pending_slot_sentinel`, single-use `FOR UPDATE` accept, revoke, auto-revoke expired slots on re-invite, rejoin preserving history via `active_slot_sentinel`, suspended member rejection), last-owner `FOR UPDATE` lock & Owner promotion before leave, session-only Business Switcher (`POST` + CSRF).
 - **Dependencies:** Phase 3 complete.
-- **Files Created:** `accounts/organizations/*`, `accounts/memberships/*`, `accounts/dashboard/routes.py`, `templates/base.html`, `templates/organizations/*`.
-- **Database Changes:** Uses `acc_organization`, `acc_org_workspace`, `acc_org_member`, `acc_invitation`, `acc_audit_log`.
+- **Files Created / Updated:** `accounts/organizations/*`, `accounts/memberships/*`, `accounts/dashboard/*`, `accounts/app.py`, `accounts/config.py`, `accounts/utils/email.py`, `accounts/static/css/accounts_portal.css`, `accounts/templates/base.html`, `accounts/templates/organizations/*`, `accounts/templates/memberships/*`, `accounts/templates/dashboard/*`, `accounts/templates/emails/team_invitation.*`, `accounts/tests/test_membership_lifecycle.py`.
+- **Database Changes:** Uses existing Phase 1/1.2 schema (`acc_organization`, `acc_org_workspace`, `acc_org_member`, `acc_invitation`, `acc_audit_log`). Zero new Alembic revisions needed; zero CRM DB inserts.
 - **Security Requirements:** Zero CRM DB inserts on `accounts_only` flow; `admin` blocked from `owner` role; `accounts_session` switch only.
-- **Automated Tests:** `accounts/tests/test_membership_lifecycle.py` + Switcher/Owner designation suites.
+- **Automated Tests:** `accounts/tests/test_membership_lifecycle.py` + existing Phase 1–3, migration isolation & CRM suites.
 - **Acceptance Criteria & Exit Gate:** Multi-org concurrent tab switch test passes with zero CRM DB writes; duplicate active/suspended invites blocked; removed users rejoin with preserved history.
 - **Rollback:** Disable blueprint routes cleanly without touching CRM.
 

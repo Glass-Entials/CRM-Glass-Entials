@@ -269,6 +269,12 @@ def build_accounts_config(env=None) -> dict:
                 or ""
             ).strip()
         ),
+        "ACCOUNTS_INVITE_TTL_HOURS": int(
+            source.get("ACCOUNTS_INVITE_TTL_HOURS") or 72
+        ),
+        "ACCOUNTS_OWNER_INVITE_TTL_HOURS": int(
+            source.get("ACCOUNTS_OWNER_INVITE_TTL_HOURS") or 168
+        ),
     }
 
 

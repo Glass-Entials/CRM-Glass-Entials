@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% block title %}Business Settings | {{ org.name }}{% endblock %}
+
+{% block content %}
+<div class="ws-page-header">
+    <div>
+        <h1 class="ws-heading">Business Settings</h1>
+        <p class="ws-sub">{{ org.name }} &middot; {{ org.acc_code }} ({{ org.origin.value }})</p>
+    </div>
+    <a class="ws-btn" href="{{ url_for('acc_dash.home') }}">Back to Dashboard</a>
+</div>
+
+<section class="ws-card">
+    <form method="post" action="{{ url_for('acc_org.settings') }}" novalidate>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="ws-form-grid">
+            <div>
+                <label class="ws-label" for="name">Business Name</label>
+                <input class="ws-input" id="name" name="name" type="text" value="{{ org.name }}" required>
+            </div>
+            <div>
+                <label class="ws-label" for="legal_name">Legal Name</label>
+                <input class="ws-input" id="legal_name" name="legal_name" type="text" value="{{ org.legal_name or '' }}">
+            </div>
+            <div>
+                <label class="ws-label" for="gstin">GSTIN</label>
+                <input class="ws-input" id="gstin" name="gstin" type="text" value="{{ org.gstin or '' }}">
+            </div>
+            <div>
+                <label class="ws-label" for="pan">PAN</label>
+                <input class="ws-input" id="pan" name="pan" type="text" value="{{ org.pan or '' }}">
+            </div>
+            <div>
+                <label class="ws-label" for="state_name">State</label>
+                <input class="ws-input" id="state_name" name="state_name" type="text" value="{{ org.state_name or '' }}">
+            </div>
+            <div>
+                <label class="ws-label" for="state_code">State Code</label>
+                <input class="ws-input" id="state_code" name="state_code" type="text" value="{{ org.state_code or '' }}">
+            </div>
+            <div>
+                <label class="ws-label" for="fiscal_year_start_month">Fiscal Year Start Month</label>
+                <select class="ws-select" id="fiscal_year_start_month" name="fiscal_year_start_month">
+                    <option value="4" {% if workspace and workspace.fiscal_year_start_month == 4 %}selected{% endif %}>April (4)</option>
+                    <option value="1" {% if workspace and workspace.fiscal_year_start_month == 1 %}selected{% endif %}>January (1)</option>
+                </select>
+            </div>
+            <div>
+                <label class="ws-label" for="base_currency">Base Currency</label>
+                <input class="ws-input" id="base_currency" name="base_currency" type="text" value="{{ workspace.base_currency if workspace else 'INR' }}" maxlength="3">
+            </div>
+            <div>
+                <label class="ws-label" for="accounting_method">Accounting Method</label>
+                <select class="ws-select" id="accounting_method" name="accounting_method">
+                    <option value="accrual" {% if workspace and workspace.accounting_method.value == 'accrual' %}selected{% endif %}>Accrual</option>
+                    <option value="cash" {% if workspace and workspace.accounting_method.value == 'cash' %}selected{% endif %}>Cash</option>
+                </select>
+            </div>
+            <div class="ws-form-full">
+                <button class="ws-btn ws-btn--primary" type="submit">Save Workspace Settings</button>
+            </div>
+        </div>
+    </form>
+</section>
+
+{% if acc_has_perm('org.archive') %}
+<section class="ws-card">
+    <h2 class="ws-card-title">Archive Business Workspace</h2>
+    <p class="ws-card-desc">Archiving locks operational access while preserving statutory accounting and audit records.</p>
+    <form method="post" action="{{ url_for('acc_org.archive') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="ws-btn ws-btn--danger" type="submit">Archive Business</button>
+    </form>
+</section>
+{% endif %}
+{% endblock %}

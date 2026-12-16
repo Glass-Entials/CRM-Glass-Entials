@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}GlassEntials Accounts{% endblock %}</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/accounts_portal.css') }}">
+</head>
+<body>
+    <header class="ws-topbar">
+        <div class="ws-topbar-inner">
+            <a class="ws-brand" href="{{ url_for('acc_dash.home') if acc_active_org else url_for('acc_org.onboarding') }}">
+                <span class="ws-brand-mark" aria-hidden="true">GE</span>
+                <span class="ws-brand-title">GlassEntials Accounts</span>
+            </a>
+
+            <nav class="ws-nav" aria-label="Workspace Navigation">
+                {% if acc_active_org %}
+                    <a class="ws-nav-link" href="{{ url_for('acc_dash.home') }}">Dashboard</a>
+                    {% if acc_has_perm('members.view') %}
+                        <a class="ws-nav-link" href="{{ url_for('acc_member.team_list') }}">Team</a>
+                    {% endif %}
+                    {% if acc_has_perm('org.settings.manage') %}
+                        <a class="ws-nav-link" href="{{ url_for('acc_org.settings') }}">Settings</a>
+                    {% endif %}
+                {% endif %}
+                <a class="ws-nav-link" href="{{ url_for('acc_org.select_workspace') }}">Businesses</a>
+                <a class="ws-nav-link" href="{{ url_for('acc_auth.account_status') }}">Account</a>
+            </nav>
+
+            <div class="ws-switcher-bar">
+                {% if acc_switcher_items and acc_switcher_items | length > 1 %}
+                    <form class="ws-switcher-form" method="post" action="{{ url_for('acc_org.switch_workspace') }}">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <select class="ws-select-compact" name="target_org_id" aria-label="Switch active business">
+                            {% for mem, org_item in acc_switcher_items %}
+                                <option value="{{ org_item.id }}" {% if acc_active_org and acc_active_org.id == org_item.id %}selected{% endif %}>
+                                    {{ org_item.name }} ({{ mem.role.value.replace('_', ' ') | title }})
+                                </option>
+                            {% endfor %}
+                        </select>
+                        <button class="ws-btn ws-btn--sm" type="submit">Switch</button>
+                    </form>
+                {% elif acc_active_org %}
+                    <span class="ws-badge">{{ acc_active_org.name }}</span>
+                {% endif %}
+
+                <a class="ws-btn ws-btn--sm ws-btn--primary" href="{{ url_for('acc_org.create_business') }}">+ New Business</a>
+                <form method="post" action="{{ url_for('acc_auth.logout') }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button class="ws-btn ws-btn--sm" type="submit">Sign Out</button>
+                </form>
+            </div>
+        </div>
+    </header>
+
+    <main class="ws-shell">
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% if messages %}
+                {% for category, msg in messages %}
+                    <div class="ws-alert ws-alert--{{ category }}" role="alert">{{ msg }}</div>
+                {% endfor %}
+            {% endif %}
+        {% endwith %}
+
+        {% if error %}
+            <div class="ws-alert ws-alert--error" role="alert">{{ error }}</div>
+        {% endif %}
+
+        {% block content %}{% endblock %}
+    </main>
+</body>
+</html>

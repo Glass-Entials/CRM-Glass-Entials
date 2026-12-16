@@ -1,0 +1,417 @@
+/* GlassEntials Accounts Portal — Workspace, Onboarding, Team & Switcher UI */
+
+*,
+*::before,
+*::after {
+    box-sizing: border-box;
+}
+
+:root {
+    --acc-bg: #f8fafc;
+    --acc-surface: #ffffff;
+    --acc-border: #e2e8f0;
+    --acc-border-strong: #cbd5e1;
+    --acc-text: #0f172a;
+    --acc-muted: #64748b;
+    --acc-primary: #1d4ed8;
+    --acc-primary-hover: #1e40af;
+    --acc-primary-soft: #eff6ff;
+    --acc-danger: #b91c1c;
+    --acc-danger-bg: #fef2f2;
+    --acc-danger-border: #fecaca;
+    --acc-success: #15803d;
+    --acc-success-bg: #f0fdf4;
+    --acc-success-border: #bbf7d0;
+    --acc-info-bg: #eff6ff;
+    --acc-info-border: #bfdbfe;
+    --acc-info: #1e40af;
+    --acc-warn-bg: #fffbeb;
+    --acc-warn-border: #fde68a;
+    --acc-warn: #92400e;
+}
+
+html,
+body {
+    margin: 0;
+    padding: 0;
+    background: var(--acc-bg);
+    color: var(--acc-text);
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    font-size: 14px;
+    line-height: 1.5;
+}
+
+.ws-topbar {
+    background: var(--acc-surface);
+    border-bottom: 1px solid var(--acc-border);
+    position: sticky;
+    top: 0;
+    z-index: 20;
+}
+
+.ws-topbar-inner {
+    max-width: 1280px;
+    margin: 0 auto;
+    padding: 0.75rem 1.5rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    flex-wrap: wrap;
+}
+
+.ws-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.65rem;
+    text-decoration: none;
+    color: var(--acc-text);
+}
+
+.ws-brand-mark {
+    width: 34px;
+    height: 34px;
+    border-radius: 9px;
+    background: #0f172a;
+    color: #ffffff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-family: 'Playfair Display', Georgia, serif;
+    font-weight: 700;
+    font-size: 0.95rem;
+}
+
+.ws-brand-title {
+    font-weight: 700;
+    font-size: 0.96rem;
+    letter-spacing: -0.01em;
+}
+
+.ws-nav {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+}
+
+.ws-nav-link {
+    padding: 0.42rem 0.78rem;
+    border-radius: 8px;
+    text-decoration: none;
+    color: var(--acc-muted);
+    font-weight: 600;
+    font-size: 0.82rem;
+    border: 1px solid transparent;
+}
+
+.ws-nav-link:hover,
+.ws-nav-link--active {
+    color: var(--acc-text);
+    background: var(--acc-bg);
+    border-color: var(--acc-border);
+}
+
+.ws-switcher-bar {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+}
+
+.ws-switcher-form {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+}
+
+.ws-select-compact {
+    padding: 0.38rem 0.65rem;
+    border-radius: 8px;
+    border: 1px solid var(--acc-border-strong);
+    background: #ffffff;
+    color: var(--acc-text);
+    font-family: inherit;
+    font-size: 0.81rem;
+    font-weight: 600;
+}
+
+.ws-shell {
+    max-width: 1280px;
+    margin: 0 auto;
+    padding: 1.5rem 1.5rem 3.5rem;
+}
+
+.ws-page-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+    flex-wrap: wrap;
+    margin-bottom: 1.25rem;
+}
+
+.ws-heading {
+    margin: 0;
+    font-family: 'Playfair Display', Georgia, serif;
+    font-size: 1.65rem;
+    font-weight: 700;
+    color: var(--acc-text);
+    letter-spacing: -0.015em;
+}
+
+.ws-sub {
+    margin: 0.25rem 0 0;
+    color: var(--acc-muted);
+    font-size: 0.86rem;
+}
+
+.ws-card {
+    background: var(--acc-surface);
+    border: 1px solid var(--acc-border);
+    border-radius: 12px;
+    padding: 1.25rem 1.4rem;
+    margin-bottom: 1.2rem;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+.ws-card-title {
+    margin: 0 0 0.35rem;
+    font-size: 1.02rem;
+    font-weight: 700;
+    color: var(--acc-text);
+}
+
+.ws-card-desc {
+    margin: 0 0 1rem;
+    font-size: 0.82rem;
+    color: var(--acc-muted);
+}
+
+.ws-grid-2 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
+}
+
+.ws-grid-3 {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1rem;
+}
+
+.ws-kpi {
+    padding: 1rem 1.1rem;
+    background: var(--acc-bg);
+    border: 1px solid var(--acc-border);
+    border-radius: 10px;
+}
+
+.ws-kpi-label {
+    font-size: 0.73rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--acc-muted);
+    font-weight: 600;
+}
+
+.ws-kpi-val {
+    margin-top: 0.25rem;
+    font-size: 1.15rem;
+    font-weight: 700;
+    color: var(--acc-text);
+}
+
+.ws-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.4rem;
+    padding: 0.48rem 0.92rem;
+    border-radius: 8px;
+    border: 1px solid var(--acc-border-strong);
+    background: #ffffff;
+    color: var(--acc-text);
+    font-family: inherit;
+    font-size: 0.81rem;
+    font-weight: 600;
+    text-decoration: none;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.ws-btn:hover {
+    background: #f8fafc;
+    border-color: #94a3b8;
+}
+
+.ws-btn--primary {
+    background: var(--acc-primary);
+    border-color: var(--acc-primary);
+    color: #ffffff;
+}
+
+.ws-btn--primary:hover {
+    background: var(--acc-primary-hover);
+    border-color: var(--acc-primary-hover);
+}
+
+.ws-btn--danger {
+    color: var(--acc-danger);
+    border-color: var(--acc-danger-border);
+    background: var(--acc-danger-bg);
+}
+
+.ws-btn--sm {
+    padding: 0.34rem 0.68rem;
+    font-size: 0.76rem;
+}
+
+.ws-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.16rem 0.56rem;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    font-weight: 600;
+    background: var(--acc-primary-soft);
+    color: var(--acc-primary);
+    border: 1px solid var(--acc-info-border);
+}
+
+.ws-badge--success {
+    background: var(--acc-success-bg);
+    color: var(--acc-success);
+    border-color: var(--acc-success-border);
+}
+
+.ws-badge--warn {
+    background: var(--acc-warn-bg);
+    color: var(--acc-warn);
+    border-color: var(--acc-warn-border);
+}
+
+.ws-badge--danger {
+    background: var(--acc-danger-bg);
+    color: var(--acc-danger);
+    border-color: var(--acc-danger-border);
+}
+
+.ws-alert {
+    padding: 0.72rem 0.95rem;
+    border-radius: 9px;
+    margin-bottom: 1rem;
+    font-size: 0.84rem;
+    font-weight: 500;
+    border: 1px solid var(--acc-info-border);
+    background: var(--acc-info-bg);
+    color: var(--acc-info);
+}
+
+.ws-alert--danger,
+.ws-alert--error {
+    background: var(--acc-danger-bg);
+    border-color: var(--acc-danger-border);
+    color: var(--acc-danger);
+}
+
+.ws-alert--success {
+    background: var(--acc-success-bg);
+    border-color: var(--acc-success-border);
+    color: var(--acc-success);
+}
+
+.ws-alert--warning {
+    background: var(--acc-warn-bg);
+    border-color: var(--acc-warn-border);
+    color: var(--acc-warn);
+}
+
+.ws-form-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.95rem 1.1rem;
+}
+
+.ws-form-full {
+    grid-column: 1 / -1;
+}
+
+.ws-label {
+    display: block;
+    font-size: 0.79rem;
+    font-weight: 600;
+    color: var(--acc-text);
+    margin-bottom: 0.32rem;
+}
+
+.ws-input,
+.ws-select {
+    width: 100%;
+    padding: 0.54rem 0.75rem;
+    border-radius: 8px;
+    border: 1px solid var(--acc-border-strong);
+    background: #ffffff;
+    color: var(--acc-text);
+    font-family: inherit;
+    font-size: 0.86rem;
+}
+
+.ws-input:focus,
+.ws-select:focus {
+    outline: none;
+    border-color: var(--acc-primary);
+    box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.12);
+}
+
+.ws-table-wrap {
+    overflow-x: auto;
+}
+
+.ws-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.84rem;
+}
+
+.ws-table th,
+.ws-table td {
+    padding: 0.72rem 0.75rem;
+    border-bottom: 1px solid var(--acc-border);
+    text-align: left;
+    vertical-align: middle;
+}
+
+.ws-table th {
+    font-size: 0.73rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--acc-muted);
+    font-weight: 700;
+}
+
+.ws-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    flex-wrap: wrap;
+}
+
+.ws-inline-form {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+}
+
+.ws-muted {
+    color: var(--acc-muted);
+    font-size: 0.82rem;
+}
+
+@media (max-width: 780px) {
+    .ws-grid-2,
+    .ws-grid-3,
+    .ws-form-grid {
+        grid-template-columns: 1fr;
+    }
+}

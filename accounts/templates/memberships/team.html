@@ -1,0 +1,183 @@
+{% extends "base.html" %}
+{% block title %}Team &amp; Invitations | {{ org.name }}{% endblock %}
+
+{% block content %}
+<div class="ws-page-header">
+    <div>
+        <h1 class="ws-heading">Team &amp; Access Control</h1>
+        <p class="ws-sub">Manage workspace members, roles, suspensions, and pending email invitations for {{ org.name }}.</p>
+    </div>
+    <form method="post" action="{{ url_for('acc_member.leave') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="ws-btn ws-btn--danger" type="submit">Leave Business</button>
+    </form>
+</div>
+
+{% if acc_has_perm('members.invite') %}
+<section class="ws-card">
+    <h2 class="ws-card-title">Invite Team Member</h2>
+    <p class="ws-card-desc">Invitations deliver a single-use expiring link directly to the invitee email address.</p>
+    <form method="post" action="{{ url_for('acc_member.invite_member') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="ws-form-grid">
+            <div>
+                <label class="ws-label" for="invite_email">Work or Personal Email</label>
+                <input class="ws-input" id="invite_email" name="email" type="email" placeholder="accountant@firm.com" required>
+            </div>
+            <div>
+                <label class="ws-label" for="invite_role">Role</label>
+                <select class="ws-select" id="invite_role" name="role">
+                    {% for r in invitable_roles %}
+                        <option value="{{ r }}">{{ r.replace('_', ' ') | title }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="ws-form-full">
+                <button class="ws-btn ws-btn--primary" type="submit">Send Invitation</button>
+            </div>
+        </div>
+    </form>
+</section>
+{% endif %}
+
+<section class="ws-card">
+    <h2 class="ws-card-title">Active &amp; Suspended Members</h2>
+    <div class="ws-table-wrap">
+        <table class="ws-table">
+            <thead>
+                <tr>
+                    <th>Member</th>
+                    <th>Email</th>
+                    <th>Role</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for m, u in current_members %}
+                {% set is_self = (u.id == actor_member.acc_user_id) %}
+                {% set can_manage = (not is_self) and (actor_role == 'owner' or (actor_role == 'admin' and m.role.value != 'owner')) %}
+                <tr>
+                    <td>
+                        <strong>{{ u.full_name }}</strong>
+                        {% if is_self %}<span class="ws-badge">You</span>{% endif %}
+                    </td>
+                    <td>{{ u.email }}</td>
+                    <td><span class="ws-badge">{{ m.role.value.replace('_', ' ') | title }}</span></td>
+                    <td>
+                        {% if m.status.value == 'active' %}
+                            <span class="ws-badge ws-badge--success">Active</span>
+                        {% else %}
+                            <span class="ws-badge ws-badge--warn">Suspended</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        {% if can_manage %}
+                        <div class="ws-actions">
+                            {% if acc_has_perm('members.change_role') %}
+                            <form class="ws-inline-form" method="post" action="{{ url_for('acc_member.update_role', member_id=m.id) }}">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <select class="ws-select-compact" name="role" aria-label="New role for {{ u.email }}">
+                                    {% for r in invitable_roles %}
+                                        <option value="{{ r }}" {% if m.role.value == r %}selected{% endif %}>{{ r.replace('_', ' ') | title }}</option>
+                                    {% endfor %}
+                                </select>
+                                <button class="ws-btn ws-btn--sm" type="submit">Update Role</button>
+                            </form>
+                            {% endif %}
+
+                            {% if m.status.value == 'active' and acc_has_perm('members.remove') %}
+                            <form method="post" action="{{ url_for('acc_member.suspend', member_id=m.id) }}">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <button class="ws-btn ws-btn--sm" type="submit">Suspend</button>
+                            </form>
+                            {% elif m.status.value == 'suspended' and acc_has_perm('members.change_role') %}
+                            <form method="post" action="{{ url_for('acc_member.reactivate', member_id=m.id) }}">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <button class="ws-btn ws-btn--sm ws-btn--primary" type="submit">Reactivate</button>
+                            </form>
+                            {% endif %}
+
+                            {% if acc_has_perm('members.remove') %}
+                            <form method="post" action="{{ url_for('acc_member.remove', member_id=m.id) }}">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <button class="ws-btn ws-btn--sm ws-btn--danger" type="submit">Remove</button>
+                            </form>
+                            {% endif %}
+                        </div>
+                        {% else %}
+                            <span class="ws-muted">Restricted</span>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+
+{% if pending_invites %}
+<section class="ws-card">
+    <h2 class="ws-card-title">Pending Invitations</h2>
+    <div class="ws-table-wrap">
+        <table class="ws-table">
+            <thead>
+                <tr>
+                    <th>Email</th>
+                    <th>Role</th>
+                    <th>Purpose</th>
+                    <th>Expires</th>
+                    <th>Action</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for inv in pending_invites %}
+                <tr>
+                    <td>{{ inv.email }}</td>
+                    <td><span class="ws-badge">{{ inv.role.value.replace('_', ' ') | title }}</span></td>
+                    <td>{{ inv.invitation_purpose.value.replace('_', ' ') | title }}</td>
+                    <td>{{ inv.expires_at.strftime('%d %b %Y, %H:%M UTC') }}</td>
+                    <td>
+                        {% if acc_has_perm('members.invite') and (actor_role == 'owner' or inv.role.value != 'owner') %}
+                        <form method="post" action="{{ url_for('acc_member.revoke_invite', invite_id=inv.id) }}">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <button class="ws-btn ws-btn--sm ws-btn--danger" type="submit">Revoke</button>
+                        </form>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% endif %}
+
+{% if historical_members %}
+<section class="ws-card">
+    <h2 class="ws-card-title">Historical Removed Members</h2>
+    <div class="ws-table-wrap">
+        <table class="ws-table">
+            <thead>
+                <tr>
+                    <th>Member</th>
+                    <th>Previous Role</th>
+                    <th>Removed At</th>
+                    <th>Reason</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for m, u in historical_members %}
+                <tr>
+                    <td>{{ u.full_name }} ({{ u.email }})</td>
+                    <td>{{ m.role.value.replace('_', ' ') | title }}</td>
+                    <td>{{ m.removed_at.strftime('%d %b %Y, %H:%M UTC') if m.removed_at else '' }}</td>
+                    <td>{{ m.removal_reason or '' }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% endif %}
+{% endblock %}
