@@ -87,8 +87,39 @@ class AccountsMigrationsIsolationTests(unittest.TestCase):
         with self.engine.connect() as conn:
             acc_ver = conn.exec_driver_sql("SELECT version_num FROM acc_alembic_version").scalar()
             crm_ver = conn.exec_driver_sql("SELECT version_num FROM alembic_version").scalar()
-        self.assertEqual(acc_ver, "a1b2c3d4e5f6")
+        self.assertEqual(acc_ver, "b2c3d4e5f6a7")
         self.assertEqual(crm_ver, "crm_head_rev")
+
+        # Verify sentinel columns, composite unique constraints, and check constraints exist
+        for table_name, sentinel_col, uq_name, uq_cols, ck_name in (
+            (
+                "acc_org_member",
+                "active_slot_sentinel",
+                "uq_acc_member_active_slot",
+                ["acc_organization_id", "acc_user_id", "active_slot_sentinel"],
+                "ck_acc_member_active_sentinel",
+            ),
+            (
+                "acc_invitation",
+                "pending_slot_sentinel",
+                "uq_acc_invite_pending_slot",
+                ["acc_organization_id", "email", "pending_slot_sentinel"],
+                "ck_acc_invite_pending_sentinel",
+            ),
+            (
+                "acc_activation_request",
+                "pending_req_sentinel",
+                "uq_acc_act_req_pending",
+                ["crm_organization_id", "requester_acc_user_id", "pending_req_sentinel"],
+                "ck_acc_act_req_pending_sentinel",
+            ),
+        ):
+            cols = {c["name"] for c in insp.get_columns(table_name)}
+            self.assertIn(sentinel_col, cols)
+            ucs = {uc["name"]: uc["column_names"] for uc in insp.get_unique_constraints(table_name)}
+            self.assertEqual(ucs.get(uq_name), uq_cols)
+            cks = {ck["name"] for ck in insp.get_check_constraints(table_name)}
+            self.assertIn(ck_name, cks)
 
         # Downgrade removes only acc_* tables and preserves CRM tables + CRM version row
         command.downgrade(cfg, "base")
@@ -111,10 +142,16 @@ class AccountsMigrationsIsolationTests(unittest.TestCase):
                 opts={
                     "include_object": acc_include_object,
                     "compare_type": True,
+                    "version_table": "acc_alembic_version",
                 },
             )
             acc_script = produce_migrations(acc_ctx, db.metadata)
             acc_ops = acc_script.upgrade_ops.ops
+            self.assertEqual(
+                acc_ops,
+                [],
+                f"Expected zero schema drift between model.py and migrations, got: {acc_ops}",
+            )
             for op in acc_ops:
                 tname = getattr(op, "table_name", None)
                 if tname:
@@ -139,6 +176,160 @@ class AccountsMigrationsIsolationTests(unittest.TestCase):
                     tname.startswith("acc_"),
                     f"CRM autogenerate leaked Accounts table into CRM migration: {op}",
                 )
+
+    def test_legacy_0e811e5_sqlite_schema_upgrades_cleanly_to_b2c3d4e5f6a7(self):
+        """Simulate a local SQLite dev DB already at `0e811e5` `a1b2c3d4e5f6` and upgrade cleanly."""
+        with self.engine.begin() as conn:
+            conn.exec_driver_sql(
+                """
+                CREATE TABLE acc_user (
+                    id INTEGER NOT NULL PRIMARY KEY,
+                    crm_user_id INTEGER,
+                    full_name VARCHAR(120) NOT NULL,
+                    email VARCHAR(150) NOT NULL,
+                    phone_e164 VARCHAR(20),
+                    password_hash VARCHAR(255),
+                    email_verified_at DATETIME,
+                    phone_verified_at DATETIME,
+                    is_active BOOLEAN NOT NULL DEFAULT 1,
+                    two_fa_enabled BOOLEAN NOT NULL DEFAULT 0,
+                    token_version INTEGER NOT NULL DEFAULT 1,
+                    last_login_at DATETIME,
+                    created_at DATETIME NOT NULL,
+                    updated_at DATETIME NOT NULL
+                )
+                """
+            )
+            conn.exec_driver_sql(
+                """
+                CREATE TABLE acc_organization (
+                    id INTEGER NOT NULL PRIMARY KEY,
+                    crm_organization_id INTEGER,
+                    name VARCHAR(150) NOT NULL,
+                    legal_name VARCHAR(200),
+                    slug VARCHAR(140) NOT NULL,
+                    acc_code VARCHAR(16) NOT NULL,
+                    origin VARCHAR(13) NOT NULL,
+                    status VARCHAR(13) NOT NULL DEFAULT 'pending_owner',
+                    gstin VARCHAR(15),
+                    pan VARCHAR(10),
+                    state_name VARCHAR(100),
+                    state_code VARCHAR(5),
+                    logo_filename VARCHAR(255),
+                    created_by_acc_user_id INTEGER NOT NULL,
+                    created_at DATETIME NOT NULL,
+                    updated_at DATETIME NOT NULL,
+                    archived_at DATETIME
+                )
+                """
+            )
+            conn.exec_driver_sql(
+                """
+                CREATE TABLE acc_org_member (
+                    id INTEGER NOT NULL PRIMARY KEY,
+                    acc_organization_id INTEGER NOT NULL REFERENCES acc_organization(id) ON DELETE CASCADE,
+                    acc_user_id INTEGER NOT NULL REFERENCES acc_user(id) ON DELETE CASCADE,
+                    role VARCHAR(17) NOT NULL,
+                    status VARCHAR(9) NOT NULL DEFAULT 'active',
+                    active_slot_key VARCHAR(64) GENERATED ALWAYS AS (
+                        CASE WHEN status IN ('active', 'suspended') THEN CAST(acc_organization_id AS TEXT) || ':' || CAST(acc_user_id AS TEXT) END
+                    ) STORED,
+                    invited_by_acc_user_id INTEGER,
+                    removed_by_acc_user_id INTEGER,
+                    removal_reason VARCHAR(255),
+                    joined_at DATETIME NOT NULL,
+                    updated_at DATETIME NOT NULL,
+                    removed_at DATETIME,
+                    CONSTRAINT uq_acc_member_active_slot UNIQUE (active_slot_key)
+                )
+                """
+            )
+            conn.exec_driver_sql(
+                """
+                CREATE TABLE acc_invitation (
+                    id INTEGER NOT NULL PRIMARY KEY,
+                    acc_organization_id INTEGER NOT NULL REFERENCES acc_organization(id) ON DELETE CASCADE,
+                    email VARCHAR(150) NOT NULL,
+                    role VARCHAR(17) NOT NULL,
+                    invitation_purpose VARCHAR(16) NOT NULL DEFAULT 'member_join',
+                    token_hash VARCHAR(64) NOT NULL,
+                    pending_slot_key VARCHAR(192) GENERATED ALWAYS AS (
+                        CASE WHEN accepted_at IS NULL AND revoked_at IS NULL THEN CAST(acc_organization_id AS TEXT) || ':' || CAST(email AS TEXT) END
+                    ) STORED,
+                    invited_by_acc_user_id INTEGER,
+                    invited_by_crm_user_id INTEGER,
+                    accepted_by_acc_user_id INTEGER,
+                    expires_at DATETIME NOT NULL,
+                    accepted_at DATETIME,
+                    revoked_at DATETIME,
+                    created_at DATETIME NOT NULL,
+                    CONSTRAINT uq_acc_invite_pending_slot UNIQUE (pending_slot_key),
+                    CONSTRAINT uq_acc_invite_token_hash UNIQUE (token_hash)
+                )
+                """
+            )
+            conn.exec_driver_sql(
+                """
+                CREATE TABLE acc_activation_request (
+                    id INTEGER NOT NULL PRIMARY KEY,
+                    crm_organization_id INTEGER NOT NULL REFERENCES organization(id) ON DELETE RESTRICT,
+                    requester_acc_user_id INTEGER NOT NULL REFERENCES acc_user(id) ON DELETE CASCADE,
+                    requested_role VARCHAR(17) NOT NULL DEFAULT 'accountant',
+                    requester_note TEXT,
+                    status VARCHAR(9) NOT NULL DEFAULT 'pending',
+                    pending_req_key VARCHAR(64) GENERATED ALWAYS AS (
+                        CASE WHEN status = 'pending' THEN CAST(crm_organization_id AS TEXT) || ':' || CAST(requester_acc_user_id AS TEXT) END
+                    ) STORED,
+                    reviewed_by_crm_user_id INTEGER,
+                    designated_owner_email VARCHAR(150),
+                    review_note TEXT,
+                    reviewed_at DATETIME,
+                    expires_at DATETIME NOT NULL,
+                    created_at DATETIME NOT NULL,
+                    updated_at DATETIME NOT NULL,
+                    CONSTRAINT uq_acc_act_req_pending UNIQUE (pending_req_key)
+                )
+                """
+            )
+            conn.exec_driver_sql("CREATE TABLE acc_alembic_version (version_num VARCHAR(32) NOT NULL PRIMARY KEY)")
+            conn.exec_driver_sql("INSERT INTO acc_alembic_version (version_num) VALUES ('a1b2c3d4e5f6')")
+            conn.exec_driver_sql(
+                "INSERT INTO acc_user (id, full_name, email, created_at, updated_at) "
+                "VALUES (1, 'U1', 'u1@example.com', '2026-12-15 00:00:00', '2026-12-15 00:00:00')"
+            )
+            conn.exec_driver_sql(
+                "INSERT INTO acc_organization (id, name, slug, acc_code, origin, status, created_by_acc_user_id, created_at, updated_at) "
+                "VALUES (10, 'Org10', 'org10', 'ACC-000010', 'accounts_only', 'active', 1, '2026-12-15 00:00:00', '2026-12-15 00:00:00')"
+            )
+            conn.exec_driver_sql(
+                "INSERT INTO acc_org_member (id, acc_organization_id, acc_user_id, role, status, joined_at, updated_at) VALUES "
+                "(1, 10, 1, 'viewer', 'removed', '2026-12-15 00:00:00', '2026-12-15 00:00:00'), "
+                "(2, 10, 1, 'admin', 'active', '2026-12-15 00:00:00', '2026-12-15 00:00:00')"
+            )
+            conn.exec_driver_sql(
+                "INSERT INTO acc_invitation (id, acc_organization_id, email, role, token_hash, expires_at, accepted_at, revoked_at, created_at) VALUES "
+                "(1, 10, 'p@example.com', 'viewer', 't1', '2026-12-16 00:00:00', NULL, '2026-12-15 01:00:00', '2026-12-15 00:00:00'), "
+                "(2, 10, 'p@example.com', 'accountant', 't2', '2026-12-16 00:00:00', NULL, NULL, '2026-12-15 00:00:00')"
+            )
+            conn.exec_driver_sql("INSERT INTO organization (id, name) VALUES (99, 'CRM 99')")
+            conn.exec_driver_sql(
+                "INSERT INTO acc_activation_request (id, crm_organization_id, requester_acc_user_id, status, expires_at, created_at, updated_at) VALUES "
+                "(1, 99, 1, 'rejected', '2026-12-16 00:00:00', '2026-12-15 00:00:00', '2026-12-15 00:00:00'), "
+                "(2, 99, 1, 'pending', '2026-12-16 00:00:00', '2026-12-15 00:00:00', '2026-12-15 00:00:00')"
+            )
+
+        cfg = self._alembic_cfg()
+        command.upgrade(cfg, "head")
+
+        with self.engine.connect() as conn:
+            ver = conn.exec_driver_sql("SELECT version_num FROM acc_alembic_version").scalar()
+            self.assertEqual(ver, "b2c3d4e5f6a7")
+            m_rows = conn.exec_driver_sql("SELECT id, active_slot_sentinel FROM acc_org_member ORDER BY id").fetchall()
+            self.assertEqual([(r[0], r[1]) for r in m_rows], [(1, None), (2, 1)])
+            i_rows = conn.exec_driver_sql("SELECT id, pending_slot_sentinel FROM acc_invitation ORDER BY id").fetchall()
+            self.assertEqual([(r[0], r[1]) for r in i_rows], [(1, None), (2, 1)])
+            r_rows = conn.exec_driver_sql("SELECT id, pending_req_sentinel FROM acc_activation_request ORDER BY id").fetchall()
+            self.assertEqual([(r[0], r[1]) for r in r_rows], [(1, None), (2, 1)])
 
 
 if __name__ == "__main__":

@@ -5685,30 +5685,7 @@ class OrderClosureChecklist(db.Model):
 # Zero backrefs or mutations are added to CRM-owned models above.
 # ===========================================================================
 
-from sqlalchemy import Computed as _SaComputed, CheckConstraint as _SaCheckConstraint, and_ as _sa_and, case as _sa_case, column as _sa_column
-from sqlalchemy.ext.compiler import compiles as _sa_compiles
-from sqlalchemy.sql.expression import ColumnElement as _SaColumnElement
-
-
-class _AccConcatColon(_SaColumnElement):
-    """Cross-dialect colon concatenation expression for generated slot keys."""
-
-    inherit_cache = True
-
-    def __init__(self, *cols):
-        self.cols = cols
-
-
-@_sa_compiles(_AccConcatColon, "mysql")
-def _compile_acc_concat_mysql(element, compiler, **kw):
-    return "CONCAT(" + ", ':', ".join(compiler.process(c, **kw) for c in element.cols) + ")"
-
-
-@_sa_compiles(_AccConcatColon, "sqlite")
-def _compile_acc_concat_sqlite(element, compiler, **kw):
-    return " || ':' || ".join(
-        "CAST(" + compiler.process(c, **kw) + " AS TEXT)" for c in element.cols
-    )
+from sqlalchemy import CheckConstraint as _SaCheckConstraint, event as _sa_event
 
 
 class AccOAuthProvider(Enum):
@@ -6063,22 +6040,7 @@ class AccOrgMember(db.Model):
         default=AccMemberStatus.ACTIVE,
         server_default=db.text("'active'"),
     )
-    active_slot_key = db.Column(
-        db.String(64),
-        _SaComputed(
-            _sa_case(
-                (
-                    _sa_column("status").in_(["active", "suspended"]),
-                    _AccConcatColon(
-                        _sa_column("acc_organization_id"), _sa_column("acc_user_id")
-                    ),
-                ),
-                else_=None,
-            ),
-            persisted=True,
-        ),
-        nullable=True,
-    )
+    active_slot_sentinel = db.Column(db.SmallInteger, nullable=True)
     invited_by_acc_user_id = db.Column(
         db.Integer, db.ForeignKey("acc_user.id", ondelete="SET NULL"), nullable=True
     )
@@ -6093,12 +6055,27 @@ class AccOrgMember(db.Model):
     removed_at = db.Column(db.DateTime, nullable=True)
 
     __table_args__ = (
-        UniqueConstraint("active_slot_key", name="uq_acc_member_active_slot"),
+        UniqueConstraint(
+            "acc_organization_id",
+            "acc_user_id",
+            "active_slot_sentinel",
+            name="uq_acc_member_active_slot",
+        ),
+        _SaCheckConstraint(
+            "(status IN ('active', 'suspended') AND active_slot_sentinel = 1) "
+            "OR (status = 'removed' AND active_slot_sentinel IS NULL)",
+            name="ck_acc_member_active_sentinel",
+        ),
         Index("ix_acc_member_user_status", "acc_user_id", "status"),
         Index("ix_acc_member_org_user", "acc_organization_id", "acc_user_id"),
         Index(
             "ix_acc_member_org_role_status", "acc_organization_id", "role", "status"
         ),
+        {
+            "mysql_engine": "InnoDB",
+            "mysql_charset": "utf8mb4",
+            "mysql_row_format": "DYNAMIC",
+        },
     )
 
     organization = db.relationship("AccOrganization", back_populates="members")
@@ -6107,6 +6084,24 @@ class AccOrgMember(db.Model):
     )
     invited_by = db.relationship("AccUser", foreign_keys=[invited_by_acc_user_id])
     removed_by = db.relationship("AccUser", foreign_keys=[removed_by_acc_user_id])
+
+    @staticmethod
+    def compute_active_slot_sentinel(status_value):
+        if isinstance(status_value, AccMemberStatus):
+            norm = status_value.value
+        elif status_value is None:
+            norm = AccMemberStatus.ACTIVE.value
+        else:
+            norm = str(status_value).strip().lower()
+        return 1 if norm in ("active", "suspended") else None
+
+    def sync_active_slot_sentinel(self):
+        self.active_slot_sentinel = self.compute_active_slot_sentinel(self.status)
+
+    @validates("status")
+    def _sync_sentinel_on_status(self, key, value):
+        self.active_slot_sentinel = self.compute_active_slot_sentinel(value)
+        return value
 
 
 class AccInvitation(db.Model):
@@ -6132,25 +6127,7 @@ class AccInvitation(db.Model):
         server_default=db.text("'member_join'"),
     )
     token_hash = db.Column(db.String(64), nullable=False)
-    pending_slot_key = db.Column(
-        db.String(192),
-        _SaComputed(
-            _sa_case(
-                (
-                    _sa_and(
-                        _sa_column("accepted_at").is_(None),
-                        _sa_column("revoked_at").is_(None),
-                    ),
-                    _AccConcatColon(
-                        _sa_column("acc_organization_id"), _sa_column("email")
-                    ),
-                ),
-                else_=None,
-            ),
-            persisted=True,
-        ),
-        nullable=True,
-    )
+    pending_slot_sentinel = db.Column(db.SmallInteger, nullable=True)
     invited_by_acc_user_id = db.Column(
         db.Integer, db.ForeignKey("acc_user.id", ondelete="SET NULL"), nullable=True
     )
@@ -6167,9 +6144,24 @@ class AccInvitation(db.Model):
 
     __table_args__ = (
         UniqueConstraint("token_hash", name="uq_acc_invite_token_hash"),
-        UniqueConstraint("pending_slot_key", name="uq_acc_invite_pending_slot"),
+        UniqueConstraint(
+            "acc_organization_id",
+            "email",
+            "pending_slot_sentinel",
+            name="uq_acc_invite_pending_slot",
+        ),
+        _SaCheckConstraint(
+            "(accepted_at IS NULL AND revoked_at IS NULL AND pending_slot_sentinel = 1) "
+            "OR ((accepted_at IS NOT NULL OR revoked_at IS NOT NULL) AND pending_slot_sentinel IS NULL)",
+            name="ck_acc_invite_pending_sentinel",
+        ),
         Index("ix_acc_invite_org_email", "acc_organization_id", "email"),
         Index("ix_acc_invite_expires", "expires_at"),
+        {
+            "mysql_engine": "InnoDB",
+            "mysql_charset": "utf8mb4",
+            "mysql_row_format": "DYNAMIC",
+        },
     )
 
     organization = db.relationship("AccOrganization", back_populates="invitations")
@@ -6182,6 +6174,22 @@ class AccInvitation(db.Model):
     accepted_by_acc_user = db.relationship(
         "AccUser", foreign_keys=[accepted_by_acc_user_id]
     )
+
+    @staticmethod
+    def compute_pending_slot_sentinel(accepted_at, revoked_at):
+        return 1 if (accepted_at is None and revoked_at is None) else None
+
+    def sync_pending_slot_sentinel(self):
+        self.pending_slot_sentinel = self.compute_pending_slot_sentinel(
+            self.accepted_at, self.revoked_at
+        )
+
+    @validates("accepted_at", "revoked_at")
+    def _sync_sentinel_on_resolution(self, key, value):
+        acc_at = value if key == "accepted_at" else self.accepted_at
+        rev_at = value if key == "revoked_at" else self.revoked_at
+        self.pending_slot_sentinel = self.compute_pending_slot_sentinel(acc_at, rev_at)
+        return value
 
     @validates("email")
     def _normalize_email(self, key, value):
@@ -6220,23 +6228,7 @@ class AccActivationRequest(db.Model):
         default=AccActivationRequestStatus.PENDING,
         server_default=db.text("'pending'"),
     )
-    pending_req_key = db.Column(
-        db.String(64),
-        _SaComputed(
-            _sa_case(
-                (
-                    _sa_column("status") == "pending",
-                    _AccConcatColon(
-                        _sa_column("crm_organization_id"),
-                        _sa_column("requester_acc_user_id"),
-                    ),
-                ),
-                else_=None,
-            ),
-            persisted=True,
-        ),
-        nullable=True,
-    )
+    pending_req_sentinel = db.Column(db.SmallInteger, nullable=True)
     reviewed_by_crm_user_id = db.Column(
         db.Integer, db.ForeignKey("user.id", ondelete="SET NULL"), nullable=True
     )
@@ -6250,9 +6242,24 @@ class AccActivationRequest(db.Model):
     )
 
     __table_args__ = (
-        UniqueConstraint("pending_req_key", name="uq_acc_act_req_pending"),
+        UniqueConstraint(
+            "crm_organization_id",
+            "requester_acc_user_id",
+            "pending_req_sentinel",
+            name="uq_acc_act_req_pending",
+        ),
+        _SaCheckConstraint(
+            "(status = 'pending' AND pending_req_sentinel = 1) "
+            "OR (status <> 'pending' AND pending_req_sentinel IS NULL)",
+            name="ck_acc_act_req_pending_sentinel",
+        ),
         Index("ix_acc_act_req_crm_org_status", "crm_organization_id", "status"),
         Index("ix_acc_act_req_requester", "requester_acc_user_id", "status"),
+        {
+            "mysql_engine": "InnoDB",
+            "mysql_charset": "utf8mb4",
+            "mysql_row_format": "DYNAMIC",
+        },
     )
 
     crm_organization = db.relationship(
@@ -6263,9 +6270,66 @@ class AccActivationRequest(db.Model):
         "User", foreign_keys=[reviewed_by_crm_user_id], viewonly=True
     )
 
+    @staticmethod
+    def compute_pending_req_sentinel(status_value):
+        if isinstance(status_value, AccActivationRequestStatus):
+            norm = status_value.value
+        elif status_value is None:
+            norm = AccActivationRequestStatus.PENDING.value
+        else:
+            norm = str(status_value).strip().lower()
+        return 1 if norm == "pending" else None
+
+    def sync_pending_req_sentinel(self):
+        self.pending_req_sentinel = self.compute_pending_req_sentinel(self.status)
+
+    @validates("status")
+    def _sync_sentinel_on_status(self, key, value):
+        self.pending_req_sentinel = self.compute_pending_req_sentinel(value)
+        return value
+
     @validates("designated_owner_email")
     def _normalize_email(self, key, value):
         return value.strip().lower() if isinstance(value, str) else value
+
+
+@_sa_event.listens_for(AccOrgMember, "init")
+def _acc_org_member_init_sentinel(target, args, kwargs):
+    target.active_slot_sentinel = AccOrgMember.compute_active_slot_sentinel(
+        kwargs.get("status", AccMemberStatus.ACTIVE)
+    )
+
+
+@_sa_event.listens_for(AccOrgMember, "before_insert")
+@_sa_event.listens_for(AccOrgMember, "before_update")
+def _acc_org_member_sync_sentinel(mapper, connection, target):
+    target.sync_active_slot_sentinel()
+
+
+@_sa_event.listens_for(AccInvitation, "init")
+def _acc_invitation_init_sentinel(target, args, kwargs):
+    target.pending_slot_sentinel = AccInvitation.compute_pending_slot_sentinel(
+        kwargs.get("accepted_at"), kwargs.get("revoked_at")
+    )
+
+
+@_sa_event.listens_for(AccInvitation, "before_insert")
+@_sa_event.listens_for(AccInvitation, "before_update")
+def _acc_invitation_sync_sentinel(mapper, connection, target):
+    target.sync_pending_slot_sentinel()
+
+
+@_sa_event.listens_for(AccActivationRequest, "init")
+def _acc_activation_request_init_sentinel(target, args, kwargs):
+    target.pending_req_sentinel = AccActivationRequest.compute_pending_req_sentinel(
+        kwargs.get("status", AccActivationRequestStatus.PENDING)
+    )
+
+
+@_sa_event.listens_for(AccActivationRequest, "before_insert")
+@_sa_event.listens_for(AccActivationRequest, "before_update")
+def _acc_activation_request_sync_sentinel(mapper, connection, target):
+    target.sync_pending_req_sentinel()
 
 
 class AccHandoffNonce(db.Model):

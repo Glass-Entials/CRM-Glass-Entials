@@ -7,9 +7,6 @@ Create Date: 2026-12-15 12:15:00.000000
 
 from alembic import op
 import sqlalchemy as sa
-from sqlalchemy import and_, case, column
-
-from model import _AccConcatColon
 
 # revision identifiers, used by Alembic.
 revision = "a1b2c3d4e5f6"
@@ -57,6 +54,9 @@ def upgrade():
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("acc_user_id", "provider", name="uq_acc_oauth_user_provider"),
         sa.UniqueConstraint("provider", "provider_subject_id", name="uq_acc_oauth_provider_sub"),
+        mysql_engine="InnoDB",
+        mysql_charset="utf8mb4",
+        mysql_row_format="DYNAMIC",
     )
     op.create_index("ix_acc_oauth_user", "acc_oauth_identity", ["acc_user_id"], unique=False)
 
@@ -174,18 +174,8 @@ def upgrade():
             nullable=False,
         ),
         sa.Column(
-            "active_slot_key",
-            sa.String(length=64),
-            sa.Computed(
-                case(
-                    (
-                        column("status").in_(["active", "suspended"]),
-                        _AccConcatColon(column("acc_organization_id"), column("acc_user_id")),
-                    ),
-                    else_=None,
-                ),
-                persisted=True,
-            ),
+            "active_slot_sentinel",
+            sa.SmallInteger(),
             nullable=True,
         ),
         sa.Column("invited_by_acc_user_id", sa.Integer(), nullable=True),
@@ -194,12 +184,25 @@ def upgrade():
         sa.Column("joined_at", sa.DateTime(), nullable=False),
         sa.Column("updated_at", sa.DateTime(), nullable=False),
         sa.Column("removed_at", sa.DateTime(), nullable=True),
+        sa.CheckConstraint(
+            "(status IN ('active', 'suspended') AND active_slot_sentinel = 1) "
+            "OR (status = 'removed' AND active_slot_sentinel IS NULL)",
+            name="ck_acc_member_active_sentinel",
+        ),
         sa.ForeignKeyConstraint(["acc_organization_id"], ["acc_organization.id"], ondelete="CASCADE"),
         sa.ForeignKeyConstraint(["acc_user_id"], ["acc_user.id"], ondelete="CASCADE"),
         sa.ForeignKeyConstraint(["invited_by_acc_user_id"], ["acc_user.id"], ondelete="SET NULL"),
         sa.ForeignKeyConstraint(["removed_by_acc_user_id"], ["acc_user.id"], ondelete="SET NULL"),
         sa.PrimaryKeyConstraint("id"),
-        sa.UniqueConstraint("active_slot_key", name="uq_acc_member_active_slot"),
+        sa.UniqueConstraint(
+            "acc_organization_id",
+            "acc_user_id",
+            "active_slot_sentinel",
+            name="uq_acc_member_active_slot",
+        ),
+        mysql_engine="InnoDB",
+        mysql_charset="utf8mb4",
+        mysql_row_format="DYNAMIC",
     )
     op.create_index("ix_acc_member_org_role_status", "acc_org_member", ["acc_organization_id", "role", "status"], unique=False)
     op.create_index("ix_acc_member_org_user", "acc_org_member", ["acc_organization_id", "acc_user_id"], unique=False)
@@ -223,18 +226,8 @@ def upgrade():
         ),
         sa.Column("token_hash", sa.String(length=64), nullable=False),
         sa.Column(
-            "pending_slot_key",
-            sa.String(length=192),
-            sa.Computed(
-                case(
-                    (
-                        and_(column("accepted_at").is_(None), column("revoked_at").is_(None)),
-                        _AccConcatColon(column("acc_organization_id"), column("email")),
-                    ),
-                    else_=None,
-                ),
-                persisted=True,
-            ),
+            "pending_slot_sentinel",
+            sa.SmallInteger(),
             nullable=True,
         ),
         sa.Column("invited_by_acc_user_id", sa.Integer(), nullable=True),
@@ -244,13 +237,26 @@ def upgrade():
         sa.Column("accepted_at", sa.DateTime(), nullable=True),
         sa.Column("revoked_at", sa.DateTime(), nullable=True),
         sa.Column("created_at", sa.DateTime(), nullable=False),
+        sa.CheckConstraint(
+            "(accepted_at IS NULL AND revoked_at IS NULL AND pending_slot_sentinel = 1) "
+            "OR ((accepted_at IS NOT NULL OR revoked_at IS NOT NULL) AND pending_slot_sentinel IS NULL)",
+            name="ck_acc_invite_pending_sentinel",
+        ),
         sa.ForeignKeyConstraint(["acc_organization_id"], ["acc_organization.id"], ondelete="CASCADE"),
         sa.ForeignKeyConstraint(["accepted_by_acc_user_id"], ["acc_user.id"], ondelete="SET NULL"),
         sa.ForeignKeyConstraint(["invited_by_acc_user_id"], ["acc_user.id"], ondelete="SET NULL"),
         sa.ForeignKeyConstraint(["invited_by_crm_user_id"], ["user.id"], ondelete="SET NULL"),
         sa.PrimaryKeyConstraint("id"),
-        sa.UniqueConstraint("pending_slot_key", name="uq_acc_invite_pending_slot"),
+        sa.UniqueConstraint(
+            "acc_organization_id",
+            "email",
+            "pending_slot_sentinel",
+            name="uq_acc_invite_pending_slot",
+        ),
         sa.UniqueConstraint("token_hash", name="uq_acc_invite_token_hash"),
+        mysql_engine="InnoDB",
+        mysql_charset="utf8mb4",
+        mysql_row_format="DYNAMIC",
     )
     op.create_index("ix_acc_invite_expires", "acc_invitation", ["expires_at"], unique=False)
     op.create_index("ix_acc_invite_org_email", "acc_invitation", ["acc_organization_id", "email"], unique=False)
@@ -274,18 +280,8 @@ def upgrade():
             nullable=False,
         ),
         sa.Column(
-            "pending_req_key",
-            sa.String(length=64),
-            sa.Computed(
-                case(
-                    (
-                        column("status") == "pending",
-                        _AccConcatColon(column("crm_organization_id"), column("requester_acc_user_id")),
-                    ),
-                    else_=None,
-                ),
-                persisted=True,
-            ),
+            "pending_req_sentinel",
+            sa.SmallInteger(),
             nullable=True,
         ),
         sa.Column("reviewed_by_crm_user_id", sa.Integer(), nullable=True),
@@ -295,11 +291,24 @@ def upgrade():
         sa.Column("expires_at", sa.DateTime(), nullable=False),
         sa.Column("created_at", sa.DateTime(), nullable=False),
         sa.Column("updated_at", sa.DateTime(), nullable=False),
+        sa.CheckConstraint(
+            "(status = 'pending' AND pending_req_sentinel = 1) "
+            "OR (status <> 'pending' AND pending_req_sentinel IS NULL)",
+            name="ck_acc_act_req_pending_sentinel",
+        ),
         sa.ForeignKeyConstraint(["crm_organization_id"], ["organization.id"], ondelete="RESTRICT"),
         sa.ForeignKeyConstraint(["requester_acc_user_id"], ["acc_user.id"], ondelete="CASCADE"),
         sa.ForeignKeyConstraint(["reviewed_by_crm_user_id"], ["user.id"], ondelete="SET NULL"),
         sa.PrimaryKeyConstraint("id"),
-        sa.UniqueConstraint("pending_req_key", name="uq_acc_act_req_pending"),
+        sa.UniqueConstraint(
+            "crm_organization_id",
+            "requester_acc_user_id",
+            "pending_req_sentinel",
+            name="uq_acc_act_req_pending",
+        ),
+        mysql_engine="InnoDB",
+        mysql_charset="utf8mb4",
+        mysql_row_format="DYNAMIC",
     )
     op.create_index("ix_acc_act_req_crm_org_status", "acc_activation_request", ["crm_organization_id", "status"], unique=False)
     op.create_index("ix_acc_act_req_requester", "acc_activation_request", ["requester_acc_user_id", "status"], unique=False)
