@@ -1,0 +1,8 @@
+GlassEntials Accounts — {{ 'Owner Designation' if is_owner_designation else 'Team Invitation' }}
+
+{{ inviter_name }} has invited you to join {{ org_name }} as {{ role_label }}.
+
+Accept your single-use invitation here (expires in {{ expires_hours }} hours):
+{{ accept_url }}
+
+If you were not expecting this invitation, you can safely ignore this email.

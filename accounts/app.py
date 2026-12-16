@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from flask import Flask, jsonify, redirect, url_for
+from flask import Flask, g, jsonify, redirect, url_for
 from flask_login import current_user
 from flask_talisman import Talisman
 from sqlalchemy import text
@@ -42,7 +42,7 @@ def _register_core_routes(app: Flask) -> None:
         if getattr(current_user, "is_authenticated", False) and isinstance(
             current_user._get_current_object(), AccUser
         ):
-            return redirect(url_for("acc_auth.account_status"))
+            return redirect(url_for("acc_dash.home"))
         return redirect(url_for("acc_auth.login"))
 
     @app.route("/health", methods=["GET"])
@@ -139,8 +139,43 @@ def create_app(test_config: dict | None = None) -> Flask:
 
     from accounts.auth import acc_auth_bp
     from accounts.auth import routes as _acc_auth_routes  # noqa: F401
+    from accounts.dashboard import acc_dash_bp
+    from accounts.dashboard import routes as _acc_dash_routes  # noqa: F401
+    from accounts.memberships import acc_member_bp
+    from accounts.memberships import routes as _acc_member_routes  # noqa: F401
+    from accounts.organizations import acc_org_bp
+    from accounts.organizations import routes as _acc_org_routes  # noqa: F401
+    from accounts.organizations.services import list_active_usable_memberships
+    from accounts.security.permissions import has_permission
 
     app.register_blueprint(acc_auth_bp)
+    app.register_blueprint(acc_org_bp)
+    app.register_blueprint(acc_member_bp)
+    app.register_blueprint(acc_dash_bp)
+
+    @app.context_processor
+    def _inject_workspace_context():
+        user = getattr(g, "current_acc_user", None)
+        active_org = getattr(g, "active_acc_org", None)
+        active_member = getattr(g, "active_acc_member", None)
+        switcher_items = (
+            list_active_usable_memberships(user.id)
+            if isinstance(user, AccUser)
+            else []
+        )
+
+        def _acc_has_perm(perm_key: str) -> bool:
+            if active_member is None:
+                return False
+            return has_permission(active_member.role, perm_key)
+
+        return {
+            "acc_user": user,
+            "acc_active_org": active_org,
+            "acc_active_member": active_member,
+            "acc_switcher_items": switcher_items,
+            "acc_has_perm": _acc_has_perm,
+        }
 
     install_crm_read_guard(app)
     install_audit_immutability_guards()

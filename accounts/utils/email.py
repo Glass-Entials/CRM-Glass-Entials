@@ -221,3 +221,39 @@ def send_security_notice_email(
         text_body=text_body,
         category="security_notice",
     )
+
+
+def send_invitation_email(
+    *,
+    to_email: str,
+    org_name: str,
+    role_name: str,
+    inviter_name: str,
+    accept_url: str,
+    expires_hours: int,
+    is_owner_designation: bool = False,
+) -> bool:
+    """Send an expiring team or designated-owner invitation link cleanly."""
+    role_label = role_name.replace("_", " ").title()
+    subject = (
+        f"You are designated Owner for {org_name} on GlassEntials Accounts"
+        if is_owner_designation
+        else f"Invitation to join {org_name} on GlassEntials Accounts ({role_label})"
+    )
+    ctx = {
+        "org_name": org_name,
+        "role_label": role_label,
+        "inviter_name": inviter_name or "Workspace Administrator",
+        "accept_url": accept_url,
+        "expires_hours": int(expires_hours),
+        "is_owner_designation": bool(is_owner_designation),
+    }
+    html_body = render_template("emails/team_invitation.html", **ctx)
+    text_body = render_template("emails/team_invitation.txt", **ctx)
+    return send_accounts_email(
+        to_email=to_email,
+        subject=subject,
+        html_body=html_body,
+        text_body=text_body,
+        category="invitation.owner" if is_owner_designation else "invitation.member",
+    )

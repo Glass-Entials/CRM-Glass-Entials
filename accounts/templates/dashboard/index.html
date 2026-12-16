@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}Dashboard | {{ org.name }}{% endblock %}
+
+{% block content %}
+<div class="ws-page-header">
+    <div>
+        <h1 class="ws-heading">{{ org.name }}</h1>
+        <p class="ws-sub">
+            Code: {{ org.acc_code }} &middot; Role: <strong>{{ role_name.replace('_', ' ') | title }}</strong> &middot; Mode: {{ org.origin.value.replace('_', ' ') | title }}
+        </p>
+    </div>
+    <div class="ws-actions">
+        {% if acc_has_perm('members.view') %}
+            <a class="ws-btn ws-btn--primary" href="{{ url_for('acc_member.team_list') }}">Manage Team</a>
+        {% endif %}
+        {% if acc_has_perm('org.settings.manage') %}
+            <a class="ws-btn" href="{{ url_for('acc_org.settings') }}">Business Settings</a>
+        {% endif %}
+        <a class="ws-btn" href="{{ url_for('acc_org.select_workspace') }}">Switch Business</a>
+    </div>
+</div>
+
+<div class="ws-grid-3">
+    <div class="ws-kpi">
+        <div class="ws-kpi-label">Workspace Status</div>
+        <div class="ws-kpi-val">{{ org.status.value | title }}</div>
+    </div>
+    <div class="ws-kpi">
+        <div class="ws-kpi-label">Active Team Members</div>
+        <div class="ws-kpi-val">{{ active_member_count }}</div>
+    </div>
+    <div class="ws-kpi">
+        <div class="ws-kpi-label">Fiscal Year &amp; Currency</div>
+        <div class="ws-kpi-val">
+            {{ workspace.base_currency if workspace else 'INR' }} &middot; {{ workspace.accounting_method.value | title if workspace else 'Accrual' }}
+        </div>
+    </div>
+</div>
+
+<section class="ws-card">
+    <h2 class="ws-card-title">Workspace Access Summary</h2>
+    <p class="ws-card-desc">
+        Your session is scoped strictly to <strong>{{ org.name }}</strong>. Switch businesses from the top bar at any time without modifying CRM tenant state.
+    </p>
+    <div class="ws-actions">
+        {% if acc_has_perm('members.view') %}
+            <a class="ws-btn" href="{{ url_for('acc_member.team_list') }}">Team &amp; Invitations</a>
+        {% endif %}
+        <form method="post" action="{{ url_for('acc_member.leave') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="ws-btn ws-btn--danger" type="submit">Leave Organization</button>
+        </form>
+    </div>
+</section>
+{% endblock %}

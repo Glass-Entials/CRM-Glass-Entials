@@ -304,6 +304,13 @@ body {
     color: var(--acc-muted);
 }
 
+.acc-footer-actions {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+    flex-wrap: wrap;
+}
+
 .acc-inline-form {
     margin-top: 0.75rem;
 }
