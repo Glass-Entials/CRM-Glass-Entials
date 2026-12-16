@@ -1,0 +1,69 @@
+{% extends "auth/base_auth.html" %}
+{% block title %}Sign In | GlassEntials Accounts{% endblock %}
+
+{% block content %}
+<div class="acc-card-header">
+    <h1 class="acc-heading">Sign in to Accounts</h1>
+    <p class="acc-subtitle">Use your Accounts email or mobile number, or continue with enterprise SSO.</p>
+</div>
+
+<form method="post" action="{{ url_for('acc_auth.login') }}" novalidate>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    {% if next_url %}
+        <input type="hidden" name="next" value="{{ next_url }}">
+    {% endif %}
+
+    <div class="acc-form-group">
+        <label class="acc-label" for="identifier">Email address or mobile number</label>
+        <input
+            class="acc-input"
+            id="identifier"
+            name="identifier"
+            type="text"
+            value="{{ identifier or '' }}"
+            autocomplete="username"
+            placeholder="you@company.com or +919876543210"
+            required
+        >
+    </div>
+
+    <div class="acc-form-group">
+        <div class="acc-label-row">
+            <label class="acc-label" for="password">Password</label>
+            <a class="acc-link" href="{{ url_for('acc_auth.forgot_password') }}">Forgot password?</a>
+        </div>
+        <input
+            class="acc-input"
+            id="password"
+            name="password"
+            type="password"
+            autocomplete="current-password"
+            placeholder="Enter your password"
+            required
+        >
+    </div>
+
+    <button class="acc-btn acc-btn--primary" type="submit">Sign In</button>
+</form>
+
+{% if google_enabled or microsoft_enabled %}
+    <div class="acc-divider">or continue with</div>
+    <div class="acc-oauth-stack">
+        {% if google_enabled %}
+            <a class="acc-btn" href="{{ url_for('acc_auth.oauth_start', provider='google') }}">
+                Continue with Google
+            </a>
+        {% endif %}
+        {% if microsoft_enabled %}
+            <a class="acc-btn" href="{{ url_for('acc_auth.oauth_start', provider='microsoft') }}">
+                Continue with Microsoft
+            </a>
+        {% endif %}
+    </div>
+{% endif %}
+
+<div class="acc-footer-links">
+    <span>New to GlassEntials Accounts?</span>
+    <a class="acc-link" href="{{ url_for('acc_auth.register') }}">Create an account</a>
+</div>
+{% endblock %}

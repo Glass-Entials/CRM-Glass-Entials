@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<html lang="en">
+<body style="margin:0;padding:24px;background:#f8fafc;font-family:Arial,sans-serif;color:#0f172a;">
+    <div style="max-width:520px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-radius:12px;padding:28px;">
+        <p style="margin:0 0 8px;font-size:12px;font-weight:700;color:#1d4ed8;text-transform:uppercase;letter-spacing:0.06em;">GlassEntials Accounts</p>
+        <h2 style="margin:0 0 12px;font-size:20px;color:#0f172a;">Verify your email address</h2>
+        <p style="margin:0 0 16px;font-size:14px;color:#475569;">Hello {{ full_name }}, use the verification code below to verify your email address:</p>
+        <div style="margin:18px 0;padding:14px 18px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;text-align:center;font-size:26px;font-weight:700;letter-spacing:6px;color:#1d4ed8;">{{ otp_code }}</div>
+        <p style="margin:0;font-size:13px;color:#64748b;">This code expires in {{ ttl_minutes }} minutes and locks after {{ max_attempts }} wrong attempts. Never share this code with anyone.</p>
+    </div>
+</body>
+</html>

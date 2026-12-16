@@ -2,7 +2,7 @@
 
 - **Target System:** GlassEntials Accounts (`https://accounts.glassentials.in`)
 - **Repository Placement:** `accounts/` inside `e:\projects\CRM GlassEntials`
-- **Document Type:** Execution Roadmap (Phases 1 & 2 Implemented; Phases 3–9 Pending)
+- **Document Type:** Execution Roadmap (Phases 1–3 Implemented; Phases 4–9 Pending)
 - **Companion Documents:** [ARCHITECTURE.md](./ARCHITECTURE.md) · [SECURITY_MODEL.md](./SECURITY_MODEL.md) · [DATABASE_DESIGN.md](./DATABASE_DESIGN.md) · [RBAC_MATRIX.md](./RBAC_MATRIX.md) · [SRS.md](./SRS.md) · [OPEN_QUESTIONS.md](./OPEN_QUESTIONS.md)
 
 ---
@@ -55,11 +55,11 @@ Safe local development **does NOT wait** for live VPS root access or external OA
 - **Acceptance Criteria & Exit Gate:** 100% pass across 5-role matrix & IDOR boundary tests.
 - **Rollback:** Revert `accounts/security/` module commits cleanly.
 
-### Phase 3 — Identity, Public Registration, Logins, PKCE OAuth & Keyed-HMAC Email OTP
+### Phase 3 — Identity, Public Registration, Logins, PKCE OAuth & Keyed-HMAC Email OTP *(Implemented on `feat/accounts-phase3-authentication` — See [PHASE_3_IMPLEMENTATION_REPORT.md](./PHASE_3_IMPLEMENTATION_REPORT.md))*
 - **Objective:** Deliver full independent user authentication (`ADR-002`, `ADR-007`, `ADR-008`, `ADR-009`).
-- **Scope:** Public registration (`0` orgs) + Email verification OTP; Email+Password & E.164 `phone_e164`+Password logins; Argon2id hashing; keyed HMAC-SHA256 Email OTP password recovery (`10m` TTL, `60s` cooldown, `5` attempts cap, `token_version` bump); optional Email 2FA; Google & Microsoft PKCE (`S256`) + `state` + `#EXT#` rejection + explicit linking confirmation.
+- **Scope:** Public registration (`0` orgs) + Email verification OTP; Email+Password & E.164 `phone_e164`+Password logins; Argon2id hashing; keyed HMAC-SHA256 Email OTP password recovery (`10m` TTL, `60s` cooldown, `5` attempts cap, `token_version` bump); optional & configurable mandatory Email 2FA (`ACCOUNTS_REQUIRE_MANDATORY_2FA`); Google & Microsoft PKCE (`S256`) + `state` + `#EXT#` rejection + explicit linking confirmation.
 - **Dependencies:** Phase 2 complete. Staging/UAT external delivery gated by **`OQ-INF-003`** (Redis), **`OQ-PO-005`** (OAuth Console callbacks), **`OQ-PO-007`** (SMTP), **`OQ-PO-006`** (mandatory 2FA rule). Local dev/mocked suites unblocked.
-- **Files Created:** `accounts/auth/routes.py`, `services.py`, `forms.py`, `oauth.py`, `accounts/utils/email.py`, `templates/auth/*`, `templates/emails/*`.
+- **Files Created / Updated:** `accounts/auth/__init__.py`, `accounts/auth/forms.py`, `accounts/auth/services.py`, `accounts/auth/oauth.py`, `accounts/auth/routes.py`, `accounts/utils/email.py`, `accounts/app.py`, `accounts/config.py`, `accounts/static/css/accounts_auth.css`, `accounts/templates/auth/*`, `accounts/templates/emails/*`, `accounts/tests/test_auth_and_otp.py`, `accounts/tests/test_oauth_pkce_linking.py`.
 - **Database Changes:** Uses `acc_user`, `acc_oauth_identity`, `acc_password_reset_otp`, `acc_audit_log`.
 - **Security Requirements:** Generic non-enumerating errors, CSRF everywhere, Redis-backed rate limits in production, PKCE `S256`, no plain SHA-256 on OTPs, no raw tokens logged.
 - **Automated Tests:** `accounts/tests/test_auth_and_otp.py` + `accounts/tests/test_oauth_pkce_linking.py`.

@@ -1,0 +1,87 @@
+{% extends "auth/base_auth.html" %}
+{% block title %}Account Security | GlassEntials Accounts{% endblock %}
+{% block card_modifier %}acc-card--wide{% endblock %}
+
+{% block content %}
+<div class="acc-card-header">
+    <h1 class="acc-heading">Accounts Identity</h1>
+    <p class="acc-subtitle">Signed-in session profile and authentication security preferences.</p>
+</div>
+
+<div class="acc-meta-grid">
+    <div class="acc-meta-box">
+        <div class="acc-meta-label">Account Holder</div>
+        <div class="acc-meta-value">{{ user.full_name }}</div>
+    </div>
+    <div class="acc-meta-box">
+        <div class="acc-meta-label">Primary Email</div>
+        <div class="acc-meta-value">
+            {{ user.email }}
+            <span class="acc-badge acc-badge--success">Verified</span>
+        </div>
+    </div>
+    <div class="acc-meta-box">
+        <div class="acc-meta-label">Mobile (E.164)</div>
+        <div class="acc-meta-value">{{ user.phone_e164 or 'Not linked' }}</div>
+    </div>
+    <div class="acc-meta-box">
+        <div class="acc-meta-label">Linked SSO Providers</div>
+        <div class="acc-meta-value">
+            {% if linked_providers %}
+                {{ linked_providers | join(', ') | title }}
+            {% else %}
+                None linked
+            {% endif %}
+        </div>
+    </div>
+</div>
+
+<hr class="acc-section-divider">
+
+<div>
+    <div class="acc-label-row">
+        <span class="acc-label">Email Two-Factor Authentication (2FA)</span>
+        {% if mandatory_two_fa %}
+            <span class="acc-badge">Required by Policy</span>
+        {% elif user.two_fa_enabled %}
+            <span class="acc-badge acc-badge--success">Enabled</span>
+        {% else %}
+            <span class="acc-badge">Optional</span>
+        {% endif %}
+    </div>
+    <p class="acc-hint">Require a 6-digit HMAC-SHA256 email code after sign-in.</p>
+
+    {% if not mandatory_two_fa %}
+    <form class="acc-inline-form" method="post" action="{{ url_for('acc_auth.toggle_two_factor') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="enabled" value="{{ 'false' if user.two_fa_enabled else 'true' }}">
+
+        {% if user.password_hash %}
+        <div class="acc-form-group">
+            <label class="acc-label" for="current_password">Confirm current password</label>
+            <input
+                class="acc-input"
+                id="current_password"
+                name="current_password"
+                type="password"
+                autocomplete="current-password"
+                required
+            >
+        </div>
+        {% endif %}
+
+        <button class="acc-btn acc-btn--compact" type="submit">
+            {{ 'Disable Email 2FA' if user.two_fa_enabled else 'Enable Email 2FA' }}
+        </button>
+    </form>
+    {% endif %}
+</div>
+
+<div class="acc-footer-links">
+    <span>Session Version v{{ user.token_version }}</span>
+    <form method="post" action="{{ url_for('acc_auth.logout') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="acc-btn acc-btn--compact" type="submit">Sign Out</button>
+    </form>
+</div>
+{% endblock %}

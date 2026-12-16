@@ -1,0 +1,65 @@
+{% extends "auth/base_auth.html" %}
+{% block title %}Confirm Identity Link | GlassEntials Accounts{% endblock %}
+
+{% block content %}
+<div class="acc-card-header">
+    <h1 class="acc-heading">Confirm {{ provider }} linking</h1>
+    <p class="acc-subtitle">
+        An existing GlassEntials Accounts profile matches <strong>{{ email }}</strong>. Confirm ownership before linking {{ provider }}.
+    </p>
+</div>
+
+{% if has_password %}
+<form method="post" action="{{ url_for('acc_auth.oauth_link_confirm') }}" novalidate>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="confirm_method" value="password">
+
+    <div class="acc-form-group">
+        <label class="acc-label" for="password">Accounts password</label>
+        <input
+            class="acc-input"
+            id="password"
+            name="password"
+            type="password"
+            autocomplete="current-password"
+            required
+        >
+    </div>
+
+    <button class="acc-btn acc-btn--primary" type="submit">Confirm with Password &amp; Link</button>
+</form>
+
+<div class="acc-divider">or verify via email code</div>
+{% endif %}
+
+<form method="post" action="{{ url_for('acc_auth.oauth_link_send_otp') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button class="acc-btn" type="submit">Send Email Confirmation Code</button>
+</form>
+
+<form class="acc-inline-form" method="post" action="{{ url_for('acc_auth.oauth_link_confirm') }}" novalidate>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="confirm_method" value="otp">
+
+    <div class="acc-form-group">
+        <label class="acc-label" for="otp_code">6-digit email verification code</label>
+        <input
+            class="acc-input acc-input--otp"
+            id="otp_code"
+            name="otp_code"
+            type="text"
+            inputmode="numeric"
+            maxlength="6"
+            autocomplete="one-time-code"
+            placeholder="000000"
+            required
+        >
+    </div>
+
+    <button class="acc-btn acc-btn--primary" type="submit">Confirm with Code &amp; Link</button>
+</form>
+
+<div class="acc-footer-links">
+    <a class="acc-link" href="{{ url_for('acc_auth.login') }}">Cancel &amp; return to sign in</a>
+</div>
+{% endblock %}

@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}GlassEntials Accounts{% endblock %}</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/accounts_auth.css') }}">
+</head>
+<body>
+    <main class="acc-auth-page">
+        <a href="{{ url_for('acc_auth.login') }}" class="acc-brand-bar">
+            <span class="acc-brand-mark" aria-hidden="true">GE</span>
+            <span class="acc-brand-text">
+                <span class="acc-brand-name">GlassEntials Accounts</span>
+                <span class="acc-brand-sub">Standalone Business Accounting &amp; Ledger Portal</span>
+            </span>
+        </a>
+
+        <section class="acc-card {% block card_modifier %}{% endblock %}">
+            {% with messages = get_flashed_messages(with_categories=true) %}
+                {% if messages %}
+                    {% for category, msg in messages %}
+                        <div class="acc-alert acc-alert--{{ category }}" role="alert">{{ msg }}</div>
+                    {% endfor %}
+                {% endif %}
+            {% endwith %}
+
+            {% if error %}
+                <div class="acc-alert acc-alert--error" role="alert">{{ error }}</div>
+            {% endif %}
+
+            {% block content %}{% endblock %}
+        </section>
+
+        <p class="acc-legal-note">
+            Isolated Accounts Session &middot; Protected by Argon2id, Keyed HMAC OTP &amp; CSRF
+        </p>
+    </main>
+</body>
+</html>

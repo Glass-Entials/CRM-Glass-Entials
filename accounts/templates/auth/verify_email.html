@@ -1,0 +1,54 @@
+{% extends "auth/base_auth.html" %}
+{% block title %}Verify Email | GlassEntials Accounts{% endblock %}
+
+{% block content %}
+<div class="acc-card-header">
+    <h1 class="acc-heading">Verify your email</h1>
+    <p class="acc-subtitle">Enter the 6-digit verification code sent to your inbox. Codes expire in 10 minutes.</p>
+</div>
+
+<form method="post" action="{{ url_for('acc_auth.verify_email') }}" novalidate>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+    <div class="acc-form-group">
+        <label class="acc-label" for="email">Email address</label>
+        <input
+            class="acc-input"
+            id="email"
+            name="email"
+            type="email"
+            value="{{ email or '' }}"
+            autocomplete="email"
+            required
+        >
+    </div>
+
+    <div class="acc-form-group">
+        <label class="acc-label" for="otp_code">6-digit verification code</label>
+        <input
+            class="acc-input acc-input--otp"
+            id="otp_code"
+            name="otp_code"
+            type="text"
+            inputmode="numeric"
+            maxlength="6"
+            autocomplete="one-time-code"
+            placeholder="000000"
+            required
+        >
+    </div>
+
+    <button class="acc-btn acc-btn--primary" type="submit">Verify Email</button>
+</form>
+
+<form class="acc-inline-form" method="post" action="{{ url_for('acc_auth.resend_verify_email') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="email" value="{{ email or '' }}">
+    <button class="acc-btn" type="submit">Resend Verification Code</button>
+</form>
+
+<div class="acc-footer-links">
+    <a class="acc-link" href="{{ url_for('acc_auth.login') }}">Back to sign in</a>
+    <a class="acc-link" href="{{ url_for('acc_auth.register') }}">Use a different email</a>
+</div>
+{% endblock %}

@@ -220,6 +220,55 @@ def build_accounts_config(env=None) -> dict:
             str(source.get("ACCOUNTS_RATELIMIT_KEY_PREFIX") or "").strip()
             or "accounts_rl"
         ),
+        "ACCOUNTS_PUBLIC_BASE_URL": (
+            str(source.get("ACCOUNTS_PUBLIC_BASE_URL") or "").strip().rstrip("/")
+            or "https://accounts.glassentials.in"
+        ),
+        "ACCOUNTS_REQUIRE_MANDATORY_2FA": (
+            str(source.get("ACCOUNTS_REQUIRE_MANDATORY_2FA") or "false").strip().lower()
+            == "true"
+        ),
+        "ACCOUNTS_OTP_TTL_SECONDS": int(
+            source.get("ACCOUNTS_OTP_TTL_SECONDS") or 600
+        ),
+        "ACCOUNTS_OTP_RESEND_COOLDOWN_SECONDS": int(
+            source.get("ACCOUNTS_OTP_RESEND_COOLDOWN_SECONDS") or 60
+        ),
+        "ACCOUNTS_OTP_MAX_ATTEMPTS": int(
+            source.get("ACCOUNTS_OTP_MAX_ATTEMPTS") or 5
+        ),
+        "ACCOUNTS_MAIL_SUPPRESS_SEND": (
+            str(source.get("ACCOUNTS_MAIL_SUPPRESS_SEND") or "false").strip().lower()
+            == "true"
+        ),
+        "ACCOUNTS_GOOGLE_CLIENT_ID": (
+            str(
+                source.get("ACCOUNTS_GOOGLE_CLIENT_ID")
+                or source.get("GOOGLE_CLIENT_ID")
+                or ""
+            ).strip()
+        ),
+        "ACCOUNTS_GOOGLE_CLIENT_SECRET": (
+            str(
+                source.get("ACCOUNTS_GOOGLE_CLIENT_SECRET")
+                or source.get("GOOGLE_CLIENT_SECRET")
+                or ""
+            ).strip()
+        ),
+        "ACCOUNTS_MICROSOFT_CLIENT_ID": (
+            str(
+                source.get("ACCOUNTS_MICROSOFT_CLIENT_ID")
+                or source.get("MICROSOFT_CLIENT_ID")
+                or ""
+            ).strip()
+        ),
+        "ACCOUNTS_MICROSOFT_CLIENT_SECRET": (
+            str(
+                source.get("ACCOUNTS_MICROSOFT_CLIENT_SECRET")
+                or source.get("MICROSOFT_CLIENT_SECRET")
+                or ""
+            ).strip()
+        ),
     }
 
 

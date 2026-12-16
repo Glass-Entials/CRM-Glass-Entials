@@ -1,0 +1,8 @@
+GlassEntials Accounts — Verify your email
+
+Hello {{ full_name }},
+
+Your 6-digit verification code is: {{ otp_code }}
+
+This code expires in {{ ttl_minutes }} minutes and locks after {{ max_attempts }} failed attempts.
+If you did not create a GlassEntials Accounts profile, you can ignore this email.

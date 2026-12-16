@@ -1,0 +1,41 @@
+{% extends "auth/base_auth.html" %}
+{% block title %}Two-Factor Verification | GlassEntials Accounts{% endblock %}
+
+{% block content %}
+<div class="acc-card-header">
+    <h1 class="acc-heading">Two-factor verification</h1>
+    <p class="acc-subtitle">
+        Enter the 6-digit security code sent to <strong>{{ email_hint }}</strong> to complete sign-in.
+    </p>
+</div>
+
+<form method="post" action="{{ url_for('acc_auth.two_factor_verify') }}" novalidate>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+    <div class="acc-form-group">
+        <label class="acc-label" for="otp_code">6-digit security code</label>
+        <input
+            class="acc-input acc-input--otp"
+            id="otp_code"
+            name="otp_code"
+            type="text"
+            inputmode="numeric"
+            maxlength="6"
+            autocomplete="one-time-code"
+            placeholder="000000"
+            required
+        >
+    </div>
+
+    <button class="acc-btn acc-btn--primary" type="submit">Verify &amp; Sign In</button>
+</form>
+
+<form class="acc-inline-form" method="post" action="{{ url_for('acc_auth.two_factor_resend') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button class="acc-btn" type="submit">Resend Code</button>
+</form>
+
+<div class="acc-footer-links">
+    <a class="acc-link" href="{{ url_for('acc_auth.login') }}">Use another sign-in method</a>
+</div>
+{% endblock %}

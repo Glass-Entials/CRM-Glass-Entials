@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from flask import Flask, jsonify
+from flask import Flask, jsonify, redirect, url_for
+from flask_login import current_user
 from flask_talisman import Talisman
 from sqlalchemy import text
 from werkzeug.middleware.proxy_fix import ProxyFix
@@ -36,6 +37,14 @@ def _configure_login_manager(app: Flask) -> None:
 
 
 def _register_core_routes(app: Flask) -> None:
+    @app.route("/", methods=["GET"])
+    def index():
+        if getattr(current_user, "is_authenticated", False) and isinstance(
+            current_user._get_current_object(), AccUser
+        ):
+            return redirect(url_for("acc_auth.account_status"))
+        return redirect(url_for("acc_auth.login"))
+
     @app.route("/health", methods=["GET"])
     def health():
         try:
@@ -115,7 +124,8 @@ def create_app(test_config: dict | None = None) -> Flask:
         content_security_policy={
             "default-src": "'self'",
             "img-src": ["'self'", "data:"],
-            "style-src": ["'self'"],
+            "style-src": ["'self'", "https://fonts.googleapis.com"],
+            "font-src": ["'self'", "https://fonts.gstatic.com"],
             "script-src": ["'self'"],
         },
         referrer_policy="strict-origin-when-cross-origin",
@@ -126,6 +136,11 @@ def create_app(test_config: dict | None = None) -> Flask:
     acc_limiter.init_app(app)
     acc_migrate.init_app(app, db)
     _configure_login_manager(app)
+
+    from accounts.auth import acc_auth_bp
+    from accounts.auth import routes as _acc_auth_routes  # noqa: F401
+
+    app.register_blueprint(acc_auth_bp)
 
     install_crm_read_guard(app)
     install_audit_immutability_guards()

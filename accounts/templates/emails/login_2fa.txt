@@ -1,0 +1,7 @@
+GlassEntials Accounts — Two-factor sign-in code
+
+Hello {{ full_name }},
+
+Your 6-digit two-factor verification code is: {{ otp_code }}
+
+Valid for {{ ttl_minutes }} minutes (max {{ max_attempts }} attempts).

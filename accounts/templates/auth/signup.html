@@ -1,0 +1,103 @@
+{% extends "auth/base_auth.html" %}
+{% block title %}Create Account | GlassEntials Accounts{% endblock %}
+
+{% block content %}
+<div class="acc-card-header">
+    <h1 class="acc-heading">Create your account</h1>
+    <p class="acc-subtitle">Independent identity for managing one or more GlassEntials businesses.</p>
+</div>
+
+<form method="post" action="{{ url_for('acc_auth.register') }}" novalidate>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+    <div class="acc-form-group">
+        <label class="acc-label" for="full_name">Full name</label>
+        <input
+            class="acc-input"
+            id="full_name"
+            name="full_name"
+            type="text"
+            value="{{ form_data.get('full_name', '') }}"
+            autocomplete="name"
+            placeholder="Ratandeep Purohit"
+            required
+        >
+    </div>
+
+    <div class="acc-form-group">
+        <label class="acc-label" for="email">Work or personal email</label>
+        <input
+            class="acc-input"
+            id="email"
+            name="email"
+            type="email"
+            value="{{ form_data.get('email', '') }}"
+            autocomplete="email"
+            placeholder="you@company.com"
+            required
+        >
+    </div>
+
+    <div class="acc-form-group">
+        <label class="acc-label" for="phone">Mobile number (optional)</label>
+        <input
+            class="acc-input"
+            id="phone"
+            name="phone"
+            type="tel"
+            value="{{ form_data.get('phone', '') }}"
+            autocomplete="tel"
+            placeholder="9876543210 or +919876543210"
+        >
+        <p class="acc-hint">Enables E.164 mobile sign-in alongside email.</p>
+    </div>
+
+    <div class="acc-form-group">
+        <label class="acc-label" for="password">Password</label>
+        <input
+            class="acc-input"
+            id="password"
+            name="password"
+            type="password"
+            autocomplete="new-password"
+            required
+        >
+        <p class="acc-hint">Minimum 8 characters with uppercase, lowercase, number, and symbol.</p>
+    </div>
+
+    <div class="acc-form-group">
+        <label class="acc-label" for="confirm_password">Confirm password</label>
+        <input
+            class="acc-input"
+            id="confirm_password"
+            name="confirm_password"
+            type="password"
+            autocomplete="new-password"
+            required
+        >
+    </div>
+
+    <button class="acc-btn acc-btn--primary" type="submit">Create Account</button>
+</form>
+
+{% if google_enabled or microsoft_enabled %}
+    <div class="acc-divider">or continue with</div>
+    <div class="acc-oauth-stack">
+        {% if google_enabled %}
+            <a class="acc-btn" href="{{ url_for('acc_auth.oauth_start', provider='google') }}">
+                Continue with Google
+            </a>
+        {% endif %}
+        {% if microsoft_enabled %}
+            <a class="acc-btn" href="{{ url_for('acc_auth.oauth_start', provider='microsoft') }}">
+                Continue with Microsoft
+            </a>
+        {% endif %}
+    </div>
+{% endif %}
+
+<div class="acc-footer-links">
+    <span>Already have an account?</span>
+    <a class="acc-link" href="{{ url_for('acc_auth.login') }}">Sign in</a>
+</div>
+{% endblock %}

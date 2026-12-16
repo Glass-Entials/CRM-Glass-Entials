@@ -1,0 +1,5 @@
+GlassEntials Accounts Security — {{ headline }}
+
+Hello {{ full_name }},
+
+{{ message_text }}
