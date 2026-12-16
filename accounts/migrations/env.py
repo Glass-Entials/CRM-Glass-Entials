@@ -18,6 +18,7 @@ if _PROJECT_ROOT not in sys.path:
     sys.path.insert(0, _PROJECT_ROOT)
 
 from accounts.config import resolve_accounts_database_uri  # noqa: E402
+from accounts.security.db_guard import accounts_migration_ddl_context  # noqa: E402
 from model import db as root_db  # noqa: E402
 
 config = getattr(context, "config", None)
@@ -47,10 +48,7 @@ def _get_metadata():
 def _get_engine():
     if has_app_context() and "migrate" in current_app.extensions:
         migrate_db = current_app.extensions["migrate"].db
-        try:
-            return migrate_db.get_engine()
-        except (TypeError, AttributeError):
-            return migrate_db.engine
+        return migrate_db.engine
 
     configured_url = (config.get_main_option("sqlalchemy.url") or "").strip()
     if not configured_url:
@@ -76,7 +74,8 @@ def run_migrations_offline():
     )
 
     with context.begin_transaction():
-        context.run_migrations()
+        with accounts_migration_ddl_context():
+            context.run_migrations()
 
 
 def run_migrations_online():
@@ -92,6 +91,7 @@ def run_migrations_online():
     if has_app_context() and "migrate" in current_app.extensions:
         conf_args = dict(current_app.extensions["migrate"].configure_args or {})
     conf_args.setdefault("process_revision_directives", process_revision_directives)
+    conf_args.setdefault("compare_type", True)
 
     connectable = _get_engine()
     with connectable.connect() as connection:
@@ -100,12 +100,12 @@ def run_migrations_online():
             target_metadata=_get_metadata(),
             version_table="acc_alembic_version",
             include_object=acc_include_object,
-            compare_type=True,
             **conf_args,
         )
 
         with context.begin_transaction():
-            context.run_migrations()
+            with accounts_migration_ddl_context():
+                context.run_migrations()
 
 
 def _run_from_alembic_cli():

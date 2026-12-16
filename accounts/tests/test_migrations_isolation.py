@@ -7,9 +7,11 @@ from alembic import command
 from alembic.autogenerate import produce_migrations
 from alembic.config import Config as AlembicConfig
 from alembic.migration import MigrationContext
-from sqlalchemy import Column, Integer, MetaData, String, Table, create_engine, inspect
+from sqlalchemy import Column, Integer, MetaData, String, Table, create_engine, inspect, text
 
 from accounts.migrations.env import acc_include_object
+from accounts.security.audit import AuditLogImmutableError
+from accounts.tests.conftest import make_test_accounts_app
 from model import db
 
 
@@ -330,6 +332,35 @@ class AccountsMigrationsIsolationTests(unittest.TestCase):
             self.assertEqual([(r[0], r[1]) for r in i_rows], [(1, None), (2, 1)])
             r_rows = conn.exec_driver_sql("SELECT id, pending_req_sentinel FROM acc_activation_request ORDER BY id").fetchall()
             self.assertEqual([(r[0], r[1]) for r in r_rows], [(1, None), (2, 1)])
+
+    def test_guarded_accounts_app_migrations_preserve_downgrade_and_runtime_blocks(self):
+        """Alembic upgrade/downgrade via guarded `migrate_db.engine` works via migration context."""
+        acc_app = make_test_accounts_app(self.db_url)
+        cfg = self._alembic_cfg()
+        try:
+            with acc_app.app_context():
+                command.upgrade(cfg, "head")
+                self.assertIn("acc_audit_log", set(inspect(db.engine).get_table_names()))
+
+                # Outside Alembic migration context, DROP TABLE acc_audit_log fails closed
+                with self.assertRaises(AuditLogImmutableError):
+                    db.session.execute(text("DROP TABLE acc_audit_log"))
+                db.session.rollback()
+
+                # Alembic downgrade runs inside accounts_migration_ddl_context() & drops acc_audit_log cleanly
+                command.downgrade(cfg, "base")
+                tables_after_down = set(inspect(db.engine).get_table_names())
+                self.assertNotIn("acc_audit_log", tables_after_down)
+                self.assertIn("organization", tables_after_down)
+                self.assertIn("alembic_version", tables_after_down)
+
+                # Re-upgrade passes cleanly
+                command.upgrade(cfg, "head")
+                self.assertIn("acc_audit_log", set(inspect(db.engine).get_table_names()))
+        finally:
+            with acc_app.app_context():
+                db.session.remove()
+                db.engine.dispose()
 
 
 if __name__ == "__main__":

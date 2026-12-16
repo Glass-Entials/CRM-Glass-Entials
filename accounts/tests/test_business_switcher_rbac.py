@@ -9,8 +9,14 @@ from pathlib import Path
 
 from flask import Flask, g, jsonify
 from flask_login import login_user
-from sqlalchemy import create_engine, delete as sa_delete, text, update as sa_update
+from sqlalchemy import DDL, create_engine, delete as sa_delete, text, update as sa_update
 from sqlalchemy.orm import sessionmaker
+from sqlalchemy.schema import DropIndex, DropTable
+
+from accounts.security.db_guard import (
+    CRMWriteForbiddenError,
+    accounts_migration_ddl_context,
+)
 
 from accounts.security import (
     ALL_PERMISSIONS,
@@ -742,6 +748,59 @@ class AccountsPhase2SecurityRBACTests(unittest.TestCase):
                 sep_sess.rollback()
             finally:
                 sep_sess.close()
+
+            # Destructive SQLAlchemy DDL AST operations targeting acc_audit_log must be blocked
+            for bad_ast in (
+                DropTable(AccAuditLog.__table__),
+                DropIndex(next(iter(AccAuditLog.__table__.indexes))),
+                DDL("ALTER TABLE acc_audit_log ADD COLUMN tampered TEXT"),
+                DDL("DROP TABLE acc_audit_log"),
+                DDL("TRUNCATE TABLE acc_audit_log"),
+                DDL("RENAME TABLE acc_audit_log TO acc_audit_bak"),
+            ):
+                with self.assertRaises(AuditLogImmutableError):
+                    db.session.execute(bad_ast)
+                db.session.rollback()
+
+            # Destructive raw SQL DDL / TRUNCATE / RENAME / TRIGGER paths must be blocked
+            for bad_sql in (
+                "DROP TABLE acc_audit_log",
+                "DROP TABLE IF EXISTS acc_audit_log",
+                "ALTER TABLE acc_audit_log ADD COLUMN tampered TEXT",
+                "ALTER TABLE acc_audit_log RENAME TO acc_audit_bak",
+                "ALTER TABLE acc_user RENAME TO acc_audit_log",
+                "TRUNCATE TABLE acc_audit_log",
+                "RENAME TABLE acc_audit_log TO acc_audit_bak",
+                "RENAME TABLE acc_user TO acc_audit_log",
+                "DROP INDEX ix_acc_audit_org_time ON acc_audit_log",
+                "CREATE TRIGGER tr_acc_audit_tamper BEFORE DELETE ON acc_audit_log BEGIN SELECT 1; END",
+            ):
+                with self.assertRaises(AuditLogImmutableError):
+                    db.session.execute(text(bad_sql))
+                db.session.rollback()
+
+            # CRM DDL/rename protections remain intact even when audit DDL immutability is enforced
+            with self.assertRaises(CRMWriteForbiddenError):
+                db.session.execute(DropTable(Organization.__table__))
+            db.session.rollback()
+            with self.assertRaises(CRMWriteForbiddenError):
+                db.session.execute(text("ALTER TABLE acc_user RENAME TO user"))
+            db.session.rollback()
+            with self.assertRaises(CRMWriteForbiddenError):
+                db.session.execute(text("RENAME TABLE acc_user TO organization"))
+            db.session.rollback()
+
+            # Scoped migration context STILL rejects CRM writes/DDL and row DML/TRUNCATE on acc_audit_log
+            with accounts_migration_ddl_context():
+                with self.assertRaises(CRMWriteForbiddenError):
+                    db.session.execute(DropTable(Organization.__table__))
+                db.session.rollback()
+                with self.assertRaises(AuditLogImmutableError):
+                    db.session.execute(text("DELETE FROM acc_audit_log WHERE id = :id"), {"id": standalone_entry.id})
+                db.session.rollback()
+                with self.assertRaises(AuditLogImmutableError):
+                    db.session.execute(text("TRUNCATE TABLE acc_audit_log"))
+                db.session.rollback()
 
             # Normal audit INSERT & non-audit writes remain unaffected
             after_entry = record_audit_event(

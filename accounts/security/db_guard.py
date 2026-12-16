@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import re
+from contextlib import contextmanager
+from contextvars import ContextVar
 from weakref import WeakSet
 
 from flask import current_app, has_app_context
 from sqlalchemy import event, inspect as sa_inspect
-from sqlalchemy.sql.ddl import DDLElement
+from sqlalchemy.sql.ddl import DDL, DDLElement
 from sqlalchemy.sql.dml import Delete, Insert, Update
 
 from accounts.security.audit import AuditLogImmutableError
@@ -21,6 +23,29 @@ class CRMWriteForbiddenError(RuntimeError):
 _GUARDED_ENGINES: WeakSet = WeakSet()
 _SESSION_GUARDS_ATTACHED = False
 _GUARDED_ENGINE_EVENTS_ATTACHED: WeakSet = WeakSet()
+_ACC_MIGRATION_DDL_CTX: ContextVar[bool] = ContextVar(
+    "_acc_migration_ddl_context", default=False
+)
+
+
+def is_accounts_migration_ddl_active() -> bool:
+    """Return True strictly inside `accounts_migration_ddl_context()`."""
+    return bool(_ACC_MIGRATION_DDL_CTX.get())
+
+
+@contextmanager
+def accounts_migration_ddl_context():
+    """Explicit scoped migration context permitting `acc_*` schema DDL/downgrades.
+
+    Used strictly by `accounts/migrations/env.py`. Never bypasses CRM write
+    protection and never permits row-level DML (`UPDATE`/`DELETE`/`REPLACE`)
+    or `TRUNCATE` against `acc_audit_log`.
+    """
+    token = _ACC_MIGRATION_DDL_CTX.set(True)
+    try:
+        yield
+    finally:
+        _ACC_MIGRATION_DDL_CTX.reset(token)
 
 _ALLOWED_READONLY_SQL_VERBS = frozenset(
     {
@@ -76,7 +101,21 @@ _DML_TARGETS = (
     (re.compile(rf"^\s*CREATE\s+(?:UNIQUE\s+|FULLTEXT\s+|SPATIAL\s+)?INDEX\s+(?:{_IDENT_PART}\s+ON\s+)(?:{_IDENT_PART}\s*\.\s*)?{_IDENT_PART}", re.IGNORECASE), "CREATE INDEX"),
     (re.compile(rf"^\s*ALTER\s+TABLE\s+(?:{_IDENT_PART}\s*\.\s*)?{_IDENT_PART}", re.IGNORECASE), "ALTER TABLE"),
     (re.compile(rf"^\s*DROP\s+(?:TEMPORARY\s+)?TABLE\s+(?:IF\s+EXISTS\s+)?(?:{_IDENT_PART}\s*\.\s*)?{_IDENT_PART}", re.IGNORECASE), "DROP TABLE"),
+    (re.compile(rf"^\s*DROP\s+INDEX\s+(?:IF\s+EXISTS\s+)?(?:{_IDENT_PART}\s*\.\s*)?{_IDENT_PART}(?:\s+ON\s+(?:{_IDENT_PART}\s*\.\s*)?{_IDENT_PART})?", re.IGNORECASE), "DROP INDEX"),
     (re.compile(rf"^\s*TRUNCATE\s+(?:TABLE\s+)?(?:{_IDENT_PART}\s*\.\s*)?{_IDENT_PART}", re.IGNORECASE), "TRUNCATE"),
+)
+_ALTER_RENAME_TO_RE = re.compile(
+    rf"\bRENAME\s+(?:TO|AS)\s+(?:{_IDENT_PART}\s*\.\s*)?{_IDENT_PART}",
+    re.IGNORECASE,
+)
+_RENAME_TABLE_RE = re.compile(r"^\s*RENAME\s+TABLE\s+(.+)$", re.IGNORECASE)
+_RENAME_PAIR_RE = re.compile(
+    rf"^\s*(?:{_IDENT_PART}\s*\.\s*)?{_IDENT_PART}\s+TO\s+(?:{_IDENT_PART}\s*\.\s*)?{_IDENT_PART}\s*$",
+    re.IGNORECASE,
+)
+_TRIGGER_ON_RE = re.compile(
+    rf"^\s*(?:CREATE(?:\s+OR\s+REPLACE)?|DROP)\s+TRIGGER\b[\s\S]*?\bON\s+(?:{_IDENT_PART}\s*\.\s*)?{_IDENT_PART}",
+    re.IGNORECASE,
 )
 
 
@@ -135,17 +174,34 @@ def _extract_target_from_match(match: re.Match) -> str:
     return groups[-1] if groups else ""
 
 
-def _is_audit_log_table(table_name: str | None) -> bool:
+def _normalize_identifier(table_name: str | None) -> str:
     if not table_name:
-        return False
+        return ""
     normalized = table_name.strip().strip("`\"").lower()
     if "." in normalized:
         normalized = normalized.rsplit(".", 1)[-1].strip("`\"")
-    return normalized == "acc_audit_log"
+    return normalized
+
+
+def _is_audit_log_table(table_name: str | None) -> bool:
+    return _normalize_identifier(table_name) == "acc_audit_log"
+
+
+def _is_audit_log_related_object(object_name: str | None) -> bool:
+    normalized = _normalize_identifier(object_name)
+    if not normalized:
+        return False
+    if normalized == "acc_audit_log":
+        return True
+    return normalized.startswith(
+        ("ix_acc_audit_", "uq_acc_audit_", "ck_acc_audit_", "fk_acc_audit_")
+    )
 
 
 def _validate_ast_clause(clauseelement) -> None:
     """Layer 3: Deterministically inspect SQLAlchemy DML & DDL ASTs (no regex)."""
+    migration_ddl_allowed = is_accounts_migration_ddl_active()
+
     if isinstance(clauseelement, (Insert, Update, Delete)):
         target_name = getattr(clauseelement.table, "name", None)
         if not is_accounts_table_name(target_name):
@@ -174,21 +230,49 @@ def _validate_ast_clause(clauseelement) -> None:
         return
 
     if isinstance(clauseelement, DDLElement):
+        if isinstance(clauseelement, DDL):
+            _validate_raw_sql_statement(
+                str(getattr(clauseelement, "statement", "") or ""),
+                migration_ddl_allowed=migration_ddl_allowed,
+            )
+            return
         target = getattr(clauseelement, "element", None)
-        target_name = getattr(target, "name", None) or getattr(
+        element_name = getattr(target, "name", None)
+        target_name = getattr(
             getattr(target, "table", None), "name", None
-        )
+        ) or element_name
         if not is_accounts_table_name(target_name):
             raise CRMWriteForbiddenError(
                 f"Blocked Accounts DDL operation on non-acc_ object '{target_name}'."
             )
+        if _is_audit_log_table(target_name) or _is_audit_log_related_object(element_name):
+            if not migration_ddl_allowed:
+                raise AuditLogImmutableError(
+                    f"Runtime DDL '{type(clauseelement).__name__}' targeting acc_audit_log is forbidden outside Alembic migrations."
+                )
 
 
-def _validate_raw_sql_statement(statement: str) -> None:
+def _validate_raw_sql_statement(
+    statement: str,
+    *,
+    migration_ddl_allowed: bool | None = None,
+) -> None:
     """Layer 4: Fail-closed SQL inspection for raw text() / driver SQL statements."""
+    if migration_ddl_allowed is None:
+        migration_ddl_allowed = is_accounts_migration_ddl_active()
+
     raw_clean, masked = _strip_comments_and_literals(statement)
     if not masked:
         return
+
+    # Catch TRIGGER DDL referencing acc_audit_log before semicolon split (triggers use `;` inside BEGIN..END)
+    trig_match = _TRIGGER_ON_RE.match(raw_clean.rstrip().rstrip(";"))
+    if trig_match:
+        target = _extract_target_from_match(trig_match)
+        if _is_audit_log_table(target):
+            raise AuditLogImmutableError(
+                "Trigger DDL targeting acc_audit_log is forbidden."
+            )
 
     # Strip at most one harmless trailing semicolon, then block any remaining multi-statement batches.
     masked_no_trailing = masked.rstrip().rstrip(";").strip()
@@ -222,6 +306,38 @@ def _validate_raw_sql_statement(statement: str) -> None:
         return
 
     if first_verb in _FORBIDDEN_WRITE_VERBS:
+        # Handle MySQL multi-pair RENAME TABLE old TO new [, old2 TO new2]
+        rename_match = _RENAME_TABLE_RE.match(raw_clean.rstrip().rstrip(";"))
+        if rename_match:
+            pairs = [p.strip() for p in rename_match.group(1).split(",") if p.strip()]
+            if not pairs:
+                raise CRMWriteForbiddenError("Blocked empty RENAME TABLE statement inside Accounts.")
+            for pair in pairs:
+                pm = _RENAME_PAIR_RE.match(pair)
+                if not pm:
+                    raise CRMWriteForbiddenError("Blocked unrecognized RENAME TABLE syntax inside Accounts.")
+                captured = [g for g in pm.groups() if g is not None]
+                for ident in captured:
+                    if not is_accounts_table_name(ident):
+                        raise CRMWriteForbiddenError(
+                            f"Blocked Accounts RENAME TABLE referencing non-acc_ table '{ident}'."
+                        )
+                    if _is_audit_log_table(ident) and not migration_ddl_allowed:
+                        raise AuditLogImmutableError(
+                            "Raw RENAME TABLE targeting acc_audit_log is forbidden (append-only audit trail)."
+                        )
+            return
+
+        # Block triggers targeting acc_audit_log or CRM tables fail-closed
+        if first_verb in ("CREATE", "DROP") and "TRIGGER" in tokens[:4]:
+            trig_match = _TRIGGER_ON_RE.match(raw_clean.rstrip().rstrip(";"))
+            target = _extract_target_from_match(trig_match) if trig_match else ""
+            if _is_audit_log_table(target):
+                raise AuditLogImmutableError(
+                    "Trigger DDL targeting acc_audit_log is forbidden."
+                )
+            raise CRMWriteForbiddenError("Blocked trigger DDL execution inside Accounts.")
+
         for pattern, op_name in _DML_TARGETS:
             match = pattern.match(raw_clean.rstrip().rstrip(";"))
             if match:
@@ -230,16 +346,31 @@ def _validate_raw_sql_statement(statement: str) -> None:
                     raise CRMWriteForbiddenError(
                         f"Blocked Accounts raw {op_name} on non-acc_ table '{target_table}'."
                     )
-                if _is_audit_log_table(target_table) and op_name in (
-                    "UPDATE",
-                    "DELETE",
-                    "REPLACE",
-                    "TRUNCATE",
-                    "ALTER TABLE",
-                ):
-                    raise AuditLogImmutableError(
-                        f"Raw {op_name} on acc_audit_log is forbidden (append-only audit trail)."
-                    )
+
+                # Inspect ALTER TABLE ... RENAME TO/AS <new_target> as well
+                if op_name == "ALTER TABLE":
+                    alter_rename = _ALTER_RENAME_TO_RE.search(raw_clean)
+                    if alter_rename:
+                        new_target = _extract_target_from_match(alter_rename)
+                        if not is_accounts_table_name(new_target):
+                            raise CRMWriteForbiddenError(
+                                f"Blocked ALTER TABLE RENAME TO non-acc_ table '{new_target}'."
+                            )
+                        if _is_audit_log_table(new_target) and not migration_ddl_allowed:
+                            raise AuditLogImmutableError(
+                                "Raw ALTER TABLE ... RENAME targeting acc_audit_log is forbidden."
+                            )
+
+                if _is_audit_log_table(target_table) or _is_audit_log_related_object(target_table):
+                    if op_name in ("UPDATE", "DELETE", "REPLACE", "TRUNCATE"):
+                        raise AuditLogImmutableError(
+                            f"Raw {op_name} on acc_audit_log is forbidden (append-only audit trail)."
+                        )
+                    if op_name in ("DROP TABLE", "ALTER TABLE", "DROP INDEX", "CREATE INDEX", "CREATE TABLE"):
+                        if not migration_ddl_allowed:
+                            raise AuditLogImmutableError(
+                                f"Raw {op_name} targeting acc_audit_log is forbidden outside Alembic migrations."
+                            )
                 if op_name in ("UPDATE", "DELETE") and re.search(r"\bJOIN\b", upper):
                     raise CRMWriteForbiddenError(
                         f"Blocked multi-table raw {op_name} with JOIN inside Accounts."
