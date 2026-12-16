@@ -1,27 +1,25 @@
 # GlassEntials Accounts — Phase 1.2 Implementation Report (Option A: Nullable Integer Sentinels)
 
 **Date:** 2026-12-16  
-**Repository:** `Glass-Entials/CRM-Glass-Entials` (`main` base commit `81f8253653a05bfacd2723a4f172fb4c2337f147`, uncommitted working tree awaiting review)  
-**Scope:** Implementation of Option A from [`docs/accounts/BLOCKER_01_REMEDIATION_DESIGN.md`](./BLOCKER_01_REMEDIATION_DESIGN.md) to eliminate `BLOCKER-01` (MySQL `ERROR 3104` / `ERROR 1215` caused by `STORED` generated columns on `ON DELETE CASCADE` base foreign keys) and address `HIGH-02` / MySQL table options.  
-**Phase 2 Status:** **HOLD** (Live isolated MySQL 8.0+ validation & `OQ-INF-004` production collation confirmation still required before opening Phase 2).
+**Repository:** `Glass-Entials/CRM-Glass-Entials` (`main` base commit `7b782c7`, uncommitted cleanup/MySQL validation updates awaiting review)
+**Scope:** Implementation of Option A from [`docs/accounts/BLOCKER_01_REMEDIATION_DESIGN.md`](./BLOCKER_01_REMEDIATION_DESIGN.md) plus Git bytecode cleanup and live isolated **MySQL 8.0.42** verification.
+**Phase 1.2 Decision:** **READY FOR COMMIT REVIEW & CLOSURE** (all Phase 1.2 Option A & isolated MySQL 8.0.42 gates passed).
+**Phase 2 Status:** **HOLD** (awaiting review/commit approval and `OQ-INF-004` production collation verification before Phase 2 starts).
 
 ---
 
 ## 1. Exact Files Changed / Added
 
-### Modified Tracked Files (Uncommitted, Awaiting Review)
+### Phase 1.2 Implementation Files (Committed in `7b782c7` + Follow-Up Fixes in Working Tree)
 1. [`model.py`](../../model.py) — Updated only Accounts-owned models `AccOrgMember`, `AccInvitation`, and `AccActivationRequest` (lines 5688–6386), removed unused `_AccConcatColon`, `_SaComputed`, `_sa_and`, `_sa_case`, and `_sa_column` generated-key helpers. Left all CRM models and unrelated `Acc*` models untouched.
-2. [`accounts/migrations/versions/a1b2c3d4e5f6_create_acc_phase1_tables.py`](../../accounts/migrations/versions/a1b2c3d4e5f6_create_acc_phase1_tables.py) — Remediated initial table DDL for MySQL compatibility (replaced generated `*_slot_key` / `pending_req_key` columns with nullable sentinel columns, composite `UNIQUE` indexes, `CHECK` constraints, and `mysql_engine="InnoDB"`, `mysql_charset="utf8mb4"`, `mysql_row_format="DYNAMIC"` on affected tables + `acc_oauth_identity`; removed `_AccConcatColon` import).
-3. [`accounts/tests/test_models.py`](../../accounts/tests/test_models.py) — Expanded unit, ORM flush/reload, DB `CHECK` constraint, `ON DELETE CASCADE`, and multi-threaded concurrent duplicate insertion tests for sentinels.
-4. [`accounts/tests/test_migrations_isolation.py`](../../accounts/tests/test_migrations_isolation.py) — Updated head revision assertion (`b2c3d4e5f6a7`), added `version_table="acc_alembic_version"` + strict empty autogenerate diff assertion (`acc_ops == []`), verified sentinel columns/constraints, and added legacy `0e811e5` SQLite schema upgrade convergence test.
-5. [`docs/accounts/BLOCKER_01_REMEDIATION_DESIGN.md`](./BLOCKER_01_REMEDIATION_DESIGN.md) — Updated header status, Phase 2 gate decision, and added Section 7 summarizing implementation results.
-
-### Newly Created Files (Untracked, Awaiting Review)
-6. [`accounts/migrations/versions/b2c3d4e5f6a7_remediate_acc_blocker_01_sentinels.py`](../../accounts/migrations/versions/b2c3d4e5f6a7_remediate_acc_blocker_01_sentinels.py) — Corrective / convergence Alembic revision (`down_revision = "a1b2c3d4e5f6"`) for Phase 1.2 Option A.
-7. [`accounts/tests/test_mysql_validation.py`](../../accounts/tests/test_mysql_validation.py) — Isolated disposable MySQL 8.0+ validation test suite (gated behind `ACCOUNTS_TEST_MYSQL_URL` + `ACCOUNTS_ALLOW_DESTRUCTIVE_MYSQL_TEST=1`).
-8. [`docs/accounts/PHASE_1_2_IMPLEMENTATION_REPORT.md`](./PHASE_1_2_IMPLEMENTATION_REPORT.md) — This implementation report.
-
-*(Pre-existing unrelated files left untouched: untracked `docs/accounts/MYSQL_COMPATIBILITY_REVIEW.md` from Phase 1.1 and modified `routes/__pycache__/leads.cpython-313.pyc`.)*
+2. [`accounts/migrations/versions/a1b2c3d4e5f6_create_acc_phase1_tables.py`](../../accounts/migrations/versions/a1b2c3d4e5f6_create_acc_phase1_tables.py) — Remediated initial table DDL for MySQL compatibility (replaced generated `*_slot_key` / `pending_req_key` columns with nullable sentinel columns, composite `UNIQUE` indexes, `CHECK` constraints, and `mysql_engine="InnoDB"`, `mysql_charset="utf8mb4"`, `mysql_row_format="DYNAMIC"` on affected tables + `acc_oauth_identity`; removed `_AccConcatColon` import). **Follow-up uncommitted fix:** updated `downgrade()` to drop `acc_*` tables directly in reverse FK order because dropping FK-backing indexes prior to `DROP TABLE` failed on MySQL 8.0.42 with `ERROR 1553`.
+3. [`accounts/migrations/versions/b2c3d4e5f6a7_remediate_acc_blocker_01_sentinels.py`](../../accounts/migrations/versions/b2c3d4e5f6a7_remediate_acc_blocker_01_sentinels.py) — Corrective / convergence Alembic revision (`down_revision = "a1b2c3d4e5f6"`) for Phase 1.2 Option A.
+4. [`accounts/tests/test_models.py`](../../accounts/tests/test_models.py) — Expanded unit, ORM flush/reload, DB `CHECK` constraint, `ON DELETE CASCADE`, and multi-threaded concurrent duplicate insertion tests for sentinels.
+5. [`accounts/tests/test_migrations_isolation.py`](../../accounts/tests/test_migrations_isolation.py) — Updated head revision assertion (`b2c3d4e5f6a7`), added `version_table="acc_alembic_version"` + strict empty autogenerate diff assertion (`acc_ops == []`), verified sentinel columns/constraints, and added legacy `0e811e5` SQLite schema upgrade convergence test.
+6. [`accounts/tests/test_mysql_validation.py`](../../accounts/tests/test_mysql_validation.py) — Isolated disposable MySQL 8.0+ validation suite (gated behind `ACCOUNTS_TEST_MYSQL_URL` + `ACCOUNTS_ALLOW_DESTRUCTIVE_MYSQL_TEST=1`). **Follow-up uncommitted expansion:** added explicit composite-`UNIQUE` & `CHECK` constraint assertions on all three tables, case-insensitive invitation duplicate rejection, activation-request duplicate rejection/transition + `CHECK` checks, and `ON DELETE RESTRICT` check on CRM `organization`.
+7. [`docs/accounts/BLOCKER_01_REMEDIATION_DESIGN.md`](./BLOCKER_01_REMEDIATION_DESIGN.md) — Updated header status, Phase 2 gate decision, and added Section 7 summarizing implementation results.
+8. [`docs/accounts/PHASE_1_2_IMPLEMENTATION_REPORT.md`](./PHASE_1_2_IMPLEMENTATION_REPORT.md) — Updated with Git cleanup and live isolated MySQL 8.0.42 validation results.
+9. **Staged Git index deletion (`git rm --cached`):** Removed accidentally committed `routes/__pycache__/leads.cpython-313.pyc` from Git index while keeping the local file on disk (`.gitignore` already contained `__pycache__/` and `*.py[cod]`). *(Note: 17 other legacy `.pyc` files in `routes/__pycache__/` and `utils/__pycache__/` remain tracked from earlier commits outside Phase 1.2 scope.)*
 
 ---
 
@@ -74,27 +72,33 @@ Exact DB-level consistency constraints added to both `model.py` and the migratio
 
 ## 4. Verification Commands & Observed Results
 
+### 4.1 Isolated Ephemeral MySQL 8.0.42 Environment Details
+- **Binary:** Local `C:\Program Files\MySQL\MySQL Server 8.0\bin\mysqld.exe` (`Ver 8.0.42 for Win64 on x86_64`, Community Server - GPL); `SELECT VERSION()` returned `8.0.42`.
+- **Isolation Guarantees:** Launched on loopback `127.0.0.1:33079` with `--no-defaults`, `--mysqlx=0`, and a dedicated temporary `--datadir` initialized via `--initialize-insecure` inside the conversation scratch directory. Created dedicated schema `acc_phase1_test` (`utf8mb4` / `utf8mb4_0900_ai_ci`) and test-only user `acc_test_user@127.0.0.1`, executed validation, shut down cleanly via `SHUTDOWN`, and deleted the temporary datadir. Zero production or shared `C:\ProgramData\MySQL` databases were touched.
+
+### 4.2 MySQL Bug Discovered & Fixed During Live Validation
+- First run against MySQL 8.0.42 passed upgrade, `SHOW CREATE TABLE`, concurrency, sentinel transitions, `CHECK` constraints, and `ON DELETE CASCADE`, then failed `command.downgrade(cfg, "base")` with `pymysql.err.OperationalError: (1553, "Cannot drop index 'ix_acc_act_req_requester': needed in a foreign key constraint")` because InnoDB reuses explicit secondary indexes to back FKs.
+- Fixed `a1b2c3d4e5f6.downgrade()` to drop all 10 `acc_*` tables directly in reverse FK dependency order so MySQL drops FK constraints and indexes atomically with each table.
+
+### 4.3 Test & Check Matrix (Latest Observed Runs)
+
 | Check | Command | Outcome | Notes |
 |---|---|---|---|
-| **Accounts Full Suite** | `python -m pytest -v -p no:cacheprovider accounts/tests/` | **38 passed, 1 skipped** (`202.09s`) | Executed after final code/test edits. Covers app factory, config/dotenv/Redis isolation, 5-layer CRM read-only guard, migration isolation + zero autogenerate drift + legacy `0e811e5` upgrade, active/suspended/removed memberships, invitation pending/accepted/expired/revoked transitions, activation request pending/approved/rejected/expired/cancelled transitions, ORM flush/reload, DB `CHECK` enforcement, `ON DELETE CASCADE`, and 2-thread concurrent duplicate insertion on SQLite. The 1 skipped test is `accounts/tests/test_mysql_validation.py`. |
-| **Syntax Compilation** | `python -m py_compile model.py accounts/migrations/versions/a1b2c3d4e5f6_create_acc_phase1_tables.py accounts/migrations/versions/b2c3d4e5f6a7_remediate_acc_blocker_01_sentinels.py accounts/tests/test_models.py accounts/tests/test_migrations_isolation.py accounts/tests/test_mysql_validation.py` | **Passed (`exit 0`)** | Executed after final code/migration/test edits. |
-| **CRM Regression (`SaaS CSRF`)** | `python -m pytest -v -p no:cacheprovider tests/test_saas_csrf_security.py` | **5 passed** (`14.53s`) | Confirms shared `model.py` imports and CRM CSRF app tests remain unaffected. |
-| **CRM Dynamic Lead Tests** | `python -m pytest -q -p no:cacheprovider tests/test_lead_dynamic_workflow.py` | **4 setup errors (`OperationalError 2003`)** | Skipped execution at setup because `test_lead_dynamic_workflow.py` attempts to connect to `mysql+pymysql://root:***@localhost/crm_db` and no MySQL server is running locally (`127.0.0.1:3306` / `3307` `CLOSED`). |
-| **Git Whitespace / Diff Check** | `git diff --check` | **Passed (`exit 0`)** | No whitespace/conflict-marker errors. |
-| **Isolated MySQL 8.0+ Validation** | `accounts/tests/test_mysql_validation.py` (localhost port check `127.0.0.1:3306` / `3307`) | **NOT EXECUTED (Skipped — No Local MySQL Server)** | Both localhost MySQL ports `3306` and `3307` returned `CLOSED (10035)`. Production DB was strictly NOT touched. **Server-side MySQL validation is NOT claimed.** |
+| **Isolated MySQL 8.0.42 Validation** | `python "...\scratch\run_mysql80_validation.py"` (runs `pytest -v -s -p no:cacheprovider accounts/tests/test_mysql_validation.py` with `ACCOUNTS_ALLOW_DESTRUCTIVE_MYSQL_TEST=1`) | **1 passed** (`7.59s`) | Verified on **MySQL `8.0.42`** (`InnoDB`, `utf8mb4`, `ROW_FORMAT=DYNAMIC`): (1) clean `upgrade` `-> a1b2c3d4e5f6 -> b2c3d4e5f6a7`, (2) `SHOW CREATE TABLE` inspection confirming zero `GENERATED ALWAYS AS`, `ENGINE=InnoDB`, `CHARSET=utf8mb4`, `ROW_FORMAT=DYNAMIC`, (3) `uq_*` & `ck_*` constraint inspection on all 3 tables + `acc_oauth_identity`, (4) concurrent 2-thread InnoDB duplicate insert (`['integrity_error', 'ok']`), (5) sequential case-insensitive invitation & activation request duplicate rejections, (6) sentinel transitions + DB `CHECK` constraint rejection when omitting sentinel updates, (7) `ON DELETE CASCADE` (`acc_organization` -> `acc_org_member`/`acc_invitation`, `acc_user` -> `acc_activation_request`) & `ON DELETE RESTRICT` (`organization` -> `acc_activation_request`), (8) full `downgrade -> a1b2c3d4e5f6 -> base`, and (9) full re-`upgrade -> head` (`acc_alembic_version = 'b2c3d4e5f6a7'`). |
+| **Accounts + CRM Combined Regression Run** | `python -m pytest -v -p no:cacheprovider accounts/tests/ tests/test_saas_csrf_security.py tests/test_oms_phase1_models.py` | **51 passed, 1 skipped** (`152.63s`) | Executed **after** the `a1b2c3d4e5f6.downgrade()` fix: 38 passed in `accounts/tests/` (`test_app_factory.py`, `test_config.py`, `test_crm_readonly_guard.py`, `test_migrations_isolation.py`, `test_models.py`), 5 passed in `tests/test_saas_csrf_security.py`, 8 passed in `tests/test_oms_phase1_models.py`. Only `test_mysql_validation.py` skipped in the unconfigured combined run (covered with 1 passed in the dedicated MySQL 8.0.42 run above). |
+| **Git Cleanup & Whitespace Check** | `git rm --cached routes/__pycache__/leads.cpython-313.pyc` ; `git diff --check` ; `git status -sb` | **Passed (`exit 0`)** | Removed `routes/__pycache__/leads.cpython-313.pyc` from Git index while keeping the local file; zero diff whitespace errors. |
+| **Syntax Compilation** | `python -m py_compile accounts/migrations/versions/a1b2c3d4e5f6_create_acc_phase1_tables.py accounts/tests/test_mysql_validation.py` | **Passed (`exit 0`)** | Compiled cleanly after final `.py` edits. |
 
 ---
 
-## 5. Remaining Blockers & Phase 2 Readiness
+## 5. Remaining Technical Risks & Readiness Decisions
 
-1. **OPEN GATE — Live Isolated MySQL 8.0+ Validation (`test_mysql_validation.py`):**
-   Before closing Phase 1.2 or starting Phase 2, provision an isolated disposable MySQL 8.0+ database and execute:
-   ```powershell
-   $env:ACCOUNTS_ALLOW_DESTRUCTIVE_MYSQL_TEST = "1"
-   $env:ACCOUNTS_TEST_MYSQL_URL = "mysql+pymysql://<user>:<pass>@<disposable_host>:<port>/<disposable_schema>?charset=utf8mb4"
-   python -m pytest -v -p no:cacheprovider accounts/tests/test_mysql_validation.py
-   ```
-   Confirm zero skips/failures across all 8 steps (`upgrade head`, `SHOW CREATE TABLE` inspection, constraint validation, concurrent duplicate rejection, sentinel transitions + `CHECK` error `3819`, `ON DELETE CASCADE`, `downgrade base`, and re-`upgrade head`).
-2. **OPEN PREREQUISITE (`OQ-INF-004`) — Production MySQL Version & `crm_db` Collation:**
-   Verify production MySQL server version (`>= 8.0.16` vs `5.7.x`) and `crm_db` character set/collation before production rollout, then align `mysql_collate` uniformly across `acc_*` tables if needed.
-3. **Phase 2 Readiness Decision:** **HOLD** — Phase 2 (Authentication, OAuth, Session, and Route implementation) must wait until live isolated MySQL 8.0+ validation passes and changes are reviewed/approved for commit.
+1. **OPEN PREREQUISITE (`OQ-INF-004`) — Production MySQL Server Version & `crm_db` Collation:**
+   - Ephemeral testing used MySQL `8.0.42` with default `utf8mb4_0900_ai_ci`. Before first production migration, confirm production MySQL version (`>= 8.0.16` required for DB `CHECK` enforcement; `5.7.x` silently ignores `CHECK` constraints) and confirm `crm_db` exact character set/collation (`utf8mb4_unicode_ci` vs `utf8mb4_0900_ai_ci`) to align `mysql_collate` if needed.
+2. **Legacy Tracked Bytecode Cleanup (Outside Phase 1.2 Scope):**
+   - `routes/__pycache__/leads.cpython-313.pyc` is staged for removal from Git index (`git rm --cached`). 17 other legacy `.pyc` files remain tracked in `routes/__pycache__/` and `utils/__pycache__/` from prior commits; consider removing them in a separate housekeeping commit.
+3. **Core / Bulk SQL Discipline (`MySQL 5.7.x` fallback risk):**
+   - ORM paths (`init`, `@validates`, `before_insert`, `before_update`) synchronize sentinels automatically. Bulk `session.query(...).update(...)` or Core `sa.update(...)` paths must update the sentinel alongside `status`/`accepted_at`/`revoked_at`; DB `CHECK` constraints catch mistakes automatically on MySQL `>= 8.0.16` and SQLite `3.x`, though not on MySQL `5.7.x`.
+4. **Readiness Decisions:**
+   - **Phase 1.2:** **READY FOR COMMIT REVIEW & CLOSURE** (all code, safe migration strategy, Git cleanup, CRM regressions, and isolated MySQL 8.0.42 validation complete).
+   - **Phase 2:** **HOLD** — Do not implement Phase 2 or commit/push until the user reviews and approves the staged/working-tree changes.

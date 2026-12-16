@@ -119,8 +119,22 @@ class AccountsMySQLValidationTests(unittest.TestCase):
             {uc["name"]: uc["column_names"] for uc in insp.get_unique_constraints("acc_org_member")}["uq_acc_member_active_slot"],
             ["acc_organization_id", "acc_user_id", "active_slot_sentinel"],
         )
+        self.assertEqual(
+            {uc["name"]: uc["column_names"] for uc in insp.get_unique_constraints("acc_invitation")}["uq_acc_invite_pending_slot"],
+            ["acc_organization_id", "email", "pending_slot_sentinel"],
+        )
+        self.assertEqual(
+            {uc["name"]: uc["column_names"] for uc in insp.get_unique_constraints("acc_activation_request")}["uq_acc_act_req_pending"],
+            ["crm_organization_id", "requester_acc_user_id", "pending_req_sentinel"],
+        )
+        for tname, ck_name in (
+            ("acc_org_member", "ck_acc_member_active_sentinel"),
+            ("acc_invitation", "ck_acc_invite_pending_sentinel"),
+            ("acc_activation_request", "ck_acc_act_req_pending_sentinel"),
+        ):
+            self.assertIn(ck_name, {ck["name"] for ck in insp.get_check_constraints(tname)})
 
-        # 4 & 5. Seed parent user/org, validate duplicate rejection, concurrency, transitions & CHECK
+        # 4 & 5 & 6 & 7. Seed parent user/org, validate duplicate rejection, concurrency, transitions & CHECK
         now = datetime.datetime.utcnow()
         with self.engine.begin() as conn:
             conn.execute(
@@ -171,13 +185,14 @@ class AccountsMySQLValidationTests(unittest.TestCase):
         t2.join(timeout=10)
         self.assertEqual(sorted(outcomes), ["integrity_error", "ok"])
 
-        # Sentinel transition & CHECK enforcement (MySQL 8.0.16+)
+        # Negative CHECK constraint enforcement across all 3 tables (MySQL 8.0.16+)
         with self.assertRaises((IntegrityError, OperationalError)):
             with self.engine.begin() as conn:
                 conn.execute(
                     text("UPDATE acc_org_member SET status = 'removed' WHERE acc_organization_id = 10 AND acc_user_id = 1")
                 )
 
+        # Sentinel transitions + duplicate rejection on invitation & activation request
         with self.engine.begin() as conn:
             conn.execute(
                 text(
@@ -194,20 +209,82 @@ class AccountsMySQLValidationTests(unittest.TestCase):
             )
             conn.execute(
                 text(
-                    "INSERT INTO acc_invitation (acc_organization_id, email, role, invitation_purpose, token_hash, pending_slot_sentinel, expires_at, created_at) "
-                    "VALUES (10, 'inv@example.com', 'viewer', 'member_join', :th, 1, :exp, :now)"
+                    "INSERT INTO acc_invitation (id, acc_organization_id, email, role, invitation_purpose, token_hash, pending_slot_sentinel, expires_at, created_at) "
+                    "VALUES (100, 10, 'inv@example.com', 'viewer', 'member_join', :th, 1, :exp, :now)"
                 ),
                 {"th": "a" * 64, "exp": now + datetime.timedelta(days=1), "now": now},
             )
+
+        with self.assertRaises(IntegrityError):
+            with self.engine.begin() as conn:
+                conn.execute(
+                    text(
+                        "INSERT INTO acc_invitation (id, acc_organization_id, email, role, invitation_purpose, token_hash, pending_slot_sentinel, expires_at, created_at) "
+                        "VALUES (101, 10, 'INV@EXAMPLE.COM', 'accountant', 'member_join', :th, 1, :exp, :now)"
+                    ),
+                    {"th": "b" * 64, "exp": now + datetime.timedelta(days=1), "now": now},
+                )
+
+        with self.assertRaises((IntegrityError, OperationalError)):
+            with self.engine.begin() as conn:
+                conn.execute(
+                    text("UPDATE acc_invitation SET revoked_at = :now WHERE id = 100"),
+                    {"now": now},
+                )
+
+        with self.engine.begin() as conn:
+            conn.execute(
+                text("UPDATE acc_invitation SET revoked_at = :now, pending_slot_sentinel = NULL WHERE id = 100"),
+                {"now": now},
+            )
             conn.execute(
                 text(
-                    "INSERT INTO acc_activation_request (crm_organization_id, requester_acc_user_id, requested_role, status, pending_req_sentinel, expires_at, created_at, updated_at) "
-                    "VALUES (101, 1, 'accountant', 'pending', 1, :exp, :now, :now)"
+                    "INSERT INTO acc_invitation (id, acc_organization_id, email, role, invitation_purpose, token_hash, pending_slot_sentinel, expires_at, created_at) "
+                    "VALUES (102, 10, 'inv@example.com', 'accountant', 'member_join', :th, 1, :exp, :now)"
+                ),
+                {"th": "c" * 64, "exp": now + datetime.timedelta(days=1), "now": now},
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO acc_activation_request (id, crm_organization_id, requester_acc_user_id, requested_role, status, pending_req_sentinel, expires_at, created_at, updated_at) "
+                    "VALUES (200, 101, 1, 'accountant', 'pending', 1, :exp, :now, :now)"
                 ),
                 {"exp": now + datetime.timedelta(days=1), "now": now},
             )
 
-        # 6. Cascade deletion
+        with self.assertRaises(IntegrityError):
+            with self.engine.begin() as conn:
+                conn.execute(
+                    text(
+                        "INSERT INTO acc_activation_request (id, crm_organization_id, requester_acc_user_id, requested_role, status, pending_req_sentinel, expires_at, created_at, updated_at) "
+                        "VALUES (201, 101, 1, 'viewer', 'pending', 1, :exp, :now, :now)"
+                    ),
+                    {"exp": now + datetime.timedelta(days=1), "now": now},
+                )
+
+        with self.assertRaises((IntegrityError, OperationalError)):
+            with self.engine.begin() as conn:
+                conn.execute(
+                    text("UPDATE acc_activation_request SET status = 'approved' WHERE id = 200")
+                )
+
+        with self.engine.begin() as conn:
+            conn.execute(
+                text("UPDATE acc_activation_request SET status = 'approved', pending_req_sentinel = NULL WHERE id = 200")
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO acc_activation_request (id, crm_organization_id, requester_acc_user_id, requested_role, status, pending_req_sentinel, expires_at, created_at, updated_at) "
+                    "VALUES (202, 101, 1, 'viewer', 'pending', 1, :exp, :now, :now)"
+                ),
+                {"exp": now + datetime.timedelta(days=1), "now": now},
+            )
+
+        # 8. Cascade deletion & ON DELETE RESTRICT on CRM organization
+        with self.assertRaises(IntegrityError):
+            with self.engine.begin() as conn:
+                conn.execute(text("DELETE FROM organization WHERE id = 101"))
+
         with self.engine.begin() as conn:
             conn.execute(text("DELETE FROM acc_organization WHERE id = 10"))
             self.assertEqual(conn.execute(text("SELECT COUNT(*) FROM acc_org_member WHERE acc_organization_id = 10")).scalar(), 0)

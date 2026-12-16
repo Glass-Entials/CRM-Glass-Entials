@@ -352,38 +352,16 @@ def upgrade():
 
 
 def downgrade():
-    op.drop_index("ix_acc_audit_org_created", table_name="acc_audit_log")
-    op.drop_index("ix_acc_audit_event", table_name="acc_audit_log")
+    # Drop tables directly in reverse FK order (their indexes are dropped
+    # atomically with the table; dropping FK-backing indexes before DROP TABLE
+    # fails in MySQL InnoDB with ERROR 1553).
     op.drop_table("acc_audit_log")
-
-    op.drop_index("ix_acc_handoff_expires", table_name="acc_handoff_nonce")
     op.drop_table("acc_handoff_nonce")
-
-    op.drop_index("ix_acc_act_req_requester", table_name="acc_activation_request")
-    op.drop_index("ix_acc_act_req_crm_org_status", table_name="acc_activation_request")
     op.drop_table("acc_activation_request")
-
-    op.drop_index("ix_acc_invite_org_email", table_name="acc_invitation")
-    op.drop_index("ix_acc_invite_expires", table_name="acc_invitation")
     op.drop_table("acc_invitation")
-
-    op.drop_index("ix_acc_member_user_status", table_name="acc_org_member")
-    op.drop_index("ix_acc_member_org_user", table_name="acc_org_member")
-    op.drop_index("ix_acc_member_org_role_status", table_name="acc_org_member")
     op.drop_table("acc_org_member")
-
     op.drop_table("acc_org_workspace")
-
-    op.drop_index("ix_acc_org_status", table_name="acc_organization")
-    op.drop_index("ix_acc_org_origin", table_name="acc_organization")
     op.drop_table("acc_organization")
-
-    op.drop_index("ix_acc_otp_lookup", table_name="acc_password_reset_otp")
-    op.drop_index("ix_acc_otp_email_created", table_name="acc_password_reset_otp")
     op.drop_table("acc_password_reset_otp")
-
-    op.drop_index("ix_acc_oauth_user", table_name="acc_oauth_identity")
     op.drop_table("acc_oauth_identity")
-
-    op.drop_index("ix_acc_user_active", table_name="acc_user")
     op.drop_table("acc_user")
