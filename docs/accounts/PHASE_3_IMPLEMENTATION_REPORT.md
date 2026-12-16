@@ -27,6 +27,7 @@
 12. [`accounts/config.py`](../../accounts/config.py) — Added Phase 3 defaults (`ACCOUNTS_PUBLIC_BASE_URL`, `ACCOUNTS_REQUIRE_MANDATORY_2FA`, OTP TTL/cooldown/max-attempt settings, `ACCOUNTS_MAIL_SUPPRESS_SEND`, Google/Microsoft OAuth config lookup).
 13. [`accounts/app.py`](../../accounts/app.py) — Registered `acc_auth_bp`, added `/` index redirect, and permitted `https://fonts.googleapis.com` / `https://fonts.gstatic.com` under Talisman CSP while keeping strict `'self'` (zero `'unsafe-inline'`).
 14. [`docs/accounts/IMPLEMENTATION_PLAN.md`](./IMPLEMENTATION_PLAN.md) — Updated Phase 3 implementation status.
+15. [`requirements.txt`](../../requirements.txt) — Added pinned `PyJWT[crypto]==2.8.0` dependency required for Microsoft OIDC JWKS RSA signature verification in `accounts/auth/oauth.py`.
 
 *(Root `model.py`, existing CRM routes, CRM templates, CRM CSS, and migrations were NOT modified; all required Phase 3 schema fields and enums already existed from Phase 1/1.2.)*
 
@@ -47,8 +48,9 @@
 
 | Check | Command | Outcome | Scope / Notes |
 |---|---|---|---|
+| **Clean Virtualenv Dependency Verification** | Fresh `venv`: `pip install -r requirements.txt`, `pip check`, `import jwt, cryptography, accounts.app, accounts.auth.oauth` + `accounts.app.create_app(...)` | **Passed (`exit 0`)** | Verified `PyJWT[crypto]==2.8.0` (`PyJWT 2.8.0`, `cryptography 51.0.1`, `PyJWK: True`), `No broken requirements found.`, and clean `accounts` app startup in an isolated virtual environment (temporary scratch venv removed after check). |
 | **Syntax Compilation** | `python -m py_compile accounts/security/db_guard.py accounts/migrations/env.py accounts/auth/oauth.py accounts/auth/routes.py accounts/auth/services.py accounts/tests/test_business_switcher_rbac.py accounts/tests/test_migrations_isolation.py accounts/tests/test_oauth_pkce_linking.py` | **Passed (`exit 0`)** | All Phase 3 + targeted OIDC/DDL fix modules & test suites compile cleanly. |
-| **Phase 3 Auth, OTP, OIDC OAuth + Full Accounts & CRM Regressions** | `python -m pytest -v -p no:cacheprovider accounts/tests/ tests/test_saas_csrf_security.py tests/test_oms_phase1_models.py` | **71 passed, 1 skipped** (`297.83s`) | Breakdown: **58 passed** across `accounts/tests/` (`test_app_factory.py` [4], `test_auth_and_otp.py` [6], `test_business_switcher_rbac.py` [7], `test_config.py` [13], `test_crm_readonly_guard.py` [7], `test_migrations_isolation.py` [4], `test_models.py` [11], `test_oauth_pkce_linking.py` [6]); **5 passed** in `tests/test_saas_csrf_security.py`; **8 passed** in `tests/test_oms_phase1_models.py`. **1 skipped:** `accounts/tests/test_mysql_validation.py` (requires `ACCOUNTS_TEST_MYSQL_URL` & `ACCOUNTS_ALLOW_DESTRUCTIVE_MYSQL_TEST=1`; no DB schema changes added in Phase 3). |
+| **Phase 3 Auth, OTP, OIDC OAuth + Full Accounts & CRM Regressions** | `python -m pytest -v -p no:cacheprovider accounts/tests/ tests/test_saas_csrf_security.py tests/test_oms_phase1_models.py` | **71 passed, 1 skipped** (`313.38s`) | Breakdown: **58 passed** across `accounts/tests/` (`test_app_factory.py` [4], `test_auth_and_otp.py` [6], `test_business_switcher_rbac.py` [7], `test_config.py` [13], `test_crm_readonly_guard.py` [7], `test_migrations_isolation.py` [4], `test_models.py` [11], `test_oauth_pkce_linking.py` [6]); **5 passed** in `tests/test_saas_csrf_security.py`; **8 passed** in `tests/test_oms_phase1_models.py`. **1 skipped:** `accounts/tests/test_mysql_validation.py` (requires `ACCOUNTS_TEST_MYSQL_URL` & `ACCOUNTS_ALLOW_DESTRUCTIVE_MYSQL_TEST=1`; no DB schema changes added in Phase 3). |
 
 ---
 
