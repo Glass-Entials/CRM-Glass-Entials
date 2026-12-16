@@ -2,7 +2,7 @@
 
 **Target Application:** GlassEntials Accounts (`https://accounts.glassentials.in`)  
 **Scope:** Stage 2.1 authoritative security specification governing cryptography, authentication, session isolation, OAuth PKCE, signed CRM handoffs, CSRF/headers, rate limiting, and the multi-layer CRM read-only boundary (`ADR-002`, `ADR-004`, `ADR-005`, `ADR-007`, `ADR-008`, `ADR-009`).  
-**Document Type:** Security Architecture & Engineering Contract (Zero Application Code Implemented)
+**Document Type:** Security Architecture & Engineering Contract (Phases 1 & 2 Implemented; Phase 3+ Pending)
 
 ---
 
@@ -31,10 +31,10 @@ Every credential, OTP, and token class uses a distinct cryptographic primitive t
   - `SESSION_COOKIE_SAMESITE = "Lax"`
   - `SESSION_COOKIE_SECURE = True` in production
   - `PERMANENT_SESSION_LIFETIME = 28800` (8 hours, matching CRM operational baseline)
-- **Session Revocation (`token_version`):**
-  - On login, `session["_acc_token_version"] = acc_user.token_version` is written to session.
-  - Every `@acc_login_required` request loads `acc_user` and asserts `acc_user.is_active == True`, `acc_user.email_verified_at is not None`, and `session["_acc_token_version"] == acc_user.token_version`.
-  - Password change, password reset via Email OTP, account suspension, and "Sign Out All Sessions" atomically increment `acc_user.token_version = acc_user.token_version + 1`.
+- **Session Revocation (`token_version` — `accounts/security/tokens.py` & `accounts/security/decorators.py`):**
+  - On login, `bind_session_token_version(acc_user)` writes `session["_acc_token_version"] = acc_user.token_version` (strict positive integer `>= 1`; booleans, non-integers, and `<= 0` fail closed).
+  - Every `@acc_login_required` request re-queries fresh `AccUser` (`populate_existing()`) and asserts `isinstance(user, AccUser)`, `acc_user.is_active == True`, `acc_user.email_verified_at is not None`, and `session["_acc_token_version"] == acc_user.token_version` (never consulting CRM `User` or CRM session state). Deactivated users whose cookie still carries `_user_id` are audited (`auth.inactive_user_blocked`), stripped of session keys, and rejected (`403`); stale/missing/malformed `_acc_token_version` sessions are cleared, audited (`auth.session_rejected`), and rejected (`401`).
+  - `increment_user_token_version()` updates `acc_user.token_version` atomically via SQLAlchemy Core `UPDATE`. `revoke_all_user_sessions()` supports both standalone (`commit=True`: commits the `token_version` bump before persisting `auth.sessions_revoked` in an isolated transaction) and transactional (`commit=False`: defers both the `token_version` bump and `auth.sessions_revoked` audit insert to the caller's `db.session` transaction so both commit or roll back together), invalidating all active cookie sessions globally after password reset or compromise.
 
 ### 2.2 Registration, Mobile Login & Enumeration Prevention
 - **Email Normalization:** `email.strip().lower()`. Generic non-enumerating responses returned on forgot-password, resend-verification, and failed logins (`"Invalid credentials"` / `"If an account exists for that email, a code has been sent."`).
@@ -43,11 +43,18 @@ Every credential, OTP, and token class uses a distinct cryptographic primitive t
   - If 10 digits matching `^[6-9]\d{9}$`, normalize to `+91<10-digits>`.
   - If 12 digits matching `^91[6-9]\d{9}$`, normalize to `+<12-digits>`.
   - Otherwise require explicit valid E.164 (`^\+[1-9]\d{6,14}$`). Empty values are normalized to Python `None` (`SQL NULL`) so `UNIQUE(phone_e164)` enforces uniqueness across non-null phones only.
-- **Throttling (`Flask-Limiter` + Nginx):**
-  - Production requires `REDIS_URL` (`OQ-INF-003`) so multi-worker `gthread` Gunicorn enforces shared limits across workers:
-    - Login (`POST /auth/login`): `10 / minute` per IP + per identifier (Email or `phone_e164`) account lockout escalation after consecutive failures.
-    - OTP Request (`POST /auth/forgot-password`, `POST /auth/verify-email/resend`): `60s` per-account DB cooldown + max `5 / hour` per account + `10 / hour` per IP.
-    - Path B Org Code Lookup (`POST /activation/request`): `5 / minute` per IP and user; exact `unique_code` lookup only, generic failure message (`"Organization unavailable for activation request"`) so active org codes cannot be enumerated.
+- **Throttling (`Flask-Limiter` + `accounts/security/rate_limits.py` + Nginx):**
+  - Centralized helpers wrap the single `acc_limiter` extension (`accounts_rl` key prefix) with runtime-configurable Flask keys (`ACCOUNTS_RL_LOGIN`, `ACCOUNTS_RL_OTP_REQUEST`, `ACCOUNTS_RL_ORG_CODE_LOOKUP`, `ACCOUNTS_RL_SWITCH_ORG`, `ACCOUNTS_RL_API_DEFAULT`) and keyed HMAC-SHA256 identifier keys (`account_rate_limit_key`, `user_rate_limit_key`) so plaintext emails, phones, user IDs, and org codes never enter Redis keys.
+  - `user_rate_limit_key()` / `limit_by_user()` resolves verified active `AccUser` identity either from `g.current_acc_user` or from `flask_login.current_user` during `Flask-Limiter`'s `before_request` hook (preventing shared-IP collisions across distinct authenticated users without trusting spoofable headers), falling back to `ip_rate_limit_key()` for unauthenticated, inactive, unverified, or non-`AccUser` requests.
+  - `create_app()` invokes `validate_rate_limit_config(app.config, require_persistent_storage_in_prod=True)`, failing closed at startup if `ACCOUNTS_ENV=production` lacks persistent Redis storage (`REDIS_URL` / `ACCOUNTS_REDIS_URL` — `OQ-INF-003`) or uses a non-`accounts_*` key prefix so multi-worker `gthread` Gunicorn enforces shared limits across workers:
+    - Login (`POST /auth/login`): `10 / minute` per IP + hashed identifier (`ACCOUNTS_RL_LOGIN`) with account lockout escalation after consecutive failures.
+    - OTP Request (`POST /auth/forgot-password`, `POST /auth/verify-email/resend`): `60s` per-account DB cooldown + max `5 / hour` (`ACCOUNTS_RL_OTP_REQUEST`) + `10 / hour` per IP.
+    - Path B Org Code Lookup (`POST /activation/request`): `5 / minute` (`ACCOUNTS_RL_ORG_CODE_LOOKUP`); exact `unique_code` lookup only, generic failure message (`"Organization unavailable for activation request"`) so active org codes cannot be enumerated.
+
+- **Append-Only Audit Logging (`accounts/security/audit.py`):**
+  - `record_audit_event()`, `record_rbac_denied()`, and `record_auth_security_event()` persist to `acc_audit_log` (`AccAuditLog`), recursively redacting sensitive keys (`password`, `otp`, `secret`, `token`, `cookie`, `authorization`, `code_verifier`, `signature`, `hash` — while allowlisting integer `token_version`) and inline `Bearer` / secret assignments.
+  - Security denial/auth logs use `standalone=True` (short-lived isolated `Session(bind=db.engine)`) so audit entries survive request `abort(401/403)` / `db.session.rollback()` without committing unrelated dirty business objects in `db.session`; transactional business audits use `standalone=False` to commit/roll back atomically with the caller transaction.
+  - Append-only enforcement operates at both ORM and Accounts-engine SQL layers: scoped ORM `before_update`, `before_delete`, and `do_orm_execute` guards (`audit.py`) plus `acc_engine` Layer 3 `before_execute` AST inspection and Layer 4 `before_cursor_execute` SQL inspection (`db_guard.py`) raise `AuditLogImmutableError` on any ORM flush, Core `AccAuditLog.__table__` update/delete, raw `text()` `UPDATE`/`DELETE`/`REPLACE`/`TRUNCATE`/`ALTER TABLE` against `acc_audit_log`, or separate `Session(bind=db.engine)` mutation attempt while preserving normal audit `INSERT`s and Alembic `DROP TABLE acc_audit_log` downgrades. Note: under shared `crm_db` credentials (`ADR-005`), direct database connections outside `acc_app`'s guarded SQLAlchemy engine (e.g., raw `pymysql.connect()` or external MySQL clients) cannot be intercepted by application-level SQLAlchemy listeners (`OQ-FE-001` covers DB-level privilege/trigger hardening).
 
 ### 2.3 OAuth 2.0 PKCE (`S256`) & Verified Linking Rules (`ADR-008`)
 - Mirrors CRM [services/oauth_service.py](file:///e:/projects/CRM%20GlassEntials/services/oauth_service.py) provider endpoints (`_MS_TENANT = "common"`, `#EXT#` external-guest rejection) while adding **mandatory PKCE (`code_challenge_method="S256"`)**:

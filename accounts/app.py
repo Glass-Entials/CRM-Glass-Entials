@@ -15,7 +15,9 @@ from accounts.extensions import (
     acc_migrate,
     db,
 )
+from accounts.security.audit import install_audit_immutability_guards
 from accounts.security.db_guard import CRMWriteForbiddenError, install_crm_read_guard
+from accounts.security.rate_limits import validate_rate_limit_config
 from model import AccUser
 
 
@@ -98,6 +100,10 @@ def create_app(test_config: dict | None = None) -> Flask:
     app.config.setdefault("ACCOUNTS_READONLY_CRM_GUARD", True)
 
     validate_accounts_config(app.config)
+    validate_rate_limit_config(
+        app.config,
+        require_persistent_storage_in_prod=True,
+    )
 
     app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1, x_port=1)
 
@@ -122,6 +128,7 @@ def create_app(test_config: dict | None = None) -> Flask:
     _configure_login_manager(app)
 
     install_crm_read_guard(app)
+    install_audit_immutability_guards()
     _register_core_routes(app)
     _register_error_handlers(app)
 

@@ -10,6 +10,7 @@ from sqlalchemy import event, inspect as sa_inspect
 from sqlalchemy.sql.ddl import DDLElement
 from sqlalchemy.sql.dml import Delete, Insert, Update
 
+from accounts.security.audit import AuditLogImmutableError
 from model import db
 
 
@@ -134,6 +135,15 @@ def _extract_target_from_match(match: re.Match) -> str:
     return groups[-1] if groups else ""
 
 
+def _is_audit_log_table(table_name: str | None) -> bool:
+    if not table_name:
+        return False
+    normalized = table_name.strip().strip("`\"").lower()
+    if "." in normalized:
+        normalized = normalized.rsplit(".", 1)[-1].strip("`\"")
+    return normalized == "acc_audit_log"
+
+
 def _validate_ast_clause(clauseelement) -> None:
     """Layer 3: Deterministically inspect SQLAlchemy DML & DDL ASTs (no regex)."""
     if isinstance(clauseelement, (Insert, Update, Delete)):
@@ -141,6 +151,10 @@ def _validate_ast_clause(clauseelement) -> None:
         if not is_accounts_table_name(target_name):
             raise CRMWriteForbiddenError(
                 f"Blocked Accounts Core/AST write to non-acc_ table '{target_name}'."
+            )
+        if isinstance(clauseelement, (Update, Delete)) and _is_audit_log_table(target_name):
+            raise AuditLogImmutableError(
+                "Core UPDATE/DELETE on acc_audit_log is forbidden (append-only audit trail)."
             )
         # Disallow multi-table DELETE / UPDATE targeting CRM tables via extra_froms
         if isinstance(clauseelement, Update):
@@ -152,6 +166,10 @@ def _validate_ast_clause(clauseelement) -> None:
                         # Only SELECT-joins can be ambiguous in UPDATE..JOIN; fail closed.
                         raise CRMWriteForbiddenError(
                             f"Blocked ambiguous multi-table UPDATE referencing '{fname}'."
+                        )
+                    if fname and _is_audit_log_table(fname):
+                        raise AuditLogImmutableError(
+                            "Multi-table UPDATE referencing acc_audit_log is forbidden (append-only audit trail)."
                         )
         return
 
@@ -211,6 +229,16 @@ def _validate_raw_sql_statement(statement: str) -> None:
                 if not is_accounts_table_name(target_table):
                     raise CRMWriteForbiddenError(
                         f"Blocked Accounts raw {op_name} on non-acc_ table '{target_table}'."
+                    )
+                if _is_audit_log_table(target_table) and op_name in (
+                    "UPDATE",
+                    "DELETE",
+                    "REPLACE",
+                    "TRUNCATE",
+                    "ALTER TABLE",
+                ):
+                    raise AuditLogImmutableError(
+                        f"Raw {op_name} on acc_audit_log is forbidden (append-only audit trail)."
                     )
                 if op_name in ("UPDATE", "DELETE") and re.search(r"\bJOIN\b", upper):
                     raise CRMWriteForbiddenError(

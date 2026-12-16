@@ -2,7 +2,7 @@
 
 - **Target System:** GlassEntials Accounts (`https://accounts.glassentials.in`)
 - **Repository Placement:** `accounts/` inside `e:\projects\CRM GlassEntials`
-- **Document Type:** Final Stage 2.1 Execution Roadmap (Documentation & Planning Only — Zero Code Implemented)
+- **Document Type:** Execution Roadmap (Phases 1 & 2 Implemented; Phases 3–9 Pending)
 - **Companion Documents:** [ARCHITECTURE.md](./ARCHITECTURE.md) · [SECURITY_MODEL.md](./SECURITY_MODEL.md) · [DATABASE_DESIGN.md](./DATABASE_DESIGN.md) · [RBAC_MATRIX.md](./RBAC_MATRIX.md) · [SRS.md](./SRS.md) · [OPEN_QUESTIONS.md](./OPEN_QUESTIONS.md)
 
 ---
@@ -44,11 +44,11 @@ Safe local development **does NOT wait** for live VPS root access or external OA
 - **Acceptance Criteria & Exit Gate:** Local Flask app boots cleanly, CRM test suite remains unaffected, and both `test_migrations_isolation.py` and `test_crm_readonly_guard.py` pass cleanly.
 - **Rollback:** `alembic -c accounts/migrations/alembic.ini downgrade base` (touches `acc_*` only); delete unreferenced `accounts/` files.
 
-### Phase 2 — Security Core, `token_version` & 25-Permission RBAC Engine
+### Phase 2 — Security Core, `token_version` & 25-Permission RBAC Engine *(Implemented on `feat/accounts-phase2-security-rbac` — See [PHASE_2_IMPLEMENTATION_REPORT.md](./PHASE_2_IMPLEMENTATION_REPORT.md))*
 - **Objective:** Implement centralized RBAC, `@acc_login_required`, `@require_active_org`, `@require_acc_permissions`, rate-limiting helpers, and append-only `acc_audit_log` recording.
-- **Scope:** `permissions.py` implementing all 25 permissions ([RBAC_MATRIX.md](./RBAC_MATRIX.md)) using documented safe defaults while awaiting **`OQ-PO-004`** sign-off, `pending_owner` `403` workspace locks, `acc_audit_log` writer.
+- **Scope:** `permissions.py` implementing all 25 permissions ([RBAC_MATRIX.md](./RBAC_MATRIX.md)) using documented safe defaults while awaiting **`OQ-PO-004`** sign-off, `pending_owner` `403` workspace locks, `tokens.py` (`_acc_token_version` & `revoke_all_user_sessions`), `rate_limits.py` (hashed identifier keys, runtime-configurable limits, production Redis requirement), and `audit.py` (redacted append-only writer with standalone/transactional modes + ORM immutability guards).
 - **Dependencies:** Phase 1 complete; `OQ-PO-004` required before RBAC policy freeze.
-- **Files Created:** `accounts/security/permissions.py`, `decorators.py`, `tokens.py`, `rate_limits.py`, audit helper.
+- **Files Created / Updated:** `accounts/security/permissions.py`, `decorators.py`, `tokens.py`, `rate_limits.py`, `audit.py`, `__init__.py`, `accounts/app.py`, and `accounts/tests/test_business_switcher_rbac.py`.
 - **Database Changes:** None beyond Phase 1 tables.
 - **Security Requirements:** Never cache org role/status in cookies; query active `acc_org_member` + `acc_organization` + `token_version` on every request; fail closed `403` and audit failed checks.
 - **Automated Tests:** `accounts/tests/test_business_switcher_rbac.py` (all 25 permissions x 5 roles, `pending_owner` `403` enforcement, cross-tenant IDOR verification).

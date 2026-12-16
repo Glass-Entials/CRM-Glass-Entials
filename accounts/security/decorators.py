@@ -1,0 +1,443 @@
+"""Server-side authentication, tenant resolution, and RBAC decorators.
+
+Governing specifications:
+- `docs/accounts/RBAC_MATRIX.md` (Section 3 enforcement chain)
+- `docs/accounts/SECURITY_MODEL.md` (Section 2 session & `token_version` isolation)
+
+Never trusts client-supplied organization IDs, roles, or permissions from query
+parameters, headers, forms, cookies, or JSON payloads, and never consults CRM
+authentication state.
+"""
+
+from __future__ import annotations
+
+from functools import wraps
+from typing import Optional
+
+from flask import current_app, g, jsonify, redirect, session, url_for
+from flask_login import current_user, logout_user
+
+from accounts.security.audit import record_auth_security_event, record_rbac_denied
+from accounts.security.permissions import check_member_permissions, normalize_role
+from accounts.security.tokens import (
+    SESSION_ACTIVE_ORG_ID_KEY,
+    clear_accounts_session_state,
+    validate_session_token_version,
+)
+from model import (
+    AccMemberStatus,
+    AccOrgMember,
+    AccOrganization,
+    AccOrganizationStatus,
+    AccUser,
+    db,
+)
+
+
+def _error_response(code: str, message: str, status_code: int, **extra):
+    payload = {"error": code, "message": message}
+    payload.update(extra)
+    return jsonify(payload), status_code
+
+
+def _resolve_redirect_destination(endpoint_name: str, config_key: str, default_path: str) -> str:
+    if endpoint_name in current_app.view_functions:
+        return url_for(endpoint_name)
+    configured = str(current_app.config.get(config_key) or "").strip()
+    return configured or default_path
+
+
+def _load_verified_active_acc_user() -> tuple[Optional[AccUser], Optional[tuple]]:
+    """Verify Accounts login identity, active status, verified email, and `token_version`."""
+    try:
+        candidate = current_user._get_current_object()
+    except Exception:
+        candidate = None
+
+    if not getattr(current_user, "is_authenticated", False) or not isinstance(candidate, AccUser):
+        # Flask-Login downgrades inactive users to AnonymousUser before the view runs;
+        # inspect persisted session `_user_id` strictly to emit `auth.inactive_user_blocked`
+        # and wipe residual session keys cleanly.
+        raw_uid = session.get("_user_id")
+        if raw_uid is not None:
+            try:
+                uid_int = int(raw_uid)
+            except (TypeError, ValueError):
+                uid_int = None
+            if uid_int is not None:
+                deactivated = (
+                    db.session.query(AccUser)
+                    .populate_existing()
+                    .filter(AccUser.id == uid_int)
+                    .one_or_none()
+                )
+                if deactivated is not None and not bool(deactivated.is_active):
+                    clear_accounts_session_state()
+                    session.pop("_user_id", None)
+                    logout_user()
+                    db.session.rollback()
+                    record_auth_security_event(
+                        event_type="auth.inactive_user_blocked",
+                        summary="Blocked request for deactivated Accounts user.",
+                        actor_acc_user_id=uid_int,
+                        meta={"reason": "user_inactive"},
+                        standalone=True,
+                    )
+                    return None, _error_response("account_inactive", "Account is deactivated.", 403)
+        return None, _error_response("unauthenticated", "Authentication required.", 401)
+
+    fresh_user = (
+        db.session.query(AccUser)
+        .populate_existing()
+        .filter(AccUser.id == candidate.id)
+        .one_or_none()
+    )
+    if fresh_user is None:
+        clear_accounts_session_state()
+        logout_user()
+        return None, _error_response("unauthenticated", "Account no longer exists.", 401)
+
+    if not bool(fresh_user.is_active):
+        user_id = fresh_user.id
+        clear_accounts_session_state()
+        logout_user()
+        db.session.rollback()
+        record_auth_security_event(
+            event_type="auth.inactive_user_blocked",
+            summary="Blocked request for deactivated Accounts user.",
+            actor_acc_user_id=user_id,
+            meta={"reason": "user_inactive"},
+            standalone=True,
+        )
+        return None, _error_response("account_inactive", "Account is deactivated.", 403)
+
+    if fresh_user.email_verified_at is None:
+        user_id = fresh_user.id
+        db.session.rollback()
+        record_auth_security_event(
+            event_type="auth.unverified_email_blocked",
+            summary="Blocked request for unverified Accounts email.",
+            actor_acc_user_id=user_id,
+            meta={"reason": "email_unverified"},
+            standalone=True,
+        )
+        return None, _error_response("email_unverified", "Verified email is required.", 403)
+
+    ok_ver, ver_reason = validate_session_token_version(fresh_user)
+    if not ok_ver:
+        user_id = fresh_user.id
+        user_tv = fresh_user.token_version
+        clear_accounts_session_state()
+        logout_user()
+        db.session.rollback()
+        record_auth_security_event(
+            event_type="auth.session_rejected",
+            summary=f"Rejected stale/invalid Accounts session ({ver_reason}).",
+            actor_acc_user_id=user_id,
+            meta={"reason": ver_reason, "token_version": user_tv},
+            standalone=True,
+        )
+        return None, _error_response(
+            "session_invalid",
+            "Session expired or revoked. Please sign in again.",
+            401,
+            reason=ver_reason,
+        )
+
+    return fresh_user, None
+
+
+def acc_login_required(fn):
+    """Require an active, email-verified `AccUser` with matching `_acc_token_version`."""
+
+    @wraps(fn)
+    def _wrapped(*args, **kwargs):
+        user, err_resp = _load_verified_active_acc_user()
+        if err_resp is not None:
+            return err_resp
+        g.current_acc_user = user
+        return fn(*args, **kwargs)
+
+    return _wrapped
+
+
+def _parse_session_org_id(raw_value) -> tuple[Optional[int], bool]:
+    """Return `(org_id, is_valid)`. `None` is valid (unset); malformed values are invalid."""
+    if raw_value is None:
+        return None, True
+    if isinstance(raw_value, bool) or not isinstance(raw_value, int) or raw_value <= 0:
+        return None, False
+    return raw_value, True
+
+
+def require_active_org(fn):
+    """Resolve and validate active tenant membership + `acc_organization` on every request."""
+
+    @wraps(fn)
+    def _wrapped(*args, **kwargs):
+        acc_user = getattr(g, "current_acc_user", None)
+        if not isinstance(acc_user, AccUser):
+            acc_user, err_resp = _load_verified_active_acc_user()
+            if err_resp is not None:
+                return err_resp
+            g.current_acc_user = acc_user
+
+        raw_org_id = session.get(SESSION_ACTIVE_ORG_ID_KEY)
+        org_id, valid_session_org = _parse_session_org_id(raw_org_id)
+        if not valid_session_org:
+            session.pop(SESSION_ACTIVE_ORG_ID_KEY, None)
+            db.session.rollback()
+            record_rbac_denied(
+                acc_organization_id=None,
+                actor_acc_user_id=acc_user.id,
+                role=None,
+                required_permissions=(),
+                missing_permissions=(),
+                reason="malformed_active_acc_org_id",
+                standalone=True,
+            )
+            return _error_response(
+                "invalid_workspace_selection",
+                "Invalid active organization selection in session.",
+                403,
+            )
+
+        if org_id is None:
+            active_rows = (
+                db.session.query(AccOrgMember, AccOrganization)
+                .populate_existing()
+                .join(
+                    AccOrganization,
+                    AccOrgMember.acc_organization_id == AccOrganization.id,
+                )
+                .filter(
+                    AccOrgMember.acc_user_id == acc_user.id,
+                    AccOrgMember.status == AccMemberStatus.ACTIVE,
+                )
+                .order_by(AccOrgMember.id.asc())
+                .all()
+            )
+            usable_pairs = [
+                (m, o) for m, o in active_rows if o.status == AccOrganizationStatus.ACTIVE
+            ]
+            if len(usable_pairs) == 1:
+                member, org = usable_pairs[0]
+                session[SESSION_ACTIVE_ORG_ID_KEY] = int(org.id)
+                g.active_acc_org = org
+                g.active_acc_member = member
+                g.active_crm_org_id = org.crm_organization_id
+                return fn(*args, **kwargs)
+
+            # Single membership belonging to a non-active org (e.g. pending_owner) must stay locked (403).
+            if len(usable_pairs) == 0 and len(active_rows) == 1:
+                member, org = active_rows[0]
+                return _deny_inactive_org(acc_user, member, org)
+
+            if len(usable_pairs) == 0:
+                return redirect(
+                    _resolve_redirect_destination(
+                        "acc_org.onboarding",
+                        "ACCOUNTS_ONBOARDING_URL",
+                        "/onboarding",
+                    )
+                )
+
+            return redirect(
+                _resolve_redirect_destination(
+                    "acc_org.select_workspace",
+                    "ACCOUNTS_ORG_PICKER_URL",
+                    "/organizations/select",
+                )
+            )
+
+        # Explicit org_id in session: always re-query fresh membership and org status.
+        member = (
+            db.session.query(AccOrgMember)
+            .populate_existing()
+            .filter(
+                AccOrgMember.acc_organization_id == org_id,
+                AccOrgMember.acc_user_id == acc_user.id,
+                AccOrgMember.status != AccMemberStatus.REMOVED,
+            )
+            .one_or_none()
+        )
+        if member is None:
+            removed_exists = (
+                db.session.query(AccOrgMember.id)
+                .filter(
+                    AccOrgMember.acc_organization_id == org_id,
+                    AccOrgMember.acc_user_id == acc_user.id,
+                    AccOrgMember.status == AccMemberStatus.REMOVED,
+                )
+                .first()
+                is not None
+            )
+            reason = "membership_removed" if removed_exists else "cross_tenant_or_non_member"
+            session.pop(SESSION_ACTIVE_ORG_ID_KEY, None)
+            db.session.rollback()
+            record_rbac_denied(
+                acc_organization_id=org_id,
+                actor_acc_user_id=acc_user.id,
+                role=None,
+                required_permissions=(),
+                missing_permissions=(),
+                reason=reason,
+                standalone=True,
+            )
+            return _error_response(
+                "forbidden",
+                "Active organization membership is required.",
+                403,
+                reason=reason,
+            )
+
+        if member.status != AccMemberStatus.ACTIVE:
+            role_name = normalize_role(member.role)
+            session.pop(SESSION_ACTIVE_ORG_ID_KEY, None)
+            db.session.rollback()
+            record_rbac_denied(
+                acc_organization_id=org_id,
+                actor_acc_user_id=acc_user.id,
+                role=role_name,
+                required_permissions=(),
+                missing_permissions=(),
+                reason="membership_suspended",
+                standalone=True,
+            )
+            return _error_response(
+                "forbidden",
+                "Your membership in this organization is suspended.",
+                403,
+                reason="membership_suspended",
+            )
+
+        org = (
+            db.session.query(AccOrganization)
+            .populate_existing()
+            .filter(AccOrganization.id == org_id)
+            .one_or_none()
+        )
+        if org is None:
+            session.pop(SESSION_ACTIVE_ORG_ID_KEY, None)
+            db.session.rollback()
+            record_rbac_denied(
+                acc_organization_id=org_id,
+                actor_acc_user_id=acc_user.id,
+                role=normalize_role(member.role),
+                required_permissions=(),
+                missing_permissions=(),
+                reason="organization_not_found",
+                standalone=True,
+            )
+            return _error_response("forbidden", "Organization not found.", 403)
+
+        if org.status != AccOrganizationStatus.ACTIVE:
+            return _deny_inactive_org(acc_user, member, org)
+
+        g.active_acc_org = org
+        g.active_acc_member = member
+        g.active_crm_org_id = org.crm_organization_id
+        return fn(*args, **kwargs)
+
+    return _wrapped
+
+
+def _deny_inactive_org(acc_user: AccUser, member: AccOrgMember, org: AccOrganization):
+    status_val = org.status.value if hasattr(org.status, "value") else str(org.status)
+    reason_map = {
+        AccOrganizationStatus.PENDING_OWNER.value: (
+            "workspace_pending_owner",
+            "Workspace awaiting designated Owner acceptance",
+        ),
+        AccOrganizationStatus.SUSPENDED.value: (
+            "org_suspended",
+            "Organization workspace is currently suspended.",
+        ),
+        AccOrganizationStatus.ARCHIVED.value: (
+            "org_archived",
+            "Organization workspace is archived.",
+        ),
+    }
+    reason, message = reason_map.get(
+        status_val,
+        ("org_inactive", "Organization workspace is not active."),
+    )
+    role_name = normalize_role(member.role)
+    org_id = org.id
+    db.session.rollback()
+    record_rbac_denied(
+        acc_organization_id=org_id,
+        actor_acc_user_id=acc_user.id,
+        role=role_name,
+        required_permissions=(),
+        missing_permissions=(),
+        reason=reason,
+        standalone=True,
+    )
+    return _error_response("forbidden", message, 403, reason=reason)
+
+
+def require_acc_permissions(*perm_keys: str):
+    """Require all specified permissions for `g.active_acc_member` in `g.active_acc_org`."""
+
+    def _decorator(fn):
+        @wraps(fn)
+        def _wrapped(*args, **kwargs):
+            acc_user = getattr(g, "current_acc_user", None)
+            org = getattr(g, "active_acc_org", None)
+            member = getattr(g, "active_acc_member", None)
+
+            if (
+                not isinstance(acc_user, AccUser)
+                or not isinstance(org, AccOrganization)
+                or not isinstance(member, AccOrgMember)
+                or int(member.acc_user_id) != int(acc_user.id)
+                or int(member.acc_organization_id) != int(org.id)
+                or member.status != AccMemberStatus.ACTIVE
+                or org.status != AccOrganizationStatus.ACTIVE
+            ):
+                db.session.rollback()
+                record_rbac_denied(
+                    acc_organization_id=getattr(org, "id", None),
+                    actor_acc_user_id=getattr(acc_user, "id", None),
+                    role=normalize_role(getattr(member, "role", None)),
+                    required_permissions=perm_keys,
+                    missing_permissions=perm_keys,
+                    reason="missing_active_tenant_context",
+                    standalone=True,
+                )
+                return _error_response(
+                    "forbidden",
+                    "Active tenant membership context is required.",
+                    403,
+                    reason="missing_active_tenant_context",
+                )
+
+            granted, missing = check_member_permissions(member, *perm_keys, require_active=True)
+            if not granted:
+                role_name = normalize_role(member.role)
+                org_id = org.id
+                user_id = acc_user.id
+                db.session.rollback()
+                record_rbac_denied(
+                    acc_organization_id=org_id,
+                    actor_acc_user_id=user_id,
+                    role=role_name,
+                    required_permissions=perm_keys,
+                    missing_permissions=missing,
+                    reason="permission_denied",
+                    standalone=True,
+                )
+                return _error_response(
+                    "forbidden",
+                    "You do not have permission to perform this action.",
+                    403,
+                    reason="permission_denied",
+                    missing_permissions=list(missing),
+                )
+
+            return fn(*args, **kwargs)
+
+        return _wrapped
+
+    return _decorator
