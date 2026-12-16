@@ -5,13 +5,14 @@ from __future__ import annotations
 import base64
 import datetime
 import hashlib
-import json
+import re
 import secrets
 import time
 from dataclasses import dataclass
 from typing import Optional
 from urllib.parse import urlencode
 
+import jwt
 import requests
 from flask import current_app, has_app_context, session
 from sqlalchemy.exc import IntegrityError
@@ -41,6 +42,7 @@ GOOGLE_SCOPES = (
 _MS_TENANT = "common"
 MICROSOFT_AUTH_URL = f"https://login.microsoftonline.com/{_MS_TENANT}/oauth2/v2.0/authorize"
 MICROSOFT_TOKEN_URL = f"https://login.microsoftonline.com/{_MS_TENANT}/oauth2/v2.0/token"
+MICROSOFT_JWKS_URL = f"https://login.microsoftonline.com/{_MS_TENANT}/discovery/v2.0/keys"
 MICROSOFT_USERINFO_URL = "https://graph.microsoft.com/v1.0/me"
 MICROSOFT_SCOPES = (
     "openid",
@@ -48,6 +50,14 @@ MICROSOFT_SCOPES = (
     "profile",
     "User.Read",
 )
+
+_MICROSOFT_GUID_RE = re.compile(
+    r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+    re.IGNORECASE,
+)
+_ALLOWED_MICROSOFT_ALGS = ("RS256", "RS384", "RS512")
+_JWKS_CACHE: dict[str, tuple[float, list[dict]]] = {}
+_JWKS_CACHE_TTL_SECONDS = 3600
 
 OAUTH_TX_TTL_SECONDS = 600
 
@@ -109,10 +119,12 @@ def build_oauth_authorization_url(
         return None, f"{provider.value.title()} sign-in is not configured."
 
     state = secrets.token_urlsafe(32)
+    nonce = secrets.token_urlsafe(32)
     code_verifier, code_challenge = generate_pkce_pair()
     session[SESSION_OAUTH_TX_KEY] = {
         "provider": provider.value,
         "state": state,
+        "nonce": nonce,
         "code_verifier": code_verifier,
         "redirect_uri": redirect_uri,
         "issued_at": time.time(),
@@ -125,6 +137,7 @@ def build_oauth_authorization_url(
             "response_type": "code",
             "scope": " ".join(GOOGLE_SCOPES),
             "state": state,
+            "nonce": nonce,
             "code_challenge": code_challenge,
             "code_challenge_method": "S256",
             "access_type": "online",
@@ -138,6 +151,7 @@ def build_oauth_authorization_url(
         "response_type": "code",
         "scope": " ".join(MICROSOFT_SCOPES),
         "state": state,
+        "nonce": nonce,
         "code_challenge": code_challenge,
         "code_challenge_method": "S256",
         "response_mode": "query",
@@ -146,24 +160,112 @@ def build_oauth_authorization_url(
     return f"{MICROSOFT_AUTH_URL}?{urlencode(params)}", None
 
 
-def _decode_jwt_payload_unverified(jwt_token: Optional[str]) -> dict:
-    """Decode middle claims of an ID token fetched directly over TLS from IdP."""
-    raw = str(jwt_token or "").strip()
-    parts = raw.split(".")
-    if len(parts) != 3:
-        return {}
-    payload_b64 = parts[1]
-    padded = payload_b64 + "=" * (-len(payload_b64) % 4)
+def _get_microsoft_jwks_keys(*, force_refresh: bool = False) -> list[dict]:
+    """Fetch Microsoft Entra ID public JWKS keys (cached only outside tests)."""
+    use_cache = not (has_app_context() and bool(current_app.config.get("TESTING", False)))
+    now_ts = time.time()
+    if use_cache and not force_refresh and MICROSOFT_JWKS_URL in _JWKS_CACHE:
+        cached_at, keys = _JWKS_CACHE[MICROSOFT_JWKS_URL]
+        if (now_ts - cached_at) < _JWKS_CACHE_TTL_SECONDS and keys:
+            return keys
+
+    resp = requests.get(MICROSOFT_JWKS_URL, timeout=(5, 10))
+    if resp.status_code >= 400:
+        raise RuntimeError(f"Microsoft JWKS fetch HTTP {resp.status_code}")
+    data = resp.json()
+    keys = data.get("keys") if isinstance(data, dict) else None
+    if not isinstance(keys, list) or not keys:
+        raise RuntimeError("Microsoft JWKS response missing signing keys.")
+    if use_cache:
+        _JWKS_CACHE[MICROSOFT_JWKS_URL] = (now_ts, keys)
+    return keys
+
+
+def _resolve_microsoft_signing_key(kid: str):
+    keys = _get_microsoft_jwks_keys(force_refresh=False)
+    for jwk in keys:
+        if isinstance(jwk, dict) and str(jwk.get("kid") or "") == kid:
+            return jwt.PyJWK.from_dict(jwk).key
+
+    # Refresh once on unknown kid in case Entra rotated keys
+    keys = _get_microsoft_jwks_keys(force_refresh=True)
+    for jwk in keys:
+        if isinstance(jwk, dict) and str(jwk.get("kid") or "") == kid:
+            return jwt.PyJWK.from_dict(jwk).key
+    return None
+
+
+def _verify_microsoft_id_token(
+    *,
+    id_token: Optional[str],
+    expected_nonce: str,
+    client_id: str,
+) -> tuple[Optional[dict], Optional[str], int]:
+    """Cryptographically verify Microsoft OIDC ID token via JWKS, aud, iss, exp & nonce."""
+    raw_jwt = str(id_token or "").strip()
+    if not raw_jwt:
+        return None, "Microsoft OIDC ID token is missing.", 403
+
     try:
-        raw_bytes = base64.urlsafe_b64decode(padded.encode("ascii"))
-        parsed = json.loads(raw_bytes.decode("utf-8"))
-        return parsed if isinstance(parsed, dict) else {}
+        header = jwt.get_unverified_header(raw_jwt)
+    except jwt.PyJWTError:
+        return None, "Malformed Microsoft OIDC ID token header.", 403
+
+    alg = str(header.get("alg") or "")
+    kid = str(header.get("kid") or "")
+    if alg not in _ALLOWED_MICROSOFT_ALGS or not kid:
+        return None, "Unsupported Microsoft OIDC signing algorithm or key identifier.", 403
+
+    try:
+        signing_key = _resolve_microsoft_signing_key(kid)
     except Exception:
-        return {}
+        return None, "Unable to retrieve Microsoft OIDC signing keys.", 401
+
+    if signing_key is None:
+        return None, "Microsoft OIDC signing key not trusted.", 403
+
+    try:
+        claims = jwt.decode(
+            raw_jwt,
+            signing_key,
+            algorithms=list(_ALLOWED_MICROSOFT_ALGS),
+            audience=client_id,
+            options={
+                "require": ["exp", "iat", "iss", "aud", "sub", "nonce"],
+                "verify_signature": True,
+                "verify_exp": True,
+                "verify_iat": True,
+                "verify_aud": True,
+                "verify_iss": False,
+            },
+            leeway=30,
+        )
+    except jwt.ExpiredSignatureError:
+        return None, "Microsoft OIDC ID token has expired.", 403
+    except jwt.InvalidAudienceError:
+        return None, "Microsoft OIDC ID token audience mismatch.", 403
+    except jwt.PyJWTError:
+        return None, "Microsoft OIDC ID token verification failed.", 403
+
+    tid = str(claims.get("tid") or "").strip()
+    if not tid or not _MICROSOFT_GUID_RE.match(tid):
+        return None, "Microsoft OIDC ID token missing valid tenant issuer.", 403
+
+    expected_issuer = f"https://login.microsoftonline.com/{tid}/v2.0"
+    if str(claims.get("iss") or "").strip() != expected_issuer:
+        return None, "Microsoft OIDC ID token issuer mismatch.", 403
+
+    token_nonce = str(claims.get("nonce") or "")
+    if not expected_nonce or not token_nonce or not secrets.compare_digest(token_nonce, expected_nonce):
+        return None, "Microsoft OIDC nonce validation failed.", 403
+
+    return claims, None, 200
 
 
 def _has_microsoft_guest_marker(claims: dict) -> bool:
     """Detect `#EXT#` external B2B guest identities in Entra ID claims."""
+    if str(claims.get("acct") or "") == "1":
+        return True
     for field in ("userPrincipalName", "upn", "mail", "email", "preferred_username", "unique_name", "sub", "id"):
         val = str(claims.get(field) or "").lower()
         if "#ext#" in val:
@@ -202,15 +304,96 @@ def _exchange_code_for_tokens(
     return data
 
 
+def _is_microsoft_email_verified(id_claims: dict, norm_email: str) -> bool:
+    """Establish Microsoft email verification strictly from verified OIDC ID token claims.
+
+    Never reads or trusts `email_verified` from Graph `/v1.0/me`.
+    """
+    if id_claims.get("email_verified") is True:
+        return True
+    xms_edov = id_claims.get("xms_edov")
+    if xms_edov in (True, 1, "1", "true", "True"):
+        token_email = normalize_email(id_claims.get("email"))
+        if token_email and token_email == norm_email:
+            return True
+    return False
+
+
 def _fetch_provider_profile(
     *,
     provider: AccOAuthProvider,
     token_data: dict,
+    expected_nonce: str = "",
 ) -> tuple[Optional[dict], Optional[str], int]:
-    """Fetch and normalize user profile claims with strict security validation."""
-    userinfo_url = GOOGLE_USERINFO_URL if provider == AccOAuthProvider.GOOGLE else MICROSOFT_USERINFO_URL
+    """Fetch and validate user profile claims with cryptographic OIDC checks for Microsoft."""
+    if provider == AccOAuthProvider.MICROSOFT:
+        creds = get_oauth_provider_credentials(AccOAuthProvider.MICROSOFT)
+        id_claims, jwt_err, jwt_status = _verify_microsoft_id_token(
+            id_token=token_data.get("id_token"),
+            expected_nonce=expected_nonce,
+            client_id=creds["client_id"],
+        )
+        if jwt_err or not id_claims:
+            return None, jwt_err or "Invalid Microsoft OIDC ID token.", jwt_status
+
+        if _has_microsoft_guest_marker(id_claims):
+            return None, "External guest (#EXT#) Microsoft accounts cannot access Accounts.", 403
+
+        graph_profile: dict = {}
+        try:
+            resp = requests.get(
+                MICROSOFT_USERINFO_URL,
+                headers={"Authorization": f"Bearer {token_data['access_token']}"},
+                timeout=(5, 10),
+            )
+            if resp.status_code < 400:
+                parsed_graph = resp.json()
+                if isinstance(parsed_graph, dict):
+                    graph_profile = parsed_graph
+        except Exception:
+            graph_profile = {}
+
+        if _has_microsoft_guest_marker(graph_profile):
+            return None, "External guest (#EXT#) Microsoft accounts cannot access Accounts.", 403
+
+        subject_id = str(id_claims.get("oid") or id_claims.get("sub") or "").strip()
+        raw_email = (
+            id_claims.get("email")
+            or graph_profile.get("mail")
+            or id_claims.get("preferred_username")
+            or graph_profile.get("userPrincipalName")
+            or ""
+        )
+        display_name = str(
+            id_claims.get("name")
+            or graph_profile.get("displayName")
+            or graph_profile.get("name")
+            or ""
+        ).strip()
+
+        if not subject_id:
+            return None, "Microsoft OIDC token missing unique subject identifier.", 403
+
+        norm_email = normalize_email(raw_email)
+        if not norm_email:
+            return None, "A valid email address from Microsoft is required.", 403
+
+        email_verified = _is_microsoft_email_verified(id_claims, norm_email)
+        return (
+            {
+                "provider": provider,
+                "subject_id": subject_id[:255],
+                "email": norm_email,
+                "email_verified": email_verified,
+                "full_name": (display_name or norm_email.split("@")[0])[:120],
+            },
+            None,
+            200,
+        )
+
+    # Google OAuth 2.0 UserInfo flow
     resp = requests.get(
-        userinfo_url,
+        GOOGLE_USERINFO_URL,
         headers={"Authorization": f"Bearer {token_data['access_token']}"},
         timeout=(5, 10),
     )
@@ -221,31 +404,10 @@ def _fetch_provider_profile(
     if not isinstance(profile, dict):
         return None, "Invalid identity profile payload.", 401
 
-    id_claims = _decode_jwt_payload_unverified(token_data.get("id_token"))
-
-    if provider == AccOAuthProvider.MICROSOFT:
-        combined_claims = {**id_claims, **profile}
-        if _has_microsoft_guest_marker(combined_claims):
-            return None, "External guest (#EXT#) Microsoft accounts cannot access Accounts.", 403
-        subject_id = str(profile.get("id") or id_claims.get("oid") or id_claims.get("sub") or "").strip()
-        raw_email = (
-            profile.get("mail")
-            or profile.get("userPrincipalName")
-            or id_claims.get("email")
-            or id_claims.get("preferred_username")
-            or ""
-        )
-        email_verified = (
-            profile["email_verified"]
-            if "email_verified" in profile
-            else id_claims.get("email_verified")
-        )
-        display_name = str(profile.get("displayName") or profile.get("name") or id_claims.get("name") or "").strip()
-    else:
-        subject_id = str(profile.get("sub") or "").strip()
-        raw_email = profile.get("email") or ""
-        email_verified = profile.get("email_verified")
-        display_name = str(profile.get("name") or "").strip()
+    subject_id = str(profile.get("sub") or "").strip()
+    raw_email = profile.get("email") or ""
+    email_verified = profile.get("email_verified")
+    display_name = str(profile.get("name") or "").strip()
 
     if not subject_id:
         return None, "OAuth provider response missing unique subject identifier.", 403
@@ -344,10 +506,19 @@ def handle_oauth_callback(
         )
         return OAuthCallbackResult(status="error", message="Failed to complete OAuth sign-in with provider.", http_status=401)
 
-    claims, profile_err, err_status = _fetch_provider_profile(provider=provider, token_data=token_data)
+    claims, profile_err, err_status = _fetch_provider_profile(
+        provider=provider,
+        token_data=token_data,
+        expected_nonce=str(tx.get("nonce") or ""),
+    )
     if profile_err or not claims:
+        event_type = "oauth.profile_rejected"
+        if err_status == 403 and "#EXT#" in str(profile_err):
+            event_type = "oauth.guest_rejected"
+        elif "OIDC" in str(profile_err):
+            event_type = "oauth.oidc_invalid"
         record_auth_security_event(
-            event_type="oauth.guest_rejected" if err_status == 403 and "#EXT#" in str(profile_err) else "oauth.profile_rejected",
+            event_type=event_type,
             summary=f"OAuth profile rejected for {provider.value}: {profile_err}",
             meta={"provider": provider.value},
             standalone=True,
@@ -356,9 +527,10 @@ def handle_oauth_callback(
 
     subject_id = claims["subject_id"]
     norm_email = claims["email"]
+    provider_email_verified = bool(claims["email_verified"])
     now = _utcnow()
 
-    # 1. Existing linked identity -> login cleanly
+    # 1. Existing linked identity -> enforce verified email before granting session
     existing_identity = (
         db.session.query(AccOAuthIdentity)
         .filter(
@@ -380,11 +552,29 @@ def handle_oauth_callback(
             return OAuthCallbackResult(status="error", message="This account is deactivated.", http_status=403)
 
         existing_identity.provider_email = norm_email
-        existing_identity.email_verified = True
-        existing_identity.last_used_at = now
-        if user.email_verified_at is None:
-            user.email_verified_at = now
+        if provider_email_verified:
+            existing_identity.email_verified = True
+            if user.email_verified_at is None:
+                user.email_verified_at = now
 
+        if user.email_verified_at is None:
+            db.session.commit()
+            issue_email_otp(user, AccOtpPurpose.EMAIL_VERIFY, client_ip=client_ip)
+            record_auth_security_event(
+                event_type="oauth.unverified_email_blocked",
+                summary=f"Blocked unverified {provider.value} login for user {user.id}; verification OTP issued",
+                actor_acc_user_id=user.id,
+                meta={"provider": provider.value},
+                standalone=True,
+            )
+            return OAuthCallbackResult(
+                status="email_verification_required",
+                message="Please verify your email address using the 6-digit code sent to your inbox.",
+                http_status=200,
+                user=user,
+            )
+
+        existing_identity.last_used_at = now
         if requires_email_2fa(user):
             db.session.commit()
             otp_res = issue_email_otp(user, AccOtpPurpose.LOGIN_2FA, client_ip=client_ip)
@@ -440,6 +630,7 @@ def handle_oauth_callback(
             "provider": provider.value,
             "provider_subject_id": subject_id,
             "provider_email": norm_email,
+            "provider_email_verified": provider_email_verified,
             "created_at": time.time(),
         }
         record_auth_security_event(
@@ -456,16 +647,16 @@ def handle_oauth_callback(
             user=existing_user,
         )
 
-    # 3. Brand new user -> provision verified AccUser + AccOAuthIdentity
+    # 3. Brand new user -> never grant email_verified_at unless provider verification was established
     user = AccUser(
         full_name=claims["full_name"],
         email=norm_email,
         password_hash=None,
-        email_verified_at=now,
+        email_verified_at=now if provider_email_verified else None,
         is_active=True,
         two_fa_enabled=False,
         token_version=1,
-        last_login_at=now,
+        last_login_at=now if provider_email_verified else None,
     )
     db.session.add(user)
     db.session.flush()
@@ -475,12 +666,28 @@ def handle_oauth_callback(
         provider=provider,
         provider_subject_id=subject_id,
         provider_email=norm_email,
-        email_verified=True,
+        email_verified=provider_email_verified,
         linked_at=now,
-        last_used_at=now,
+        last_used_at=now if provider_email_verified else None,
     )
     db.session.add(identity)
     db.session.commit()
+
+    if not provider_email_verified:
+        issue_email_otp(user, AccOtpPurpose.EMAIL_VERIFY, client_ip=client_ip)
+        record_auth_security_event(
+            event_type="oauth.signup_verification_required",
+            summary=f"Created unverified {provider.value} Accounts user {user.id}; email verification OTP required",
+            actor_acc_user_id=user.id,
+            meta={"provider": provider.value},
+            standalone=True,
+        )
+        return OAuthCallbackResult(
+            status="email_verification_required",
+            message="Please verify your email address with the 6-digit code sent to your inbox before signing in.",
+            http_status=200,
+            user=user,
+        )
 
     record_auth_security_event(
         event_type="oauth.signup",
@@ -589,18 +796,23 @@ def confirm_pending_oauth_link(
         )
 
     now = _utcnow()
+    provider_email_verified = bool(pending_payload.get("provider_email_verified", False))
+    email_verified_proven = bool(
+        method == "otp" or provider_email_verified or user.email_verified_at is not None
+    )
     identity = AccOAuthIdentity(
         acc_user_id=user.id,
         provider=provider,
         provider_subject_id=subject_id,
         provider_email=provider_email,
-        email_verified=True,
+        email_verified=bool(method == "otp" or provider_email_verified),
         linked_at=now,
-        last_used_at=now,
+        last_used_at=now if email_verified_proven else None,
     )
-    if user.email_verified_at is None:
+    if (method == "otp" or provider_email_verified) and user.email_verified_at is None:
         user.email_verified_at = now
-    user.last_login_at = now
+    if email_verified_proven:
+        user.last_login_at = now
     db.session.add(identity)
     try:
         db.session.commit()
@@ -624,6 +836,15 @@ def confirm_pending_oauth_link(
             "profile after explicit confirmation."
         ),
     )
+
+    if not email_verified_proven:
+        issue_email_otp(user, AccOtpPurpose.EMAIL_VERIFY)
+        return OAuthCallbackResult(
+            status="email_verification_required",
+            message="Identity linked. Verify your email address using the 6-digit code sent to your inbox.",
+            http_status=200,
+            user=user,
+        )
 
     if requires_email_2fa(user):
         issue_email_otp(user, AccOtpPurpose.LOGIN_2FA)

@@ -371,6 +371,11 @@ def oauth_callback(provider: str):
         flash(res.message, "info")
         return redirect(url_for("acc_auth.oauth_link_confirm"))
 
+    if res.status == "email_verification_required" and res.user is not None:
+        session[SESSION_PENDING_VERIFY_EMAIL_KEY] = res.user.email
+        flash(res.message, "warning")
+        return redirect(url_for("acc_auth.verify_email"))
+
     return (
         render_template(
             "auth/login.html",
@@ -424,6 +429,12 @@ def oauth_link_confirm():
         }
         flash(res.message, "info")
         return redirect(url_for("acc_auth.two_factor_verify"))
+
+    if res.status == "email_verification_required" and res.user is not None:
+        session.pop(SESSION_PENDING_OAUTH_LINK_KEY, None)
+        session[SESSION_PENDING_VERIFY_EMAIL_KEY] = res.user.email
+        flash(res.message, "warning")
+        return redirect(url_for("acc_auth.verify_email"))
 
     if res.http_status == 409:
         session.pop(SESSION_PENDING_OAUTH_LINK_KEY, None)

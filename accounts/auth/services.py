@@ -487,6 +487,19 @@ def verify_registration_email(*, email: str, otp_code: str) -> tuple[bool, str, 
         return False, "Invalid or expired verification code.", None
 
     user.email_verified_at = _utcnow()
+    from model import AccOAuthIdentity
+
+    unverified_oauth = (
+        db.session.query(AccOAuthIdentity)
+        .filter(
+            AccOAuthIdentity.acc_user_id == user.id,
+            AccOAuthIdentity.provider_email == user.email,
+            AccOAuthIdentity.email_verified.is_(False),
+        )
+        .all()
+    )
+    for row in unverified_oauth:
+        row.email_verified = True
     db.session.commit()
     record_auth_security_event(
         event_type="auth.email_verified",
