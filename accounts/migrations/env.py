@@ -23,7 +23,7 @@ from model import db as root_db  # noqa: E402
 
 config = getattr(context, "config", None)
 if config is not None and config.config_file_name:
-    fileConfig(config.config_file_name)
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 logger = logging.getLogger("alembic.env")
 
 

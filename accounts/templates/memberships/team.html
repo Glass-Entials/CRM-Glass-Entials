@@ -99,16 +99,18 @@
                     <td>
                         {% if can_manage %}
                         <div class="ws-actions">
-                            {% if acc_has_perm('members.change_role') %}
+                            {% if acc_has_perm('members.change_role') and m.role.value != 'owner' %}
                             <form class="ws-inline-form" method="post" action="{{ url_for('acc_member.update_role', member_id=m.id) }}">
                                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                 <select class="ws-select-compact" name="role" aria-label="New role for {{ u.email }}">
-                                    {% for r in invitable_roles %}
+                                    {% for r in editable_roles %}
                                         <option value="{{ r }}" {% if m.role.value == r %}selected{% endif %}>{{ r.replace('_', ' ') | title }}</option>
                                     {% endfor %}
                                 </select>
                                 <button class="ws-btn ws-btn--sm" type="submit">Update Role</button>
                             </form>
+                            {% elif m.role.value == 'owner' %}
+                                <span class="ws-muted">Use Transfer Ownership</span>
                             {% endif %}
 
                             {% if m.status.value == 'active' and acc_has_perm('members.remove') %}

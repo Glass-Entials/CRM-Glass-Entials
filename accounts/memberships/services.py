@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime
 import hashlib
+import logging
 import re
 import secrets
 from dataclasses import dataclass
@@ -39,6 +40,8 @@ from model import (
     AccUser,
     db,
 )
+
+logger = logging.getLogger(__name__)
 
 
 def _utcnow() -> datetime.datetime:
@@ -1090,52 +1093,137 @@ def change_member_role(
     target_member_id: int,
     new_role_name: str,
 ) -> tuple[bool, str, int]:
-    """Change a member's role enforcing Phase 2 RBAC boundaries & Last-Owner guard."""
+    """Change a non-Owner member's role; Owner promotion/demotion requires `transfer_ownership()`."""
     norm_new = normalize_role(new_role_name)
     if norm_new is None:
         return False, "Invalid target role.", 400
 
-    target = _get_tenant_member_for_update(org.id, target_member_id)
-    if target is None or target.status == AccMemberStatus.REMOVED:
-        return False, "Active or suspended member not found in this organization.", 404
-
-    actor_role = normalize_role(actor_member.role)
-    target_old_role = normalize_role(target.role)
-    is_self = int(target.acc_user_id) == int(actor_member.acc_user_id)
-    if not can_manage_member_target(
-        actor_role,
-        target_current_role=target_old_role,
-        target_new_role=norm_new,
-        is_self=is_self,
-    ):
+    actor_role_hint = normalize_role(actor_member.role)
+    if norm_new == AccOrgRole.OWNER.value:
         record_rbac_denied(
             acc_organization_id=org.id,
             actor_acc_user_id=actor_member.acc_user_id,
-            role=actor_role,
+            role=actor_role_hint,
             required_permissions=("members.change_role",),
-            missing_permissions=("members.change_role",),
-            reason="member_role_escalation_or_self_blocked",
+            missing_permissions=("owner.transfer",),
+            reason="owner_promotion_requires_transfer_workflow",
             standalone=True,
         )
-        return False, "You do not have permission to assign or change this role.", 403
+        return (
+            False,
+            "Members cannot be promoted to Owner through role updates. Use Transfer Ownership instead.",
+            403,
+        )
 
-    if target_old_role == AccOrgRole.OWNER.value and norm_new != AccOrgRole.OWNER.value:
-        if _count_locked_active_owners(org.id) <= 1 and target.status == AccMemberStatus.ACTIVE:
-            return False, "Cannot demote the sole Owner of this organization.", 400
+    target_old_role: Optional[str] = None
+    target_user_id: Optional[int] = None
+    target_id_val = 0
 
-    if target_old_role == norm_new:
-        return True, "Role unchanged.", 200
+    try:
+        # Canonical lock order: AccOrganization -> active/suspended AccOrgMember rows (id ASC)
+        locked_org = (
+            db.session.query(AccOrganization)
+            .populate_existing()
+            .with_for_update()
+            .filter(AccOrganization.id == int(org.id))
+            .one_or_none()
+        )
+        if locked_org is None or locked_org.status != AccOrganizationStatus.ACTIVE:
+            db.session.rollback()
+            return False, "Organization workspace is not active.", 403
 
-    target.role = _role_enum(norm_new)
-    db.session.commit()
+        locked_members = (
+            db.session.query(AccOrgMember)
+            .populate_existing()
+            .with_for_update()
+            .filter(
+                AccOrgMember.acc_organization_id == locked_org.id,
+                AccOrgMember.status != AccMemberStatus.REMOVED,
+            )
+            .order_by(AccOrgMember.id.asc())
+            .all()
+        )
+
+        locked_actor = next((m for m in locked_members if m.id == int(actor_member.id)), None)
+        if locked_actor is None or locked_actor.status != AccMemberStatus.ACTIVE:
+            db.session.rollback()
+            return False, "Active membership required to change member roles.", 403
+
+        target = next((m for m in locked_members if m.id == int(target_member_id)), None)
+        if target is None or target.status == AccMemberStatus.REMOVED:
+            db.session.rollback()
+            return False, "Active or suspended member not found in this organization.", 404
+
+        actor_role = normalize_role(locked_actor.role)
+        target_old_role = normalize_role(target.role)
+        is_self = int(target.acc_user_id) == int(locked_actor.acc_user_id)
+        if not can_manage_member_target(
+            actor_role,
+            target_current_role=target_old_role,
+            target_new_role=norm_new,
+            is_self=is_self,
+        ):
+            db.session.rollback()
+            record_rbac_denied(
+                acc_organization_id=locked_org.id,
+                actor_acc_user_id=locked_actor.acc_user_id,
+                role=actor_role,
+                required_permissions=("members.change_role",),
+                missing_permissions=("members.change_role",),
+                reason="member_role_escalation_or_self_blocked",
+                standalone=True,
+            )
+            return False, "You do not have permission to assign or change this role.", 403
+
+        if target_old_role == AccOrgRole.OWNER.value:
+            db.session.rollback()
+            record_rbac_denied(
+                acc_organization_id=locked_org.id,
+                actor_acc_user_id=locked_actor.acc_user_id,
+                role=actor_role,
+                required_permissions=("members.change_role",),
+                missing_permissions=("owner.transfer",),
+                reason="owner_demotion_requires_transfer_workflow",
+                standalone=True,
+            )
+            return (
+                False,
+                "Existing Owner roles can only be changed through Transfer Ownership.",
+                403,
+            )
+
+        if target_old_role == norm_new:
+            db.session.rollback()
+            return True, "Role unchanged.", 200
+
+        target.role = _role_enum(norm_new)
+        target_id_val = int(target.id)
+        target_user_id = int(target.acc_user_id)
+
+        remaining_owners = sum(
+            1
+            for m in locked_members
+            if m.status == AccMemberStatus.ACTIVE and m.role == AccOrgRole.OWNER
+        )
+        if remaining_owners < 1:
+            db.session.rollback()
+            return False, "Cannot leave organization without an active Owner.", 409
+
+        db.session.commit()
+    except (IntegrityError, OperationalError, DBAPIError) as exc:
+        if not is_concurrent_db_conflict(exc):
+            raise
+        db.session.rollback()
+        return False, "Could not update member role due to a concurrent change. Please retry.", 409
+
     record_audit_event(
         event_type="member.role_changed",
-        summary=f"Changed member #{target.id} role from {target_old_role} to {norm_new}",
+        summary=f"Changed member #{target_id_val} role from {target_old_role} to {norm_new}",
         acc_organization_id=org.id,
         actor_acc_user_id=actor_member.acc_user_id,
         entity_type="acc_org_member",
-        entity_id=target.id,
-        meta={"target_acc_user_id": target.acc_user_id, "old_role": target_old_role, "new_role": norm_new},
+        entity_id=target_id_val,
+        meta={"target_acc_user_id": target_user_id, "old_role": target_old_role, "new_role": norm_new},
         standalone=True,
     )
     return True, f"Updated member role to {norm_new.replace('_', ' ').title()}.", 200
@@ -1349,6 +1437,47 @@ class TransferOwnershipResult:
     status_code: int = 200
     new_owner_member_id: Optional[int] = None
     actor_new_role: Optional[str] = None
+    delivery_succeeded: bool = True
+
+
+def _send_transfer_notice_safe(
+    *,
+    org_id: int,
+    participant_role: str,
+    user_id: Optional[int],
+    to_email: str,
+    full_name: str,
+    headline: str,
+    message_text: str,
+) -> bool:
+    """Deliver post-commit ownership notice without rolling back or failing committed transfer."""
+    try:
+        delivered = bool(
+            send_security_notice_email(
+                to_email=to_email,
+                full_name=full_name,
+                headline=headline,
+                message_text=message_text,
+            )
+        )
+    except Exception as exc:
+        logger.warning(
+            "[AccountsTransfer] Post-commit notification exception org_id=%s participant=%s user_id=%s err=%s",
+            org_id,
+            participant_role,
+            user_id,
+            type(exc).__name__,
+        )
+        return False
+
+    if not delivered:
+        logger.warning(
+            "[AccountsTransfer] Post-commit notification delivery failed org_id=%s participant=%s user_id=%s",
+            org_id,
+            participant_role,
+            user_id,
+        )
+    return delivered
 
 
 def transfer_ownership(
@@ -1561,8 +1690,12 @@ def transfer_ownership(
         standalone=True,
     )
 
+    all_delivered = True
     if target_email:
-        send_security_notice_email(
+        if not _send_transfer_notice_safe(
+            org_id=int(org.id),
+            participant_role="new_owner",
+            user_id=target_user_id,
             to_email=target_email,
             full_name=target_name or target_email,
             headline=f"Ownership transferred for {org_name_val}",
@@ -1570,9 +1703,13 @@ def transfer_ownership(
                 f"You have been designated as an Owner of {org_name_val} ({org_code_val}) "
                 f"on GlassEntials Accounts."
             ),
-        )
+        ):
+            all_delivered = False
     if actor_email:
-        send_security_notice_email(
+        if not _send_transfer_notice_safe(
+            org_id=int(org.id),
+            participant_role="previous_owner",
+            user_id=int(actor_member.acc_user_id),
             to_email=actor_email,
             full_name=actor_name or actor_email,
             headline=f"Ownership update for {org_name_val}",
@@ -1580,17 +1717,23 @@ def transfer_ownership(
                 f"Ownership of {org_name_val} ({org_code_val}) was transferred to {target_name or target_email}. "
                 f"Your current workspace role is now {keep_norm.title()}."
             ),
-        )
+        ):
+            all_delivered = False
+
+    base_msg = (
+        f"Ownership transferred to {target_name or target_email}. "
+        f"Your role is now {keep_norm.title()}."
+    )
+    if not all_delivered:
+        base_msg = f"{base_msg} Notification email delivery failed; please notify recipients directly."
 
     return TransferOwnershipResult(
         ok=True,
-        message=(
-            f"Ownership transferred to {target_name or target_email}. "
-            f"Your role is now {keep_norm.title()}."
-        ),
+        message=base_msg,
         status_code=200,
         new_owner_member_id=target_id,
         actor_new_role=keep_norm,
+        delivery_succeeded=all_delivered,
     )
 
 

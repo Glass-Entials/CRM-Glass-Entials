@@ -683,6 +683,226 @@ class AccountsPhase6OrgTeamTests(unittest.TestCase):
         # Archived workspace routes deny access fail-closed
         self.assertNotEqual(self.client.get("/dashboard", follow_redirects=False).status_code, 200)
 
+    def test_04_owner_role_change_bypass_blocked_and_ui_excludes_owner(self):
+        self._seed_user(email="rguard-owner1@example.com", full_name="Owner One")
+        co_owner_uid = self._seed_user(email="rguard-owner2@example.com", full_name="Owner Two")
+        admin_uid = self._seed_user(email="rguard-admin@example.com", full_name="Admin Staff")
+        acct_uid = self._seed_user(email="rguard-acct@example.com", full_name="Accountant Staff")
+
+        self._login(self.client, "rguard-owner1@example.com")
+        c_csrf = _extract_csrf(self.client.get("/organizations/create").get_data(as_text=True))
+        self.client.post(
+            "/organizations/create",
+            data={"csrf_token": c_csrf, "name": "Role Guard Co", "owner_mode": "self"},
+            follow_redirects=False,
+        )
+        with self.app.app_context():
+            org = AccOrganization.query.filter_by(name="Role Guard Co").one()
+            org_id = int(org.id)
+            acc_code = org.acc_code
+            owner1_mid = AccOrgMember.query.filter_by(
+                acc_organization_id=org_id, role=AccOrgRole.OWNER
+            ).one().id
+
+        co_owner_mid = self._add_active_member(org_id, co_owner_uid, AccOrgRole.OWNER)
+        admin_mid = self._add_active_member(org_id, admin_uid, AccOrgRole.ADMIN)
+        acct_mid = self._add_active_member(org_id, acct_uid, AccOrgRole.ACCOUNTANT)
+
+        # Ordinary Update Role dropdown options must NOT include 'owner'
+        team_html = self.client.get("/memberships/").get_data(as_text=True)
+        update_selects = re.findall(
+            r'<select class="ws-select-compact" name="role"[^>]*>(.*?)</select>',
+            team_html,
+            flags=re.DOTALL,
+        )
+        self.assertGreaterEqual(len(update_selects), 2)
+        for select_body in update_selects:
+            self.assertNotIn('value="owner"', select_body)
+        self.assertIn("Use Transfer Ownership", team_html)
+
+        t_csrf = _extract_csrf(team_html)
+
+        # Direct promotion to Owner via ordinary change_member_role route is blocked (403) even for active Owner
+        prom_resp = self.client.post(
+            f"/memberships/{acct_mid}/role",
+            data={"csrf_token": t_csrf, "role": "owner"},
+            follow_redirects=False,
+        )
+        self.assertEqual(prom_resp.status_code, 403)
+
+        # Direct demotion of existing co-Owner via ordinary change_member_role route is blocked (403)
+        demote_resp = self.client.post(
+            f"/memberships/{co_owner_mid}/role",
+            data={"csrf_token": t_csrf, "role": "admin"},
+            follow_redirects=False,
+        )
+        self.assertEqual(demote_resp.status_code, 403)
+
+        # Admin also blocked (403) from demoting/modifying an Owner
+        c_admin = self.app.test_client()
+        self._login(c_admin, "rguard-admin@example.com")
+        adm_csrf = _extract_csrf(c_admin.get("/memberships/").get_data(as_text=True))
+        self.assertEqual(
+            c_admin.post(
+                f"/memberships/{owner1_mid}/role",
+                data={"csrf_token": adm_csrf, "role": "viewer"},
+                follow_redirects=False,
+            ).status_code,
+            403,
+        )
+
+        with self.app.app_context():
+            self.assertEqual(db.session.get(AccOrgMember, acct_mid).role, AccOrgRole.ACCOUNTANT)
+            self.assertEqual(db.session.get(AccOrgMember, co_owner_mid).role, AccOrgRole.OWNER)
+            self.assertEqual(db.session.get(AccOrgMember, owner1_mid).role, AccOrgRole.OWNER)
+            self.assertEqual(
+                AccOrgMember.query.filter_by(
+                    acc_organization_id=org_id, role=AccOrgRole.OWNER, status=AccMemberStatus.ACTIVE
+                ).count(),
+                2,
+            )
+
+        # Ordinary non-owner change (Accountant -> Admin) continues working normally
+        self.assertEqual(
+            self.client.post(
+                f"/memberships/{acct_mid}/role",
+                data={"csrf_token": t_csrf, "role": "admin"},
+                follow_redirects=False,
+            ).status_code,
+            302,
+        )
+
+        # Dedicated transfer_ownership() workflow succeeds cleanly
+        s_csrf = _extract_csrf(self.client.get("/organizations/settings").get_data(as_text=True))
+        tr_resp = self.client.post(
+            "/organizations/transfer-ownership",
+            data={
+                "csrf_token": s_csrf,
+                "target_member_id": str(admin_mid),
+                "keep_actor_as": "admin",
+                "confirm_code": acc_code,
+                "confirm_ack": "1",
+            },
+            follow_redirects=False,
+        )
+        self.assertEqual(tr_resp.status_code, 302)
+        with self.app.app_context():
+            self.assertEqual(db.session.get(AccOrgMember, admin_mid).role, AccOrgRole.OWNER)
+            self.assertEqual(db.session.get(AccOrgMember, owner1_mid).role, AccOrgRole.ADMIN)
+            self.assertEqual(
+                AccOrgMember.query.filter_by(
+                    acc_organization_id=org_id, role=AccOrgRole.OWNER, status=AccMemberStatus.ACTIVE
+                ).count(),
+                2,
+            )
+
+    def test_05_transfer_ownership_succeeds_when_email_delivery_fails_or_raises(self):
+        from accounts.memberships.services import transfer_ownership
+
+        self._seed_user(email="emailfail-owner@example.com", full_name="Primary Owner")
+        target_uid = self._seed_user(email="emailfail-target@example.com", full_name="Target Admin")
+
+        self._login(self.client, "emailfail-owner@example.com")
+        c_csrf = _extract_csrf(self.client.get("/organizations/create").get_data(as_text=True))
+        self.client.post(
+            "/organizations/create",
+            data={"csrf_token": c_csrf, "name": "Mail Resilience Co", "owner_mode": "self"},
+            follow_redirects=False,
+        )
+        with self.app.app_context():
+            org = AccOrganization.query.filter_by(name="Mail Resilience Co").one()
+            org_id = int(org.id)
+            acc_code = org.acc_code
+            owner_mid = AccOrgMember.query.filter_by(
+                acc_organization_id=org_id, role=AccOrgRole.OWNER
+            ).one().id
+
+        target_mid = self._add_active_member(org_id, target_uid, AccOrgRole.ADMIN)
+
+        # Case A: Custom mail transport returns False over HTTP route
+        self.app.extensions["acc_mail_sender"] = lambda **_kw: False
+        s_csrf = _extract_csrf(self.client.get("/organizations/settings").get_data(as_text=True))
+        with self.assertLogs("accounts.memberships.services", level="WARNING") as logs:
+            resp = self.client.post(
+                "/organizations/transfer-ownership",
+                data={
+                    "csrf_token": s_csrf,
+                    "target_member_id": str(target_mid),
+                    "keep_actor_as": "admin",
+                    "confirm_code": acc_code,
+                    "confirm_ack": "1",
+                },
+                follow_redirects=True,
+            )
+        self.assertEqual(resp.status_code, 200)
+        body_text = resp.get_data(as_text=True)
+        self.assertIn("Ownership transferred to Target Admin", body_text)
+        self.assertIn("Notification email delivery failed", body_text)
+        self.assertTrue(any("Post-commit notification delivery failed" in m for m in logs.output))
+
+        with self.app.app_context():
+            self.assertEqual(db.session.get(AccOrgMember, target_mid).role, AccOrgRole.OWNER)
+            self.assertEqual(db.session.get(AccOrgMember, owner_mid).role, AccOrgRole.ADMIN)
+            self.assertEqual(
+                AccAuditLog.query.filter_by(
+                    acc_organization_id=org_id, event_type="org.owner_transferred"
+                ).count(),
+                1,
+            )
+
+        # Case B: Mail transport raises inside send_accounts_email; committed transfer succeeds cleanly
+        def _exploding_sender(**_kw):
+            raise RuntimeError("SMTP socket dropped unexpectedly")
+
+        self.app.extensions["acc_mail_sender"] = _exploding_sender
+        with self.app.app_context():
+            org_row = db.session.get(AccOrganization, org_id)
+            new_owner_mem = db.session.get(AccOrgMember, target_mid)
+            with self.assertLogs("accounts.memberships.services", level="WARNING") as logs2:
+                res = transfer_ownership(
+                    org=org_row,
+                    actor_member=new_owner_mem,
+                    target_member_id=owner_mid,
+                    confirm_code=acc_code,
+                    confirm_ack=True,
+                    keep_actor_as="admin",
+                )
+            self.assertTrue(res.ok)
+            self.assertEqual(res.status_code, 200)
+            self.assertFalse(res.delivery_succeeded)
+            self.assertIn("Notification email delivery failed", res.message)
+            self.assertEqual(db.session.get(AccOrgMember, owner_mid).role, AccOrgRole.OWNER)
+            self.assertEqual(db.session.get(AccOrgMember, target_mid).role, AccOrgRole.ADMIN)
+            self.assertTrue(
+                any("Post-commit notification delivery failed" in m for m in logs2.output)
+            )
+
+        # Case C: Direct exception raised out of send_security_notice_email is caught cleanly
+        from unittest.mock import patch
+
+        with self.app.app_context():
+            org_row = db.session.get(AccOrganization, org_id)
+            restored_owner_mem = db.session.get(AccOrgMember, owner_mid)
+            with patch(
+                "accounts.memberships.services.send_security_notice_email",
+                side_effect=RuntimeError("Template render failure"),
+            ):
+                with self.assertLogs("accounts.memberships.services", level="WARNING") as logs3:
+                    res2 = transfer_ownership(
+                        org=org_row,
+                        actor_member=restored_owner_mem,
+                        target_member_id=target_mid,
+                        confirm_code=acc_code,
+                        confirm_ack=True,
+                        keep_actor_as="admin",
+                    )
+            self.assertTrue(res2.ok)
+            self.assertEqual(res2.status_code, 200)
+            self.assertFalse(res2.delivery_succeeded)
+            self.assertEqual(db.session.get(AccOrgMember, target_mid).role, AccOrgRole.OWNER)
+            self.assertEqual(db.session.get(AccOrgMember, owner_mid).role, AccOrgRole.ADMIN)
+            self.assertTrue(any("RuntimeError" in m for m in logs3.output))
+
 
 if __name__ == "__main__":
     unittest.main()

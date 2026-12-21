@@ -50,14 +50,7 @@ def _resolve_verified_session_user() -> AccUser | None:
     return fresh
 
 
-@acc_member_bp.route("/memberships/", methods=["GET"])
-@acc_login_required
-@require_active_org
-@require_acc_permissions("members.view")
-@limit_by_user("ACCOUNTS_RL_API_DEFAULT")
-def team_list():
-    org = g.active_acc_org
-    actor_member = g.active_acc_member
+def _render_team_page(org, actor_member, *, error: str | None = None, status_code: int = 200):
     team_data = list_organization_team_view(org.id)
     actor_role = normalize_role(actor_member.role)
     invitable_roles = (
@@ -65,14 +58,30 @@ def team_list():
         if actor_role == "owner"
         else ["admin", "accountant", "finance_executive", "viewer"]
     )
-    return render_template(
-        "memberships/team.html",
-        org=org,
-        actor_member=actor_member,
-        actor_role=actor_role,
-        invitable_roles=invitable_roles,
-        **team_data,
+    editable_roles = ["admin", "accountant", "finance_executive", "viewer"]
+    return (
+        render_template(
+            "memberships/team.html",
+            org=org,
+            actor_member=actor_member,
+            actor_role=actor_role,
+            invitable_roles=invitable_roles,
+            editable_roles=editable_roles,
+            error=error,
+            **team_data,
+        ),
+        status_code,
     )
+
+
+@acc_member_bp.route("/memberships/", methods=["GET"])
+@acc_login_required
+@require_active_org
+@require_acc_permissions("members.view")
+@limit_by_user("ACCOUNTS_RL_API_DEFAULT")
+def team_list():
+    html, _ = _render_team_page(g.active_acc_org, g.active_acc_member)
+    return html
 
 
 @acc_member_bp.route("/memberships/invite", methods=["POST"])
@@ -92,25 +101,7 @@ def invite_member():
     if not res.ok:
         flash(res.message, "danger")
         if res.status_code in (403, 409, 400):
-            actor_role = normalize_role(actor_member.role)
-            invitable_roles = (
-                ["owner", "admin", "accountant", "finance_executive", "viewer"]
-                if actor_role == "owner"
-                else ["admin", "accountant", "finance_executive", "viewer"]
-            )
-            team_data = list_organization_team_view(org.id)
-            return (
-                render_template(
-                    "memberships/team.html",
-                    org=org,
-                    actor_member=actor_member,
-                    actor_role=actor_role,
-                    invitable_roles=invitable_roles,
-                    error=res.message,
-                    **team_data,
-                ),
-                res.status_code,
-            )
+            return _render_team_page(org, actor_member, error=res.message, status_code=res.status_code)
     flash(res.message, "success" if res.delivery_succeeded else "warning")
     return redirect(url_for("acc_member.team_list"))
 
@@ -130,25 +121,7 @@ def reissue_invite(invite_id: int):
     )
     if not res.ok:
         flash(res.message, "danger")
-        actor_role = normalize_role(actor_member.role)
-        invitable_roles = (
-            ["owner", "admin", "accountant", "finance_executive", "viewer"]
-            if actor_role == "owner"
-            else ["admin", "accountant", "finance_executive", "viewer"]
-        )
-        team_data = list_organization_team_view(org.id)
-        return (
-            render_template(
-                "memberships/team.html",
-                org=org,
-                actor_member=actor_member,
-                actor_role=actor_role,
-                invitable_roles=invitable_roles,
-                error=res.message,
-                **team_data,
-            ),
-            res.status_code,
-        )
+        return _render_team_page(org, actor_member, error=res.message, status_code=res.status_code)
     flash(res.message, "success" if res.delivery_succeeded else "warning")
     return redirect(url_for("acc_member.team_list"))
 
@@ -167,25 +140,7 @@ def revoke_invite(invite_id: int):
         invite_id=invite_id,
     )
     if not ok:
-        actor_role = normalize_role(actor_member.role)
-        invitable_roles = (
-            ["owner", "admin", "accountant", "finance_executive", "viewer"]
-            if actor_role == "owner"
-            else ["admin", "accountant", "finance_executive", "viewer"]
-        )
-        team_data = list_organization_team_view(org.id)
-        return (
-            render_template(
-                "memberships/team.html",
-                org=org,
-                actor_member=actor_member,
-                actor_role=actor_role,
-                invitable_roles=invitable_roles,
-                error=msg,
-                **team_data,
-            ),
-            status,
-        )
+        return _render_team_page(org, actor_member, error=msg, status_code=status)
     flash(msg, "info")
     return redirect(url_for("acc_member.team_list"))
 

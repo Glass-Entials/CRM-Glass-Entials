@@ -319,7 +319,7 @@ def transfer_owner():
     if not res.ok:
         return _render_settings_page(org, member, error=res.message, status_code=res.status_code)
 
-    flash(res.message, "success")
+    flash(res.message, "success" if res.delivery_succeeded else "warning")
     return redirect(url_for("acc_org.settings"))
 
 

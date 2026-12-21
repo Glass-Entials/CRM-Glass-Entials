@@ -485,13 +485,27 @@ class AccountsPhase4BusinessMembershipTests(unittest.TestCase):
         with self.app.app_context():
             self.assertEqual(AccAuditLog.query.filter_by(event_type="member.last_owner_blocked").count(), 1)
 
-        # Promote Admin4 to Owner -> now Owner4 CAN leave cleanly!
+        # Ordinary role-change endpoint must reject promoting Admin4 to Owner (403); use dedicated Owner Transfer
         with self.app.app_context():
             admin_mem = AccOrgMember.query.filter_by(acc_organization_id=org_a.id, role=AccOrgRole.ADMIN).one()
             admin_mem_id = admin_mem.id
-        self.client.post(
+            org_a_code = db.session.get(AccOrganization, org_a.id).acc_code
+        blocked_prom = self.client.post(
             f"/memberships/{admin_mem_id}/role",
             data={"csrf_token": self._csrf(self.client, "/memberships/"), "role": "owner"},
+            follow_redirects=False,
+        )
+        self.assertEqual(blocked_prom.status_code, 403)
+        self.client.post(
+            "/organizations/transfer-ownership",
+            data={
+                "csrf_token": self._csrf(self.client, "/organizations/settings"),
+                "target_member_id": str(admin_mem_id),
+                "keep_actor_as": "owner",
+                "confirm_code": org_a_code,
+                "confirm_ack": "1",
+            },
+            follow_redirects=False,
         )
         ok_leave = self.client.post(
             "/memberships/leave",
