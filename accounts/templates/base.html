@@ -6,29 +6,30 @@
     <title>{% block title %}GlassEntials Accounts{% endblock %}</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Montserrat:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,600;0,700;1,600&display=swap" rel="stylesheet">
+    <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/logo2.png') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/accounts_portal.css') }}">
 </head>
 <body>
     <header class="ws-topbar">
         <div class="ws-topbar-inner">
             <a class="ws-brand" href="{{ url_for('acc_dash.home') if acc_active_org else url_for('acc_org.onboarding') }}">
-                <span class="ws-brand-mark" aria-hidden="true">GE</span>
-                <span class="ws-brand-title">GlassEntials Accounts</span>
+                <img src="{{ url_for('static', filename='img/logo.png') }}" alt="GlassEntials Logo" class="ws-brand-logo">
+                <span class="ws-brand-pill">Accounts</span>
             </a>
 
             <nav class="ws-nav" aria-label="Workspace Navigation">
                 {% if acc_active_org %}
-                    <a class="ws-nav-link" href="{{ url_for('acc_dash.home') }}">Dashboard</a>
+                    <a class="ws-nav-link {% if request.blueprint == 'acc_dash' %}ws-nav-link--active{% endif %}" href="{{ url_for('acc_dash.home') }}">Dashboard</a>
                     {% if acc_has_perm('members.view') %}
-                        <a class="ws-nav-link" href="{{ url_for('acc_member.team_list') }}">Team</a>
+                        <a class="ws-nav-link {% if request.blueprint == 'acc_member' %}ws-nav-link--active{% endif %}" href="{{ url_for('acc_member.team_list') }}">Team</a>
                     {% endif %}
                     {% if acc_has_perm('org.settings.manage') %}
-                        <a class="ws-nav-link" href="{{ url_for('acc_org.settings') }}">Settings</a>
+                        <a class="ws-nav-link {% if request.endpoint == 'acc_org.settings' %}ws-nav-link--active{% endif %}" href="{{ url_for('acc_org.settings') }}">Settings</a>
                     {% endif %}
                 {% endif %}
-                <a class="ws-nav-link" href="{{ url_for('acc_org.select_workspace') }}">Businesses</a>
-                <a class="ws-nav-link" href="{{ url_for('acc_auth.account_status') }}">Account</a>
+                <a class="ws-nav-link {% if request.endpoint in ('acc_org.select_workspace', 'acc_org.onboarding', 'acc_org.create_business') %}ws-nav-link--active{% endif %}" href="{{ url_for('acc_org.select_workspace') }}">Businesses</a>
+                <a class="ws-nav-link {% if request.endpoint == 'acc_auth.account_status' %}ws-nav-link--active{% endif %}" href="{{ url_for('acc_auth.account_status') }}">Account</a>
             </nav>
 
             <div class="ws-switcher-bar">

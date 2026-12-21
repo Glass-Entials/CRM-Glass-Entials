@@ -117,9 +117,9 @@ class AccountsPhase3AuthOTPTests(unittest.TestCase):
         self.assertEqual(css_resp.status_code, 200)
         css_text = css_resp.get_data(as_text=True)
         self.assertIn("Playfair Display", css_text)
-        self.assertIn("Inter", css_text)
-        self.assertIn("#1d4ed8", css_text)
-        self.assertIn("#f8fafc", css_text)
+        self.assertIn("Montserrat", css_text)
+        self.assertIn("#0d1b2a", css_text)
+        self.assertIn("#d4af37", css_text)
 
         # CSRF protection blocks missing token on POST
         blocked = self.client.post(
