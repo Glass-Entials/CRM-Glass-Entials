@@ -9,8 +9,9 @@ import secrets
 from dataclasses import dataclass
 from typing import Optional
 
-from flask import current_app, has_app_context, session
-from sqlalchemy.exc import IntegrityError
+from flask import current_app, has_app_context, has_request_context, session
+from sqlalchemy import and_, or_, update as sa_update
+from sqlalchemy.exc import DBAPIError, IntegrityError, OperationalError
 
 from accounts.auth.forms import (
     normalize_email,
@@ -20,6 +21,7 @@ from accounts.auth.forms import (
 )
 from accounts.auth.services import hash_password
 from accounts.security.audit import record_audit_event, record_rbac_denied
+from accounts.security.db_guard import is_concurrent_db_conflict
 from accounts.security.permissions import can_manage_member_target, normalize_role
 from accounts.security.tokens import SESSION_ACTIVE_ORG_ID_KEY
 from accounts.utils.email import send_invitation_email, send_security_notice_email
@@ -72,6 +74,7 @@ class InviteCreateResult:
     status_code: int = 200
     invitation: Optional[AccInvitation] = None
     raw_token: Optional[str] = None
+    delivery_succeeded: bool = True
 
 
 def create_member_invitation(
@@ -167,6 +170,7 @@ def create_member_invitation(
         pending_slot_sentinel=1,
         invited_by_acc_user_id=actor_member.acc_user_id,
         expires_at=now + datetime.timedelta(hours=ttl_hours),
+        delivery_status="pending",
         created_at=now,
     )
     db.session.add(invitation)
@@ -178,35 +182,352 @@ def create_member_invitation(
             ok=False,
             message="An active pending invitation already exists for this email address.",
             status_code=409,
+            delivery_succeeded=False,
         )
 
     inviter = db.session.get(AccUser, actor_member.acc_user_id)
     accept_url = f"{_public_base_url()}/invitations/{raw_token}"
-    send_invitation_email(
-        to_email=norm_email,
-        org_name=org.name,
-        role_name=norm_role,
-        inviter_name=inviter.full_name if inviter else "Team Administrator",
-        accept_url=accept_url,
-        expires_hours=ttl_hours,
-        is_owner_designation=False,
+    delivered = bool(
+        send_invitation_email(
+            to_email=norm_email,
+            org_name=org.name,
+            role_name=norm_role,
+            inviter_name=inviter.full_name if inviter else "Team Administrator",
+            accept_url=accept_url,
+            expires_hours=ttl_hours,
+            is_owner_designation=False,
+        )
     )
+    invitation.last_delivery_attempt_at = _utcnow()
+    invitation.delivery_status = "sent" if delivered else "failed"
+    invitation.delivery_error = (
+        None if delivered else "Email delivery failed or mail transport unavailable."
+    )
+    db.session.commit()
+
     record_audit_event(
         event_type="member.invited",
-        summary=f"Invited {norm_email} to '{org.name}' as {norm_role}",
+        summary=(
+            f"Invited {norm_email} to '{org.name}' as {norm_role}"
+            if delivered
+            else f"Created invitation #{invitation.id} for {norm_email} to '{org.name}' ({norm_role}) with failed delivery"
+        ),
         acc_organization_id=org.id,
         actor_acc_user_id=actor_member.acc_user_id,
         entity_type="acc_invitation",
         entity_id=invitation.id,
-        meta={"email": norm_email, "role": norm_role},
+        meta={
+            "email": norm_email,
+            "role": norm_role,
+            "delivery_status": invitation.delivery_status,
+        },
         standalone=True,
     )
+    if not delivered:
+        record_audit_event(
+            event_type="member.invite_delivery_failed",
+            summary=f"Invitation #{invitation.id} email delivery failed for {norm_email}",
+            acc_organization_id=org.id,
+            actor_acc_user_id=actor_member.acc_user_id,
+            entity_type="acc_invitation",
+            entity_id=invitation.id,
+            meta={"email": norm_email, "role": norm_role, "recoverable": True},
+            standalone=True,
+        )
+        return InviteCreateResult(
+            ok=True,
+            message=(
+                f"Invitation created for {norm_email}, but email delivery failed. "
+                "Use Retry / Reissue in Pending Invitations."
+            ),
+            status_code=201,
+            invitation=invitation,
+            raw_token=raw_token,
+            delivery_succeeded=False,
+        )
+
     return InviteCreateResult(
         ok=True,
         message=f"Invitation sent to {norm_email} ({norm_role.replace('_', ' ').title()}).",
         status_code=201,
         invitation=invitation,
         raw_token=raw_token,
+        delivery_succeeded=True,
+    )
+
+
+def reissue_member_invitation(
+    *,
+    org: AccOrganization,
+    actor_member: AccOrgMember,
+    invite_id: int,
+) -> InviteCreateResult:
+    """Revoke a prior unaccepted team invitation and reissue a fresh expiring token."""
+    inv_hint = (
+        db.session.query(AccInvitation.id, AccInvitation.email)
+        .filter(
+            AccInvitation.id == int(invite_id),
+            AccInvitation.acc_organization_id == org.id,
+        )
+        .one_or_none()
+    )
+    if inv_hint is None:
+        return InviteCreateResult(
+            ok=False,
+            message="Invitation not found in this organization.",
+            status_code=404,
+            delivery_succeeded=False,
+        )
+
+    existing_user = db.session.query(AccUser).filter(AccUser.email == inv_hint.email).first()
+    existing_user_id = int(existing_user.id) if existing_user is not None else None
+
+    now = _utcnow()
+    ttl_hours = _invite_ttl_hours(owner_designation=False)
+    raw_token = secrets.token_urlsafe(32)
+    revoked_ids: list[int] = []
+    replacement: Optional[AccInvitation] = None
+    inv_email = inv_hint.email
+    inv_role = ""
+    org_id_val = int(org.id)
+    org_name_val = org.name
+
+    try:
+        # Canonical lock order: AccOrganization -> AccOrgMember (actor & target) -> AccInvitation (id ASC)
+        locked_org = (
+            db.session.query(AccOrganization)
+            .populate_existing()
+            .with_for_update()
+            .filter(AccOrganization.id == org_id_val)
+            .one_or_none()
+        )
+        if locked_org is None or locked_org.status != AccOrganizationStatus.ACTIVE:
+            db.session.rollback()
+            return InviteCreateResult(
+                ok=False,
+                message="Target business workspace is not active.",
+                status_code=403,
+                delivery_succeeded=False,
+            )
+        org_name_val = locked_org.name
+
+        member_user_ids = [int(actor_member.acc_user_id)]
+        if existing_user_id is not None and existing_user_id != int(actor_member.acc_user_id):
+            member_user_ids.append(existing_user_id)
+        locked_members = (
+            db.session.query(AccOrgMember)
+            .populate_existing()
+            .with_for_update()
+            .filter(
+                AccOrgMember.acc_organization_id == org_id_val,
+                AccOrgMember.acc_user_id.in_(member_user_ids),
+                AccOrgMember.status != AccMemberStatus.REMOVED,
+            )
+            .order_by(AccOrgMember.id.asc())
+            .all()
+        )
+        fresh_actor_member = next(
+            (m for m in locked_members if m.acc_user_id == int(actor_member.acc_user_id)),
+            None,
+        )
+        if fresh_actor_member is None or fresh_actor_member.status != AccMemberStatus.ACTIVE:
+            db.session.rollback()
+            return InviteCreateResult(
+                ok=False,
+                message="Active membership is required to reissue invitations.",
+                status_code=403,
+                delivery_succeeded=False,
+            )
+
+        actor_role = normalize_role(fresh_actor_member.role)
+
+        locked_invites = (
+            db.session.query(AccInvitation)
+            .populate_existing()
+            .with_for_update()
+            .filter(
+                AccInvitation.acc_organization_id == org_id_val,
+                or_(
+                    AccInvitation.id == int(invite_id),
+                    and_(
+                        AccInvitation.email == inv_hint.email,
+                        AccInvitation.accepted_at.is_(None),
+                        AccInvitation.revoked_at.is_(None),
+                    ),
+                ),
+            )
+            .order_by(AccInvitation.id.asc())
+            .all()
+        )
+        inv = next((i for i in locked_invites if i.id == int(invite_id)), None)
+        if inv is None:
+            db.session.rollback()
+            return InviteCreateResult(
+                ok=False,
+                message="Invitation not found in this organization.",
+                status_code=404,
+                delivery_succeeded=False,
+            )
+        if inv.accepted_at is not None:
+            db.session.rollback()
+            return InviteCreateResult(
+                ok=False,
+                message="This invitation has already been accepted.",
+                status_code=409,
+                delivery_succeeded=False,
+            )
+        if inv.invitation_purpose == AccInvitationPurpose.DESIGNATED_OWNER:
+            db.session.rollback()
+            return InviteCreateResult(
+                ok=False,
+                message="Designated Owner invitations must be reissued through Owner recovery.",
+                status_code=400,
+                delivery_succeeded=False,
+            )
+
+        inv_email = inv.email
+        inv_role = normalize_role(inv.role) or ""
+        if not inv_role or not can_manage_member_target(
+            actor_role,
+            target_current_role=inv_role,
+            target_new_role=inv_role,
+        ):
+            db.session.rollback()
+            record_rbac_denied(
+                acc_organization_id=org_id_val,
+                actor_acc_user_id=actor_member.acc_user_id,
+                role=actor_role,
+                required_permissions=("members.invite",),
+                missing_permissions=("members.invite:owner",),
+                reason="privilege_escalation_reissue_blocked",
+                standalone=True,
+            )
+            return InviteCreateResult(
+                ok=False,
+                message="Only an Owner can reissue an Owner invitation.",
+                status_code=403,
+                delivery_succeeded=False,
+            )
+
+        if existing_user_id is not None:
+            existing_slot = next(
+                (m for m in locked_members if m.acc_user_id == existing_user_id),
+                None,
+            )
+            if existing_slot is not None:
+                db.session.rollback()
+                return InviteCreateResult(
+                    ok=False,
+                    message="This user already has an active or suspended membership in this business.",
+                    status_code=409,
+                    delivery_succeeded=False,
+                )
+
+        for old in locked_invites:
+            if old.email == inv_email and old.accepted_at is None and old.revoked_at is None:
+                old.revoked_at = now
+                revoked_ids.append(int(old.id))
+        db.session.flush()
+
+        replacement = AccInvitation(
+            acc_organization_id=org_id_val,
+            email=inv_email,
+            role=inv.role,
+            invitation_purpose=AccInvitationPurpose.MEMBER_JOIN,
+            token_hash=hash_invitation_token(raw_token),
+            pending_slot_sentinel=1,
+            invited_by_acc_user_id=actor_member.acc_user_id,
+            expires_at=now + datetime.timedelta(hours=ttl_hours),
+            delivery_status="pending",
+            created_at=now,
+        )
+        db.session.add(replacement)
+        db.session.commit()
+    except (IntegrityError, OperationalError, DBAPIError) as exc:
+        if not is_concurrent_db_conflict(exc):
+            raise
+        db.session.rollback()
+        return InviteCreateResult(
+            ok=False,
+            message="Could not reissue invitation due to a concurrent update.",
+            status_code=409,
+            delivery_succeeded=False,
+        )
+
+    inviter = db.session.get(AccUser, actor_member.acc_user_id)
+    accept_url = f"{_public_base_url()}/invitations/{raw_token}"
+    delivered = bool(
+        send_invitation_email(
+            to_email=inv_email,
+            org_name=org_name_val,
+            role_name=inv_role,
+            inviter_name=inviter.full_name if inviter else "Team Administrator",
+            accept_url=accept_url,
+            expires_hours=ttl_hours,
+            is_owner_designation=False,
+        )
+    )
+    delivery_status = "sent" if delivered else "failed"
+    try:
+        replacement.last_delivery_attempt_at = _utcnow()
+        replacement.delivery_status = delivery_status
+        replacement.delivery_error = (
+            None if delivered else "Email delivery failed or mail transport unavailable."
+        )
+        db.session.commit()
+    except (IntegrityError, OperationalError, DBAPIError) as exc:
+        if not is_concurrent_db_conflict(exc):
+            raise
+        db.session.rollback()
+
+    record_audit_event(
+        event_type="member.invite_reissued",
+        summary=(
+            f"Reissued invitation #{replacement.id} for {inv_email} in '{org_name_val}' "
+            f"(delivery={delivery_status})"
+        ),
+        acc_organization_id=org_id_val,
+        actor_acc_user_id=actor_member.acc_user_id,
+        entity_type="acc_invitation",
+        entity_id=replacement.id,
+        meta={
+            "email": inv_email,
+            "role": inv_role,
+            "revoked_invitation_ids": revoked_ids,
+            "delivery_status": delivery_status,
+        },
+        standalone=True,
+    )
+    if not delivered:
+        record_audit_event(
+            event_type="member.invite_delivery_failed",
+            summary=f"Reissued invitation #{replacement.id} email delivery failed for {inv_email}",
+            acc_organization_id=org_id_val,
+            actor_acc_user_id=actor_member.acc_user_id,
+            entity_type="acc_invitation",
+            entity_id=replacement.id,
+            meta={"email": inv_email, "role": inv_role, "recoverable": True},
+            standalone=True,
+        )
+        return InviteCreateResult(
+            ok=True,
+            message=(
+                f"Previous invitation revoked and replacement created for {inv_email}, "
+                "but email delivery failed. Retry when mail service is available."
+            ),
+            status_code=200,
+            invitation=replacement,
+            raw_token=raw_token,
+            delivery_succeeded=False,
+        )
+
+    return InviteCreateResult(
+        ok=True,
+        message=f"Replacement invitation sent to {inv_email}.",
+        status_code=200,
+        invitation=replacement,
+        raw_token=raw_token,
+        delivery_succeeded=True,
     )
 
 
@@ -300,130 +621,251 @@ def accept_invitation_existing_user(
     if not isinstance(user, AccUser) or not bool(user.is_active) or user.email_verified_at is None:
         return AcceptInviteResult(ok=False, message="Verified active user required.", status_code=403)
 
-    inv = (
-        db.session.query(AccInvitation)
-        .with_for_update()
+    inv_hint = (
+        db.session.query(AccInvitation.id, AccInvitation.acc_organization_id)
         .filter(AccInvitation.id == int(invitation_id))
         .one_or_none()
     )
-    if inv is None:
+    if inv_hint is None:
         return AcceptInviteResult(ok=False, message="Invitation not found.", status_code=404)
 
     now = _utcnow()
-    if inv.accepted_at is not None:
-        return AcceptInviteResult(ok=False, message="This invitation has already been accepted.", status_code=410)
-    if inv.revoked_at is not None:
-        return AcceptInviteResult(ok=False, message="This invitation has been revoked.", status_code=410)
-    if inv.expires_at <= now:
-        return AcceptInviteResult(ok=False, message="This invitation has expired.", status_code=410)
+    org: Optional[AccOrganization] = None
+    inv: Optional[AccInvitation] = None
+    new_member: Optional[AccOrgMember] = None
+    activated_org = False
 
-    if user.email != inv.email:
-        record_audit_event(
-            event_type="member.invite_email_mismatch",
-            summary=f"Blocked invitation #{inv.id} acceptance by mismatched user {user.id}",
-            acc_organization_id=inv.acc_organization_id,
-            actor_acc_user_id=user.id,
-            entity_type="acc_invitation",
-            entity_id=inv.id,
-            standalone=True,
+    try:
+        # Canonical lock order: AccOrganization -> AccOrgMember (id ASC) -> AccInvitation (id ASC)
+        org = (
+            db.session.query(AccOrganization)
+            .populate_existing()
+            .with_for_update()
+            .filter(AccOrganization.id == int(inv_hint.acc_organization_id))
+            .one_or_none()
         )
-        return AcceptInviteResult(
-            ok=False,
-            message=f"This invitation was sent to {inv.email}. Sign in with that email address to accept.",
-            status_code=403,
+        if org is None or org.status in (AccOrganizationStatus.SUSPENDED, AccOrganizationStatus.ARCHIVED):
+            db.session.rollback()
+            return AcceptInviteResult(ok=False, message="Target business is unavailable.", status_code=403)
+
+        locked_members = (
+            db.session.query(AccOrgMember)
+            .populate_existing()
+            .with_for_update()
+            .filter(
+                AccOrgMember.acc_organization_id == org.id,
+                AccOrgMember.status != AccMemberStatus.REMOVED,
+                or_(
+                    AccOrgMember.acc_user_id == user.id,
+                    AccOrgMember.role == AccOrgRole.OWNER,
+                ),
+            )
+            .order_by(AccOrgMember.id.asc())
+            .all()
+        )
+        existing_slot = next((m for m in locked_members if m.acc_user_id == user.id), None)
+        existing_active_owners = sum(
+            1 for m in locked_members if m.role == AccOrgRole.OWNER and m.status == AccMemberStatus.ACTIVE
         )
 
-    org = (
-        db.session.query(AccOrganization)
-        .with_for_update()
-        .filter(AccOrganization.id == inv.acc_organization_id)
-        .one_or_none()
-    )
-    if org is None or org.status in (AccOrganizationStatus.SUSPENDED, AccOrganizationStatus.ARCHIVED):
-        return AcceptInviteResult(ok=False, message="Target business is unavailable.", status_code=403)
-
-    existing_slot = (
-        db.session.query(AccOrgMember)
-        .with_for_update()
-        .filter(
-            AccOrgMember.acc_organization_id == org.id,
-            AccOrgMember.acc_user_id == user.id,
-            AccOrgMember.status != AccMemberStatus.REMOVED,
+        locked_invites = (
+            db.session.query(AccInvitation)
+            .populate_existing()
+            .with_for_update()
+            .filter(
+                AccInvitation.acc_organization_id == org.id,
+                or_(
+                    AccInvitation.id == int(invitation_id),
+                    and_(
+                        AccInvitation.invitation_purpose == AccInvitationPurpose.DESIGNATED_OWNER,
+                        AccInvitation.accepted_at.is_(None),
+                        AccInvitation.revoked_at.is_(None),
+                    ),
+                ),
+            )
+            .order_by(AccInvitation.id.asc())
+            .all()
         )
-        .one_or_none()
-    )
-    if existing_slot is not None:
-        if existing_slot.status == AccMemberStatus.SUSPENDED:
+        inv = next((item for item in locked_invites if item.id == int(invitation_id)), None)
+        if inv is None:
+            db.session.rollback()
+            return AcceptInviteResult(ok=False, message="Invitation not found.", status_code=404)
+
+        if inv.accepted_at is not None:
+            db.session.rollback()
+            return AcceptInviteResult(ok=False, message="This invitation has already been accepted.", status_code=410)
+        if inv.revoked_at is not None:
+            db.session.rollback()
+            return AcceptInviteResult(ok=False, message="This invitation has been revoked.", status_code=410)
+        if inv.expires_at <= now:
+            db.session.rollback()
+            return AcceptInviteResult(ok=False, message="This invitation has expired.", status_code=410)
+
+        if user.email != inv.email:
+            inv_id_val = int(inv.id)
+            inv_email_val = inv.email
+            inv_org_id_val = int(inv.acc_organization_id)
+            db.session.rollback()
+            record_audit_event(
+                event_type="member.invite_email_mismatch",
+                summary=f"Blocked invitation #{inv_id_val} acceptance by mismatched user {user.id}",
+                acc_organization_id=inv_org_id_val,
+                actor_acc_user_id=user.id,
+                entity_type="acc_invitation",
+                entity_id=inv_id_val,
+                standalone=True,
+            )
             return AcceptInviteResult(
                 ok=False,
-                message="Your membership in this business is suspended; invitation cannot reinstate access.",
+                message=f"This invitation was sent to {inv_email_val}. Sign in with that email address to accept.",
                 status_code=403,
             )
+
+        if existing_slot is not None:
+            db.session.rollback()
+            if existing_slot.status == AccMemberStatus.SUSPENDED:
+                return AcceptInviteResult(
+                    ok=False,
+                    message="Your membership in this business is suspended; invitation cannot reinstate access.",
+                    status_code=403,
+                )
+            return AcceptInviteResult(
+                ok=False,
+                message="You are already an active member of this business.",
+                status_code=409,
+            )
+
+        is_designated_owner_flow = (
+            inv.invitation_purpose == AccInvitationPurpose.DESIGNATED_OWNER
+            or (org.status == AccOrganizationStatus.PENDING_OWNER and inv.role == AccOrgRole.OWNER)
+        )
+        if is_designated_owner_flow:
+            if existing_active_owners > 0:
+                db.session.rollback()
+                return AcceptInviteResult(
+                    ok=False,
+                    message="This business already has an active Owner. Designated Owner recovery is no longer valid.",
+                    status_code=409,
+                )
+            if (
+                inv.invitation_purpose == AccInvitationPurpose.DESIGNATED_OWNER
+                and org.status != AccOrganizationStatus.PENDING_OWNER
+            ):
+                db.session.rollback()
+                return AcceptInviteResult(
+                    ok=False,
+                    message="This organization is not in Pending Owner state.",
+                    status_code=409,
+                )
+
+        inv_id_val = int(inv.id)
+        inv_role_val = inv.role.value
+        org_id_val = int(org.id)
+        org_name_val = org.name
+
+        # Atomic conditional claim on AccInvitation prevents concurrent accept/revoke races even if FOR UPDATE is a no-op
+        inv_upd = db.session.execute(
+            sa_update(AccInvitation)
+            .where(
+                AccInvitation.id == inv_id_val,
+                AccInvitation.accepted_at.is_(None),
+                AccInvitation.revoked_at.is_(None),
+            )
+            .values(
+                accepted_at=now,
+                accepted_by_acc_user_id=user.id,
+                pending_slot_sentinel=None,
+            )
+        )
+        if inv_upd.rowcount != 1:
+            db.session.rollback()
+            return AcceptInviteResult(
+                ok=False,
+                message="This invitation was concurrently accepted or revoked.",
+                status_code=409,
+            )
+
+        if is_designated_owner_flow:
+            org_upd = db.session.execute(
+                sa_update(AccOrganization)
+                .where(
+                    AccOrganization.id == org_id_val,
+                    AccOrganization.status == AccOrganizationStatus.PENDING_OWNER,
+                )
+                .values(status=AccOrganizationStatus.ACTIVE, updated_at=now)
+            )
+            if org_upd.rowcount != 1:
+                db.session.rollback()
+                return AcceptInviteResult(
+                    ok=False,
+                    message="This organization is no longer awaiting designated Owner activation.",
+                    status_code=409,
+                )
+            if org.workspace is not None:
+                org.workspace.activated_at = now
+                org.workspace.activated_by_acc_user_id = user.id
+            activated_org = True
+            for stale in locked_invites:
+                if (
+                    stale.id != inv_id_val
+                    and stale.invitation_purpose == AccInvitationPurpose.DESIGNATED_OWNER
+                    and stale.accepted_at is None
+                    and stale.revoked_at is None
+                ):
+                    stale.revoked_at = now
+
+        # Always insert a new active row so previous `removed` membership rows stay intact (ADR-003)
+        new_member = AccOrgMember(
+            acc_organization_id=org_id_val,
+            acc_user_id=user.id,
+            role=inv.role,
+            status=AccMemberStatus.ACTIVE,
+            active_slot_sentinel=1,
+            invited_by_acc_user_id=inv.invited_by_acc_user_id,
+            joined_at=now,
+        )
+        db.session.add(new_member)
+        db.session.commit()
+        db.session.expire(inv)
+        db.session.expire(org)
+    except (IntegrityError, OperationalError, DBAPIError) as exc:
+        if not is_concurrent_db_conflict(exc):
+            raise
+        db.session.rollback()
         return AcceptInviteResult(
             ok=False,
-            message="You are already an active member of this business.",
+            message="Could not accept invitation due to a concurrent update. Please try again.",
             status_code=409,
         )
 
-    # Always insert a new active row so previous `removed` membership rows stay intact (ADR-003)
-    new_member = AccOrgMember(
-        acc_organization_id=org.id,
-        acc_user_id=user.id,
-        role=inv.role,
-        status=AccMemberStatus.ACTIVE,
-        active_slot_sentinel=1,
-        invited_by_acc_user_id=inv.invited_by_acc_user_id,
-        joined_at=now,
-    )
-    db.session.add(new_member)
-
-    activated_org = False
-    if (
-        inv.invitation_purpose == AccInvitationPurpose.DESIGNATED_OWNER
-        or (org.status == AccOrganizationStatus.PENDING_OWNER and inv.role == AccOrgRole.OWNER)
-    ):
-        org.status = AccOrganizationStatus.ACTIVE
-        if org.workspace is not None:
-            org.workspace.activated_at = now
-            org.workspace.activated_by_acc_user_id = user.id
-        activated_org = True
-
-    inv.accepted_at = now
-    inv.accepted_by_acc_user_id = user.id
-
-    try:
-        db.session.commit()
-    except IntegrityError:
-        db.session.rollback()
-        return AcceptInviteResult(ok=False, message="Could not accept invitation due to concurrent update.", status_code=409)
-
-    session[SESSION_ACTIVE_ORG_ID_KEY] = int(org.id)
+    if has_request_context():
+        session[SESSION_ACTIVE_ORG_ID_KEY] = org_id_val
     record_audit_event(
         event_type="member.invite_accepted",
-        summary=f"User {user.id} accepted invitation #{inv.id} to '{org.name}' as {inv.role.value}",
-        acc_organization_id=org.id,
+        summary=f"User {user.id} accepted invitation #{inv_id_val} to '{org_name_val}' as {inv_role_val}",
+        acc_organization_id=org_id_val,
         actor_acc_user_id=user.id,
         entity_type="acc_org_member",
         entity_id=new_member.id,
-        meta={"invitation_id": inv.id, "role": inv.role.value, "activated_org": activated_org},
+        meta={"invitation_id": inv_id_val, "role": inv_role_val, "activated_org": activated_org},
         standalone=True,
     )
     if activated_org:
         record_audit_event(
             event_type="org.activated",
-            summary=f"Designated Owner accepted and activated '{org.name}'",
-            acc_organization_id=org.id,
+            summary=f"Designated Owner accepted and activated '{org_name_val}'",
+            acc_organization_id=org_id_val,
             actor_acc_user_id=user.id,
             entity_type="acc_organization",
-            entity_id=org.id,
+            entity_id=org_id_val,
             standalone=True,
         )
 
     return AcceptInviteResult(
         ok=True,
-        message=f"Joined '{org.name}' as {inv.role.value.replace('_', ' ').title()}.",
+        message=f"Joined '{org_name_val}' as {inv_role_val.replace('_', ' ').title()}.",
         status_code=200,
-        organization=org,
+        organization=db.session.get(AccOrganization, org_id_val),
         user=user,
     )
 
@@ -478,7 +920,15 @@ def accept_invitation_register_new_user(
         last_login_at=now,
     )
     db.session.add(user)
-    db.session.flush()
+    try:
+        db.session.flush()
+    except IntegrityError:
+        db.session.rollback()
+        return AcceptInviteResult(
+            ok=False,
+            message="An account already exists with this email or mobile number. Sign in to accept.",
+            status_code=409,
+        )
 
     res = accept_invitation_existing_user(invitation_id=inv.id, user=user)
     if not res.ok:
@@ -796,8 +1246,20 @@ def list_organization_team_view(org_id: int) -> dict[str, list]:
         .order_by(AccInvitation.created_at.desc())
         .all()
     )
+    expired_invites = (
+        db.session.query(AccInvitation)
+        .filter(
+            AccInvitation.acc_organization_id == int(org_id),
+            AccInvitation.accepted_at.is_(None),
+            AccInvitation.revoked_at.is_(None),
+            AccInvitation.expires_at <= now,
+        )
+        .order_by(AccInvitation.created_at.desc())
+        .all()
+    )
     return {
         "current_members": active_and_suspended,
         "historical_members": historical_removed,
         "pending_invites": pending_invites,
+        "expired_invites": expired_invites,
     }

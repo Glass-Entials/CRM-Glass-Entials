@@ -92,6 +92,8 @@
                                 <input type="hidden" name="target_org_id" value="{{ org_item.id }}">
                                 <button class="ws-btn ws-btn--primary ws-btn--sm" type="submit">Open Workspace</button>
                             </form>
+                        {% elif org_item.status.value == 'pending_owner' and owner_recovery_map and (org_item.id in owner_recovery_map) %}
+                            <span class="ws-muted">Locked (Owner Recovery Available)</span>
                         {% else %}
                             <span class="ws-muted">Locked</span>
                         {% endif %}
@@ -105,4 +107,55 @@
         <p class="ws-muted">No active memberships found. Create a standalone business to begin.</p>
     {% endif %}
 </section>
+
+{% if owner_recovery_map %}
+<section class="ws-card">
+    <h2 class="ws-card-title">Pending Owner Recovery</h2>
+    <p class="ws-card-desc">Inspect designated Owner invitations and securely reissue a fresh link to the original designated Owner email without changing ownership rules.</p>
+    <div class="ws-table-wrap">
+        <table class="ws-table">
+            <thead>
+                <tr>
+                    <th>Business</th>
+                    <th>Designated Owner Email</th>
+                    <th>Invitation Status</th>
+                    <th>Expires</th>
+                    <th>Recovery Action</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for mem, org_item in memberships %}
+                {% if org_item.status.value == 'pending_owner' and (org_item.id in owner_recovery_map) %}
+                {% set info = owner_recovery_map[org_item.id] %}
+                <tr>
+                    <td><strong>{{ org_item.name }}</strong></td>
+                    <td>{{ info.email }}</td>
+                    <td>
+                        {% if info.delivery_failed %}
+                            <span class="ws-badge ws-badge--danger">Delivery Failed</span>
+                        {% elif info.is_expired %}
+                            <span class="ws-badge ws-badge--warn">Expired</span>
+                        {% elif info.revoked_at %}
+                            <span class="ws-badge ws-badge--danger">Revoked</span>
+                        {% elif info.delivery_status == 'sent' %}
+                            <span class="ws-badge ws-badge--success">Sent</span>
+                        {% else %}
+                            <span class="ws-badge ws-badge--warn">{{ info.delivery_status | title }}</span>
+                        {% endif %}
+                    </td>
+                    <td>{{ info.expires_at.strftime('%d %b %Y, %H:%M UTC') }}</td>
+                    <td>
+                        <form method="post" action="{{ url_for('acc_org.recover_owner_invite', org_id=org_item.id) }}">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <button class="ws-btn ws-btn--primary ws-btn--sm" type="submit">Resend / Reissue Owner Invite</button>
+                        </form>
+                    </td>
+                </tr>
+                {% endif %}
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% endif %}
 {% endblock %}

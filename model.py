@@ -6140,6 +6140,11 @@ class AccInvitation(db.Model):
     expires_at = db.Column(db.DateTime, nullable=False)
     accepted_at = db.Column(db.DateTime, nullable=True)
     revoked_at = db.Column(db.DateTime, nullable=True)
+    delivery_status = db.Column(
+        db.String(20), nullable=False, default="pending", server_default=db.text("'pending'")
+    )
+    last_delivery_attempt_at = db.Column(db.DateTime, nullable=True)
+    delivery_error = db.Column(db.String(255), nullable=True)
     created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
 
     __table_args__ = (

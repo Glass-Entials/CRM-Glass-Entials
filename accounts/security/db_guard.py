@@ -9,6 +9,7 @@ from weakref import WeakSet
 
 from flask import current_app, has_app_context
 from sqlalchemy import event, inspect as sa_inspect
+from sqlalchemy.exc import DBAPIError, IntegrityError, OperationalError
 from sqlalchemy.sql.ddl import DDL, DDLElement
 from sqlalchemy.sql.dml import Delete, Insert, Update
 
@@ -238,9 +239,11 @@ def _validate_ast_clause(clauseelement) -> None:
             return
         target = getattr(clauseelement, "element", None)
         element_name = getattr(target, "name", None)
-        target_name = getattr(
-            getattr(target, "table", None), "name", None
-        ) or element_name
+        target_name = (
+            getattr(clauseelement, "table_name", None)
+            or getattr(getattr(target, "table", None), "name", None)
+            or element_name
+        )
         if not is_accounts_table_name(target_name):
             raise CRMWriteForbiddenError(
                 f"Blocked Accounts DDL operation on non-acc_ object '{target_name}'."
@@ -422,6 +425,30 @@ def _do_orm_execute_guard(execute_state):
                     f"Blocked Accounts bulk ORM write on non-acc_ table '{table_name}'."
                 )
         _validate_ast_clause(stmt)
+
+
+def is_concurrent_db_conflict(exc: BaseException) -> bool:
+    """Return True for IntegrityError, MySQL deadlocks/lock-timeouts (1213/1205/1020), or SQLite lock conflicts."""
+    if isinstance(exc, IntegrityError):
+        return True
+    if not isinstance(exc, (OperationalError, DBAPIError)):
+        return False
+    orig = getattr(exc, "orig", None)
+    args = getattr(orig, "args", ()) if orig is not None else ()
+    if args and args[0] in (1213, 1205, 1020):
+        return True
+    msg = str(exc).lower()
+    return any(
+        token in msg
+        for token in (
+            "deadlock",
+            "lock wait timeout",
+            "database is locked",
+            "database table is locked",
+            "serialization failure",
+            "concurrent update",
+        )
+    )
 
 
 def _attach_engine_guards(engine) -> None:

@@ -10,9 +10,12 @@ from dataclasses import dataclass
 from typing import Optional
 
 from flask import current_app, has_app_context, session
+from sqlalchemy import update as sa_update
+from sqlalchemy.exc import DBAPIError, IntegrityError, OperationalError
 
 from accounts.auth.forms import normalize_email
 from accounts.security.audit import record_audit_event, record_rbac_denied
+from accounts.security.db_guard import is_concurrent_db_conflict
 from accounts.security.permissions import has_permission, normalize_role
 from accounts.security.tokens import SESSION_ACTIVE_ORG_ID_KEY
 from accounts.utils.email import send_invitation_email
@@ -150,7 +153,18 @@ class CreateBusinessResult:
     message: str
     organization: Optional[AccOrganization] = None
     member: Optional[AccOrgMember] = None
+    owner_invitation: Optional[AccInvitation] = None
+    delivery_succeeded: bool = True
     status_code: int = 200
+
+
+@dataclass
+class DesignatedOwnerRecoveryResult:
+    ok: bool
+    message: str
+    status_code: int = 200
+    invitation: Optional[AccInvitation] = None
+    delivery_succeeded: bool = False
 
 
 def create_standalone_business(
@@ -262,6 +276,7 @@ def create_standalone_business(
     db.session.add(creator_member)
 
     raw_owner_token: Optional[str] = None
+    owner_inv: Optional[AccInvitation] = None
     owner_ttl_hours = _invite_ttl_hours(owner_designation=True)
     if not is_self and norm_owner_email:
         raw_owner_token = secrets.token_urlsafe(32)
@@ -275,6 +290,7 @@ def create_standalone_business(
             pending_slot_sentinel=1,
             invited_by_acc_user_id=creator.id,
             expires_at=now + datetime.timedelta(hours=owner_ttl_hours),
+            delivery_status="pending",
             created_at=now,
         )
         db.session.add(owner_inv)
@@ -304,28 +320,82 @@ def create_standalone_business(
             message=f"Business '{org.name}' created cleanly.",
             organization=org,
             member=creator_member,
+            delivery_succeeded=True,
             status_code=201,
         )
 
-    if raw_owner_token and norm_owner_email:
+    delivered = False
+    if raw_owner_token and norm_owner_email and owner_inv is not None:
         accept_url = f"{_public_base_url()}/invitations/{raw_owner_token}"
-        send_invitation_email(
-            to_email=norm_owner_email,
-            org_name=org.name,
-            role_name=AccOrgRole.OWNER.value,
-            inviter_name=creator.full_name,
-            accept_url=accept_url,
-            expires_hours=owner_ttl_hours,
-            is_owner_designation=True,
+        delivered = bool(
+            send_invitation_email(
+                to_email=norm_owner_email,
+                org_name=org.name,
+                role_name=AccOrgRole.OWNER.value,
+                inviter_name=creator.full_name,
+                accept_url=accept_url,
+                expires_hours=owner_ttl_hours,
+                is_owner_designation=True,
+            )
         )
+        owner_inv.last_delivery_attempt_at = _utcnow()
+        owner_inv.delivery_status = "sent" if delivered else "failed"
+        owner_inv.delivery_error = (
+            None if delivered else "Email delivery failed or mail transport unavailable."
+        )
+        db.session.commit()
+
         record_audit_event(
             event_type="member.invited",
-            summary=f"Sent designated Owner invitation for '{org.name}' to {norm_owner_email}",
+            summary=(
+                f"Sent designated Owner invitation for '{org.name}' to {norm_owner_email}"
+                if delivered
+                else f"Created designated Owner invitation for '{org.name}' ({norm_owner_email}) with failed delivery"
+            ),
             acc_organization_id=org.id,
             actor_acc_user_id=creator.id,
             entity_type="acc_invitation",
-            meta={"email": norm_owner_email, "role": "owner", "purpose": "designated_owner"},
+            entity_id=owner_inv.id,
+            meta={
+                "email": norm_owner_email,
+                "role": "owner",
+                "purpose": "designated_owner",
+                "delivery_status": owner_inv.delivery_status,
+            },
             standalone=True,
+        )
+        if not delivered:
+            record_audit_event(
+                event_type="member.invite_delivery_failed",
+                summary=(
+                    f"Designated Owner invitation email delivery failed for '{org.name}' "
+                    f"({norm_owner_email})"
+                ),
+                acc_organization_id=org.id,
+                actor_acc_user_id=creator.id,
+                entity_type="acc_invitation",
+                entity_id=owner_inv.id,
+                meta={
+                    "email": norm_owner_email,
+                    "role": "owner",
+                    "purpose": "designated_owner",
+                    "recoverable": True,
+                },
+                standalone=True,
+            )
+
+    if not delivered:
+        return CreateBusinessResult(
+            ok=True,
+            message=(
+                f"Business '{org.name}' created in Pending Owner state, but email delivery to "
+                f"{norm_owner_email} failed. Use Resend / Reissue Invitation on the workspace page."
+            ),
+            organization=org,
+            member=creator_member,
+            owner_invitation=owner_inv,
+            delivery_succeeded=False,
+            status_code=201,
         )
 
     return CreateBusinessResult(
@@ -336,6 +406,8 @@ def create_standalone_business(
         ),
         organization=org,
         member=creator_member,
+        owner_invitation=owner_inv,
+        delivery_succeeded=True,
         status_code=201,
     )
 
@@ -548,3 +620,403 @@ def archive_organization(*, org: AccOrganization, actor: AccUser) -> tuple[bool,
         standalone=True,
     )
     return True, f"Business '{org.name}' has been archived."
+
+
+def _build_owner_invite_status_dict(inv: AccInvitation, *, now: Optional[datetime.datetime] = None) -> dict:
+    ts = now or _utcnow()
+    is_expired = inv.accepted_at is None and inv.revoked_at is None and inv.expires_at <= ts
+    is_pending = inv.accepted_at is None and inv.revoked_at is None and inv.expires_at > ts
+    delivery_status = str(inv.delivery_status or "pending")
+    return {
+        "invitation_id": int(inv.id),
+        "email": inv.email,
+        "delivery_status": delivery_status,
+        "delivery_error": inv.delivery_error,
+        "last_delivery_attempt_at": inv.last_delivery_attempt_at,
+        "created_at": inv.created_at,
+        "expires_at": inv.expires_at,
+        "accepted_at": inv.accepted_at,
+        "revoked_at": inv.revoked_at,
+        "is_expired": is_expired,
+        "is_pending": is_pending,
+        "delivery_failed": delivery_status == "failed",
+        "can_reissue": inv.accepted_at is None,
+    }
+
+
+def _authorize_pending_owner_recovery(
+    *,
+    org_id: int,
+    actor: AccUser,
+    for_update: bool = False,
+) -> tuple[Optional[AccOrganization], Optional[AccOrgMember], Optional[str], int]:
+    """Authorize recovery strictly against locked `AccOrganization` -> `AccOrgMember` rows."""
+    org_q = db.session.query(AccOrganization).populate_existing().filter(AccOrganization.id == int(org_id))
+    if for_update:
+        org_q = org_q.with_for_update()
+    org = org_q.one_or_none()
+
+    member_q = (
+        db.session.query(AccOrgMember)
+        .populate_existing()
+        .filter(
+            AccOrgMember.acc_organization_id == int(org_id),
+            AccOrgMember.acc_user_id == int(actor.id),
+            AccOrgMember.status != AccMemberStatus.REMOVED,
+        )
+        .order_by(AccOrgMember.id.asc())
+    )
+    if for_update:
+        member_q = member_q.with_for_update()
+    member = member_q.one_or_none()
+
+    fresh_actor = (
+        db.session.query(AccUser)
+        .populate_existing()
+        .filter(AccUser.id == int(actor.id))
+        .one_or_none()
+    )
+    if (
+        fresh_actor is None
+        or not bool(fresh_actor.is_active)
+        or fresh_actor.email_verified_at is None
+        or org is None
+        or member is None
+        or member.status != AccMemberStatus.ACTIVE
+    ):
+        role_for_audit = normalize_role(getattr(member, "role", None))
+        if for_update:
+            db.session.rollback()
+        record_rbac_denied(
+            acc_organization_id=int(org_id),
+            actor_acc_user_id=actor.id,
+            role=role_for_audit,
+            required_permissions=("members.invite",),
+            missing_permissions=("members.invite",),
+            reason="pending_owner_recovery_unauthorized",
+            standalone=True,
+        )
+        return None, None, "Only an active organization administrator can manage Owner recovery.", 403
+
+    actor_role = normalize_role(member.role)
+    if actor_role not in ("admin", "owner") or not has_permission(member.role, "members.invite"):
+        org_audit_id = int(org.id)
+        if for_update:
+            db.session.rollback()
+        record_rbac_denied(
+            acc_organization_id=org_audit_id,
+            actor_acc_user_id=actor.id,
+            role=actor_role,
+            required_permissions=("members.invite",),
+            missing_permissions=("members.invite",),
+            reason="pending_owner_recovery_role_denied",
+            standalone=True,
+        )
+        return None, None, "Administrator permission is required to inspect or reissue the designated Owner invitation.", 403
+
+    if org.status != AccOrganizationStatus.PENDING_OWNER:
+        if for_update:
+            db.session.rollback()
+        return None, None, "This organization is not awaiting designated Owner activation.", 409
+
+    return org, member, None, 200
+
+
+def get_pending_owner_invitation_status(
+    *,
+    org_id: int,
+    actor: AccUser,
+) -> tuple[bool, Optional[dict], str, int]:
+    """Return non-secret designated Owner invitation status for an authorized Admin."""
+    org, _member, err, code = _authorize_pending_owner_recovery(org_id=org_id, actor=actor, for_update=False)
+    if err or org is None:
+        return False, None, err or "Unauthorized.", code
+
+    latest = (
+        db.session.query(AccInvitation)
+        .filter(
+            AccInvitation.acc_organization_id == org.id,
+            AccInvitation.invitation_purpose == AccInvitationPurpose.DESIGNATED_OWNER,
+        )
+        .order_by(AccInvitation.created_at.desc(), AccInvitation.id.desc())
+        .first()
+    )
+    if latest is None:
+        return False, None, "No designated Owner invitation record exists for this business.", 404
+
+    return True, _build_owner_invite_status_dict(latest), "OK", 200
+
+
+def get_pending_owner_recovery_map(
+    actor: AccUser,
+    memberships: list[tuple[AccOrgMember, AccOrganization]],
+) -> dict[int, dict]:
+    """Batch-load designated Owner invitation statuses for Pending Owner orgs where actor is Admin/Owner."""
+    eligible_org_ids = [
+        int(org_item.id)
+        for mem, org_item in memberships
+        if org_item.status == AccOrganizationStatus.PENDING_OWNER
+        and mem.status == AccMemberStatus.ACTIVE
+        and normalize_role(mem.role) in ("admin", "owner")
+    ]
+    if not eligible_org_ids:
+        return {}
+
+    invites = (
+        db.session.query(AccInvitation)
+        .filter(
+            AccInvitation.acc_organization_id.in_(eligible_org_ids),
+            AccInvitation.invitation_purpose == AccInvitationPurpose.DESIGNATED_OWNER,
+        )
+        .order_by(AccInvitation.created_at.desc(), AccInvitation.id.desc())
+        .all()
+    )
+    now = _utcnow()
+    result: dict[int, dict] = {}
+    for inv in invites:
+        oid = int(inv.acc_organization_id)
+        if oid not in result:
+            result[oid] = _build_owner_invite_status_dict(inv, now=now)
+    return result
+
+
+def reissue_designated_owner_invitation(
+    *,
+    org_id: int,
+    actor: AccUser,
+    requested_owner_email: Optional[str] = None,
+) -> DesignatedOwnerRecoveryResult:
+    """Revoke prior designated Owner invite(s) and issue a fresh token to the exact original Owner email."""
+    if not isinstance(actor, AccUser) or not bool(actor.is_active) or actor.email_verified_at is None:
+        return DesignatedOwnerRecoveryResult(ok=False, message="Verified active user required.", status_code=403)
+
+    now = _utcnow()
+    owner_ttl_hours = _invite_ttl_hours(owner_designation=True)
+    raw_token = secrets.token_urlsafe(32)
+    token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+
+    org_name_snapshot = ""
+    canonical_owner_email = ""
+    revoked_ids: list[int] = []
+    replacement: Optional[AccInvitation] = None
+
+    try:
+        # Canonical lock order: AccOrganization -> AccOrgMember (actor) -> AccInvitation (id ASC)
+        org, member, err, code = _authorize_pending_owner_recovery(org_id=org_id, actor=actor, for_update=True)
+        if err or org is None or member is None:
+            return DesignatedOwnerRecoveryResult(ok=False, message=err or "Unauthorized.", status_code=code)
+
+        org_name_snapshot = org.name
+        actor_role = normalize_role(member.role)
+
+        existing_invites = (
+            db.session.query(AccInvitation)
+            .populate_existing()
+            .with_for_update()
+            .filter(
+                AccInvitation.acc_organization_id == org.id,
+                AccInvitation.invitation_purpose == AccInvitationPurpose.DESIGNATED_OWNER,
+            )
+            .order_by(AccInvitation.id.asc())
+            .all()
+        )
+        if not existing_invites:
+            db.session.rollback()
+            return DesignatedOwnerRecoveryResult(
+                ok=False,
+                message="No designated Owner invitation record exists to recover.",
+                status_code=404,
+            )
+
+        if any(inv.accepted_at is not None for inv in existing_invites):
+            db.session.rollback()
+            return DesignatedOwnerRecoveryResult(
+                ok=False,
+                message="The designated Owner invitation has already been accepted.",
+                status_code=409,
+            )
+
+        latest_invite = max(
+            existing_invites,
+            key=lambda item: (item.created_at or datetime.datetime.min, int(item.id)),
+        )
+        canonical_owner_email = latest_invite.email
+        if requested_owner_email is not None and str(requested_owner_email).strip():
+            req_norm = normalize_email(requested_owner_email)
+            if req_norm != canonical_owner_email:
+                db.session.rollback()
+                record_rbac_denied(
+                    acc_organization_id=org.id,
+                    actor_acc_user_id=actor.id,
+                    role=actor_role,
+                    required_permissions=("owner.transfer",),
+                    missing_permissions=("owner.transfer",),
+                    reason="admin_cannot_change_designated_owner_email",
+                    standalone=True,
+                )
+                return DesignatedOwnerRecoveryResult(
+                    ok=False,
+                    message=(
+                        "Only an active Owner can authorize changing ownership. "
+                        "Administrators may only reissue the invitation to the original designated Owner email."
+                    ),
+                    status_code=403,
+                )
+
+        # Also lock and revoke any stale pending invitation for the same org+email in deterministic id order
+        all_pending_same_email = (
+            db.session.query(AccInvitation)
+            .populate_existing()
+            .with_for_update()
+            .filter(
+                AccInvitation.acc_organization_id == org.id,
+                AccInvitation.email == canonical_owner_email,
+                AccInvitation.accepted_at.is_(None),
+                AccInvitation.revoked_at.is_(None),
+            )
+            .order_by(AccInvitation.id.asc())
+            .all()
+        )
+        for old_inv in all_pending_same_email:
+            inv_upd = db.session.execute(
+                sa_update(AccInvitation)
+                .where(
+                    AccInvitation.id == old_inv.id,
+                    AccInvitation.accepted_at.is_(None),
+                    AccInvitation.revoked_at.is_(None),
+                )
+                .values(revoked_at=now, pending_slot_sentinel=None)
+            )
+            if inv_upd.rowcount != 1:
+                db.session.rollback()
+                return DesignatedOwnerRecoveryResult(
+                    ok=False,
+                    message="Could not reissue designated Owner invitation due to a concurrent state change.",
+                    status_code=409,
+                )
+            revoked_ids.append(int(old_inv.id))
+
+        org_guard = db.session.execute(
+            sa_update(AccOrganization)
+            .where(
+                AccOrganization.id == org.id,
+                AccOrganization.status == AccOrganizationStatus.PENDING_OWNER,
+            )
+            .values(updated_at=now)
+        )
+        if org_guard.rowcount != 1:
+            db.session.rollback()
+            return DesignatedOwnerRecoveryResult(
+                ok=False,
+                message="This organization is no longer awaiting designated Owner activation.",
+                status_code=409,
+            )
+
+        replacement = AccInvitation(
+            acc_organization_id=org.id,
+            email=canonical_owner_email,
+            role=AccOrgRole.OWNER,
+            invitation_purpose=AccInvitationPurpose.DESIGNATED_OWNER,
+            token_hash=token_hash,
+            pending_slot_sentinel=1,
+            invited_by_acc_user_id=actor.id,
+            expires_at=now + datetime.timedelta(hours=owner_ttl_hours),
+            delivery_status="pending",
+            created_at=now,
+        )
+        db.session.add(replacement)
+        db.session.commit()
+        db.session.expire(org)
+        for old_inv in all_pending_same_email:
+            db.session.expire(old_inv)
+    except (IntegrityError, OperationalError, DBAPIError) as exc:
+        if not is_concurrent_db_conflict(exc):
+            raise
+        db.session.rollback()
+        return DesignatedOwnerRecoveryResult(
+            ok=False,
+            message="Could not reissue designated Owner invitation due to a concurrent update. Please try again.",
+            status_code=409,
+        )
+
+    accept_url = f"{_public_base_url()}/invitations/{raw_token}"
+    delivered = bool(
+        send_invitation_email(
+            to_email=canonical_owner_email,
+            org_name=org_name_snapshot,
+            role_name=AccOrgRole.OWNER.value,
+            inviter_name=actor.full_name,
+            accept_url=accept_url,
+            expires_hours=owner_ttl_hours,
+            is_owner_designation=True,
+        )
+    )
+    delivery_status = "sent" if delivered else "failed"
+    try:
+        replacement.last_delivery_attempt_at = _utcnow()
+        replacement.delivery_status = delivery_status
+        replacement.delivery_error = (
+            None if delivered else "Email delivery failed or mail transport unavailable."
+        )
+        db.session.commit()
+    except (IntegrityError, OperationalError, DBAPIError) as exc:
+        if not is_concurrent_db_conflict(exc):
+            raise
+        db.session.rollback()
+
+    record_audit_event(
+        event_type="member.owner_invite_reissued",
+        summary=(
+            f"Reissued designated Owner invitation #{replacement.id} for '{org_name_snapshot}' "
+            f"to {canonical_owner_email} (delivery={delivery_status})"
+        ),
+        acc_organization_id=org.id,
+        actor_acc_user_id=actor.id,
+        entity_type="acc_invitation",
+        entity_id=replacement.id,
+        meta={
+            "email": canonical_owner_email,
+            "role": "owner",
+            "purpose": "designated_owner",
+            "revoked_invitation_ids": revoked_ids,
+            "delivery_status": delivery_status,
+        },
+        standalone=True,
+    )
+    if not delivered:
+        record_audit_event(
+            event_type="member.invite_delivery_failed",
+            summary=(
+                f"Designated Owner invitation email delivery failed on reissue for '{org_name_snapshot}' "
+                f"({canonical_owner_email})"
+            ),
+            acc_organization_id=org.id,
+            actor_acc_user_id=actor.id,
+            entity_type="acc_invitation",
+            entity_id=replacement.id,
+            meta={
+                "email": canonical_owner_email,
+                "role": "owner",
+                "purpose": "designated_owner",
+                "recoverable": True,
+            },
+            standalone=True,
+        )
+        return DesignatedOwnerRecoveryResult(
+            ok=True,
+            message=(
+                f"Previous invitation revoked and replacement issued for {canonical_owner_email}, "
+                "but email delivery failed. Check mail transport settings and retry."
+            ),
+            status_code=200,
+            invitation=replacement,
+            delivery_succeeded=False,
+        )
+
+    return DesignatedOwnerRecoveryResult(
+        ok=True,
+        message=f"Replacement designated Owner invitation sent to {canonical_owner_email}.",
+        status_code=200,
+        invitation=replacement,
+        delivery_succeeded=True,
+    )

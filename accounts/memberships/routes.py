@@ -16,6 +16,7 @@ from accounts.memberships.services import (
     leave_organization,
     list_organization_team_view,
     reactivate_member,
+    reissue_member_invitation,
     remove_member,
     revoke_member_invitation,
     suspend_member,
@@ -110,7 +111,45 @@ def invite_member():
                 ),
                 res.status_code,
             )
-    flash(res.message, "success")
+    flash(res.message, "success" if res.delivery_succeeded else "warning")
+    return redirect(url_for("acc_member.team_list"))
+
+
+@acc_member_bp.route("/memberships/invitations/<int:invite_id>/reissue", methods=["POST"])
+@acc_login_required
+@require_active_org
+@require_acc_permissions("members.invite")
+@limit_by_user("ACCOUNTS_RL_API_DEFAULT")
+def reissue_invite(invite_id: int):
+    org = g.active_acc_org
+    actor_member = g.active_acc_member
+    res = reissue_member_invitation(
+        org=org,
+        actor_member=actor_member,
+        invite_id=invite_id,
+    )
+    if not res.ok:
+        flash(res.message, "danger")
+        actor_role = normalize_role(actor_member.role)
+        invitable_roles = (
+            ["owner", "admin", "accountant", "finance_executive", "viewer"]
+            if actor_role == "owner"
+            else ["admin", "accountant", "finance_executive", "viewer"]
+        )
+        team_data = list_organization_team_view(org.id)
+        return (
+            render_template(
+                "memberships/team.html",
+                org=org,
+                actor_member=actor_member,
+                actor_role=actor_role,
+                invitable_roles=invitable_roles,
+                error=res.message,
+                **team_data,
+            ),
+            res.status_code,
+        )
+    flash(res.message, "success" if res.delivery_succeeded else "warning")
     return redirect(url_for("acc_member.team_list"))
 
 

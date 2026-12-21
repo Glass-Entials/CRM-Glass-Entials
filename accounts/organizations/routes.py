@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
-from flask import flash, g, redirect, render_template, request, session, url_for
+from flask import flash, g, jsonify, redirect, render_template, request, session, url_for
 
 from accounts.organizations import acc_org_bp
 from accounts.organizations.services import (
     archive_organization,
     create_standalone_business,
+    get_pending_owner_invitation_status,
+    get_pending_owner_recovery_map,
     list_pending_invitations_for_user,
     list_user_memberships,
+    reissue_designated_owner_invitation,
     switch_active_workspace,
     update_organization_settings,
 )
@@ -88,7 +91,10 @@ def create_business():
             res.status_code,
         )
 
-    flash(res.message, "success" if form_data["owner_mode"] == "self" else "info")
+    if not res.delivery_succeeded:
+        flash(res.message, "warning")
+    else:
+        flash(res.message, "success" if form_data["owner_mode"] == "self" else "info")
     if form_data["owner_mode"] == "designated" and form_data["designated_owner_email"].strip().lower() != user.email:
         return redirect(url_for("acc_org.select_workspace"))
     return redirect(url_for("acc_dash.home"))
@@ -101,13 +107,83 @@ def select_workspace():
     user = g.current_acc_user
     memberships = list_user_memberships(user.id)
     pending_invites = list_pending_invitations_for_user(user.email)
+    owner_recovery_map = get_pending_owner_recovery_map(user, memberships)
     return render_template(
         "organizations/select.html",
         user=user,
         memberships=memberships,
         pending_invites=pending_invites,
+        owner_recovery_map=owner_recovery_map,
         active_org_id=session.get(SESSION_ACTIVE_ORG_ID_KEY),
     )
+
+
+@acc_org_bp.route("/organizations/<int:org_id>/owner-invitation", methods=["GET"])
+@acc_login_required
+@limit_by_user("ACCOUNTS_RL_API_DEFAULT")
+def inspect_owner_invitation(org_id: int):
+    user = g.current_acc_user
+    ok, data, msg, status_code = get_pending_owner_invitation_status(org_id=org_id, actor=user)
+    if not ok or data is None:
+        resp = jsonify({"ok": False, "message": msg})
+        resp.status_code = status_code
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
+    payload = {
+        "invitation_id": data["invitation_id"],
+        "email": data["email"],
+        "delivery_status": data["delivery_status"],
+        "delivery_error": data["delivery_error"],
+        "is_expired": data["is_expired"],
+        "is_pending": data["is_pending"],
+        "delivery_failed": data["delivery_failed"],
+        "can_reissue": data["can_reissue"],
+        "expires_at": data["expires_at"].isoformat() if data["expires_at"] else None,
+        "last_delivery_attempt_at": (
+            data["last_delivery_attempt_at"].isoformat() if data["last_delivery_attempt_at"] else None
+        ),
+        "revoked_at": data["revoked_at"].isoformat() if data["revoked_at"] else None,
+    }
+    resp = jsonify({"ok": True, "invitation": payload})
+    resp.status_code = 200
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@acc_org_bp.route("/organizations/<int:org_id>/recover-owner-invite", methods=["POST"])
+@acc_login_required
+@limit_by_user("ACCOUNTS_RL_API_DEFAULT")
+def recover_owner_invite(org_id: int):
+    user = g.current_acc_user
+    req_email = request.form.get("designated_owner_email")
+    if req_email is None and request.is_json:
+        req_email = (request.get_json(silent=True) or {}).get("designated_owner_email")
+
+    res = reissue_designated_owner_invitation(
+        org_id=org_id,
+        actor=user,
+        requested_owner_email=req_email,
+    )
+    if not res.ok:
+        flash(res.message, "danger")
+        memberships = list_user_memberships(user.id)
+        pending_invites = list_pending_invitations_for_user(user.email)
+        owner_recovery_map = get_pending_owner_recovery_map(user, memberships)
+        return (
+            render_template(
+                "organizations/select.html",
+                user=user,
+                memberships=memberships,
+                pending_invites=pending_invites,
+                owner_recovery_map=owner_recovery_map,
+                active_org_id=session.get(SESSION_ACTIVE_ORG_ID_KEY),
+                error=res.message,
+            ),
+            res.status_code,
+        )
+
+    flash(res.message, "success" if res.delivery_succeeded else "warning")
+    return redirect(url_for("acc_org.select_workspace"))
 
 
 @acc_org_bp.route("/organizations/switch", methods=["POST"])
@@ -132,12 +208,14 @@ def switch_workspace():
         flash(msg, "danger")
         memberships = list_user_memberships(user.id)
         pending_invites = list_pending_invitations_for_user(user.email)
+        owner_recovery_map = get_pending_owner_recovery_map(user, memberships)
         return (
             render_template(
                 "organizations/select.html",
                 user=user,
                 memberships=memberships,
                 pending_invites=pending_invites,
+                owner_recovery_map=owner_recovery_map,
                 active_org_id=session.get(SESSION_ACTIVE_ORG_ID_KEY),
                 error=msg,
             ),

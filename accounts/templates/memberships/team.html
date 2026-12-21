@@ -126,6 +126,7 @@
                     <th>Email</th>
                     <th>Role</th>
                     <th>Purpose</th>
+                    <th>Delivery</th>
                     <th>Expires</th>
                     <th>Action</th>
                 </tr>
@@ -136,12 +137,70 @@
                     <td>{{ inv.email }}</td>
                     <td><span class="ws-badge">{{ inv.role.value.replace('_', ' ') | title }}</span></td>
                     <td>{{ inv.invitation_purpose.value.replace('_', ' ') | title }}</td>
+                    <td>
+                        {% if inv.delivery_status == 'failed' %}
+                            <span class="ws-badge ws-badge--danger">Delivery Failed</span>
+                        {% elif inv.delivery_status == 'sent' %}
+                            <span class="ws-badge ws-badge--success">Sent</span>
+                        {% else %}
+                            <span class="ws-badge ws-badge--warn">{{ (inv.delivery_status or 'pending') | title }}</span>
+                        {% endif %}
+                    </td>
                     <td>{{ inv.expires_at.strftime('%d %b %Y, %H:%M UTC') }}</td>
                     <td>
                         {% if acc_has_perm('members.invite') and (actor_role == 'owner' or inv.role.value != 'owner') %}
-                        <form method="post" action="{{ url_for('acc_member.revoke_invite', invite_id=inv.id) }}">
+                        <div class="ws-actions">
+                            <form method="post" action="{{ url_for('acc_member.reissue_invite', invite_id=inv.id) }}">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <button class="ws-btn ws-btn--sm" type="submit">Resend / Reissue</button>
+                            </form>
+                            <form method="post" action="{{ url_for('acc_member.revoke_invite', invite_id=inv.id) }}">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <button class="ws-btn ws-btn--sm ws-btn--danger" type="submit">Revoke</button>
+                            </form>
+                        </div>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% endif %}
+
+{% if expired_invites %}
+<section class="ws-card">
+    <h2 class="ws-card-title">Expired Invitations</h2>
+    <div class="ws-table-wrap">
+        <table class="ws-table">
+            <thead>
+                <tr>
+                    <th>Email</th>
+                    <th>Role</th>
+                    <th>Delivery</th>
+                    <th>Expired At</th>
+                    <th>Action</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for inv in expired_invites %}
+                <tr>
+                    <td>{{ inv.email }}</td>
+                    <td><span class="ws-badge">{{ inv.role.value.replace('_', ' ') | title }}</span></td>
+                    <td>
+                        {% if inv.delivery_status == 'failed' %}
+                            <span class="ws-badge ws-badge--danger">Delivery Failed</span>
+                        {% else %}
+                            <span class="ws-badge ws-badge--warn">Expired</span>
+                        {% endif %}
+                    </td>
+                    <td>{{ inv.expires_at.strftime('%d %b %Y, %H:%M UTC') }}</td>
+                    <td>
+                        {% if acc_has_perm('members.invite') and (actor_role == 'owner' or inv.role.value != 'owner') %}
+                        <form method="post" action="{{ url_for('acc_member.reissue_invite', invite_id=inv.id) }}">
                             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                            <button class="ws-btn ws-btn--sm ws-btn--danger" type="submit">Revoke</button>
+                            <button class="ws-btn ws-btn--sm ws-btn--primary" type="submit">Reissue Invitation</button>
                         </form>
                         {% endif %}
                     </td>
