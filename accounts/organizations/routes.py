@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from flask import flash, g, jsonify, redirect, render_template, request, session, url_for
 
+from accounts.memberships.services import transfer_ownership
 from accounts.organizations import acc_org_bp
 from accounts.organizations.services import (
     archive_organization,
     create_standalone_business,
+    get_organization_settings_context,
     get_pending_owner_invitation_status,
     get_pending_owner_recovery_map,
     list_pending_invitations_for_user,
@@ -20,9 +22,11 @@ from accounts.security import (
     SESSION_ACTIVE_ORG_ID_KEY,
     acc_login_required,
     limit_by_user,
+    normalize_role,
     require_acc_permissions,
     require_active_org,
 )
+from accounts.security.audit import record_rbac_denied
 
 
 @acc_org_bp.route("/onboarding", methods=["GET"])
@@ -58,6 +62,7 @@ def create_business():
         "slug": request.form.get("slug", ""),
         "gstin": request.form.get("gstin", ""),
         "pan": request.form.get("pan", ""),
+        "address": request.form.get("address", ""),
         "state_name": request.form.get("state_name", ""),
         "state_code": request.form.get("state_code", ""),
         "fiscal_year_start_month": request.form.get("fiscal_year_start_month", "4"),
@@ -73,6 +78,7 @@ def create_business():
         requested_slug=form_data["slug"] or None,
         gstin=form_data["gstin"],
         pan=form_data["pan"],
+        address=form_data["address"],
         state_name=form_data["state_name"],
         state_code=form_data["state_code"],
         fiscal_year_start_month=form_data["fiscal_year_start_month"],
@@ -226,6 +232,22 @@ def switch_workspace():
     return redirect(url_for("acc_dash.home"))
 
 
+def _render_settings_page(org, member, *, error: str | None = None, status_code: int = 200):
+    ctx = get_organization_settings_context(org, actor_member=member)
+    return (
+        render_template(
+            "organizations/settings.html",
+            org=org,
+            workspace=org.workspace,
+            member=member,
+            actor_role=normalize_role(member.role),
+            settings_ctx=ctx,
+            error=error,
+        ),
+        status_code,
+    )
+
+
 @acc_org_bp.route("/organizations/settings", methods=["GET", "POST"])
 @acc_login_required
 @require_active_org
@@ -237,13 +259,7 @@ def settings():
     member = g.active_acc_member
 
     if request.method == "GET":
-        return render_template(
-            "organizations/settings.html",
-            org=org,
-            workspace=org.workspace,
-            member=member,
-            error=None,
-        )
+        return _render_settings_page(org, member)
 
     ok, msg = update_organization_settings(
         org=org,
@@ -252,6 +268,7 @@ def settings():
         legal_name=request.form.get("legal_name", ""),
         gstin=request.form.get("gstin", ""),
         pan=request.form.get("pan", ""),
+        address=request.form.get("address", ""),
         state_name=request.form.get("state_name", ""),
         state_code=request.form.get("state_code", ""),
         fiscal_year_start_month=request.form.get("fiscal_year_start_month", "4"),
@@ -259,18 +276,50 @@ def settings():
         accounting_method=request.form.get("accounting_method", "accrual"),
     )
     if not ok:
-        return (
-            render_template(
-                "organizations/settings.html",
-                org=org,
-                workspace=org.workspace,
-                member=member,
-                error=msg,
-            ),
-            400,
-        )
+        return _render_settings_page(org, member, error=msg, status_code=400)
 
     flash(msg, "success")
+    return redirect(url_for("acc_org.settings"))
+
+
+@acc_org_bp.route("/organizations/transfer-ownership", methods=["POST"])
+@acc_login_required
+@require_active_org
+@require_acc_permissions("org.settings.manage")
+@limit_by_user("ACCOUNTS_RL_API_DEFAULT")
+def transfer_owner():
+    org = g.active_acc_org
+    member = g.active_acc_member
+    actor_role = normalize_role(member.role)
+    if actor_role != "owner":
+        record_rbac_denied(
+            acc_organization_id=org.id,
+            actor_acc_user_id=member.acc_user_id,
+            role=actor_role,
+            required_permissions=("org.settings.manage",),
+            missing_permissions=("owner.transfer",),
+            reason="owner_transfer_requires_owner",
+            standalone=True,
+        )
+        return _render_settings_page(
+            org,
+            member,
+            error="Only an active Owner can transfer organization ownership.",
+            status_code=403,
+        )
+
+    res = transfer_ownership(
+        org=org,
+        actor_member=member,
+        target_member_id=request.form.get("target_member_id", ""),
+        confirm_code=request.form.get("confirm_code", ""),
+        confirm_ack=str(request.form.get("confirm_ack", "")).strip().lower() in ("1", "true", "on", "yes"),
+        keep_actor_as=request.form.get("keep_actor_as", "admin"),
+    )
+    if not res.ok:
+        return _render_settings_page(org, member, error=res.message, status_code=res.status_code)
+
+    flash(res.message, "success")
     return redirect(url_for("acc_org.settings"))
 
 
@@ -282,6 +331,15 @@ def settings():
 def archive():
     org = g.active_acc_org
     user = g.current_acc_user
-    _ok, msg = archive_organization(org=org, actor=user)
+    member = g.active_acc_member
+    ok, msg, code = archive_organization(
+        org=org,
+        actor=user,
+        confirm_code=request.form.get("confirm_code", ""),
+        confirm_ack=str(request.form.get("confirm_ack", "")).strip().lower() in ("1", "true", "on", "yes"),
+    )
+    if not ok:
+        return _render_settings_page(org, member, error=msg, status_code=code)
+
     flash(msg, "info")
     return redirect(url_for("acc_org.select_workspace"))

@@ -61,6 +61,11 @@
                 <input class="ws-input" id="pan" name="pan" type="text" value="{{ form_data.get('pan', '') }}" placeholder="ABCDE1234F">
             </div>
 
+            <div class="ws-form-full">
+                <label class="ws-label" for="address">Registered Business Address (optional)</label>
+                <textarea class="ws-textarea" id="address" name="address" rows="2" maxlength="500" placeholder="Street, Area, City, PIN">{{ form_data.get('address', '') }}</textarea>
+            </div>
+
             <div>
                 <label class="ws-label" for="state_name">State Name (optional)</label>
                 <input class="ws-input" id="state_name" name="state_name" type="text" value="{{ form_data.get('state_name', '') }}">

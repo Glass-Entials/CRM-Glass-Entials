@@ -86,7 +86,7 @@
   - `acc_code` (`VARCHAR(16) NOT NULL`) — Unique Accounts identifier (e.g., `ACC-XXXXXXXX`)
   - `origin` (`ENUM('crm_linked', 'accounts_only') NOT NULL`)
   - `status` (`ENUM('pending_owner', 'active', 'suspended', 'archived') NOT NULL DEFAULT 'pending_owner'`)
-  - `gstin` (`VARCHAR(15) NULL`), `pan` (`VARCHAR(10) NULL`), `state_name` (`VARCHAR(100) NULL`), `state_code` (`VARCHAR(5) NULL`)
+  - `gstin` (`VARCHAR(15) NULL`), `pan` (`VARCHAR(10) NULL`), `address` (`VARCHAR(500) NULL`), `state_name` (`VARCHAR(100) NULL`), `state_code` (`VARCHAR(5) NULL`)
   - `logo_filename` (`VARCHAR(255) NULL`)
   - `created_by_acc_user_id` (`INT NOT NULL`)
   - `created_at` (`DATETIME NOT NULL`), `updated_at` (`DATETIME NOT NULL`), `archived_at` (`DATETIME NULL`)
@@ -177,15 +177,15 @@
 
 ---
 
-## 3. Phase 6–8 Subscription & Accounting Domain Schema Specification (Section 5.D & 5.E)
+## 3. Phase 7–9 Subscription & Accounting Domain Schema Specification (Section 5.D & 5.E)
 
-These tables are introduced strictly in Phases 6–8 migrations (separate from Phase 1–5 tables above). Every monetary amount uses fixed-point **`DECIMAL(14, 2)`** — zero `FLOAT` columns permitted.
+These tables are introduced strictly in Phases 7–9 migrations (separate from Phase 1–6 tables above). Every monetary amount uses fixed-point **`DECIMAL(14, 2)`** — zero `FLOAT` columns permitted.
 
 ### 3.1 Commercial Subscription Entities (`Proposed ADR-013` — Unapproved Draft Pending `OQ-PO-003`)
 - **`acc_plan`**: `id` (`INT PK`), `code` (`VARCHAR(40) UNIQUE`), `name` (`VARCHAR(100) NOT NULL`), `monthly_price_paise` (`BIGINT NOT NULL DEFAULT 0`), `yearly_price_paise` (`BIGINT NOT NULL DEFAULT 0`), `max_users` (`INT NOT NULL DEFAULT 5`), `crm_sync_included` (`BOOLEAN NOT NULL DEFAULT 1`), `features_json` (`JSON NULL`), `is_active` (`BOOLEAN NOT NULL DEFAULT 1`), `created_at`.
 - **`acc_subscription`**: `id` (`INT PK`), `acc_organization_id` (`INT NOT NULL UNIQUE FK -> acc_organization.id ON DELETE RESTRICT`), `acc_plan_id` (`INT NOT NULL FK -> acc_plan.id ON DELETE RESTRICT`), `source` (`ENUM('accounts_direct', 'crm_bundled') NOT NULL`), `status` (`ENUM('trial', 'active', 'grace', 'past_due', 'suspended', 'cancelled') NOT NULL`), `billing_cycle` (`ENUM('monthly', 'yearly') NOT NULL`), `trial_ends_at` (`DATETIME NULL`), `current_period_start` (`DATETIME NULL`), `current_period_end` (`DATETIME NULL`), `grace_ends_at` (`DATETIME NULL`), `cancelled_at` (`DATETIME NULL`), `provider_ref` (`VARCHAR(100) NULL`), `created_at`, `updated_at`.
 
-### 3.2 Double-Entry Accounting & Period Control Entities (Phase 6–7)
+### 3.2 Double-Entry Accounting & Period Control Entities (Phase 7–8)
 - **`acc_fiscal_year`**: `id` (`INT PK`), `acc_organization_id` (`INT NOT NULL FK -> acc_organization.id ON DELETE RESTRICT`), `code` (`VARCHAR(16) NOT NULL` e.g. `FY2026-27`), `start_date` (`DATE NOT NULL`), `end_date` (`DATE NOT NULL`), `status` (`ENUM('open', 'closed') NOT NULL DEFAULT 'open'`), `created_at`, `closed_at` (`DATETIME NULL`), `closed_by_acc_user_id` (`INT NULL`).
   - *Constraints:* `uq_acc_fy_org_code (acc_organization_id, code)`, `CHECK (start_date < end_date)`. Service-layer `FOR UPDATE` check guarantees non-overlapping FY dates within `acc_organization_id`.
 - **`acc_accounting_period`**: `id` (`INT PK`), `acc_organization_id` (`INT NOT NULL FK -> acc_organization.id ON DELETE RESTRICT`), `acc_fiscal_year_id` (`INT NOT NULL FK -> acc_fiscal_year.id ON DELETE RESTRICT`), `period_number` (`TINYINT NOT NULL`, `1..12`), `name` (`VARCHAR(30) NOT NULL`), `start_date` (`DATE NOT NULL`), `end_date` (`DATE NOT NULL`), `status` (`ENUM('open', 'closed', 'locked') NOT NULL DEFAULT 'open'`), `closed_by_acc_user_id`, `locked_by_acc_user_id`, `reopen_reason` (`VARCHAR(255) NULL`).
@@ -201,7 +201,7 @@ These tables are introduced strictly in Phases 6–8 migrations (separate from P
 - **`acc_journal_line`**: `id` (`INT PK`), `acc_organization_id` (`INT NOT NULL`), `acc_journal_entry_id` (`INT NOT NULL FK -> acc_journal_entry.id ON DELETE RESTRICT`), `acc_ledger_account_id` (`INT NOT NULL FK -> acc_ledger_account.id ON DELETE RESTRICT`), `line_number` (`SMALLINT NOT NULL`), `debit_amount` (`DECIMAL(14,2) NOT NULL DEFAULT 0.00`), `credit_amount` (`DECIMAL(14,2) NOT NULL DEFAULT 0.00`), `description` (`VARCHAR(255) NULL`), `crm_party_type` (`ENUM('customer', 'vendor') NULL`), `crm_party_id` (`INT NULL`).
   - *Invariants:* `CHECK ((debit_amount > 0 AND credit_amount = 0) OR (credit_amount > 0 AND debit_amount = 0))`, `ix_acc_jline_org_acct (acc_organization_id, acc_ledger_account_id)`.
 
-### 3.3 One-Way CRM Sync & Failure Recovery Ledger (Phase 8)
+### 3.3 One-Way CRM Sync & Failure Recovery Ledger (Phase 9)
 - **`acc_crm_sync_ledger`**:
   - `id` (`INT PK`), `acc_organization_id` (`INT NOT NULL FK -> acc_organization.id ON DELETE RESTRICT`), `crm_organization_id` (`INT NOT NULL`), `source_table` (`ENUM('invoice', 'payment', 'expense', 'vendor_bill', 'vendor_payment') NOT NULL`), `source_record_id` (`INT NOT NULL`), `source_payload_hash` (`VARCHAR(64) NOT NULL`), `acc_voucher_id` (`INT NULL FK -> acc_voucher.id ON DELETE RESTRICT`), `acc_journal_entry_id` (`INT NULL FK -> acc_journal_entry.id ON DELETE RESTRICT`), `sync_status` (`ENUM('synced', 'failed', 'skipped_zero') NOT NULL`), `error_message` (`VARCHAR(500) NULL`), `synced_at` (`DATETIME NOT NULL`), `retried_count` (`INT NOT NULL DEFAULT 0`).
   - *Constraints:* `uq_acc_crm_sync_source (acc_organization_id, source_table, source_record_id)`.

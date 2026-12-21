@@ -300,7 +300,7 @@ class AccountsMySQLValidationTests(unittest.TestCase):
         command.upgrade(cfg, "head")
         with self.engine.connect() as conn:
             ver = conn.execute(text("SELECT version_num FROM acc_alembic_version")).scalar()
-        self.assertEqual(ver, "e6f7a8b9c0d1")
+        self.assertEqual(ver, "f7a8b9c0d1e2")
 
     def test_phase41_mysql_migration_and_concurrency_hardening(self):
         """Phase 4.1 on live MySQL 8.0/InnoDB: migration, FOR UPDATE lock order, auth race, & 2-thread race."""
@@ -621,8 +621,8 @@ class AccountsMySQLValidationTests(unittest.TestCase):
             "fulfilled_at",
             {c["name"] for c in inspect(self.engine).get_columns("acc_activation_request")},
         )
-        # Verify e6f7a8b9c0d1 downgrade -> d5e6f7a8b9c0 drops snapshot col cleanly, then re-upgrade -> head
-        command.upgrade(cfg, "head")
+        # Verify e6f7a8b9c0d1 downgrade -> d5e6f7a8b9c0 drops snapshot col cleanly
+        command.upgrade(cfg, "e6f7a8b9c0d1")
         with self.engine.connect() as conn:
             self.assertEqual(conn.execute(text("SELECT version_num FROM acc_alembic_version")).scalar(), "e6f7a8b9c0d1")
             ddl_ws = conn.execute(text("SHOW CREATE TABLE `acc_org_workspace`")).fetchone()[1]
@@ -636,7 +636,7 @@ class AccountsMySQLValidationTests(unittest.TestCase):
         command.upgrade(cfg, "head")
         with self.engine.begin() as conn:
             ver_head = conn.execute(text("SELECT version_num FROM acc_alembic_version")).scalar()
-            self.assertEqual(ver_head, "e6f7a8b9c0d1")
+            self.assertEqual(ver_head, "f7a8b9c0d1e2")
             self.assertIn(
                 "crm_sync_pre_suspend_enabled",
                 {c["name"] for c in inspect(self.engine).get_columns("acc_org_workspace")},
@@ -926,6 +926,212 @@ class AccountsMySQLValidationTests(unittest.TestCase):
                 self.assertEqual(staff_mem.role, AccOrgRole.ACCOUNTANT)
                 self.assertIsNone(u201_id and None)  # keep unused variable linter quiet if any
                 self.assertEqual(u202_id, u202_id)
+        finally:
+            with app.app_context():
+                db.session.remove()
+                db.engine.dispose()
+
+    def test_phase6_mysql_org_address_owner_transfer_race_and_archive(self):
+        """Phase 6 on live MySQL 8.0/InnoDB: address migration, concurrent Owner transfer FOR UPDATE race & archive."""
+        from accounts.auth.services import hash_password
+        from accounts.memberships.services import transfer_ownership
+        from accounts.organizations.services import (
+            archive_organization,
+            create_standalone_business,
+            update_organization_settings,
+        )
+        from accounts.security.db_guard import CRMWriteForbiddenError
+        from accounts.tests.conftest import make_test_accounts_app
+        from model import (
+            AccAuditLog,
+            AccInvitation,
+            AccMemberStatus,
+            AccOrgMember,
+            AccOrgRole,
+            AccOrganization,
+            AccOrganizationStatus,
+            AccUser,
+            Organization,
+            db,
+        )
+
+        cfg = self._alembic_cfg()
+        command.upgrade(cfg, "e6f7a8b9c0d1")
+        self.assertNotIn("address", {c["name"] for c in inspect(self.engine).get_columns("acc_organization")})
+
+        command.upgrade(cfg, "head")
+        with self.engine.connect() as conn:
+            self.assertEqual(
+                conn.execute(text("SELECT version_num FROM acc_alembic_version")).scalar(),
+                "f7a8b9c0d1e2",
+            )
+        self.assertIn("address", {c["name"] for c in inspect(self.engine).get_columns("acc_organization")})
+
+        app = make_test_accounts_app(self.db_url, extra_config={"ACCOUNTS_MAIL_SUPPRESS_SEND": True})
+        try:
+            with app.app_context():
+                now = datetime.datetime.utcnow()
+                u1 = AccUser(
+                    full_name="MySQL Owner",
+                    email="m6owner@example.com",
+                    password_hash=hash_password("StrongPass#2026!"),
+                    email_verified_at=now,
+                    is_active=True,
+                )
+                u2 = AccUser(
+                    full_name="MySQL Admin",
+                    email="m6admin@example.com",
+                    password_hash=hash_password("StrongPass#2026!"),
+                    email_verified_at=now,
+                    is_active=True,
+                )
+                u3 = AccUser(
+                    full_name="MySQL CA",
+                    email="m6ca@example.com",
+                    password_hash=hash_password("StrongPass#2026!"),
+                    email_verified_at=now,
+                    is_active=True,
+                )
+                db.session.add_all([u1, u2, u3])
+                db.session.commit()
+
+                biz = create_standalone_business(
+                    creator=u1,
+                    name="MySQL Phase6 Studio",
+                    address="100 Marine Drive, Mumbai 400002",
+                    owner_mode="self",
+                )
+                self.assertTrue(biz.ok)
+                org_id = int(biz.organization.id)
+                owner_m_id = int(biz.member.id)
+                acc_code = biz.organization.acc_code
+
+                m2 = AccOrgMember(
+                    acc_organization_id=org_id,
+                    acc_user_id=u2.id,
+                    role=AccOrgRole.ADMIN,
+                    status=AccMemberStatus.ACTIVE,
+                    active_slot_sentinel=1,
+                )
+                m3 = AccOrgMember(
+                    acc_organization_id=org_id,
+                    acc_user_id=u3.id,
+                    role=AccOrgRole.ACCOUNTANT,
+                    status=AccMemberStatus.ACTIVE,
+                    active_slot_sentinel=1,
+                )
+                db.session.add_all([m2, m3])
+                db.session.flush()
+                db.session.add(
+                    AccInvitation(
+                        acc_organization_id=org_id,
+                        email="m6pending@example.com",
+                        role=AccOrgRole.VIEWER,
+                        token_hash="p6" * 32,
+                        pending_slot_sentinel=1,
+                        expires_at=now + datetime.timedelta(days=2),
+                        created_at=now,
+                    )
+                )
+                db.session.commit()
+                m2_id, m3_id = int(m2.id), int(m3.id)
+                u1_id = int(u1.id)
+
+                ok_upd, _ = update_organization_settings(
+                    org=biz.organization,
+                    actor=u1,
+                    name="MySQL Phase6 Studio Updated",
+                    address="200 Worli Sea Face, Mumbai 400018",
+                )
+                self.assertTrue(ok_upd)
+                self.assertEqual(
+                    db.session.get(AccOrganization, org_id).address,
+                    "200 Worli Sea Face, Mumbai 400018",
+                )
+
+            # 2-thread concurrent transfer_ownership race: actor tries two competing transfers concurrently
+            barrier = threading.Barrier(2)
+            results: dict[int, tuple[bool, int]] = {}
+            lock = threading.Lock()
+
+            def _transfer_worker(target_id: int):
+                with app.app_context():
+                    try:
+                        org_obj = db.session.get(AccOrganization, org_id)
+                        act_obj = db.session.get(AccOrgMember, owner_m_id)
+                        barrier.wait(timeout=10)
+                        res = transfer_ownership(
+                            org=org_obj,
+                            actor_member=act_obj,
+                            target_member_id=target_id,
+                            confirm_code=acc_code,
+                            confirm_ack=True,
+                            keep_actor_as="admin",
+                        )
+                        with lock:
+                            results[target_id] = (res.ok, res.status_code)
+                    finally:
+                        db.session.remove()
+
+            t1 = threading.Thread(target=_transfer_worker, args=(m2_id,))
+            t2 = threading.Thread(target=_transfer_worker, args=(m3_id,))
+            t1.start()
+            t2.start()
+            t1.join(timeout=20)
+            t2.join(timeout=20)
+
+            self.assertEqual(set(results.keys()), {m2_id, m3_id})
+            self.assertEqual(sum(1 for ok, code in results.values() if ok and code == 200), 1)
+            self.assertEqual(sum(1 for ok, _code in results.values() if not ok), 1)
+
+            winner_m_id = m2_id if results[m2_id][0] else m3_id
+            with app.app_context():
+                active_owners = AccOrgMember.query.filter_by(
+                    acc_organization_id=org_id,
+                    role=AccOrgRole.OWNER,
+                    status=AccMemberStatus.ACTIVE,
+                ).all()
+                self.assertEqual(len(active_owners), 1)
+                self.assertEqual(active_owners[0].id, winner_m_id)
+                self.assertEqual(db.session.get(AccOrgMember, owner_m_id).role, AccOrgRole.ADMIN)
+
+                # Former owner (now Admin) blocked from archiving; new Owner must confirm with exact acc_code
+                org_row = db.session.get(AccOrganization, org_id)
+                u1_row = db.session.get(AccUser, u1_id)
+                ok_adm_arch, _, code_adm_arch = archive_organization(
+                    org=org_row, actor=u1_row, confirm_code=acc_code, confirm_ack=True
+                )
+                self.assertFalse(ok_adm_arch)
+                self.assertEqual(code_adm_arch, 403)
+
+                winner_user = db.session.get(AccUser, active_owners[0].acc_user_id)
+                ok_bad_arch, _, code_bad_arch = archive_organization(
+                    org=org_row, actor=winner_user, confirm_code="WRONG", confirm_ack=True
+                )
+                self.assertFalse(ok_bad_arch)
+                self.assertEqual(code_bad_arch, 400)
+
+                ok_good_arch, _, code_good_arch = archive_organization(
+                    org=org_row, actor=winner_user, confirm_code=acc_code, confirm_ack=True
+                )
+                self.assertTrue(ok_good_arch)
+                self.assertEqual(code_good_arch, 200)
+                self.assertEqual(db.session.get(AccOrganization, org_id).status, AccOrganizationStatus.ARCHIVED)
+                self.assertIsNotNone(
+                    AccInvitation.query.filter_by(
+                        acc_organization_id=org_id, email="m6pending@example.com"
+                    )
+                    .one()
+                    .revoked_at
+                )
+                self.assertEqual(
+                    AccAuditLog.query.filter_by(
+                        acc_organization_id=org_id, event_type="org.owner_transferred"
+                    ).count(),
+                    1,
+                )
+                with self.assertRaises(CRMWriteForbiddenError):
+                    db.session.query(Organization).filter(Organization.id == 101).update({"name": "Tampered"})
         finally:
             with app.app_context():
                 db.session.remove()

@@ -9,7 +9,7 @@ import secrets
 from dataclasses import dataclass
 from typing import Optional
 
-from flask import current_app, has_app_context, session
+from flask import current_app, has_app_context, has_request_context, session
 from sqlalchemy import update as sa_update
 from sqlalchemy.exc import DBAPIError, IntegrityError, OperationalError
 
@@ -93,6 +93,7 @@ def _validate_org_metadata(
     legal_name: Optional[str] = None,
     gstin: Optional[str] = None,
     pan: Optional[str] = None,
+    address: Optional[str] = None,
     state_name: Optional[str] = None,
     state_code: Optional[str] = None,
     fiscal_year_start_month: int | str = 4,
@@ -112,8 +113,15 @@ def _validate_org_metadata(
     if clean_pan and not _PAN_RE.match(clean_pan):
         return None, "Enter a valid 10-character PAN or leave blank."
 
+    raw_addr = re.sub(r"\s+", " ", str(address or "")).strip()
+    if len(raw_addr) > 500:
+        return None, "Business address cannot exceed 500 characters."
+    clean_address = raw_addr or None
+
     clean_state = re.sub(r"\s+", " ", str(state_name or "")).strip()[:100] or None
-    clean_state_code = re.sub(r"\s+", "", str(state_code or "")).upper()[:5] or None
+    clean_state_code = re.sub(r"\s+", "", str(state_code or "")).upper() or None
+    if clean_state_code and not re.match(r"^[A-Z0-9]{1,5}$", clean_state_code):
+        return None, "Enter a valid state code (up to 5 letters or digits) or leave blank."
 
     try:
         fy_month = int(fiscal_year_start_month)
@@ -139,6 +147,7 @@ def _validate_org_metadata(
         "legal_name": clean_legal,
         "gstin": clean_gstin,
         "pan": clean_pan,
+        "address": clean_address,
         "state_name": clean_state,
         "state_code": clean_state_code,
         "fiscal_year_start_month": fy_month,
@@ -175,6 +184,7 @@ def create_standalone_business(
     requested_slug: Optional[str] = None,
     gstin: Optional[str] = None,
     pan: Optional[str] = None,
+    address: Optional[str] = None,
     state_name: Optional[str] = None,
     state_code: Optional[str] = None,
     fiscal_year_start_month: int | str = 4,
@@ -192,6 +202,7 @@ def create_standalone_business(
         legal_name=legal_name,
         gstin=gstin,
         pan=pan,
+        address=address,
         state_name=state_name,
         state_code=state_code,
         fiscal_year_start_month=fiscal_year_start_month,
@@ -244,6 +255,7 @@ def create_standalone_business(
         status=AccOrganizationStatus.ACTIVE if is_self else AccOrganizationStatus.PENDING_OWNER,
         gstin=parsed["gstin"],
         pan=parsed["pan"],
+        address=parsed["address"],
         state_name=parsed["state_name"],
         state_code=parsed["state_code"],
         created_by_acc_user_id=creator.id,
@@ -314,7 +326,8 @@ def create_standalone_business(
     )
 
     if is_self:
-        session[SESSION_ACTIVE_ORG_ID_KEY] = int(org.id)
+        if has_request_context():
+            session[SESSION_ACTIVE_ORG_ID_KEY] = int(org.id)
         return CreateBusinessResult(
             ok=True,
             message=f"Business '{org.name}' created cleanly.",
@@ -552,6 +565,7 @@ def update_organization_settings(
     legal_name: Optional[str] = None,
     gstin: Optional[str] = None,
     pan: Optional[str] = None,
+    address: Optional[str] = None,
     state_name: Optional[str] = None,
     state_code: Optional[str] = None,
     fiscal_year_start_month: int | str = 4,
@@ -564,6 +578,7 @@ def update_organization_settings(
         legal_name=legal_name,
         gstin=gstin,
         pan=pan,
+        address=address,
         state_name=state_name,
         state_code=state_code,
         fiscal_year_start_month=fiscal_year_start_month,
@@ -573,53 +588,231 @@ def update_organization_settings(
     if err or not parsed:
         return False, err or "Invalid settings."
 
-    ws = org.workspace
-    if ws is None:
-        ws = AccOrgWorkspace(acc_organization_id=org.id)
-        db.session.add(ws)
+    try:
+        locked_org = (
+            db.session.query(AccOrganization)
+            .populate_existing()
+            .with_for_update()
+            .filter(AccOrganization.id == int(org.id))
+            .one_or_none()
+        )
+        if locked_org is None or locked_org.status != AccOrganizationStatus.ACTIVE:
+            db.session.rollback()
+            return False, "Only active business workspaces can update settings."
 
-    org.name = parsed["name"]
-    org.legal_name = parsed["legal_name"]
-    org.gstin = parsed["gstin"]
-    org.pan = parsed["pan"]
-    org.state_name = parsed["state_name"]
-    org.state_code = parsed["state_code"]
-    ws.fiscal_year_start_month = parsed["fiscal_year_start_month"]
-    ws.base_currency = parsed["base_currency"]
-    ws.accounting_method = parsed["accounting_method"]
-    db.session.commit()
+        ws = (
+            db.session.query(AccOrgWorkspace)
+            .populate_existing()
+            .with_for_update()
+            .filter(AccOrgWorkspace.acc_organization_id == locked_org.id)
+            .one_or_none()
+        )
+        if ws is None:
+            ws = AccOrgWorkspace(acc_organization_id=locked_org.id)
+            db.session.add(ws)
+
+        now = _utcnow()
+        locked_org.name = parsed["name"]
+        locked_org.legal_name = parsed["legal_name"]
+        locked_org.gstin = parsed["gstin"]
+        locked_org.pan = parsed["pan"]
+        locked_org.address = parsed["address"]
+        locked_org.state_name = parsed["state_name"]
+        locked_org.state_code = parsed["state_code"]
+        locked_org.updated_at = now
+        ws.fiscal_year_start_month = parsed["fiscal_year_start_month"]
+        ws.base_currency = parsed["base_currency"]
+        ws.accounting_method = parsed["accounting_method"]
+        ws.updated_at = now
+        db.session.commit()
+    except (IntegrityError, OperationalError, DBAPIError) as exc:
+        if not is_concurrent_db_conflict(exc):
+            raise
+        db.session.rollback()
+        return False, "Could not save settings due to a concurrent update. Please retry."
 
     record_audit_event(
         event_type="org.settings_updated",
-        summary=f"Updated workspace settings for '{org.name}'",
-        acc_organization_id=org.id,
+        summary=f"Updated workspace settings for '{locked_org.name}'",
+        acc_organization_id=locked_org.id,
         actor_acc_user_id=actor.id,
         entity_type="acc_organization",
-        entity_id=org.id,
-        meta={"base_currency": ws.base_currency, "accounting_method": ws.accounting_method.value},
+        entity_id=locked_org.id,
+        meta={
+            "base_currency": ws.base_currency,
+            "accounting_method": ws.accounting_method.value,
+            "fiscal_year_start_month": ws.fiscal_year_start_month,
+            "has_address": bool(locked_org.address),
+            "has_gstin": bool(locked_org.gstin),
+            "has_pan": bool(locked_org.pan),
+        },
         standalone=True,
     )
     return True, "Business settings updated."
 
 
-def archive_organization(*, org: AccOrganization, actor: AccUser) -> tuple[bool, str]:
-    """Archive an organization (`org.archive`, Owner only)."""
+def archive_organization(
+    *,
+    org: AccOrganization,
+    actor: AccUser,
+    confirm_code: str = "",
+    confirm_ack: bool = False,
+) -> tuple[bool, str, int]:
+    """Archive an organization (`org.archive`, Owner only) with explicit confirmation."""
     now = _utcnow()
-    org.status = AccOrganizationStatus.ARCHIVED
-    org.archived_at = now
-    db.session.commit()
-    session.pop(SESSION_ACTIVE_ORG_ID_KEY, None)
+    revoked_count = 0
+    try:
+        locked_org = (
+            db.session.query(AccOrganization)
+            .populate_existing()
+            .with_for_update()
+            .filter(AccOrganization.id == int(org.id))
+            .one_or_none()
+        )
+        if locked_org is None:
+            db.session.rollback()
+            return False, "Organization not found.", 404
+        if locked_org.status == AccOrganizationStatus.ARCHIVED:
+            db.session.rollback()
+            return False, "This business workspace is already archived.", 409
+
+        actor_member = (
+            db.session.query(AccOrgMember)
+            .populate_existing()
+            .with_for_update()
+            .filter(
+                AccOrgMember.acc_organization_id == locked_org.id,
+                AccOrgMember.acc_user_id == int(actor.id),
+                AccOrgMember.status != AccMemberStatus.REMOVED,
+            )
+            .one_or_none()
+        )
+        if (
+            actor_member is None
+            or actor_member.status != AccMemberStatus.ACTIVE
+            or actor_member.role != AccOrgRole.OWNER
+        ):
+            db.session.rollback()
+            record_rbac_denied(
+                acc_organization_id=locked_org.id,
+                actor_acc_user_id=actor.id,
+                role=normalize_role(getattr(actor_member, "role", None)),
+                required_permissions=("org.archive",),
+                missing_permissions=("org.archive",),
+                reason="archive_requires_active_owner",
+                standalone=True,
+            )
+            return False, "Only an active Owner can archive this business workspace.", 403
+
+        if not bool(confirm_ack) or (
+            str(confirm_code or "").strip().upper() != locked_org.acc_code.upper()
+        ):
+            db.session.rollback()
+            return (
+                False,
+                f"To archive this business, tick confirmation and enter exact workspace code '{locked_org.acc_code}'.",
+                400,
+            )
+
+        open_invites = (
+            db.session.query(AccInvitation)
+            .populate_existing()
+            .with_for_update()
+            .filter(
+                AccInvitation.acc_organization_id == locked_org.id,
+                AccInvitation.accepted_at.is_(None),
+                AccInvitation.revoked_at.is_(None),
+            )
+            .order_by(AccInvitation.id.asc())
+            .all()
+        )
+        for inv in open_invites:
+            inv.revoked_at = now
+            revoked_count += 1
+
+        locked_org.status = AccOrganizationStatus.ARCHIVED
+        locked_org.archived_at = now
+        locked_org.updated_at = now
+        db.session.commit()
+    except (IntegrityError, OperationalError, DBAPIError) as exc:
+        if not is_concurrent_db_conflict(exc):
+            raise
+        db.session.rollback()
+        return False, "Could not archive organization due to a concurrent update.", 409
+
+    if has_request_context():
+        session.pop(SESSION_ACTIVE_ORG_ID_KEY, None)
 
     record_audit_event(
         event_type="org.archived",
-        summary=f"Archived organization '{org.name}' ({org.acc_code})",
-        acc_organization_id=org.id,
+        summary=f"Archived organization '{locked_org.name}' ({locked_org.acc_code})",
+        acc_organization_id=locked_org.id,
         actor_acc_user_id=actor.id,
         entity_type="acc_organization",
-        entity_id=org.id,
+        entity_id=locked_org.id,
+        meta={
+            "acc_code": locked_org.acc_code,
+            "origin": locked_org.origin.value,
+            "revoked_pending_invites": revoked_count,
+        },
         standalone=True,
     )
-    return True, f"Business '{org.name}' has been archived."
+    return True, f"Business '{locked_org.name}' has been archived.", 200
+
+
+def get_organization_settings_context(
+    org: AccOrganization,
+    *,
+    actor_member: Optional[AccOrgMember] = None,
+) -> dict:
+    """Gather organization status, ownership, and governance metadata for Settings UI."""
+    rows = (
+        db.session.query(AccOrgMember, AccUser)
+        .join(AccUser, AccOrgMember.acc_user_id == AccUser.id)
+        .filter(
+            AccOrgMember.acc_organization_id == int(org.id),
+            AccOrgMember.status != AccMemberStatus.REMOVED,
+        )
+        .order_by(AccOrgMember.joined_at.asc(), AccOrgMember.id.asc())
+        .all()
+    )
+    active_owners = [
+        (m, u) for m, u in rows if m.status == AccMemberStatus.ACTIVE and m.role == AccOrgRole.OWNER
+    ]
+    active_members = [(m, u) for m, u in rows if m.status == AccMemberStatus.ACTIVE]
+    suspended_members = [(m, u) for m, u in rows if m.status == AccMemberStatus.SUSPENDED]
+    actor_id = int(actor_member.id) if actor_member is not None else -1
+    transfer_candidates = [
+        (m, u)
+        for m, u in active_members
+        if int(m.id) != actor_id and bool(u.is_active) and u.email_verified_at is not None
+    ]
+    now = _utcnow()
+    pending_invite_count = (
+        db.session.query(AccInvitation.id)
+        .filter(
+            AccInvitation.acc_organization_id == int(org.id),
+            AccInvitation.accepted_at.is_(None),
+            AccInvitation.revoked_at.is_(None),
+            AccInvitation.expires_at > now,
+        )
+        .count()
+    )
+    crm_org_summary = None
+    if org.origin == AccOrganizationOrigin.CRM_LINKED and org.crm_organization_id:
+        from accounts.repositories.crm_reader import CRMReaderRepository
+
+        crm_org_summary = CRMReaderRepository.get_organization_by_id(org.crm_organization_id)
+
+    return {
+        "active_owner_count": len(active_owners),
+        "active_member_count": len(active_members),
+        "suspended_member_count": len(suspended_members),
+        "pending_invite_count": pending_invite_count,
+        "active_owners": active_owners,
+        "transfer_candidates": transfer_candidates,
+        "crm_org_summary": crm_org_summary,
+    }
 
 
 def _build_owner_invite_status_dict(inv: AccInvitation, *, now: Optional[datetime.datetime] = None) -> dict:

@@ -5,12 +5,36 @@
 <div class="ws-page-header">
     <div>
         <h1 class="ws-heading">Team &amp; Access Control</h1>
-        <p class="ws-sub">Manage workspace members, roles, suspensions, and pending email invitations for {{ org.name }}.</p>
+        <p class="ws-sub">Manage workspace members, roles, suspensions, and invitation lifecycle for {{ org.name }}.</p>
     </div>
-    <form method="post" action="{{ url_for('acc_member.leave') }}">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <button class="ws-btn ws-btn--danger" type="submit">Leave Business</button>
-    </form>
+    <div class="ws-actions">
+        {% if actor_role == 'owner' %}
+            <a class="ws-btn" href="{{ url_for('acc_org.settings') }}#owner-governance">Owner Governance &amp; Transfer</a>
+        {% endif %}
+        <form method="post" action="{{ url_for('acc_member.leave') }}" data-confirm-message="Leave {{ org.name }}? Your historical records will remain preserved.">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="ws-btn ws-btn--danger" type="submit">Leave Business</button>
+        </form>
+    </div>
+</div>
+
+<div class="ws-grid-4">
+    <div class="ws-kpi">
+        <div class="ws-kpi-label">Active / Suspended</div>
+        <div class="ws-kpi-val">{{ current_members | length }} <span class="ws-muted">({{ active_owner_count }} Owner)</span></div>
+    </div>
+    <div class="ws-kpi">
+        <div class="ws-kpi-label">Pending Invites</div>
+        <div class="ws-kpi-val">{{ pending_invites | length }}</div>
+    </div>
+    <div class="ws-kpi">
+        <div class="ws-kpi-label">Accepted Invites</div>
+        <div class="ws-kpi-val">{{ accepted_invites | length }}</div>
+    </div>
+    <div class="ws-kpi">
+        <div class="ws-kpi-label">Expired / Revoked</div>
+        <div class="ws-kpi-val">{{ (expired_invites | length) + (revoked_invites | length) }}</div>
+    </div>
 </div>
 
 {% if acc_has_perm('members.invite') %}
@@ -88,7 +112,7 @@
                             {% endif %}
 
                             {% if m.status.value == 'active' and acc_has_perm('members.remove') %}
-                            <form method="post" action="{{ url_for('acc_member.suspend', member_id=m.id) }}">
+                            <form method="post" action="{{ url_for('acc_member.suspend', member_id=m.id) }}" data-confirm-message="Suspend {{ u.email }}? Their session access will be blocked immediately.">
                                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                 <button class="ws-btn ws-btn--sm" type="submit">Suspend</button>
                             </form>
@@ -100,14 +124,14 @@
                             {% endif %}
 
                             {% if acc_has_perm('members.change_role') and u.crm_user_id and org.origin.value == 'crm_linked' %}
-                            <form method="post" action="{{ url_for('acc_member.unlink_member_crm', member_id=m.id) }}">
+                            <form method="post" action="{{ url_for('acc_member.unlink_member_crm', member_id=m.id) }}" data-confirm-message="Unlink CRM identity for {{ u.email }}?">
                                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                 <button class="ws-btn ws-btn--sm" type="submit">Unlink CRM</button>
                             </form>
                             {% endif %}
 
                             {% if acc_has_perm('members.remove') %}
-                            <form method="post" action="{{ url_for('acc_member.remove', member_id=m.id) }}">
+                            <form method="post" action="{{ url_for('acc_member.remove', member_id=m.id) }}" data-confirm-message="Remove {{ u.email }} from {{ org.name }}? Audit history is preserved and they can rejoin later via invitation.">
                                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                 <button class="ws-btn ws-btn--sm ws-btn--danger" type="submit">Remove</button>
                             </form>
@@ -162,13 +186,43 @@
                                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                 <button class="ws-btn ws-btn--sm" type="submit">Resend / Reissue</button>
                             </form>
-                            <form method="post" action="{{ url_for('acc_member.revoke_invite', invite_id=inv.id) }}">
+                            <form method="post" action="{{ url_for('acc_member.revoke_invite', invite_id=inv.id) }}" data-confirm-message="Revoke invitation for {{ inv.email }}?">
                                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                 <button class="ws-btn ws-btn--sm ws-btn--danger" type="submit">Revoke</button>
                             </form>
                         </div>
                         {% endif %}
                     </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% endif %}
+
+{% if accepted_invites %}
+<section class="ws-card">
+    <h2 class="ws-card-title">Accepted Invitations</h2>
+    <div class="ws-table-wrap">
+        <table class="ws-table">
+            <thead>
+                <tr>
+                    <th>Email</th>
+                    <th>Role</th>
+                    <th>Purpose</th>
+                    <th>Status</th>
+                    <th>Accepted At</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for inv in accepted_invites %}
+                <tr>
+                    <td>{{ inv.email }}</td>
+                    <td><span class="ws-badge">{{ inv.role.value.replace('_', ' ') | title }}</span></td>
+                    <td>{{ inv.invitation_purpose.value.replace('_', ' ') | title }}</td>
+                    <td><span class="ws-badge ws-badge--success">Accepted</span></td>
+                    <td>{{ inv.accepted_at.strftime('%d %b %Y, %H:%M UTC') if inv.accepted_at else '' }}</td>
                 </tr>
                 {% endfor %}
             </tbody>
@@ -217,6 +271,43 @@
             </tbody>
         </table>
     </div>
+</section>
+{% endif %}
+
+{% if revoked_invites %}
+<section class="ws-card">
+    <h2 class="ws-card-title">Revoked Invitations</h2>
+    <div class="ws-table-wrap">
+        <table class="ws-table">
+            <thead>
+                <tr>
+                    <th>Email</th>
+                    <th>Role</th>
+                    <th>Purpose</th>
+                    <th>Status</th>
+                    <th>Revoked At</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for inv in revoked_invites %}
+                <tr>
+                    <td>{{ inv.email }}</td>
+                    <td><span class="ws-badge">{{ inv.role.value.replace('_', ' ') | title }}</span></td>
+                    <td>{{ inv.invitation_purpose.value.replace('_', ' ') | title }}</td>
+                    <td><span class="ws-badge ws-badge--muted">Revoked</span></td>
+                    <td>{{ inv.revoked_at.strftime('%d %b %Y, %H:%M UTC') if inv.revoked_at else '' }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% endif %}
+
+{% if not pending_invites and not accepted_invites and not expired_invites and not revoked_invites %}
+<section class="ws-card">
+    <h2 class="ws-card-title">Invitation History</h2>
+    <div class="ws-empty">No invitations have been sent for this workspace yet.</div>
 </section>
 {% endif %}
 

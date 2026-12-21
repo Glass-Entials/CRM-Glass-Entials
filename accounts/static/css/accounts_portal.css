@@ -408,9 +408,75 @@ body {
     font-size: 0.82rem;
 }
 
+.ws-select-compact {
+    padding: 0.32rem 0.56rem;
+    border-radius: 7px;
+    border: 1px solid var(--acc-border-strong);
+    background: #ffffff;
+    color: var(--acc-text);
+    font-family: inherit;
+    font-size: 0.78rem;
+}
+
+.ws-textarea {
+    width: 100%;
+    padding: 0.54rem 0.75rem;
+    border-radius: 8px;
+    border: 1px solid var(--acc-border-strong);
+    background: #ffffff;
+    color: var(--acc-text);
+    font-family: inherit;
+    font-size: 0.86rem;
+    resize: vertical;
+}
+
+.ws-textarea:focus,
+.ws-select-compact:focus {
+    outline: none;
+    border-color: var(--acc-primary);
+    box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.12);
+}
+
+.ws-card--danger {
+    border-color: var(--acc-danger-border);
+    background: #fffafa;
+}
+
+.ws-check-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.55rem;
+    font-size: 0.84rem;
+    color: var(--acc-text);
+    margin: 0.75rem 0;
+}
+
+.ws-badge--muted {
+    background: #f1f5f9;
+    color: #475569;
+    border-color: #cbd5e1;
+}
+
+.ws-empty {
+    padding: 1rem 1.1rem;
+    border-radius: 9px;
+    border: 1px dashed var(--acc-border-strong);
+    background: var(--acc-bg);
+    color: var(--acc-muted);
+    font-size: 0.84rem;
+}
+
+.ws-grid-4 {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.9rem;
+    margin-bottom: 1.2rem;
+}
+
 @media (max-width: 780px) {
     .ws-grid-2,
     .ws-grid-3,
+    .ws-grid-4,
     .ws-form-grid {
         grid-template-columns: 1fr;
     }

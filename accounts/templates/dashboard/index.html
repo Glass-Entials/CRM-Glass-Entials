@@ -52,7 +52,7 @@
         {% if acc_has_perm('members.view') %}
             <a class="ws-btn" href="{{ url_for('acc_member.team_list') }}">Team &amp; Invitations</a>
         {% endif %}
-        <form method="post" action="{{ url_for('acc_member.leave') }}">
+        <form method="post" action="{{ url_for('acc_member.leave') }}" data-confirm-message="Leave {{ org.name }}? Your historical records will remain preserved.">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <button class="ws-btn ws-btn--danger" type="submit">Leave Organization</button>
         </form>

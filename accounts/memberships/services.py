@@ -540,48 +540,88 @@ def revoke_member_invitation(
     actor_member: AccOrgMember,
     invite_id: int,
 ) -> tuple[bool, str, int]:
-    """Revoke a pending invitation strictly within `org.id`."""
-    inv = (
-        db.session.query(AccInvitation)
-        .filter(
-            AccInvitation.id == int(invite_id),
-            AccInvitation.acc_organization_id == org.id,
+    """Revoke a pending invitation strictly within `org.id` using canonical lock order."""
+    try:
+        locked_org = (
+            db.session.query(AccOrganization)
+            .populate_existing()
+            .with_for_update()
+            .filter(AccOrganization.id == int(org.id))
+            .one_or_none()
         )
-        .one_or_none()
-    )
-    if inv is None:
-        return False, "Invitation not found in this organization.", 404
+        if locked_org is None or locked_org.status == AccOrganizationStatus.ARCHIVED:
+            db.session.rollback()
+            return False, "Organization is unavailable.", 404
 
-    if inv.accepted_at is not None or inv.revoked_at is not None:
-        return False, "Invitation is no longer pending.", 400
-
-    actor_role = normalize_role(actor_member.role)
-    inv_role = normalize_role(inv.role)
-    if not can_manage_member_target(actor_role, target_current_role=inv_role):
-        record_rbac_denied(
-            acc_organization_id=org.id,
-            actor_acc_user_id=actor_member.acc_user_id,
-            role=actor_role,
-            required_permissions=("members.invite",),
-            missing_permissions=("members.invite:owner",),
-            reason="privilege_escalation_revoke_blocked",
-            standalone=True,
+        locked_actor = (
+            db.session.query(AccOrgMember)
+            .populate_existing()
+            .with_for_update()
+            .filter(
+                AccOrgMember.id == int(actor_member.id),
+                AccOrgMember.acc_organization_id == locked_org.id,
+                AccOrgMember.status != AccMemberStatus.REMOVED,
+            )
+            .one_or_none()
         )
-        return False, "Only an Owner can revoke an Owner invitation.", 403
+        if locked_actor is None or locked_actor.status != AccMemberStatus.ACTIVE:
+            db.session.rollback()
+            return False, "Active membership required to revoke invitations.", 403
 
-    inv.revoked_at = _utcnow()
-    db.session.commit()
+        inv = (
+            db.session.query(AccInvitation)
+            .populate_existing()
+            .with_for_update()
+            .filter(
+                AccInvitation.id == int(invite_id),
+                AccInvitation.acc_organization_id == locked_org.id,
+            )
+            .one_or_none()
+        )
+        if inv is None:
+            db.session.rollback()
+            return False, "Invitation not found in this organization.", 404
+
+        if inv.accepted_at is not None or inv.revoked_at is not None:
+            db.session.rollback()
+            return False, "Invitation is no longer pending.", 400
+
+        actor_role = normalize_role(locked_actor.role)
+        inv_role = normalize_role(inv.role)
+        if not can_manage_member_target(actor_role, target_current_role=inv_role):
+            db.session.rollback()
+            record_rbac_denied(
+                acc_organization_id=locked_org.id,
+                actor_acc_user_id=locked_actor.acc_user_id,
+                role=actor_role,
+                required_permissions=("members.invite",),
+                missing_permissions=("members.invite:owner",),
+                reason="privilege_escalation_revoke_blocked",
+                standalone=True,
+            )
+            return False, "Only an Owner can revoke an Owner invitation.", 403
+
+        inv_id_val = int(inv.id)
+        inv_email_val = inv.email
+        inv.revoked_at = _utcnow()
+        db.session.commit()
+    except (IntegrityError, OperationalError, DBAPIError) as exc:
+        if not is_concurrent_db_conflict(exc):
+            raise
+        db.session.rollback()
+        return False, "Could not revoke invitation due to a concurrent update.", 409
+
     record_audit_event(
         event_type="member.invite_revoked",
-        summary=f"Revoked invitation #{inv.id} for {inv.email}",
+        summary=f"Revoked invitation #{inv_id_val} for {inv_email_val}",
         acc_organization_id=org.id,
         actor_acc_user_id=actor_member.acc_user_id,
         entity_type="acc_invitation",
-        entity_id=inv.id,
-        meta={"email": inv.email, "role": inv_role},
+        entity_id=inv_id_val,
+        meta={"email": inv_email_val, "role": inv_role},
         standalone=True,
     )
-    return True, f"Invitation for {inv.email} revoked.", 200
+    return True, f"Invitation for {inv_email_val} revoked.", 200
 
 
 def inspect_invitation_token(raw_token: str) -> tuple[Optional[AccInvitation], Optional[AccOrganization], str]:
@@ -1302,8 +1342,260 @@ def leave_organization(
     return True, f"You have left '{org.name}'.", 200
 
 
-def list_organization_team_view(org_id: int) -> dict[str, list]:
-    """Fetch current & historical members alongside pending invitations for team management UI."""
+@dataclass
+class TransferOwnershipResult:
+    ok: bool
+    message: str
+    status_code: int = 200
+    new_owner_member_id: Optional[int] = None
+    actor_new_role: Optional[str] = None
+
+
+def transfer_ownership(
+    *,
+    org: AccOrganization,
+    actor_member: AccOrgMember,
+    target_member_id: int | str,
+    confirm_code: str = "",
+    confirm_ack: bool = False,
+    keep_actor_as: str = "admin",
+) -> TransferOwnershipResult:
+    """Atomically transfer organization ownership with explicit confirmation and FOR UPDATE locks."""
+    actor_role = normalize_role(actor_member.role)
+    if actor_role != AccOrgRole.OWNER.value or actor_member.status != AccMemberStatus.ACTIVE:
+        record_rbac_denied(
+            acc_organization_id=org.id,
+            actor_acc_user_id=actor_member.acc_user_id,
+            role=actor_role,
+            required_permissions=("org.settings.manage",),
+            missing_permissions=("owner.transfer",),
+            reason="owner_transfer_requires_active_owner",
+            standalone=True,
+        )
+        return TransferOwnershipResult(
+            ok=False,
+            message="Only an active Owner can transfer organization ownership.",
+            status_code=403,
+        )
+
+    keep_norm = str(keep_actor_as or "admin").strip().lower()
+    if keep_norm not in ("admin", "owner"):
+        return TransferOwnershipResult(
+            ok=False,
+            message="Choose whether you remain as Admin or Co-Owner after transfer.",
+            status_code=400,
+        )
+
+    try:
+        target_id = int(target_member_id)
+    except (TypeError, ValueError):
+        target_id = 0
+    if target_id <= 0 or target_id == int(actor_member.id):
+        return TransferOwnershipResult(
+            ok=False,
+            message="Select another active team member to transfer ownership to.",
+            status_code=400,
+        )
+
+    if not bool(confirm_ack) or str(confirm_code or "").strip().upper() != org.acc_code.upper():
+        return TransferOwnershipResult(
+            ok=False,
+            message=f"Tick confirmation and enter exact workspace code '{org.acc_code}' to transfer ownership.",
+            status_code=400,
+        )
+
+    now = _utcnow()
+    org_name_val = org.name
+    org_code_val = org.acc_code
+    prev_target_role: Optional[str] = None
+    target_user_id: Optional[int] = None
+    actor_email: Optional[str] = None
+    actor_name: Optional[str] = None
+    target_email: Optional[str] = None
+    target_name: Optional[str] = None
+
+    try:
+        # Canonical lock order: AccOrganization -> all non-removed AccOrgMember rows (id ASC)
+        locked_org = (
+            db.session.query(AccOrganization)
+            .populate_existing()
+            .with_for_update()
+            .filter(AccOrganization.id == int(org.id))
+            .one_or_none()
+        )
+        if locked_org is None or locked_org.status != AccOrganizationStatus.ACTIVE:
+            db.session.rollback()
+            return TransferOwnershipResult(
+                ok=False,
+                message="Ownership transfer requires an active organization workspace.",
+                status_code=403,
+            )
+
+        locked_members = (
+            db.session.query(AccOrgMember)
+            .populate_existing()
+            .with_for_update()
+            .filter(
+                AccOrgMember.acc_organization_id == locked_org.id,
+                AccOrgMember.status != AccMemberStatus.REMOVED,
+            )
+            .order_by(AccOrgMember.id.asc())
+            .all()
+        )
+
+        locked_actor = next((m for m in locked_members if m.id == int(actor_member.id)), None)
+        if (
+            locked_actor is None
+            or locked_actor.status != AccMemberStatus.ACTIVE
+            or locked_actor.role != AccOrgRole.OWNER
+        ):
+            db.session.rollback()
+            record_rbac_denied(
+                acc_organization_id=locked_org.id,
+                actor_acc_user_id=actor_member.acc_user_id,
+                role=normalize_role(getattr(locked_actor, "role", None)),
+                required_permissions=("org.settings.manage",),
+                missing_permissions=("owner.transfer",),
+                reason="owner_transfer_stale_actor_blocked",
+                standalone=True,
+            )
+            return TransferOwnershipResult(
+                ok=False,
+                message="Your active Owner authorization could not be confirmed.",
+                status_code=403,
+            )
+
+        locked_target = next((m for m in locked_members if m.id == target_id), None)
+        if locked_target is None:
+            db.session.rollback()
+            return TransferOwnershipResult(
+                ok=False,
+                message="Selected member does not belong to this business workspace.",
+                status_code=404,
+            )
+        if int(locked_target.acc_user_id) == int(locked_actor.acc_user_id):
+            db.session.rollback()
+            return TransferOwnershipResult(
+                ok=False,
+                message="Cannot transfer ownership to yourself.",
+                status_code=400,
+            )
+        if locked_target.status != AccMemberStatus.ACTIVE:
+            db.session.rollback()
+            return TransferOwnershipResult(
+                ok=False,
+                message="Ownership can only be transferred to an active team member.",
+                status_code=409,
+            )
+
+        target_user = db.session.get(AccUser, locked_target.acc_user_id)
+        actor_user = db.session.get(AccUser, locked_actor.acc_user_id)
+        if (
+            target_user is None
+            or not bool(target_user.is_active)
+            or target_user.email_verified_at is None
+        ):
+            db.session.rollback()
+            return TransferOwnershipResult(
+                ok=False,
+                message="The designated recipient must be an active, email-verified user.",
+                status_code=400,
+            )
+
+        prev_target_role = normalize_role(locked_target.role)
+        target_user_id = int(target_user.id)
+        target_email = target_user.email
+        target_name = target_user.full_name
+        if actor_user is not None:
+            actor_email = actor_user.email
+            actor_name = actor_user.full_name
+
+        locked_target.role = AccOrgRole.OWNER
+        locked_target.updated_at = now
+        if keep_norm == "admin":
+            locked_actor.role = AccOrgRole.ADMIN
+            locked_actor.updated_at = now
+
+        remaining_owners = sum(
+            1
+            for m in locked_members
+            if m.status == AccMemberStatus.ACTIVE and m.role == AccOrgRole.OWNER
+        )
+        if remaining_owners < 1:
+            db.session.rollback()
+            return TransferOwnershipResult(
+                ok=False,
+                message="Transfer aborted: organization must retain at least one active Owner.",
+                status_code=409,
+            )
+
+        db.session.commit()
+    except (IntegrityError, OperationalError, DBAPIError) as exc:
+        if not is_concurrent_db_conflict(exc):
+            raise
+        db.session.rollback()
+        return TransferOwnershipResult(
+            ok=False,
+            message="Ownership transfer conflicted with a concurrent membership update. Please retry.",
+            status_code=409,
+        )
+
+    record_audit_event(
+        event_type="org.owner_transferred",
+        summary=(
+            f"Transferred ownership of '{org_name_val}' ({org_code_val}) to member #{target_id} "
+            f"(previous owner retained role '{keep_norm}')"
+        ),
+        acc_organization_id=org.id,
+        actor_acc_user_id=actor_member.acc_user_id,
+        entity_type="acc_org_member",
+        entity_id=target_id,
+        meta={
+            "from_member_id": int(actor_member.id),
+            "from_acc_user_id": int(actor_member.acc_user_id),
+            "actor_new_role": keep_norm,
+            "to_member_id": target_id,
+            "to_acc_user_id": target_user_id,
+            "previous_target_role": prev_target_role,
+        },
+        standalone=True,
+    )
+
+    if target_email:
+        send_security_notice_email(
+            to_email=target_email,
+            full_name=target_name or target_email,
+            headline=f"Ownership transferred for {org_name_val}",
+            message_text=(
+                f"You have been designated as an Owner of {org_name_val} ({org_code_val}) "
+                f"on GlassEntials Accounts."
+            ),
+        )
+    if actor_email:
+        send_security_notice_email(
+            to_email=actor_email,
+            full_name=actor_name or actor_email,
+            headline=f"Ownership update for {org_name_val}",
+            message_text=(
+                f"Ownership of {org_name_val} ({org_code_val}) was transferred to {target_name or target_email}. "
+                f"Your current workspace role is now {keep_norm.title()}."
+            ),
+        )
+
+    return TransferOwnershipResult(
+        ok=True,
+        message=(
+            f"Ownership transferred to {target_name or target_email}. "
+            f"Your role is now {keep_norm.title()}."
+        ),
+        status_code=200,
+        new_owner_member_id=target_id,
+        actor_new_role=keep_norm,
+    )
+
+
+def list_organization_team_view(org_id: int) -> dict:
+    """Fetch current & historical members alongside full invitation lifecycle status."""
     all_members = (
         db.session.query(AccOrgMember, AccUser)
         .join(AccUser, AccOrgMember.acc_user_id == AccUser.id)
@@ -1313,6 +1605,11 @@ def list_organization_team_view(org_id: int) -> dict[str, list]:
     )
     active_and_suspended = [(m, u) for m, u in all_members if m.status != AccMemberStatus.REMOVED]
     historical_removed = [(m, u) for m, u in all_members if m.status == AccMemberStatus.REMOVED]
+    active_owner_count = sum(
+        1
+        for m, _u in active_and_suspended
+        if m.status == AccMemberStatus.ACTIVE and m.role == AccOrgRole.OWNER
+    )
 
     now = _utcnow()
     pending_invites = (
@@ -1326,6 +1623,15 @@ def list_organization_team_view(org_id: int) -> dict[str, list]:
         .order_by(AccInvitation.created_at.desc())
         .all()
     )
+    accepted_invites = (
+        db.session.query(AccInvitation)
+        .filter(
+            AccInvitation.acc_organization_id == int(org_id),
+            AccInvitation.accepted_at.isnot(None),
+        )
+        .order_by(AccInvitation.accepted_at.desc(), AccInvitation.id.desc())
+        .all()
+    )
     expired_invites = (
         db.session.query(AccInvitation)
         .filter(
@@ -1337,9 +1643,22 @@ def list_organization_team_view(org_id: int) -> dict[str, list]:
         .order_by(AccInvitation.created_at.desc())
         .all()
     )
+    revoked_invites = (
+        db.session.query(AccInvitation)
+        .filter(
+            AccInvitation.acc_organization_id == int(org_id),
+            AccInvitation.accepted_at.is_(None),
+            AccInvitation.revoked_at.isnot(None),
+        )
+        .order_by(AccInvitation.revoked_at.desc(), AccInvitation.id.desc())
+        .all()
+    )
     return {
         "current_members": active_and_suspended,
         "historical_members": historical_removed,
         "pending_invites": pending_invites,
+        "accepted_invites": accepted_invites,
         "expired_invites": expired_invites,
+        "revoked_invites": revoked_invites,
+        "active_owner_count": active_owner_count,
     }

@@ -5925,6 +5925,7 @@ class AccOrganization(db.Model):
     )
     gstin = db.Column(db.String(15), nullable=True)
     pan = db.Column(db.String(10), nullable=True)
+    address = db.Column(db.String(500), nullable=True)
     state_name = db.Column(db.String(100), nullable=True)
     state_code = db.Column(db.String(5), nullable=True)
     logo_filename = db.Column(db.String(255), nullable=True)

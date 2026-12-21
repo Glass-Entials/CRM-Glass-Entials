@@ -4,55 +4,104 @@
 {% block content %}
 <div class="ws-page-header">
     <div>
-        <h1 class="ws-heading">Business Settings</h1>
-        <p class="ws-sub">{{ org.name }} &middot; {{ org.acc_code }} ({{ org.origin.value }})</p>
+        <h1 class="ws-heading">Business Settings &amp; Governance</h1>
+        <p class="ws-sub">
+            {{ org.name }} &middot; Code: <code>{{ org.acc_code }}</code> &middot; Origin: {{ org.origin.value.replace('_', ' ') | title }}
+        </p>
     </div>
-    <a class="ws-btn" href="{{ url_for('acc_dash.home') }}">Back to Dashboard</a>
+    <div class="ws-actions">
+        {% if acc_has_perm('members.view') %}
+            <a class="ws-btn" href="{{ url_for('acc_member.team_list') }}">Manage Team</a>
+        {% endif %}
+        <a class="ws-btn" href="{{ url_for('acc_dash.home') }}">Back to Dashboard</a>
+    </div>
 </div>
 
+<div class="ws-grid-4">
+    <div class="ws-kpi">
+        <div class="ws-kpi-label">Workspace Status</div>
+        <div class="ws-kpi-val">
+            <span class="ws-badge ws-badge--success">{{ org.status.value.replace('_', ' ') | title }}</span>
+        </div>
+    </div>
+    <div class="ws-kpi">
+        <div class="ws-kpi-label">Active Owners</div>
+        <div class="ws-kpi-val">{{ settings_ctx.active_owner_count }}</div>
+    </div>
+    <div class="ws-kpi">
+        <div class="ws-kpi-label">Active Team Members</div>
+        <div class="ws-kpi-val">{{ settings_ctx.active_member_count }}</div>
+    </div>
+    <div class="ws-kpi">
+        <div class="ws-kpi-label">Pending Invitations</div>
+        <div class="ws-kpi-val">{{ settings_ctx.pending_invite_count }}</div>
+    </div>
+</div>
+
+{% if settings_ctx.crm_org_summary %}
 <section class="ws-card">
+    <h2 class="ws-card-title">Linked CRM Organization (Read-Only)</h2>
+    <p class="ws-card-desc">
+        Synced CRM Organization: <strong>{{ settings_ctx.crm_org_summary.name }}</strong>
+        (<code>{{ settings_ctx.crm_org_summary.unique_code }}</code>) &middot;
+        CRM Status: <span class="ws-badge">{{ settings_ctx.crm_org_summary.status | title }}</span>.
+        Changes made here affect only the GlassEntials Accounts workspace.
+    </p>
+</section>
+{% endif %}
+
+<section class="ws-card">
+    <h2 class="ws-card-title">Organization Profile &amp; Accounting Defaults</h2>
+    <p class="ws-card-desc">Update legal identity, tax registrations, registered address, and fiscal defaults.</p>
     <form method="post" action="{{ url_for('acc_org.settings') }}" novalidate>
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <div class="ws-form-grid">
             <div>
                 <label class="ws-label" for="name">Business Name</label>
-                <input class="ws-input" id="name" name="name" type="text" value="{{ org.name }}" required>
+                <input class="ws-input" id="name" name="name" type="text" value="{{ org.name }}" maxlength="150" required>
             </div>
             <div>
                 <label class="ws-label" for="legal_name">Legal Name</label>
-                <input class="ws-input" id="legal_name" name="legal_name" type="text" value="{{ org.legal_name or '' }}">
+                <input class="ws-input" id="legal_name" name="legal_name" type="text" value="{{ org.legal_name or '' }}" maxlength="200">
             </div>
             <div>
                 <label class="ws-label" for="gstin">GSTIN</label>
-                <input class="ws-input" id="gstin" name="gstin" type="text" value="{{ org.gstin or '' }}">
+                <input class="ws-input" id="gstin" name="gstin" type="text" value="{{ org.gstin or '' }}" maxlength="15" placeholder="27ABCDE1234F1Z5">
             </div>
             <div>
                 <label class="ws-label" for="pan">PAN</label>
-                <input class="ws-input" id="pan" name="pan" type="text" value="{{ org.pan or '' }}">
+                <input class="ws-input" id="pan" name="pan" type="text" value="{{ org.pan or '' }}" maxlength="10" placeholder="ABCDE1234F">
+            </div>
+            <div class="ws-form-full">
+                <label class="ws-label" for="address">Registered Business Address</label>
+                <textarea class="ws-textarea" id="address" name="address" rows="2" maxlength="500" placeholder="Building, Street, City, PIN">{{ org.address or '' }}</textarea>
             </div>
             <div>
                 <label class="ws-label" for="state_name">State</label>
-                <input class="ws-input" id="state_name" name="state_name" type="text" value="{{ org.state_name or '' }}">
+                <input class="ws-input" id="state_name" name="state_name" type="text" value="{{ org.state_name or '' }}" maxlength="100">
             </div>
             <div>
                 <label class="ws-label" for="state_code">State Code</label>
-                <input class="ws-input" id="state_code" name="state_code" type="text" value="{{ org.state_code or '' }}">
+                <input class="ws-input" id="state_code" name="state_code" type="text" value="{{ org.state_code or '' }}" maxlength="5" placeholder="27">
             </div>
             <div>
                 <label class="ws-label" for="fiscal_year_start_month">Fiscal Year Start Month</label>
                 <select class="ws-select" id="fiscal_year_start_month" name="fiscal_year_start_month">
-                    <option value="4" {% if workspace and workspace.fiscal_year_start_month == 4 %}selected{% endif %}>April (4)</option>
-                    <option value="1" {% if workspace and workspace.fiscal_year_start_month == 1 %}selected{% endif %}>January (1)</option>
+                    <option value="4" {% if not workspace or workspace.fiscal_year_start_month == 4 %}selected{% endif %}>April (4 - India FY)</option>
+                    <option value="1" {% if workspace and workspace.fiscal_year_start_month == 1 %}selected{% endif %}>January (1 - Calendar Year)</option>
+                    {% for m_num, m_label in [(2,'February (2)'), (3,'March (3)'), (5,'May (5)'), (6,'June (6)'), (7,'July (7)'), (8,'August (8)'), (9,'September (9)'), (10,'October (10)'), (11,'November (11)'), (12,'December (12)')] %}
+                        <option value="{{ m_num }}" {% if workspace and workspace.fiscal_year_start_month == m_num %}selected{% endif %}>{{ m_label }}</option>
+                    {% endfor %}
                 </select>
             </div>
             <div>
-                <label class="ws-label" for="base_currency">Base Currency</label>
-                <input class="ws-input" id="base_currency" name="base_currency" type="text" value="{{ workspace.base_currency if workspace else 'INR' }}" maxlength="3">
+                <label class="ws-label" for="base_currency">Base Currency (ISO)</label>
+                <input class="ws-input" id="base_currency" name="base_currency" type="text" value="{{ workspace.base_currency if workspace else 'INR' }}" maxlength="3" required>
             </div>
             <div>
                 <label class="ws-label" for="accounting_method">Accounting Method</label>
                 <select class="ws-select" id="accounting_method" name="accounting_method">
-                    <option value="accrual" {% if workspace and workspace.accounting_method.value == 'accrual' %}selected{% endif %}>Accrual</option>
+                    <option value="accrual" {% if not workspace or workspace.accounting_method.value == 'accrual' %}selected{% endif %}>Accrual</option>
                     <option value="cash" {% if workspace and workspace.accounting_method.value == 'cash' %}selected{% endif %}>Cash</option>
                 </select>
             </div>
@@ -63,12 +112,81 @@
     </form>
 </section>
 
+<section class="ws-card" id="owner-governance">
+    <h2 class="ws-card-title">Owner Governance &amp; Ownership Transfer</h2>
+    <p class="ws-card-desc">
+        Every active organization always maintains at least one active Owner.
+        {% if settings_ctx.active_owners %}
+            Current active Owner(s):
+            {% for _om, ou in settings_ctx.active_owners %}
+                <strong>{{ ou.full_name }}</strong> ({{ ou.email }}){% if not loop.last %}, {% endif %}
+            {% endfor %}.
+        {% endif %}
+    </p>
+
+    {% if actor_role == 'owner' %}
+        {% if settings_ctx.transfer_candidates %}
+        <form method="post" action="{{ url_for('acc_org.transfer_owner') }}" data-confirm-message="Confirm permanent ownership transfer for {{ org.name }} ({{ org.acc_code }})?">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <div class="ws-form-grid">
+                <div>
+                    <label class="ws-label" for="target_member_id">New Owner</label>
+                    <select class="ws-select" id="target_member_id" name="target_member_id" required>
+                        <option value="">Select active team member...</option>
+                        {% for cm, cu in settings_ctx.transfer_candidates %}
+                            <option value="{{ cm.id }}">{{ cu.full_name }} ({{ cu.email }}) - {{ cm.role.value.replace('_', ' ') | title }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div>
+                    <label class="ws-label" for="keep_actor_as">Your Role After Transfer</label>
+                    <select class="ws-select" id="keep_actor_as" name="keep_actor_as">
+                        <option value="admin" selected>Step down to Admin (recommended for sole handover)</option>
+                        <option value="owner">Remain as Co-Owner</option>
+                    </select>
+                </div>
+                <div class="ws-form-full">
+                    <label class="ws-label" for="transfer_confirm_code">Type Workspace Code <code>{{ org.acc_code }}</code> to Confirm</label>
+                    <input class="ws-input" id="transfer_confirm_code" name="confirm_code" type="text" placeholder="{{ org.acc_code }}" required>
+                </div>
+            </div>
+            <label class="ws-check-row">
+                <input type="checkbox" name="confirm_ack" value="1" required>
+                <span>I confirm transferring Owner governance authority for <strong>{{ org.name }}</strong> to the selected active member.</span>
+            </label>
+            <button class="ws-btn ws-btn--danger" type="submit">Transfer Ownership</button>
+        </form>
+        {% else %}
+        <div class="ws-empty">
+            No other active verified team members are currently eligible to receive ownership.
+            {% if acc_has_perm('members.invite') %}
+                <a href="{{ url_for('acc_member.team_list') }}">Invite or reactivate a team member</a> before transferring ownership.
+            {% endif %}
+        </div>
+        {% endif %}
+    {% else %}
+        <div class="ws-empty">
+            You are signed in as <strong>{{ actor_role.replace('_', ' ') | title }}</strong>. Ownership transfer and organization archival are restricted exclusively to an active Owner.
+        </div>
+    {% endif %}
+</section>
+
 {% if acc_has_perm('org.archive') %}
-<section class="ws-card">
+<section class="ws-card ws-card--danger">
     <h2 class="ws-card-title">Archive Business Workspace</h2>
-    <p class="ws-card-desc">Archiving locks operational access while preserving statutory accounting and audit records.</p>
-    <form method="post" action="{{ url_for('acc_org.archive') }}">
+    <p class="ws-card-desc">Archiving locks operational access, revokes open pending invitations, and preserves statutory accounting and audit records.</p>
+    <form method="post" action="{{ url_for('acc_org.archive') }}" data-confirm-message="Are you sure you want to permanently archive {{ org.name }} ({{ org.acc_code }})?">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="ws-form-grid">
+            <div class="ws-form-full">
+                <label class="ws-label" for="archive_confirm_code">Type Workspace Code <code>{{ org.acc_code }}</code> to Confirm Archival</label>
+                <input class="ws-input" id="archive_confirm_code" name="confirm_code" type="text" placeholder="{{ org.acc_code }}" required>
+            </div>
+        </div>
+        <label class="ws-check-row">
+            <input type="checkbox" name="confirm_ack" value="1" required>
+            <span>I understand archiving <strong>{{ org.name }}</strong> locks operational access and revokes all pending invitations.</span>
+        </label>
         <button class="ws-btn ws-btn--danger" type="submit">Archive Business</button>
     </form>
 </section>
