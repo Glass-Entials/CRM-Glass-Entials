@@ -12,6 +12,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from model import (
     Customer,
+    Employee,
     Expense,
     Invoice,
     InvoiceStatus,
@@ -77,6 +78,25 @@ class CRMAdminContactDTO:
     username: str
     email: str
     role: str
+
+
+@dataclass(frozen=True)
+class CRMOrgMemberStateDTO:
+    member_id: int
+    organization_id: int
+    user_id: int
+    username: str
+    email: str
+    phone_number: Optional[str]
+    user_role: str
+    user_is_active: bool
+    member_role: str
+    member_status: str
+    employee_deleted: bool
+
+    @property
+    def is_eligible(self) -> bool:
+        return bool(self.user_is_active) and self.member_status == "active" and not bool(self.employee_deleted)
 
 
 @dataclass(frozen=True)
@@ -288,6 +308,122 @@ class CRMReaderRepository:
                     )
                 )
         return contacts
+
+    @staticmethod
+    def get_org_member_state(
+        crm_organization_id: int | None, crm_user_id: int | None
+    ) -> Optional[CRMOrgMemberStateDTO]:
+        """Return live CRM user, org membership, and employee deletion state for one user."""
+        if not crm_organization_id or not crm_user_id:
+            return None
+        has_emp_table = "employee" in sa_inspect(db.engine).get_table_names()
+        stmt = (
+            select(
+                OrganizationMember.id.label("member_id"),
+                OrganizationMember.organization_id,
+                OrganizationMember.user_id,
+                OrganizationMember.role.label("member_role"),
+                OrganizationMember.status.label("member_status"),
+                User.username,
+                User.email,
+                User.phone_number,
+                User.role.label("user_role"),
+                User.is_active.label("user_is_active"),
+                *(
+                    [func.coalesce(Employee.is_deleted, False).label("employee_deleted")]
+                    if has_emp_table
+                    else []
+                ),
+            )
+            .join(User, OrganizationMember.user_id == User.id)
+        )
+        if has_emp_table:
+            stmt = stmt.outerjoin(Employee, Employee.user_id == User.id)
+        row = db.session.execute(
+            stmt.where(
+                OrganizationMember.organization_id == int(crm_organization_id),
+                OrganizationMember.user_id == int(crm_user_id),
+            )
+        ).first()
+        if not row:
+            return None
+        return CRMOrgMemberStateDTO(
+            member_id=int(row.member_id),
+            organization_id=int(row.organization_id),
+            user_id=int(row.user_id),
+            username=str(row.username or ""),
+            email=str(row.email or ""),
+            phone_number=row.phone_number,
+            user_role=_enum_str(row.user_role),
+            user_is_active=bool(row.user_is_active),
+            member_role=_enum_str(row.member_role),
+            member_status=str(row.member_status or "").strip().lower(),
+            employee_deleted=bool(getattr(row, "employee_deleted", False)),
+        )
+
+    @staticmethod
+    def list_org_member_states(
+        crm_organization_id: int | None,
+    ) -> list[CRMOrgMemberStateDTO]:
+        """Return live CRM membership + user activation states for all members of an org."""
+        if not crm_organization_id or crm_organization_id <= 0:
+            return []
+        has_emp_table = "employee" in sa_inspect(db.engine).get_table_names()
+        stmt = (
+            select(
+                OrganizationMember.id.label("member_id"),
+                OrganizationMember.organization_id,
+                OrganizationMember.user_id,
+                OrganizationMember.role.label("member_role"),
+                OrganizationMember.status.label("member_status"),
+                User.username,
+                User.email,
+                User.phone_number,
+                User.role.label("user_role"),
+                User.is_active.label("user_is_active"),
+                *(
+                    [func.coalesce(Employee.is_deleted, False).label("employee_deleted")]
+                    if has_emp_table
+                    else []
+                ),
+            )
+            .join(User, OrganizationMember.user_id == User.id)
+        )
+        if has_emp_table:
+            stmt = stmt.outerjoin(Employee, Employee.user_id == User.id)
+        rows = db.session.execute(
+            stmt.where(OrganizationMember.organization_id == int(crm_organization_id))
+            .order_by(OrganizationMember.id.asc())
+        ).all()
+        return [
+            CRMOrgMemberStateDTO(
+                member_id=int(row.member_id),
+                organization_id=int(row.organization_id),
+                user_id=int(row.user_id),
+                username=str(row.username or ""),
+                email=str(row.email or ""),
+                phone_number=row.phone_number,
+                user_role=_enum_str(row.user_role),
+                user_is_active=bool(row.user_is_active),
+                member_role=_enum_str(row.member_role),
+                member_status=str(row.member_status or "").strip().lower(),
+                employee_deleted=bool(getattr(row, "employee_deleted", False)),
+            )
+            for row in rows
+        ]
+
+    @staticmethod
+    def list_active_org_ids_for_user(crm_user_id: int | None) -> list[int]:
+        """Return active CRM organization IDs for a CRM user (read-only)."""
+        if not crm_user_id or crm_user_id <= 0:
+            return []
+        rows = db.session.execute(
+            select(OrganizationMember.organization_id).where(
+                OrganizationMember.user_id == int(crm_user_id),
+                OrganizationMember.status == "active",
+            )
+        ).all()
+        return [int(row[0]) for row in rows]
 
     @staticmethod
     def list_customers(crm_organization_id: int | None, limit: int = 100) -> list[CRMCustomerDTO]:

@@ -95,6 +95,15 @@ def add_employee():
             db.session.add(new_member)
             
             db.session.commit()
+            try:
+                from services.crm_accounts_sync import sync_crm_member_to_accounts
+
+                sync_crm_member_to_accounts(
+                    crm_org_id=current_user.organization_id,
+                    crm_user_id=new_user.id,
+                )
+            except Exception:
+                current_app.logger.warning("Post-add employee sync failed", exc_info=True)
             flash(f"Employee added! Temporary password: {temp_password} — Must change on first login.", "employeesuccess")
             return redirect(url_for("employees.employee_list"))
         except Exception as e:
@@ -133,6 +142,13 @@ def edit_employee(employee_id):
 
         try:
             db.session.commit()
+            if employee.user_id:
+                from services.crm_accounts_sync import sync_crm_member_to_accounts
+
+                sync_crm_member_to_accounts(
+                    crm_org_id=current_user.organization_id,
+                    crm_user_id=employee.user_id,
+                )
             flash("Updated!", "employeesuccess")
             return redirect(url_for("employees.employee_list"))
         except Exception as e:
@@ -166,15 +182,32 @@ def approve_employee(employee_id):
         
         employee.user.is_active = True
         
-        # Also mark the OrganizationMember as active
+        # Also mark the OrganizationMember as active (or create for OAuth joiners)
+        from model import OrgMemberRole
+
         member = OrganizationMember.query.filter_by(
             user_id=employee.user.id, 
             organization_id=current_user.organization_id
         ).first()
         if member:
             member.status = 'active'
+        else:
+            db.session.add(
+                OrganizationMember(
+                    organization_id=current_user.organization_id,
+                    user_id=employee.user.id,
+                    role=OrgMemberRole.MEMBER,
+                    status='active',
+                )
+            )
             
         db.session.commit()
+        from services.crm_accounts_sync import sync_crm_member_to_accounts
+
+        sync_crm_member_to_accounts(
+            crm_org_id=current_user.organization_id,
+            crm_user_id=employee.user.id,
+        )
         flash(f"{employee.name}'s account has been approved and activated.", "employeesuccess")
     else:
         flash("Could not find associated user account.", "employeeerror")
@@ -191,5 +224,12 @@ def delete_employee(employee_id):
     ).first_or_404()
     employee.is_deleted = True
     db.session.commit()
+    if employee.user_id:
+        from services.crm_accounts_sync import sync_crm_member_to_accounts
+
+        sync_crm_member_to_accounts(
+            crm_org_id=current_user.organization_id,
+            crm_user_id=employee.user_id,
+        )
     flash("Employee deleted.", "employeesuccess")
     return redirect(url_for("employees.employee_list"))

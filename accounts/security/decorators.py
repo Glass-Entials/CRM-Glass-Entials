@@ -240,6 +240,59 @@ def _verify_crm_org_boundary(acc_user: AccUser, member: AccOrgMember, org: AccOr
         return _error_response("forbidden", msg, 403, reason=reason)
 
     g.active_crm_lifecycle = crm_lifecycle
+
+    if (
+        acc_user.crm_user_id is not None
+        and org.crm_organization_id is not None
+        and not crm_user_state.get("cached", False)
+    ):
+        from accounts.repositories.crm_reader import CRMReaderRepository
+        from accounts.activation.services import reconcile_crm_org_members
+
+        crm_state = CRMReaderRepository.get_org_member_state(
+            org.crm_organization_id, acc_user.crm_user_id
+        )
+        org_level_inactive = crm_state is not None and (
+            crm_state.member_status != "active" or crm_state.employee_deleted
+        )
+        user_level_blocked = (
+            crm_state is not None
+            and not crm_state.user_is_active
+            and crm_user_state.get("policy") == "suspend_crm_memberships"
+        )
+        if org_level_inactive or user_level_blocked:
+            reconcile_crm_org_members(org.id, actor_acc_user_id=acc_user.id)
+            refreshed = (
+                db.session.query(AccOrgMember)
+                .populate_existing()
+                .filter(AccOrgMember.id == member.id)
+                .one_or_none()
+            )
+            if refreshed is None or refreshed.status != AccMemberStatus.ACTIVE:
+                session.pop(SESSION_ACTIVE_ORG_ID_KEY, None)
+                reason = (
+                    "membership_removed"
+                    if (refreshed is None or refreshed.status == AccMemberStatus.REMOVED)
+                    else "membership_suspended"
+                )
+                role_name = normalize_role(member.role)
+                org_id = org.id
+                db.session.rollback()
+                record_rbac_denied(
+                    acc_organization_id=org_id,
+                    actor_acc_user_id=acc_user.id,
+                    role=role_name,
+                    required_permissions=(),
+                    missing_permissions=(),
+                    reason=reason,
+                    standalone=True,
+                )
+                return _error_response(
+                    "forbidden",
+                    "Your CRM membership in this organization is inactive or removed.",
+                    403,
+                    reason=reason,
+                )
     return None
 
 

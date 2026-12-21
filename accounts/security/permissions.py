@@ -51,6 +51,18 @@ ALL_PERMISSIONS: frozenset[str] = frozenset(
 # Canonical 5 organization-scoped roles
 ALL_ROLES: frozenset[str] = frozenset(role.value for role in AccOrgRole)
 
+# Monotonic permission-precedence hierarchy aligned 1:1 with strict permission subsets:
+# viewer < finance_executive < accountant < admin < owner
+ROLE_PRECEDENCE: MappingProxyType[str, int] = MappingProxyType(
+    {
+        "viewer": 10,
+        "finance_executive": 20,
+        "accountant": 30,
+        "admin": 40,
+        "owner": 50,
+    }
+)
+
 # Read-only permissions preserved under OQ-PO-002 `pause_sync_allow_readonly`
 READ_ONLY_PERMISSIONS: frozenset[str] = frozenset(
     {
@@ -231,8 +243,15 @@ ROLE_PERMISSIONS: MappingProxyType[str, frozenset[str]] = MappingProxyType(
 def _validate_matrix_integrity() -> None:
     if len(ALL_PERMISSIONS) != 25:
         raise RuntimeError(f"Expected exactly 25 RBAC permissions, got {len(ALL_PERMISSIONS)}")
-    if set(ROLE_PERMISSIONS.keys()) != ALL_ROLES:
-        raise RuntimeError("ROLE_PERMISSIONS roles must match AccOrgRole exactly")
+    if set(ROLE_PERMISSIONS.keys()) != ALL_ROLES or set(ROLE_PRECEDENCE.keys()) != ALL_ROLES:
+        raise RuntimeError("ROLE_PERMISSIONS and ROLE_PRECEDENCE roles must match AccOrgRole exactly")
+    ordered_roles = sorted(ALL_ROLES, key=lambda r: ROLE_PRECEDENCE[r])
+    for idx in range(len(ordered_roles) - 1):
+        low_r, high_r = ordered_roles[idx], ordered_roles[idx + 1]
+        if not ROLE_PERMISSIONS[low_r].issubset(ROLE_PERMISSIONS[high_r]):
+            raise RuntimeError(
+                f"ROLE_PRECEDENCE violation: '{low_r}' must be a permission subset of '{high_r}'"
+            )
     for role_name, granted in ROLE_PERMISSIONS.items():
         unknown = granted - ALL_PERMISSIONS
         if unknown:
@@ -259,6 +278,35 @@ def normalize_role(role) -> Optional[str]:
     else:
         return None
     return val if val in ALL_ROLES else None
+
+
+def get_role_precedence(role) -> int:
+    """Return monotonic precedence rank (0 for unknown/invalid roles fail-closed)."""
+    norm = normalize_role(role)
+    if norm is None:
+        return 0
+    return int(ROLE_PRECEDENCE.get(norm, 0))
+
+
+def resolve_precedence_role(current_role, incoming_role) -> tuple[AccOrgRole, str]:
+    """Enforce non-downgrading precedence policy between current Accounts and CRM-mapped roles.
+
+    Returns `(effective_role, decision)` where `decision` is one of:
+    - `'upgraded'`: incoming CRM role grants strictly higher precedence than `current_role`.
+    - `'preserved_higher'`: `current_role` has higher precedence; refuse silent downgrade.
+    - `'unchanged'`: roles match cleanly.
+    """
+    cur_norm = normalize_role(current_role)
+    inc_norm = normalize_role(incoming_role)
+    if cur_norm is None or inc_norm is None:
+        raise ValueError("Invalid Accounts role supplied for precedence comparison.")
+    cur_rank = ROLE_PRECEDENCE[cur_norm]
+    inc_rank = ROLE_PRECEDENCE[inc_norm]
+    if inc_rank > cur_rank:
+        return AccOrgRole(inc_norm), "upgraded"
+    if inc_rank < cur_rank:
+        return AccOrgRole(cur_norm), "preserved_higher"
+    return AccOrgRole(cur_norm), "unchanged"
 
 
 def get_role_permissions(role) -> frozenset[str]:

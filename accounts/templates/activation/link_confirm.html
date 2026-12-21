@@ -7,7 +7,11 @@
     <h1 class="acc-heading">Confirm Accounts Ownership</h1>
     <p class="acc-subtitle">
         An existing Accounts profile matches <strong>{{ email }}</strong>.
+        {% if mode == 'sso_launch' %}
+        Confirm ownership before linking your CRM identity and opening the workspace.
+        {% else %}
         Confirm ownership before linking your CRM identity and activating the workspace.
+        {% endif %}
     </p>
 </div>
 
@@ -19,7 +23,7 @@
         <label class="acc-label" for="password">Accounts Password</label>
         <input class="acc-input" id="password" name="password" type="password" autocomplete="current-password" required>
     </div>
-    <button class="acc-btn acc-btn--primary" type="submit">Confirm Password &amp; Activate</button>
+    <button class="acc-btn acc-btn--primary" type="submit">{% if mode == 'sso_launch' %}Confirm Password &amp; Continue{% else %}Confirm Password &amp; Activate{% endif %}</button>
 </form>
 <hr class="acc-section-divider">
 {% endif %}
@@ -36,7 +40,7 @@
         <label class="acc-label" for="otp_code">Email Verification Code</label>
         <input class="acc-input" id="otp_code" name="otp_code" type="text" maxlength="6" placeholder="6-digit code" required>
     </div>
-    <button class="acc-btn" type="submit">Confirm OTP &amp; Activate</button>
+    <button class="acc-btn" type="submit">{% if mode == 'sso_launch' %}Confirm OTP &amp; Continue{% else %}Confirm OTP &amp; Activate{% endif %}</button>
 </form>
 
 <div class="acc-footer-links">

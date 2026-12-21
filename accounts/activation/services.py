@@ -15,6 +15,14 @@ from sqlalchemy import update as sa_update
 from sqlalchemy.exc import DBAPIError, IntegrityError, OperationalError
 
 from accounts.activation.handoff import verify_and_consume_handoff
+from accounts.activation.sync import (
+    OrgSyncSummary,
+    _can_auto_reactivate_suspension,
+    _can_auto_rejoin_after_removal,
+    map_crm_role_to_acc_role,
+    sync_crm_org_members_in_tx,
+    sync_single_member_in_locked_org,
+)
 from accounts.auth.forms import normalize_email, normalize_phone_e164
 from accounts.auth.services import verify_email_otp, verify_password
 from accounts.config import (
@@ -29,6 +37,7 @@ from accounts.organizations.services import (
     _invite_ttl_hours,
 )
 from accounts.repositories.crm_reader import (
+    CRMOrgMemberStateDTO,
     CRMOrganizationDTO,
     CRMReaderRepository,
     CRMUserDTO,
@@ -40,6 +49,7 @@ from accounts.security.permissions import (
     READ_ONLY_PERMISSIONS,
     can_manage_member_target,
     normalize_role,
+    resolve_precedence_role,
 )
 from accounts.utils.email import send_activation_notice_email, send_invitation_email, send_security_notice_email
 from model import (
@@ -189,6 +199,113 @@ def _verify_live_crm_admin(
         return None, None, "CRM administrator account must have a valid email address.", 403
 
     return crm_org, crm_user, None, 200
+
+
+def _verify_live_crm_member_for_sso(
+    *,
+    crm_org_id: int,
+    crm_user_id: int,
+) -> tuple[
+    Optional[CRMOrganizationDTO],
+    Optional[CRMOrgMemberStateDTO],
+    Optional[CRMUserDTO],
+    Optional[str],
+    int,
+]:
+    """Independently verify active CRM org + live active CRM user/member eligibility for SSO."""
+    crm_org = CRMReaderRepository.get_organization_by_id(crm_org_id)
+    if crm_org is None or not crm_org.has_crm_access:
+        return None, None, None, "CRM organization is suspended, archived, or unavailable.", 403
+
+    crm_user = CRMReaderRepository.get_user_by_id(crm_user_id)
+    if crm_user is None or not crm_user.is_active:
+        return None, None, None, "CRM user account is inactive or does not exist.", 403
+
+    crm_state = CRMReaderRepository.get_org_member_state(crm_org_id, crm_user_id)
+    if crm_state is None or not crm_state.is_eligible:
+        return (
+            None,
+            None,
+            None,
+            "Active CRM organization membership is required to access Accounts.",
+            403,
+        )
+
+    if not normalize_email(crm_user.email):
+        return None, None, None, "CRM user account must have a valid email address.", 403
+
+    return crm_org, crm_state, crm_user, None, 200
+
+
+def reconcile_crm_org_members(
+    acc_org_id: int,
+    *,
+    actor_acc_user_id: Optional[int] = None,
+) -> Optional[OrgSyncSummary]:
+    """Lock and reconcile all CRM org members for an active CRM-linked Accounts org."""
+    try:
+        acc_org = (
+            db.session.query(AccOrganization)
+            .populate_existing()
+            .with_for_update()
+            .filter(AccOrganization.id == int(acc_org_id))
+            .one_or_none()
+        )
+        if acc_org is None:
+            db.session.rollback()
+            return None
+        summary = sync_crm_org_members_in_tx(
+            acc_org,
+            now=_utcnow(),
+            actor_acc_user_id=actor_acc_user_id,
+            invalidate_cache_fn=invalidate_crm_user_cache,
+        )
+        db.session.commit()
+        return summary
+    except (IntegrityError, OperationalError, DBAPIError) as exc:
+        if not is_concurrent_db_conflict(exc):
+            raise
+        db.session.rollback()
+        return None
+
+
+def reconcile_crm_linked_orgs_for_user(acc_user_id: int) -> None:
+    """Reconcile any active CRM-linked orgs sharing a user's linked `crm_user_id`."""
+    user = db.session.get(AccUser, int(acc_user_id))
+    if user is None or user.crm_user_id is None:
+        return
+
+    crm_org_ids = set(CRMReaderRepository.list_active_org_ids_for_user(int(user.crm_user_id)))
+    member_org_ids = {
+        int(row[0])
+        for row in (
+            db.session.query(AccOrganization.id)
+            .join(AccOrgMember, AccOrgMember.acc_organization_id == AccOrganization.id)
+            .filter(
+                AccOrgMember.acc_user_id == int(user.id),
+                AccOrgMember.status != AccMemberStatus.REMOVED,
+                AccOrganization.origin == AccOrganizationOrigin.CRM_LINKED,
+                AccOrganization.status == AccOrganizationStatus.ACTIVE,
+            )
+            .all()
+        )
+    }
+    candidate_ids = set(member_org_ids)
+    if crm_org_ids:
+        linked_ids = {
+            int(row[0])
+            for row in db.session.query(AccOrganization.id)
+            .filter(
+                AccOrganization.origin == AccOrganizationOrigin.CRM_LINKED,
+                AccOrganization.status == AccOrganizationStatus.ACTIVE,
+                AccOrganization.crm_organization_id.in_(crm_org_ids),
+            )
+            .all()
+        }
+        candidate_ids |= linked_ids
+
+    for aid in sorted(candidate_ids):
+        reconcile_crm_org_members(aid, actor_acc_user_id=user.id)
 
 
 @dataclass
@@ -662,6 +779,8 @@ def process_path_a_handoff(*, raw_token: str) -> ActivationHandoffResult:
             status_code=409,
         )
 
+    reconcile_crm_org_members(org.id, actor_acc_user_id=acc_user.id)
+
     record_audit_event(
         event_type="activation.path_a.completed",
         summary=f"Activated CRM org #{crm_org.id} ('{org.name}') via Path A by CRM user {crm_user.id}",
@@ -824,6 +943,9 @@ def _complete_path_b_with_verified_admin(
 
     db.session.commit()
 
+    if is_self:
+        reconcile_crm_org_members(org.id, actor_acc_user_id=admin_user.id)
+
     delivered = True
     if not is_self and owner_inv is not None and raw_owner_token and resolved_owner_email:
         ttl_hours = _invite_ttl_hours(owner_designation=True)
@@ -956,10 +1078,17 @@ def complete_pending_activation_link(
     crm_user_id = int(pending_payload.get("crm_user_id") or 0)
     mode = str(pending_payload.get("mode") or "path_a_activate")
 
-    crm_org, crm_user, err_msg, err_code = _verify_live_crm_admin(
-        crm_org_id=crm_org_id,
-        crm_user_id=crm_user_id,
-    )
+    if mode == "sso_launch":
+        crm_org, crm_state, crm_user, err_msg, err_code = _verify_live_crm_member_for_sso(
+            crm_org_id=crm_org_id,
+            crm_user_id=crm_user_id,
+        )
+    else:
+        crm_org, crm_user, err_msg, err_code = _verify_live_crm_admin(
+            crm_org_id=crm_org_id,
+            crm_user_id=crm_user_id,
+        )
+        crm_state = None
     if err_msg or crm_org is None or crm_user is None:
         return ActivationHandoffResult(
             ok=False, outcome="error", message=err_msg or "CRM authorization failed.", status_code=err_code
@@ -1059,6 +1188,43 @@ def complete_pending_activation_link(
             )
             if not result.ok:
                 return result
+        elif mode == "sso_launch":
+            existing_org = (
+                db.session.query(AccOrganization)
+                .populate_existing()
+                .with_for_update()
+                .filter(AccOrganization.crm_organization_id == crm_org.id)
+                .one_or_none()
+            )
+            if existing_org is None or existing_org.status != AccOrganizationStatus.ACTIVE:
+                db.session.rollback()
+                return ActivationHandoffResult(
+                    ok=False,
+                    outcome="error",
+                    message="Accounts workspace is unavailable or not yet active.",
+                    status_code=403,
+                )
+            ok_mem, _mem_row, mem_err, mem_code = _ensure_or_activate_crm_sso_member(
+                acc_org=existing_org,
+                acc_user=locked_user,
+                crm_state=crm_state,
+                now=now,
+            )
+            if not ok_mem:
+                db.session.rollback()
+                return ActivationHandoffResult(
+                    ok=False, outcome="error", message=mem_err, status_code=mem_code
+                )
+            db.session.commit()
+            invalidate_crm_user_cache(acc_user_id=locked_user.id, crm_user_id=crm_user.id)
+            result = ActivationHandoffResult(
+                ok=True,
+                outcome="sso_authenticated",
+                message=f"Linked CRM identity and signed in to '{existing_org.name}'.",
+                status_code=200,
+                organization=existing_org,
+                user=locked_user,
+            )
         else:
             existing_org = (
                 db.session.query(AccOrganization)
@@ -1104,6 +1270,7 @@ def complete_pending_activation_link(
                     owner_mode="self",
                 )
                 db.session.commit()
+                reconcile_crm_org_members(org.id, actor_acc_user_id=locked_user.id)
                 result = ActivationHandoffResult(
                     ok=True,
                     outcome="activated",
@@ -1135,6 +1302,315 @@ def complete_pending_activation_link(
         standalone=True,
     )
     return result
+
+
+def _ensure_or_activate_crm_sso_member(
+    *,
+    acc_org: AccOrganization,
+    acc_user: AccUser,
+    crm_state: Optional[CRMOrgMemberStateDTO],
+    now: datetime.datetime,
+) -> tuple[bool, Optional[AccOrgMember], str, int]:
+    """Ensure active `AccOrgMember` inside a locked `AccOrganization` for eligible SSO user."""
+    if crm_state is None or not crm_state.is_eligible:
+        return False, None, "Active CRM membership is required.", 403
+
+    member = (
+        db.session.query(AccOrgMember)
+        .populate_existing()
+        .with_for_update()
+        .filter(
+            AccOrgMember.acc_organization_id == int(acc_org.id),
+            AccOrgMember.acc_user_id == int(acc_user.id),
+            AccOrgMember.status != AccMemberStatus.REMOVED,
+        )
+        .one_or_none()
+    )
+    mapped_role = map_crm_role_to_acc_role(crm_state.member_role)
+    if member is not None:
+        if member.status == AccMemberStatus.ACTIVE:
+            effective_role, decision = resolve_precedence_role(member.role, mapped_role)
+            if decision == "upgraded":
+                prev_role_val = member.role.value
+                member.role = effective_role
+                record_audit_event(
+                    event_type="member.crm_sync_role_upgraded",
+                    summary=(
+                        f"Promoted member #{member.id} in '{acc_org.name}' from {prev_role_val} to "
+                        f"{effective_role.value} during CRM SSO launch"
+                    ),
+                    acc_organization_id=acc_org.id,
+                    actor_acc_user_id=acc_user.id,
+                    actor_crm_user_id=crm_state.user_id,
+                    entity_type="acc_org_member",
+                    entity_id=member.id,
+                    meta={
+                        "previous_acc_role": prev_role_val,
+                        "new_acc_role": effective_role.value,
+                        "crm_role": crm_state.member_role,
+                    },
+                    standalone=False,
+                )
+            return True, member, "", 200
+        ws = acc_org.workspace
+        if (
+            ws is not None
+            and bool(ws.crm_sync_enabled)
+            and _can_auto_reactivate_suspension(member.removal_reason)
+        ):
+            prev_role_val = member.role.value
+            effective_role, decision = resolve_precedence_role(member.role, mapped_role)
+            member.status = AccMemberStatus.ACTIVE
+            member.removal_reason = None
+            if decision == "upgraded":
+                member.role = effective_role
+            record_audit_event(
+                event_type="member.crm_sync_reactivated",
+                summary=f"Reactivated member #{member.id} during CRM SSO launch for '{acc_org.name}'",
+                acc_organization_id=acc_org.id,
+                actor_acc_user_id=acc_user.id,
+                actor_crm_user_id=crm_state.user_id,
+                entity_type="acc_org_member",
+                entity_id=member.id,
+                meta={
+                    "previous_acc_role": prev_role_val,
+                    "effective_role": member.role.value,
+                    "role_decision": decision,
+                },
+                standalone=False,
+            )
+            return True, member, "", 200
+        return False, None, "Your Accounts membership in this organization is suspended.", 403
+
+    latest_removed = (
+        db.session.query(AccOrgMember)
+        .filter(
+            AccOrgMember.acc_organization_id == int(acc_org.id),
+            AccOrgMember.acc_user_id == int(acc_user.id),
+            AccOrgMember.status == AccMemberStatus.REMOVED,
+        )
+        .order_by(AccOrgMember.id.desc())
+        .first()
+    )
+    if latest_removed is not None and not _can_auto_rejoin_after_removal(latest_removed.removal_reason):
+        return (
+            False,
+            None,
+            "Your Accounts membership in this organization was removed by an administrator.",
+            403,
+        )
+
+    ws = acc_org.workspace
+    if ws is None or not bool(ws.crm_sync_enabled):
+        return (
+            False,
+            None,
+            "Automatic employee synchronization is disabled for this workspace. Ask an Accounts administrator for an invitation.",
+            403,
+        )
+
+    mapped_role = map_crm_role_to_acc_role(crm_state.member_role)
+    new_member = AccOrgMember(
+        acc_organization_id=int(acc_org.id),
+        acc_user_id=int(acc_user.id),
+        role=mapped_role,
+        status=AccMemberStatus.ACTIVE,
+        active_slot_sentinel=1,
+        joined_at=now,
+    )
+    db.session.add(new_member)
+    db.session.flush()
+    record_audit_event(
+        event_type="member.crm_sync_provisioned",
+        summary=(
+            f"Provisioned member #{new_member.id} ({mapped_role.value}) in '{acc_org.name}' "
+            f"during CRM SSO launch for CRM user #{crm_state.user_id}"
+        ),
+        acc_organization_id=acc_org.id,
+        actor_acc_user_id=acc_user.id,
+        actor_crm_user_id=crm_state.user_id,
+        entity_type="acc_org_member",
+        entity_id=new_member.id,
+        meta={"initial_acc_role": mapped_role.value, "crm_role": crm_state.member_role},
+        standalone=False,
+    )
+    return True, new_member, "", 200
+
+
+def process_sso_launch_handoff(*, raw_token: str) -> ActivationHandoffResult:
+    """Verify signed CRM SSO handoff, validate live CRM/Accounts eligibility, & provision safely."""
+    verified = verify_and_consume_handoff(
+        raw_token,
+        expected_handoff_type=AccHandoffType.SSO_LAUNCH.value,
+    )
+    if not verified.ok or verified.claims is None:
+        record_audit_event(
+            event_type="auth.crm_sso_rejected",
+            summary=f"Rejected CRM SSO handoff ({verified.reason})",
+            meta={"reason": verified.reason, "handoff_type": AccHandoffType.SSO_LAUNCH.value},
+            standalone=True,
+        )
+        return ActivationHandoffResult(
+            ok=False,
+            outcome="error",
+            message=verified.message,
+            status_code=verified.status_code,
+        )
+
+    claims = verified.claims
+    crm_org, crm_state, crm_user, err_msg, err_code = _verify_live_crm_member_for_sso(
+        crm_org_id=claims.crm_org_id,
+        crm_user_id=claims.crm_user_id,
+    )
+    if err_msg or crm_org is None or crm_state is None or crm_user is None:
+        record_audit_event(
+            event_type="auth.crm_sso_denied",
+            summary=f"Blocked CRM SSO launch due to CRM eligibility failure (crm_org={claims.crm_org_id})",
+            actor_crm_user_id=claims.crm_user_id,
+            meta={"crm_organization_id": claims.crm_org_id},
+            standalone=True,
+        )
+        return ActivationHandoffResult(
+            ok=False,
+            outcome="error",
+            message=err_msg or "CRM SSO authorization failed.",
+            status_code=err_code,
+        )
+
+    now = _utcnow()
+    try:
+        acc_org = (
+            db.session.query(AccOrganization)
+            .populate_existing()
+            .with_for_update()
+            .filter(AccOrganization.crm_organization_id == int(crm_org.id))
+            .one_or_none()
+        )
+        if acc_org is None or acc_org.origin != AccOrganizationOrigin.CRM_LINKED:
+            db.session.rollback()
+            return ActivationHandoffResult(
+                ok=False,
+                outcome="error",
+                message="GlassEntials Accounts has not been activated for this CRM organization yet. Ask an administrator to activate it.",
+                status_code=403,
+            )
+        if acc_org.status == AccOrganizationStatus.PENDING_OWNER:
+            db.session.rollback()
+            return ActivationHandoffResult(
+                ok=False,
+                outcome="error",
+                message="This Accounts workspace is awaiting designated Owner acceptance.",
+                status_code=403,
+            )
+        if acc_org.status != AccOrganizationStatus.ACTIVE:
+            db.session.rollback()
+            return ActivationHandoffResult(
+                ok=False,
+                outcome="error",
+                message="This Accounts workspace is suspended or archived.",
+                status_code=403,
+            )
+
+        res = _resolve_crm_identity(crm_user, allow_auto_create=True, now=now)
+        if res.status == "conflict":
+            db.session.rollback()
+            record_audit_event(
+                event_type="activation.identity_conflict",
+                summary=f"CRM SSO identity conflict for CRM user {crm_user.id}",
+                acc_organization_id=acc_org.id,
+                actor_crm_user_id=crm_user.id,
+                meta={"crm_organization_id": crm_org.id},
+                standalone=True,
+            )
+            return ActivationHandoffResult(
+                ok=False, outcome="error", message=res.message, status_code=409
+            )
+        if res.status in ("inactive", "unverified"):
+            db.session.rollback()
+            return ActivationHandoffResult(
+                ok=False, outcome="error", message=res.message, status_code=403
+            )
+        if res.status == "link_confirmation_required" and res.acc_user is not None:
+            pending_payload = {
+                "mode": "sso_launch",
+                "acc_user_id": int(res.acc_user.id),
+                "crm_org_id": int(crm_org.id),
+                "crm_user_id": int(crm_user.id),
+                "exp": int(now.timestamp()) + 600,
+            }
+            db.session.rollback()
+            return ActivationHandoffResult(
+                ok=True,
+                outcome="link_confirmation_required",
+                message=res.message,
+                status_code=200,
+                user=res.acc_user,
+                organization=acc_org,
+                pending_link_payload=pending_payload,
+            )
+
+        acc_user = res.acc_user
+        if acc_user is None:
+            db.session.rollback()
+            return ActivationHandoffResult(
+                ok=False, outcome="error", message="Could not resolve Accounts identity.", status_code=403
+            )
+
+        ok_mem, member_row, mem_err, mem_code = _ensure_or_activate_crm_sso_member(
+            acc_org=acc_org,
+            acc_user=acc_user,
+            crm_state=crm_state,
+            now=now,
+        )
+        if not ok_mem or member_row is None:
+            db.session.rollback()
+            record_audit_event(
+                event_type="auth.crm_sso_denied",
+                summary=f"Blocked CRM SSO for CRM user #{crm_user.id} on '{acc_org.name}'",
+                acc_organization_id=acc_org.id,
+                actor_acc_user_id=acc_user.id,
+                actor_crm_user_id=crm_user.id,
+                meta={"reason": mem_err},
+                standalone=True,
+            )
+            return ActivationHandoffResult(
+                ok=False, outcome="error", message=mem_err, status_code=mem_code
+            )
+
+        acc_user.last_login_at = now
+        member_role_val = member_row.role.value
+        db.session.commit()
+        invalidate_crm_user_cache(acc_user_id=acc_user.id, crm_user_id=crm_user.id)
+    except (IntegrityError, OperationalError, DBAPIError) as exc:
+        if not is_concurrent_db_conflict(exc):
+            raise
+        db.session.rollback()
+        return ActivationHandoffResult(
+            ok=False,
+            outcome="error",
+            message="Could not complete Accounts SSO due to a concurrent update. Please try again.",
+            status_code=409,
+        )
+
+    record_audit_event(
+        event_type="auth.crm_sso_success",
+        summary=f"CRM user #{crm_user.id} launched Accounts SSO into '{acc_org.name}'",
+        acc_organization_id=acc_org.id,
+        actor_acc_user_id=acc_user.id,
+        actor_crm_user_id=crm_user.id,
+        entity_type="acc_org_member",
+        entity_id=member_row.id,
+        meta={"role": member_role_val, "created_acc_user": res.created_user},
+        standalone=True,
+    )
+    return ActivationHandoffResult(
+        ok=True,
+        outcome="sso_authenticated",
+        message=f"Signed in to '{acc_org.name}'.",
+        status_code=200,
+        organization=acc_org,
+        user=acc_user,
+    )
 
 
 # ==============================================================================
@@ -2021,6 +2497,7 @@ def sync_crm_org_lifecycle_state(
                 meta={"crm_organization_id": crm_org.id, "crm_status": crm_org.status},
                 standalone=True,
             )
+            reconcile_crm_org_members(acc_org.id, actor_acc_user_id=actor_acc_user_id)
         else:
             ws.crm_sync_paused_reason = "manual_disabled"
             ws.crm_sync_enabled = False

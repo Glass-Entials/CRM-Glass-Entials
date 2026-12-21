@@ -110,7 +110,10 @@ def create_business():
 @acc_login_required
 @limit_by_user("ACCOUNTS_RL_API_DEFAULT")
 def select_workspace():
+    from accounts.activation.services import reconcile_crm_linked_orgs_for_user
+
     user = g.current_acc_user
+    reconcile_crm_linked_orgs_for_user(user.id)
     memberships = list_user_memberships(user.id)
     pending_invites = list_pending_invitations_for_user(user.email)
     owner_recovery_map = get_pending_owner_recovery_map(user, memberships)

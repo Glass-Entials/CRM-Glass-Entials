@@ -303,6 +303,9 @@ def suspend_organization(org_id):
     _audit(org_id, "organization_suspended", f"Suspended: {reason}. {note}",
            {"reason": reason, "note": note})
     db.session.commit()
+    from services.crm_accounts_sync import sync_crm_org_to_accounts
+
+    sync_crm_org_to_accounts(crm_org_id=org_id)
     flash(f"Organization '{org.name}' has been suspended.", "success")
 
     # Redirect back to detail page if came from there
@@ -329,6 +332,9 @@ def activate_organization(org_id):
 
     _audit(org_id, "organization_activated", "Organization activated by Super Admin")
     db.session.commit()
+    from services.crm_accounts_sync import sync_crm_org_to_accounts
+
+    sync_crm_org_to_accounts(crm_org_id=org_id)
     flash(f"Organization '{org.name}' has been activated.", "success")
 
     if request.referrer and f"/organizations/{org_id}" in request.referrer:
@@ -498,6 +504,9 @@ def change_member_role(org_id, member_id):
            f"Member {member.user.email if member.user else member.user_id} role changed from {old_role} to {new_role.value}",
            {"user_id": member.user_id, "old_role": old_role, "new_role": new_role.value})
     db.session.commit()
+    from services.crm_accounts_sync import sync_crm_member_to_accounts
+
+    sync_crm_member_to_accounts(crm_org_id=org_id, crm_user_id=member.user_id)
     flash("Member role updated.", "success")
     return redirect(url_for("super_admin.organization_detail", org_id=org_id))
 
@@ -517,6 +526,9 @@ def suspend_member(org_id, member_id):
            f"Member {member.user.email if member.user else member.user_id} suspended",
            {"user_id": member.user_id})
     db.session.commit()
+    from services.crm_accounts_sync import sync_crm_member_to_accounts
+
+    sync_crm_member_to_accounts(crm_org_id=org_id, crm_user_id=member.user_id)
     flash("Member suspended.", "success")
     return redirect(url_for("super_admin.organization_detail", org_id=org_id))
 
@@ -531,6 +543,9 @@ def activate_member(org_id, member_id):
            f"Member {member.user.email if member.user else member.user_id} activated",
            {"user_id": member.user_id})
     db.session.commit()
+    from services.crm_accounts_sync import sync_crm_member_to_accounts
+
+    sync_crm_member_to_accounts(crm_org_id=org_id, crm_user_id=member.user_id)
     flash("Member activated.", "success")
     return redirect(url_for("super_admin.organization_detail", org_id=org_id))
 
@@ -555,6 +570,9 @@ def remove_member(org_id, member_id):
            f"Member {user_email} removed from organization",
            {"user_id": member.user_id})
     db.session.commit()
+    from services.crm_accounts_sync import sync_crm_member_to_accounts
+
+    sync_crm_member_to_accounts(crm_org_id=org_id, crm_user_id=member.user_id)
     flash("Member removed from organization.", "success")
     return redirect(url_for("super_admin.organization_detail", org_id=org_id))
 
@@ -596,6 +614,9 @@ def transfer_ownership(org_id):
            f"Ownership transferred to {new_owner_email}. Previous owners: {', '.join(old_owner_emails)}",
            {"new_owner_user_id": new_owner_member.user_id, "old_owners": old_owner_emails})
     db.session.commit()
+    from services.crm_accounts_sync import sync_crm_org_to_accounts
+
+    sync_crm_org_to_accounts(crm_org_id=org_id)
     flash(f"Ownership transferred to {new_owner_email}.", "success")
     return redirect(url_for("super_admin.organization_detail", org_id=org_id))
 

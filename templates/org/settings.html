@@ -723,6 +723,11 @@
                     {% if acc_linked_org %}Open Accounts Portal{% else %}Activate in Accounts Portal{% endif %}
                 </button>
             </form>
+            {% elif acc_can_launch_sso %}
+            <form action="{{ url_for('org.launch_accounts_sso') }}" method="POST" style="display: inline;">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="lc-btn lc-btn-primary">Open Accounts Portal (SSO)</button>
+            </form>
             {% endif %}
         </div>
 

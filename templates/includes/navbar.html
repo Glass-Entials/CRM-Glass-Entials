@@ -163,6 +163,14 @@
             </div>
 
             <div class="profile-dropdown-content">
+                {% if active_org and active_org.has_crm_access %}
+                <form action="{{ url_for('org.launch_accounts_sso') }}" method="POST" style="margin:0; padding:0;">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit" style="width:100%; background:none; border:none; border-bottom:1px solid rgba(13, 27, 42, 0.05); text-align:left; cursor:pointer; padding:12px 18px; display:flex; align-items:center; gap:10px; font-family:inherit; font-size:0.95rem; font-weight:500; color:var(--primary-color);">
+                        <span class="icon">📊</span> Accounts Portal (SSO)
+                    </button>
+                </form>
+                {% endif %}
                 <a href="{{ url_for('org.organization_settings') }}">
                     <span class="icon">🏢</span> Organization Settings
                 </a>

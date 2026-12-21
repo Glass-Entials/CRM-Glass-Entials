@@ -80,6 +80,13 @@ def _render_team_page(org, actor_member, *, error: str | None = None, status_cod
 @require_acc_permissions("members.view")
 @limit_by_user("ACCOUNTS_RL_API_DEFAULT")
 def team_list():
+    from accounts.activation.services import reconcile_crm_org_members
+    from model import AccOrganizationOrigin
+
+    if g.active_acc_org.origin == AccOrganizationOrigin.CRM_LINKED:
+        reconcile_crm_org_members(
+            g.active_acc_org.id, actor_acc_user_id=g.current_acc_user.id
+        )
     html, _ = _render_team_page(g.active_acc_org, g.active_acc_member)
     return html
 

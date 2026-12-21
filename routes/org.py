@@ -71,6 +71,7 @@ def organization_settings():
     is_crm_org_admin_member = False
     acc_linked_org = None
     acc_pending_requests = []
+    acc_can_launch_sso = False
     if active_org:
         crm_org_member = OrganizationMember.query.filter_by(
             organization_id=active_org.id,
@@ -86,6 +87,16 @@ def organization_settings():
             acc_linked_org = AccOrganization.query.filter_by(
                 crm_organization_id=active_org.id
             ).first()
+        emp_rec = getattr(current_user, "employee", None)
+        emp_not_deleted = not bool(emp_rec and getattr(emp_rec, "is_deleted", False))
+        acc_can_launch_sso = bool(
+            crm_org_member
+            and emp_not_deleted
+            and bool(getattr(current_user, "is_active", False))
+            and active_org.has_crm_access
+            and acc_linked_org is not None
+            and acc_linked_org.status.value == "active"
+        )
         if is_crm_org_admin_member and insp.has_table("acc_activation_request"):
             now_utc = datetime.utcnow()
             acc_pending_requests = (
@@ -115,6 +126,7 @@ def organization_settings():
         is_crm_org_admin_member=is_crm_org_admin_member,
         acc_linked_org=acc_linked_org,
         acc_pending_requests=acc_pending_requests,
+        acc_can_launch_sso=acc_can_launch_sso,
     )
 
 
@@ -160,6 +172,61 @@ def initiate_accounts_activation():
         return redirect(url_for("org.organization_settings") + "#accounts-integration-card")
 
     target_url = f"{_accounts_public_base_url()}/activation/handoff?token={quote_plus(token)}"
+    return redirect(target_url)
+
+
+@org_bp.route("/accounts/sso", methods=["POST"])
+@login_required
+def launch_accounts_sso():
+    from model import Employee
+    from utils.accounts_handoff import sign_crm_accounts_handoff
+
+    if not current_user.is_authenticated or not bool(getattr(current_user, "is_active", False)):
+        abort(403)
+    active_org = get_active_org()
+    if not active_org or not active_org.has_crm_access:
+        abort(403)
+    member = OrganizationMember.query.filter_by(
+        organization_id=active_org.id,
+        user_id=current_user.id,
+        status="active",
+    ).first()
+    if not member:
+        abort(403)
+    emp_rec = Employee.query.filter_by(
+        user_id=current_user.id,
+        organization_id=active_org.id,
+    ).first()
+    if emp_rec is not None and bool(emp_rec.is_deleted):
+        abort(403)
+
+    insp = sa_inspect(db.engine)
+    acc_org = (
+        AccOrganization.query.filter_by(crm_organization_id=active_org.id).first()
+        if insp.has_table("acc_organization")
+        else None
+    )
+    if acc_org is None or acc_org.status.value != "active":
+        flash(
+            "GlassEntials Accounts has not been activated for this organization yet. Ask an Administrator to activate it.",
+            "error",
+        )
+        return redirect(url_for("org.organization_settings") + "#accounts-integration-card")
+
+    secret = str(current_app.config.get("CRM_ACCOUNTS_HANDOFF_SECRET") or "").strip()
+    try:
+        token = sign_crm_accounts_handoff(
+            secret=secret,
+            handoff_type="sso_launch",
+            crm_org_id=active_org.id,
+            crm_user_id=current_user.id,
+            ttl_seconds=120,
+        )
+    except ValueError as exc:
+        flash(str(exc), "error")
+        return redirect(url_for("org.organization_settings") + "#accounts-integration-card")
+
+    target_url = f"{_accounts_public_base_url()}/auth/sso?token={quote_plus(token)}"
     return redirect(target_url)
 
 
@@ -616,6 +683,9 @@ def join_organization():
         if existing.status != 'active':
             existing.status = 'active'
             db.session.commit()
+            from services.crm_accounts_sync import sync_crm_member_to_accounts
+
+            sync_crm_member_to_accounts(crm_org_id=org.id, crm_user_id=current_user.id)
             switch_org(org.id)
             flash(f"Rejoined '{org.name}' successfully.", "success")
         else:
@@ -636,6 +706,9 @@ def join_organization():
         )
         db.session.add(member)
         db.session.commit()
+        from services.crm_accounts_sync import sync_crm_member_to_accounts
+
+        sync_crm_member_to_accounts(crm_org_id=org.id, crm_user_id=current_user.id)
         switch_org(org.id)
         flash(f"Successfully joined '{org.name}'.", "success")
         

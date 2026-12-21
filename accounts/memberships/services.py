@@ -873,6 +873,11 @@ def accept_invitation_existing_user(
         db.session.add(new_member)
 
         activated_requesters: list[tuple[int, int, str, str]] = []
+        should_reconcile_crm = bool(
+            activated_org
+            and org.origin == AccOrganizationOrigin.CRM_LINKED
+            and org.crm_organization_id is not None
+        )
         if is_designated_owner_flow and org.origin == AccOrganizationOrigin.CRM_LINKED and org.crm_organization_id is not None:
             if org.workspace is not None:
                 org.workspace.crm_sync_enabled = True
@@ -957,6 +962,10 @@ def accept_invitation_existing_user(
             entity_id=org_id_val,
             standalone=True,
         )
+        if should_reconcile_crm:
+            from accounts.activation.services import reconcile_crm_org_members
+
+            reconcile_crm_org_members(org_id_val, actor_acc_user_id=user.id)
         for req_id_done, req_uid_done, req_email_done, req_role_done in activated_requesters:
             record_audit_event(
                 event_type="activation.path_b.requester_activated",

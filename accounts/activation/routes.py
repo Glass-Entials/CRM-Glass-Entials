@@ -12,6 +12,7 @@ from accounts.activation.services import (
     list_user_activation_requests,
     process_path_a_handoff,
     process_path_b_approval_handoff,
+    process_sso_launch_handoff,
     submit_activation_request,
 )
 from accounts.auth.services import finalize_authenticated_session, issue_email_otp
@@ -90,6 +91,37 @@ def path_b_approve_handoff():
             session.pop(SESSION_ACTIVE_ORG_ID_KEY, None)
             flash(res.message, "info" if res.delivery_succeeded else "warning")
             return redirect(url_for("acc_org.select_workspace"))
+        session[SESSION_ACTIVE_ORG_ID_KEY] = int(res.organization.id)
+
+    flash(res.message, "success")
+    return redirect(url_for("acc_dash.home"))
+
+
+@acc_activation_bp.route("/auth/sso", methods=["GET"])
+@acc_activation_bp.route("/activation/sso", methods=["GET"])
+@limit_by_ip("ACCOUNTS_RL_LOGIN")
+def crm_sso_handoff():
+    raw_token = request.args.get("token", "")
+    res = process_sso_launch_handoff(raw_token=raw_token)
+    if res.outcome == "link_confirmation_required" and res.pending_link_payload is not None:
+        session[SESSION_PENDING_ACTIVATION_LINK_KEY] = res.pending_link_payload
+        flash(res.message, "info")
+        return redirect(url_for("acc_activation.link_confirm"))
+
+    if not res.ok:
+        return (
+            render_template(
+                "activation/status_error.html",
+                title="CRM Single Sign-On Unavailable",
+                message=res.message,
+                status_code=res.status_code,
+            ),
+            res.status_code,
+        )
+
+    if res.user is not None:
+        finalize_authenticated_session(res.user)
+    if res.organization is not None:
         session[SESSION_ACTIVE_ORG_ID_KEY] = int(res.organization.id)
 
     flash(res.message, "success")

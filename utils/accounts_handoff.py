@@ -40,7 +40,7 @@ def sign_crm_accounts_handoff(
         )
 
     htype = str(handoff_type or "").strip().lower()
-    if htype not in ("path_a_activate", "path_b_approve"):
+    if htype not in ("path_a_activate", "path_b_approve", "sso_launch"):
         raise ValueError(f"Unsupported CRM handoff_type '{handoff_type}'.")
 
     if isinstance(crm_org_id, bool) or int(crm_org_id) <= 0:

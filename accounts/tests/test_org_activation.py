@@ -976,8 +976,28 @@ class Phase5CRMOrgActivationTests(unittest.TestCase):
             data={"csrf_token": _extract_csrf(c_own.get("/organizations/create").get_data(as_text=True)), "name": "Standalone Co", "owner_mode": "self"},
         )
 
-        # Add a CRM-linked Accountant member
-        acct_crm_id = seeded["staff_id"]
+        # Add a CRM-linked Accountant member (distinct from auto-provisioned initial staff)
+        with self.crm_app.app_context():
+            pol_acct_crm = User(
+                username="pol_acct_crm",
+                password="x",
+                email="pol-acct@example.com",
+                role=UserRole.EMPLOYEE,
+                is_active=True,
+                organization_id=seeded["org_id"],
+            )
+            db.session.add(pol_acct_crm)
+            db.session.flush()
+            db.session.add(
+                OrganizationMember(
+                    organization_id=seeded["org_id"],
+                    user_id=pol_acct_crm.id,
+                    role=OrgMemberRole.MEMBER,
+                    status="active",
+                )
+            )
+            db.session.commit()
+            acct_crm_id = int(pol_acct_crm.id)
         acct_acc_id = self._seed_acc_user(email="pol-acct@example.com", full_name="Policy Accountant", crm_user_id=acct_crm_id)
         with self.app.app_context():
             crm_acc_org = AccOrganization.query.filter_by(crm_organization_id=seeded["org_id"]).one()
