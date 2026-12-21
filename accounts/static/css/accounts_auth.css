@@ -1,4 +1,4 @@
-/* GlassEntials Accounts — Auth UI aligned with CRM Royal Navy & Gold Theme (`home.css` + `auth.css`) */
+/* GlassEntials Accounts — Auth UI matching CRM Lead Dashboard (`Lead.html` lc-*) Theme */
 
 *,
 *::before,
@@ -7,30 +7,28 @@
 }
 
 :root {
-    --primary-color: #0d1b2a;
-    --primary-hover: #162a42;
-    --accent-gold: #d4af37;
-    --accent-gold-hover: #c39d27;
-    --accent-gold-light: #f3e5ab;
-    --bg-bright: #ffffff;
-    --bg-secondary: #fdfcf9;
-    --bg-tertiary: #f4f6fa;
-    --text-main: #0d1b2a;
-    --text-muted: #5a6577;
-    --acc-border: rgba(13, 27, 42, 0.14);
-    --acc-border-gold: rgba(212, 175, 55, 0.42);
-    --acc-danger: #991b1b;
-    --acc-danger-bg: #fef2f2;
-    --acc-danger-border: #fecaca;
-    --acc-success: #14532d;
-    --acc-success-bg: #f0fdf4;
-    --acc-success-border: #bbf7d0;
-    --acc-info: #0d1b2a;
-    --acc-info-bg: rgba(212, 175, 55, 0.12);
-    --acc-info-border: rgba(212, 175, 55, 0.42);
-    --acc-warn: #92400e;
-    --acc-warn-bg: #fffbeb;
-    --acc-warn-border: #fde68a;
+    --lc-bg: #f8fafc;
+    --lc-surface: #ffffff;
+    --lc-border: #e2e8f0;
+    --lc-border-strong: #cbd5e1;
+    --lc-text: #0f172a;
+    --lc-subtle: #475569;
+    --lc-muted: #64748b;
+    --lc-primary: #1d4ed8;
+    --lc-primary-hover: #1e40af;
+    --lc-primary-soft: #eff6ff;
+    --lc-danger: #b91c1c;
+    --lc-danger-bg: #fef2f2;
+    --lc-danger-border: #fecaca;
+    --lc-success: #15803d;
+    --lc-success-bg: #f0fdf4;
+    --lc-success-border: #bbf7d0;
+    --lc-info: #1e40af;
+    --lc-info-bg: #eff6ff;
+    --lc-info-border: #bfdbfe;
+    --lc-warn: #92400e;
+    --lc-warn-bg: #fffbeb;
+    --lc-warn-border: #fde68a;
 }
 
 html,
@@ -38,12 +36,12 @@ body {
     margin: 0;
     padding: 0;
     min-height: 100%;
-    color: var(--text-main);
-    font-family: 'Montserrat', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    background: var(--lc-bg);
+    color: var(--lc-text);
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
     font-size: 14px;
-    line-height: 1.55;
+    line-height: 1.5;
     -webkit-font-smoothing: antialiased;
-    background-color: var(--primary-color);
 }
 
 .acc-auth-page {
@@ -52,40 +50,40 @@ body {
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    padding: 2.25rem 1rem 2.75rem;
+    padding: 2rem 1rem 3rem;
     background:
-        radial-gradient(circle at 18% 20%, rgba(212, 175, 55, 0.16), transparent 42%),
-        radial-gradient(circle at 85% 82%, rgba(212, 175, 55, 0.12), transparent 38%),
-        linear-gradient(135deg, #09131e 0%, #0d1b2a 50%, #15283f 100%);
+        radial-gradient(circle at 12% 15%, rgba(29, 78, 216, 0.06), transparent 36%),
+        radial-gradient(circle at 88% 85%, rgba(15, 23, 42, 0.05), transparent 36%),
+        var(--lc-bg);
 }
 
 .acc-card {
     width: 100%;
-    max-width: 470px;
-    background: rgba(255, 255, 255, 0.98);
-    border: 1px solid var(--acc-border-gold);
-    border-radius: 16px;
-    padding: 2.25rem 2.15rem 1.9rem;
-    box-shadow: 0 32px 68px rgba(0, 0, 0, 0.42);
+    max-width: 450px;
+    background: var(--lc-surface);
+    border: 1px solid var(--lc-border);
+    border-radius: 12px;
+    padding: 1.85rem 1.85rem 1.55rem;
+    box-shadow: 0 4px 20px rgba(15, 23, 42, 0.05);
 }
 
 .acc-card--wide {
-    max-width: 620px;
+    max-width: 600px;
 }
 
 .acc-card-brand {
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 0.65rem;
+    gap: 0.6rem;
     margin-bottom: 1.15rem;
     text-decoration: none;
 }
 
 .acc-brand-logo {
-    height: 52px;
+    height: 44px;
     width: auto;
-    max-width: 210px;
+    max-width: 180px;
     object-fit: contain;
     display: block;
 }
@@ -93,71 +91,75 @@ body {
 .acc-portal-pill {
     display: inline-flex;
     align-items: center;
-    padding: 0.22rem 0.62rem;
-    border-radius: 999px;
+    padding: 2px 8px;
+    border-radius: 6px;
     font-size: 0.68rem;
     font-weight: 700;
-    letter-spacing: 0.08em;
+    letter-spacing: 0.05em;
     text-transform: uppercase;
-    background: rgba(212, 175, 55, 0.16);
-    color: var(--primary-color);
-    border: 1px solid rgba(212, 175, 55, 0.55);
+    background: var(--lc-primary-soft);
+    color: var(--lc-primary);
+    border: 1px solid var(--lc-info-border);
 }
 
 .acc-card-header {
     text-align: center;
-    margin-bottom: 1.5rem;
+    margin-bottom: 1.35rem;
 }
 
 .acc-heading {
     margin: 0;
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    font-size: 1.38rem;
+    font-weight: 800;
+    color: var(--lc-text);
+    letter-spacing: -0.015em;
+    line-height: 1.25;
+}
+
+.acc-brand-serif {
     font-family: 'Playfair Display', Georgia, serif;
-    font-size: 1.82rem;
-    font-weight: 700;
-    color: var(--primary-color);
-    letter-spacing: -0.01em;
-    line-height: 1.22;
 }
 
 .acc-subtitle {
-    margin: 0.4rem 0 0;
-    font-size: 0.86rem;
-    color: var(--text-muted);
+    margin: 0.35rem 0 0;
+    font-size: 0.83rem;
+    color: var(--lc-muted);
     font-weight: 500;
 }
 
 .acc-alert {
-    padding: 0.75rem 0.95rem;
-    border-radius: 8px;
-    font-size: 0.83rem;
+    padding: 0.72rem 0.9rem;
+    border-radius: 9px;
+    font-size: 0.82rem;
     font-weight: 600;
     margin-bottom: 1rem;
-    border: 1px solid var(--acc-info-border);
-    background: var(--acc-info-bg);
-    color: var(--acc-info);
+    border: 1px solid var(--lc-info-border);
+    background: var(--lc-info-bg);
+    color: var(--lc-info);
 }
 
 .acc-alert--error,
 .acc-alert--danger {
-    background: var(--acc-danger-bg);
-    border-color: var(--acc-danger-border);
-    color: var(--acc-danger);
+    background: var(--lc-danger-bg);
+    border-color: var(--lc-danger-border);
+    color: var(--lc-danger);
 }
 
 .acc-alert--success {
-    background: var(--acc-success-bg);
-    border-color: var(--acc-success-border);
-    color: var(--acc-success);
+    background: var(--lc-success-bg);
+    border-color: var(--lc-success-border);
+    color: var(--lc-success);
 }
 
 .acc-alert--warning {
-    background: var(--acc-warn-bg);
-    border-color: var(--acc-warn-border);
-    color: var(--acc-warn);
+    background: var(--lc-warn-bg);
+    border-color: var(--lc-warn-border);
+    color: var(--lc-warn);
 }
 
 .acc-form-group {
-    margin-bottom: 1.05rem;
+    margin-bottom: 0.95rem;
 }
 
 .acc-label-row {
@@ -165,15 +167,15 @@ body {
     align-items: baseline;
     justify-content: space-between;
     gap: 0.5rem;
-    margin-bottom: 0.38rem;
+    margin-bottom: 0.35rem;
 }
 
 .acc-label {
     display: block;
-    font-size: 0.82rem;
+    font-size: 0.8rem;
     font-weight: 600;
-    color: var(--primary-color);
-    margin-bottom: 0.38rem;
+    color: var(--lc-text);
+    margin-bottom: 0.35rem;
 }
 
 .acc-label-row .acc-label {
@@ -182,95 +184,88 @@ body {
 
 .acc-input {
     width: 100%;
-    padding: 0.72rem 0.9rem;
-    border-radius: 7px;
-    border: 1px solid var(--acc-border);
-    background: var(--bg-bright);
-    color: var(--text-main);
+    padding: 0.58rem 0.8rem;
+    border-radius: 9px;
+    border: 1px solid var(--lc-border-strong);
+    background: var(--lc-surface);
+    color: var(--lc-text);
     font-family: inherit;
-    font-size: 0.9rem;
-    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+    font-size: 0.87rem;
+    transition: border-color 0.14s ease, box-shadow 0.14s ease;
 }
 
 .acc-input:focus {
     outline: none;
-    border-color: var(--accent-gold);
-    box-shadow: 0 0 0 3px rgba(212, 175, 55, 0.18);
+    border-color: var(--lc-primary);
+    box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.14);
 }
 
 .acc-input--otp {
-    font-size: 1.28rem;
+    font-size: 1.24rem;
     font-weight: 700;
-    letter-spacing: 0.34em;
+    letter-spacing: 0.32em;
     text-align: center;
+    font-variant-numeric: tabular-nums;
 }
 
 .acc-hint {
-    margin: 0.32rem 0 0;
+    margin: 0.3rem 0 0;
     font-size: 0.75rem;
-    color: var(--text-muted);
+    color: var(--lc-muted);
 }
 
 .acc-btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    gap: 0.6rem;
+    gap: 0.55rem;
     width: 100%;
-    padding: 0.78rem 1rem;
-    border-radius: 7px;
-    border: 1.5px solid rgba(13, 27, 42, 0.18);
-    background: var(--bg-bright);
-    color: var(--primary-color);
+    padding: 0.58rem 0.95rem;
+    border-radius: 9px;
+    border: 1px solid var(--lc-border-strong);
+    background: var(--lc-surface);
+    color: var(--lc-text);
     font-family: inherit;
-    font-size: 0.86rem;
+    font-size: 0.84rem;
     font-weight: 600;
     cursor: pointer;
     text-decoration: none;
-    transition: all 0.2s ease;
-    box-shadow: 0 1px 4px rgba(13, 27, 42, 0.05);
+    transition: all 0.14s ease;
 }
 
 .acc-btn:hover {
-    background: var(--bg-secondary);
-    border-color: rgba(13, 27, 42, 0.35);
-    box-shadow: 0 4px 14px rgba(13, 27, 42, 0.09);
+    background: var(--lc-bg);
+    border-color: #94a3b8;
 }
 
 .acc-btn--primary {
-    background: var(--primary-color);
-    border-color: var(--primary-color);
+    background: var(--lc-primary);
+    border-color: var(--lc-primary);
     color: #ffffff;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    font-weight: 600;
-    padding: 0.88rem 1rem;
-    margin-top: 0.35rem;
+    box-shadow: 0 2px 8px rgba(29, 78, 216, 0.22);
 }
 
 .acc-btn--primary:hover {
-    background: var(--accent-gold);
-    border-color: var(--accent-gold);
-    color: var(--primary-color);
-    box-shadow: 0 10px 22px rgba(212, 175, 55, 0.25);
+    background: var(--lc-primary-hover);
+    border-color: var(--lc-primary-hover);
 }
 
 .acc-btn--compact {
     width: auto;
-    padding: 0.5rem 0.95rem;
-    font-size: 0.8rem;
+    padding: 0.48rem 0.92rem;
+    font-size: 0.81rem;
 }
 
 .acc-divider {
     display: flex;
     align-items: center;
     gap: 0.75rem;
-    margin: 1.25rem 0;
-    color: var(--text-muted);
+    margin: 1.15rem 0;
+    color: var(--lc-muted);
     font-size: 0.74rem;
     font-weight: 600;
     text-transform: uppercase;
-    letter-spacing: 0.07em;
+    letter-spacing: 0.05em;
 }
 
 .acc-divider::before,
@@ -278,12 +273,12 @@ body {
     content: "";
     flex: 1;
     height: 1px;
-    background: rgba(13, 27, 42, 0.12);
+    background: var(--lc-border);
 }
 
 .acc-oauth-stack {
     display: grid;
-    gap: 0.65rem;
+    gap: 0.6rem;
 }
 
 .acc-sso-icon {
@@ -292,31 +287,27 @@ body {
 }
 
 .acc-link {
-    color: var(--primary-color);
+    color: var(--lc-primary);
     font-weight: 600;
     text-decoration: none;
-    font-size: 0.83rem;
-    border-bottom: 1px solid rgba(212, 175, 55, 0.65);
-    padding-bottom: 1px;
-    transition: color 0.18s ease, border-color 0.18s ease;
+    font-size: 0.82rem;
 }
 
 .acc-link:hover {
-    color: var(--accent-gold-hover);
-    border-bottom-color: var(--accent-gold);
+    text-decoration: underline;
 }
 
 .acc-footer-links {
-    margin-top: 1.35rem;
+    margin-top: 1.25rem;
     padding-top: 1rem;
-    border-top: 1px solid rgba(13, 27, 42, 0.1);
+    border-top: 1px solid var(--lc-border);
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 0.75rem;
     flex-wrap: wrap;
-    font-size: 0.84rem;
-    color: var(--text-muted);
+    font-size: 0.82rem;
+    color: var(--lc-muted);
 }
 
 .acc-footer-actions {
@@ -338,64 +329,62 @@ body {
 }
 
 .acc-meta-box {
-    padding: 0.8rem 0.95rem;
-    border: 1px solid rgba(13, 27, 42, 0.1);
-    border-left: 3px solid var(--accent-gold);
-    border-radius: 9px;
-    background: var(--bg-secondary);
+    padding: 0.78rem 0.92rem;
+    border: 1px solid var(--lc-border);
+    border-radius: 10px;
+    background: var(--lc-bg);
 }
 
 .acc-meta-label {
-    font-size: 0.7rem;
+    font-size: 0.71rem;
     font-weight: 700;
-    color: var(--text-muted);
+    color: var(--lc-muted);
     text-transform: uppercase;
-    letter-spacing: 0.05em;
+    letter-spacing: 0.04em;
 }
 
 .acc-meta-value {
-    margin-top: 0.22rem;
+    margin-top: 0.2rem;
     font-size: 0.88rem;
     font-weight: 600;
-    color: var(--primary-color);
+    color: var(--lc-text);
     word-break: break-word;
 }
 
 .acc-badge {
     display: inline-flex;
     align-items: center;
-    padding: 0.18rem 0.58rem;
-    border-radius: 999px;
-    font-size: 0.72rem;
+    padding: 2px 8px;
+    border-radius: 6px;
+    font-size: 0.71rem;
     font-weight: 700;
-    background: rgba(212, 175, 55, 0.15);
-    color: var(--primary-color);
-    border: 1px solid rgba(212, 175, 55, 0.45);
+    background: var(--lc-primary-soft);
+    color: var(--lc-primary);
+    border: 1px solid var(--lc-info-border);
 }
 
 .acc-badge--success {
-    background: var(--acc-success-bg);
-    color: var(--acc-success);
-    border-color: var(--acc-success-border);
+    background: var(--lc-success-bg);
+    color: var(--lc-success);
+    border-color: var(--lc-success-border);
 }
 
 .acc-section-divider {
     margin: 1.25rem 0;
     border: 0;
-    border-top: 1px solid rgba(13, 27, 42, 0.1);
+    border-top: 1px solid var(--lc-border);
 }
 
 .acc-legal-note {
-    margin-top: 1.3rem;
+    margin-top: 1.2rem;
     font-size: 0.76rem;
-    color: rgba(244, 246, 250, 0.72);
+    color: var(--lc-muted);
     text-align: center;
-    letter-spacing: 0.02em;
 }
 
 @media (max-width: 520px) {
     .acc-card {
-        padding: 1.65rem 1.25rem 1.4rem;
+        padding: 1.45rem 1.2rem 1.25rem;
     }
 
     .acc-meta-grid {

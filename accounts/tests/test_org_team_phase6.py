@@ -903,6 +903,34 @@ class AccountsPhase6OrgTeamTests(unittest.TestCase):
             self.assertEqual(db.session.get(AccOrgMember, owner_mid).role, AccOrgRole.ADMIN)
             self.assertTrue(any("RuntimeError" in m for m in logs3.output))
 
+    def test_06_refrens_concept_dashboard_in_lead_theme_renders_real_crm_and_accounts_data(self):
+        self._seed_user(email="dash-owner@example.com", full_name="Dash Owner")
+        self._login(self.client, "dash-owner@example.com")
+        c_csrf = _extract_csrf(self.client.get("/organizations/create").get_data(as_text=True))
+        self.client.post(
+            "/organizations/create",
+            data={"csrf_token": c_csrf, "name": "GlassEntials Studio", "owner_mode": "self"},
+            follow_redirects=False,
+        )
+        dash_resp = self.client.get("/dashboard")
+        self.assertEqual(dash_resp.status_code, 200)
+        dash_html = dash_resp.get_data(as_text=True)
+        self.assertIn("Your Business Health", dash_html)
+        self.assertIn("Getting Started", dash_html)
+        self.assertIn("Welcome to GlassEntials Studio!", dash_html)
+        self.assertIn("ws-sidebar", dash_html)
+        self.assertIn("ws-health-grid", dash_html)
+        self.assertIn("data-privacy-toggle", dash_html)
+        self.assertNotIn("<script>", dash_html.lower())
+        self.assertNotIn("style=", dash_html.lower())
+
+        css_resp = self.client.get("/static/css/accounts_portal.css")
+        self.assertEqual(css_resp.status_code, 200)
+        css_text = css_resp.get_data(as_text=True)
+        self.assertIn("#1d4ed8", css_text)
+        self.assertIn("#f8fafc", css_text)
+        self.assertIn("#0f172a", css_text)
+
 
 if __name__ == "__main__":
     unittest.main()

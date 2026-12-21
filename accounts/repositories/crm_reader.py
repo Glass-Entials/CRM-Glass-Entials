@@ -7,14 +7,19 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Optional
 
-from sqlalchemy import select
+from sqlalchemy import func, inspect as sa_inspect, select
+from sqlalchemy.exc import SQLAlchemyError
 
 from model import (
     Customer,
+    Expense,
     Invoice,
+    InvoiceStatus,
     OrderMaster,
     Organization,
     OrganizationMember,
+    Payment,
+    PaymentStatus,
     User,
     Vendor,
     db,
@@ -114,6 +119,22 @@ class CRMInvoiceSummaryDTO:
     status: str
     total_amount: Decimal
     issue_date: Optional[datetime]
+
+
+@dataclass(frozen=True)
+class CRMDashboardHealthDTO:
+    customer_count: int = 0
+    vendor_count: int = 0
+    order_count: int = 0
+    orders_total: Decimal = Decimal("0.00")
+    invoice_count: int = 0
+    paid_invoice_count: int = 0
+    invoiced_total: Decimal = Decimal("0.00")
+    unpaid_overdue_receivables: Decimal = Decimal("0.00")
+    payment_received_total: Decimal = Decimal("0.00")
+    payment_pending_total: Decimal = Decimal("0.00")
+    expense_count: int = 0
+    expenses_total: Decimal = Decimal("0.00")
 
 
 class CRMReaderRepository:
@@ -402,3 +423,163 @@ class CRMReaderRepository:
             )
             for r in rows
         ]
+
+    @staticmethod
+    def get_dashboard_health_summary(
+        crm_organization_id: int | None,
+    ) -> CRMDashboardHealthDTO:
+        """Read-only aggregate financial snapshot for a CRM-linked organization."""
+        if not crm_organization_id or crm_organization_id <= 0:
+            return CRMDashboardHealthDTO()
+
+        try:
+            existing_tables = set(sa_inspect(db.engine).get_table_names())
+        except Exception:
+            return CRMDashboardHealthDTO()
+
+        def _safe_scalar(stmt, default=0):
+            try:
+                val = db.session.execute(stmt).scalar()
+                return default if val is None else val
+            except SQLAlchemyError:
+                return default
+
+        customer_count = (
+            int(
+                _safe_scalar(
+                    select(func.count(Customer.id)).where(
+                        Customer.organization_id == crm_organization_id,
+                        Customer.is_deleted.is_(False),
+                    ),
+                    0,
+                )
+            )
+            if "customer" in existing_tables
+            else 0
+        )
+        vendor_count = (
+            int(
+                _safe_scalar(
+                    select(func.count(Vendor.id)).where(
+                        Vendor.organization_id == crm_organization_id,
+                        Vendor.is_deleted.is_(False),
+                    ),
+                    0,
+                )
+            )
+            if "vendor" in existing_tables
+            else 0
+        )
+
+        order_count, orders_total = 0, Decimal("0.00")
+        if "order_master" in existing_tables:
+            try:
+                ord_row = db.session.execute(
+                    select(
+                        func.count(OrderMaster.id),
+                        func.coalesce(func.sum(OrderMaster.net_order_amount), 0),
+                    ).where(
+                        OrderMaster.organization_id == crm_organization_id,
+                        OrderMaster.is_deleted.is_(False),
+                    )
+                ).first()
+                if ord_row:
+                    order_count = int(ord_row[0] or 0)
+                    orders_total = _to_decimal(ord_row[1])
+            except SQLAlchemyError:
+                pass
+
+        invoice_count, paid_invoice_count = 0, 0
+        invoiced_total, unpaid_overdue = Decimal("0.00"), Decimal("0.00")
+        if "invoice" in existing_tables:
+            try:
+                inv_row = db.session.execute(
+                    select(
+                        func.count(Invoice.id),
+                        func.coalesce(func.sum(Invoice.total_amount), 0),
+                    ).where(Invoice.organization_id == crm_organization_id)
+                ).first()
+                if inv_row:
+                    invoice_count = int(inv_row[0] or 0)
+                    invoiced_total = _to_decimal(inv_row[1])
+
+                paid_invoice_count = int(
+                    _safe_scalar(
+                        select(func.count(Invoice.id)).where(
+                            Invoice.organization_id == crm_organization_id,
+                            Invoice.status == InvoiceStatus.PAID,
+                        ),
+                        0,
+                    )
+                )
+                unpaid_overdue = _to_decimal(
+                    _safe_scalar(
+                        select(func.coalesce(func.sum(Invoice.total_amount), 0)).where(
+                            Invoice.organization_id == crm_organization_id,
+                            Invoice.status.in_(
+                                (
+                                    InvoiceStatus.UNPAID,
+                                    InvoiceStatus.PARTIALLY_PAID,
+                                    InvoiceStatus.OVERDUE,
+                                )
+                            ),
+                        ),
+                        0,
+                    )
+                )
+            except SQLAlchemyError:
+                pass
+
+        payment_received_total, payment_pending_total = Decimal("0.00"), Decimal("0.00")
+        if "payment" in existing_tables:
+            payment_received_total = _to_decimal(
+                _safe_scalar(
+                    select(func.coalesce(func.sum(Payment.amount), 0)).where(
+                        Payment.organization_id == crm_organization_id,
+                        Payment.status == PaymentStatus.RECEIVED,
+                    ),
+                    0,
+                )
+            )
+            payment_pending_total = _to_decimal(
+                _safe_scalar(
+                    select(func.coalesce(func.sum(Payment.amount), 0)).where(
+                        Payment.organization_id == crm_organization_id,
+                        Payment.status == PaymentStatus.PENDING,
+                    ),
+                    0,
+                )
+            )
+
+        expense_count, expenses_total = 0, Decimal("0.00")
+        if "expense" in existing_tables:
+            try:
+                exp_row = db.session.execute(
+                    select(
+                        func.count(Expense.id),
+                        func.coalesce(func.sum(Expense.amount), 0),
+                    ).where(
+                        Expense.organization_id == crm_organization_id,
+                        Expense.is_deleted.is_(False),
+                    )
+                ).first()
+                if exp_row:
+                    expense_count = int(exp_row[0] or 0)
+                    expenses_total = _to_decimal(exp_row[1])
+            except SQLAlchemyError:
+                pass
+
+        return CRMDashboardHealthDTO(
+            customer_count=customer_count,
+            vendor_count=vendor_count,
+            order_count=order_count,
+            orders_total=orders_total,
+            invoice_count=invoice_count,
+            paid_invoice_count=paid_invoice_count,
+            invoiced_total=invoiced_total,
+            unpaid_overdue_receivables=unpaid_overdue,
+            payment_received_total=payment_received_total,
+            payment_pending_total=payment_pending_total,
+            expense_count=expense_count,
+            expenses_total=expenses_total,
+        )
