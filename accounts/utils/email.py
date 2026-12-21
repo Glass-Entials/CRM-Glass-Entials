@@ -257,3 +257,32 @@ def send_invitation_email(
         text_body=text_body,
         category="invitation.owner" if is_owner_designation else "invitation.member",
     )
+
+
+def send_activation_notice_email(
+    *,
+    to_email: str,
+    recipient_name: str,
+    subject: str,
+    headline: str,
+    message_text: str,
+    action_url: Optional[str] = None,
+    action_label: Optional[str] = None,
+) -> bool:
+    """Send a CRM organization activation lifecycle notice without exposing secrets."""
+    ctx = {
+        "recipient_name": recipient_name or "there",
+        "headline": headline,
+        "message_text": message_text,
+        "action_url": action_url,
+        "action_label": action_label or "Open Portal",
+    }
+    html_body = render_template("emails/activation_notice.html", **ctx)
+    text_body = render_template("emails/activation_notice.txt", **ctx)
+    return send_accounts_email(
+        to_email=to_email,
+        subject=subject,
+        html_body=html_body,
+        text_body=text_body,
+        category="activation.notice",
+    )

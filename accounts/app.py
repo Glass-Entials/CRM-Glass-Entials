@@ -137,6 +137,8 @@ def create_app(test_config: dict | None = None) -> Flask:
     acc_migrate.init_app(app, db)
     _configure_login_manager(app)
 
+    from accounts.activation import acc_activation_bp
+    from accounts.activation import routes as _acc_activation_routes  # noqa: F401
     from accounts.auth import acc_auth_bp
     from accounts.auth import routes as _acc_auth_routes  # noqa: F401
     from accounts.dashboard import acc_dash_bp
@@ -151,6 +153,7 @@ def create_app(test_config: dict | None = None) -> Flask:
     app.register_blueprint(acc_auth_bp)
     app.register_blueprint(acc_org_bp)
     app.register_blueprint(acc_member_bp)
+    app.register_blueprint(acc_activation_bp)
     app.register_blueprint(acc_dash_bp)
 
     @app.context_processor

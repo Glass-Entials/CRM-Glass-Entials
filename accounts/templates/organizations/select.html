@@ -7,7 +7,10 @@
         <h1 class="ws-heading">Your Business Workspaces</h1>
         <p class="ws-sub">Select a workspace to switch your isolated session context without leaving Accounts.</p>
     </div>
-    <a class="ws-btn ws-btn--primary" href="{{ url_for('acc_org.create_business') }}">+ Create Standalone Business</a>
+    <div class="ws-actions">
+        <a class="ws-btn" href="{{ url_for('acc_activation.request_page') }}">Request CRM Activation</a>
+        <a class="ws-btn ws-btn--primary" href="{{ url_for('acc_org.create_business') }}">+ Create Standalone Business</a>
+    </div>
 </div>
 
 {% if pending_invites %}

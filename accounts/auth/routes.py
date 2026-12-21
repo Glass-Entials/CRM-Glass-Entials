@@ -482,19 +482,80 @@ def oauth_link_send_otp():
 @acc_login_required
 @limit_by_user("ACCOUNTS_RL_API_DEFAULT")
 def account_status():
+    from accounts.activation.services import evaluate_crm_user_deactivation
+
     user = g.current_acc_user
     linked = (
         db.session.query(AccOAuthIdentity)
         .filter(AccOAuthIdentity.acc_user_id == user.id)
         .all()
     )
+    crm_info = evaluate_crm_user_deactivation(user)
     return render_template(
         "auth/account.html",
         user=user,
         linked_providers=[row.provider.value for row in linked],
         mandatory_two_fa=is_mandatory_two_fa_enabled(),
+        crm_info=crm_info,
         error=None,
     )
+
+
+@acc_auth_bp.route("/account/crm/unlink-send-otp", methods=["POST"])
+@acc_login_required
+@limit_by_user("ACCOUNTS_RL_OTP_REQUEST")
+def crm_unlink_send_otp():
+    user = g.current_acc_user
+    if user.crm_user_id is None:
+        flash("No CRM identity is linked to your profile.", "info")
+        return redirect(url_for("acc_auth.account_status"))
+    res = issue_email_otp(user, AccOtpPurpose.EMAIL_VERIFY, client_ip=_client_ip())
+    if not res.issued and res.reason == "cooldown":
+        flash(
+            f"Please wait {res.retry_after_seconds} seconds before requesting another verification code.",
+            "warning",
+        )
+        return redirect(url_for("acc_auth.account_status")), 429
+    flash("A confirmation verification code has been sent to your email.", "info")
+    return redirect(url_for("acc_auth.account_status"))
+
+
+@acc_auth_bp.route("/account/crm/unlink", methods=["POST"])
+@acc_login_required
+@limit_by_user("ACCOUNTS_RL_API_DEFAULT")
+def crm_unlink_self():
+    from accounts.activation.services import evaluate_crm_user_deactivation, unlink_own_crm_identity
+
+    user = g.current_acc_user
+    confirm_method = request.form.get(
+        "confirm_method",
+        "password" if user.password_hash else "otp",
+    )
+    ok, msg, status_code = unlink_own_crm_identity(
+        user=user,
+        confirm_method=confirm_method,
+        password=request.form.get("password"),
+        otp_code=request.form.get("otp_code"),
+    )
+    if not ok:
+        linked = (
+            db.session.query(AccOAuthIdentity)
+            .filter(AccOAuthIdentity.acc_user_id == user.id)
+            .all()
+        )
+        return (
+            render_template(
+                "auth/account.html",
+                user=user,
+                linked_providers=[row.provider.value for row in linked],
+                mandatory_two_fa=is_mandatory_two_fa_enabled(),
+                crm_info=evaluate_crm_user_deactivation(user),
+                error=msg,
+            ),
+            status_code,
+        )
+    flash(msg, "success")
+    return redirect(url_for("acc_auth.account_status"))
 
 
 @acc_auth_bp.route("/2fa/toggle", methods=["POST"])
@@ -509,6 +570,8 @@ def toggle_two_factor():
         current_password=request.form.get("current_password"),
     )
     if not ok:
+        from accounts.activation.services import evaluate_crm_user_deactivation
+
         linked = (
             db.session.query(AccOAuthIdentity)
             .filter(AccOAuthIdentity.acc_user_id == user.id)
@@ -520,6 +583,7 @@ def toggle_two_factor():
                 user=user,
                 linked_providers=[row.provider.value for row in linked],
                 mandatory_two_fa=is_mandatory_two_fa_enabled(),
+                crm_info=evaluate_crm_user_deactivation(user),
                 error=msg,
             ),
             400,

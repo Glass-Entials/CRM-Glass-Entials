@@ -2,7 +2,7 @@
 
 - **Target System:** GlassEntials Accounts (`https://accounts.glassentials.in`)
 - **Repository Placement:** `accounts/` inside `e:\projects\CRM GlassEntials`
-- **Document Type:** Execution Roadmap (Phases 1–4 Implemented; Phases 5–9 Pending)
+- **Document Type:** Execution Roadmap (Phases 1–5 Implemented; Phases 6–9 Pending)
 - **Companion Documents:** [ARCHITECTURE.md](./ARCHITECTURE.md) · [SECURITY_MODEL.md](./SECURITY_MODEL.md) · [DATABASE_DESIGN.md](./DATABASE_DESIGN.md) · [RBAC_MATRIX.md](./RBAC_MATRIX.md) · [SRS.md](./SRS.md) · [OPEN_QUESTIONS.md](./OPEN_QUESTIONS.md)
 
 ---
@@ -77,18 +77,18 @@ Safe local development **does NOT wait** for live VPS root access or external OA
 - **Acceptance Criteria & Exit Gate:** Multi-org concurrent tab switch test passes with zero CRM DB writes; duplicate active/suspended invites blocked; removed users rejoin with preserved history.
 - **Rollback:** Disable blueprint routes cleanly without touching CRM.
 
-### Phase 5 — CRM Organization Activation Integration (Path A & Path B)
+### Phase 5 — CRM Organization Activation Integration (Path A & Path B) *(Implemented on `main` working tree — See [PHASE_5_IMPLEMENTATION_REPORT.md](./PHASE_5_IMPLEMENTATION_REPORT.md))*
 - **Objective:** Connect CRM Organizations safely into Accounts (`ADR-004`, `ADR-006`) without `unique_code` hijacking.
 - **Scope:**
-  - *CRM side (minimal additive hook):* Signed Path A handoff redirect + Path B approval view/endpoint in [routes/org.py](file:///e:/projects/CRM%20GlassEntials/routes/org.py) (`OQ-PO-001`).
-  - *Accounts side:* Path A verifier (`CRM_ACCOUNTS_HANDOFF_SECRET`, `exp <= 120s`, `acc_handoff_nonce`, live CRM Admin check, 5-case identity resolution, idempotent Admin re-entry, `409` duplicate block); Path B exact `unique_code` request + Admin approval handoff + Owner invitation + `requested_role` activation (`OQ-PO-001`, `OQ-PO-002`, `OQ-PO-008`).
-- **Dependencies:** Phase 4 complete + **`OQ-PO-001`**, **`OQ-PO-002`**, **`OQ-PO-008`** resolved.
-- **Files Created / Touched:** `accounts/activation/*`; minimal additive hook in CRM [routes/org.py](file:///e:/projects/CRM%20GlassEntials/routes/org.py) & `templates/org/settings.html` + `config.py` (`CRM_ACCOUNTS_HANDOFF_SECRET`).
-- **Database Changes:** Uses `acc_activation_request`, `acc_handoff_nonce`, `acc_organization(crm_linked)`. Zero CRM schema changes!
-- **Security Requirements:** Replay rejected (`403`), cross-link conflict rejected (`409`), unlinked email requires explicit confirmation, exact code lookup rate-limited.
-- **Automated Tests:** `accounts/tests/test_org_activation.py` + existing CRM org/settings tests.
-- **Acceptance Criteria & Exit Gate:** All Path A 5 identity cases, replay protection, Path B anti-hijack, and CRM regression tests pass.
-- **Rollback:** Remove `CRM_ACCOUNTS_HANDOFF_SECRET` / CRM org button; existing CRM org settings work identically.
+  - *CRM side (minimal additive hook):* Signed Path A handoff redirect + Path B approval/rejection queue in [routes/org.py](file:///e:/projects/CRM%20GlassEntials/routes/org.py) (`config.py`: `CRM_ACCOUNTS_HANDOFF_SECRET`, `ACCOUNTS_PUBLIC_BASE_URL`, `templates/org/settings.html`). Admin-initiation authorization uses CRM `OrganizationMember(role in {owner, admin}, status='active')` (`OQ-PO-001` remains open/configurable for final PO sign-off).
+  - *Accounts side:* Path A verifier (`CRM_ACCOUNTS_HANDOFF_SECRET` + `CRM_ACCOUNTS_HANDOFF_SECRET_PREVIOUS` dual-key rotation, `exp <= 120s`, atomic `acc_handoff_nonce` `jti` single-use consumption, live CRM Admin/Org check, all 5 identity resolution cases, idempotent Admin re-entry, `409` duplicate block); Path B exact `unique_code` request (`/activation/request`, anti-enumeration, rate-limited) + Admin approval handoff (`/activation/approve-handoff`) + self/designated Owner designation + `fulfilled_at` non-owner activation upon Owner acceptance; CRM identity unlink (`crm_user_id` self w/ re-auth & Admin RBAC) + configurable `OQ-PO-008` (`ACCOUNTS_CRM_USER_DEACTIVATION_POLICY="alert_only"` default) & `OQ-PO-002` (`ACCOUNTS_CRM_ORG_SUSPENSION_POLICY="pause_sync_allow_readonly"` default, zero deletion of `acc_*` records).
+- **Dependencies:** Phase 4.1 complete; **`OQ-PO-001`**, **`OQ-PO-002`**, **`OQ-PO-008`** remain unapproved (implemented via safe fail-closed configurable defaults awaiting Product Owner sign-off).
+- **Files Created / Touched:** `accounts/activation/*`, `accounts/templates/activation/*`, `accounts/templates/emails/activation_notice.*`, updates to `accounts/repositories/crm_reader.py`, `accounts/memberships/services.py`, `accounts/memberships/routes.py`, `accounts/auth/routes.py`, `accounts/dashboard/routes.py`, `accounts/config.py`, `accounts/app.py`, `accounts/utils/email.py`, and minimal CRM hooks in `config.py`, `utils/accounts_handoff.py`, `routes/org.py`, `templates/org/settings.html`.
+- **Database Changes:** Additive isolated Accounts migration `d5e6f7a8b9c0_add_acc_activation_request_fulfilled_at.py` (`c4d5e6f7a8b9` -> `d5e6f7a8b9c0` on `acc_alembic_version`, adding nullable `acc_activation_request.fulfilled_at`). Zero CRM schema changes!
+- **Security Requirements:** Replay rejected (`403`), cross-link conflict rejected (`409`), unlinked email requires explicit confirmation, exact code lookup rate-limited, concurrent Path A/B activations serialized cleanly via unique constraints and conditional `UPDATE ... WHERE` guards.
+- **Automated Tests:** `accounts/tests/test_org_activation.py` + MySQL 8.0.42 validation in `accounts/tests/test_mysql_validation.py` + existing CRM org/settings tests (`tests/test_whatsmarketing_integration.py`).
+- **Acceptance Criteria & Exit Gate:** All Path A 5 identity cases, replay protection, Path B anti-hijack, unlink/suspension policies, MySQL 8.0.42 concurrency validation, and CRM regression tests pass.
+- **Rollback:** Remove `CRM_ACCOUNTS_HANDOFF_SECRET` / CRM org button; downgrade `d5e6f7a8b9c0` -> `c4d5e6f7a8b9` on `acc_alembic_version`; existing CRM org settings work identically.
 
 ### Phase 6 — Commercial Subscriptions (`Proposed ADR-013`), Fiscal Years & Chart of Accounts
 - **Objective:** Implement approved subscription schema (`OQ-PO-003`) and core fiscal/COA setup.

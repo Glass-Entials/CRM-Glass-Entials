@@ -67,6 +67,14 @@ class CRMMemberDTO:
 
 
 @dataclass(frozen=True)
+class CRMAdminContactDTO:
+    user_id: int
+    username: str
+    email: str
+    role: str
+
+
+@dataclass(frozen=True)
 class CRMCustomerDTO:
     id: int
     organization_id: int
@@ -222,6 +230,43 @@ class CRMReaderRepository:
             role=_enum_str(row.role),
             status=row.status,
         )
+
+    @staticmethod
+    def list_active_org_admin_contacts(
+        crm_organization_id: int | None,
+    ) -> list[CRMAdminContactDTO]:
+        """Return read-only contact info for active CRM Owners/Admins of an org."""
+        if not crm_organization_id or crm_organization_id <= 0:
+            return []
+        rows = db.session.execute(
+            select(
+                OrganizationMember.user_id,
+                OrganizationMember.role,
+                User.username,
+                User.email,
+                User.is_active,
+            )
+            .join(User, OrganizationMember.user_id == User.id)
+            .where(
+                OrganizationMember.organization_id == crm_organization_id,
+                OrganizationMember.status == "active",
+                User.is_active.is_(True),
+            )
+        ).all()
+        contacts: list[CRMAdminContactDTO] = []
+        for row in rows:
+            role_str = _enum_str(row.role).lower()
+            email_val = str(row.email or "").strip().lower()
+            if role_str in ("owner", "admin") and email_val:
+                contacts.append(
+                    CRMAdminContactDTO(
+                        user_id=int(row.user_id),
+                        username=row.username,
+                        email=email_val,
+                        role=role_str,
+                    )
+                )
+        return contacts
 
     @staticmethod
     def list_customers(crm_organization_id: int | None, limit: int = 100) -> list[CRMCustomerDTO]:

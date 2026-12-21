@@ -77,7 +77,56 @@
     {% endif %}
 </div>
 
+<hr class="acc-section-divider">
+
+<div>
+    <div class="acc-label-row">
+        <span class="acc-label">CRM Identity Link (<code>crm_user_id</code>)</span>
+        {% if user.crm_user_id %}
+            <span class="acc-badge acc-badge--success">Linked (#{{ user.crm_user_id }})</span>
+        {% else %}
+            <span class="acc-badge">Not Linked</span>
+        {% endif %}
+    </div>
+    {% if crm_info and crm_info.get('crm_inactive') %}
+        <div class="acc-alert acc-alert--error" role="alert">
+            Notice: Linked CRM user #{{ user.crm_user_id }} is currently inactive in CRM. Your standalone Accounts credentials remain active.
+        </div>
+    {% endif %}
+    {% if user.crm_user_id %}
+        <p class="acc-hint">Unlinking removes your CRM user link without deleting standalone Accounts workspaces.</p>
+        {% if user.password_hash %}
+        <form class="acc-inline-form" method="post" action="{{ url_for('acc_auth.crm_unlink_self') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="confirm_method" value="password">
+            <div class="acc-form-group">
+                <label class="acc-label" for="crm_unlink_password">Confirm password to unlink CRM</label>
+                <input class="acc-input" id="crm_unlink_password" name="password" type="password" autocomplete="current-password" required>
+            </div>
+            <button class="acc-btn acc-btn--compact" type="submit">Unlink CRM Identity</button>
+        </form>
+        {% else %}
+        <form class="acc-inline-form" method="post" action="{{ url_for('acc_auth.crm_unlink_send_otp') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="acc-btn acc-btn--compact" type="submit">Send OTP to Unlink CRM</button>
+        </form>
+        <form class="acc-inline-form" method="post" action="{{ url_for('acc_auth.crm_unlink_self') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="confirm_method" value="otp">
+            <div class="acc-form-group">
+                <label class="acc-label" for="crm_unlink_otp">Email OTP to unlink CRM</label>
+                <input class="acc-input" id="crm_unlink_otp" name="otp_code" type="text" maxlength="6" placeholder="6-digit OTP" required>
+            </div>
+            <button class="acc-btn acc-btn--compact" type="submit">Confirm Unlink CRM</button>
+        </form>
+        {% endif %}
+    {% else %}
+        <p class="acc-hint">To link a CRM account, click Activate / Open Accounts from CRM Organization Settings.</p>
+    {% endif %}
+</div>
+
 <div class="acc-footer-links">
+    <a href="{{ url_for('acc_org.onboarding') }}">Workspaces</a>
     <span>Session Version v{{ user.token_version }}</span>
     <div class="acc-footer-actions">
         <a class="acc-btn acc-btn--compact acc-btn--primary" href="{{ url_for('acc_dash.home') }}">Open Workspace</a>

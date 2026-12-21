@@ -55,6 +55,12 @@
     </section>
 
     <section class="ws-card">
+        <h2 class="ws-card-title">Link Existing CRM Organization</h2>
+        <p class="ws-card-desc">Request access to an active GlassEntials CRM organization using its exact organization code. Access activates only after CRM Owner/Admin approval.</p>
+        <a class="ws-btn" href="{{ url_for('acc_activation.request_page') }}">Request CRM Activation</a>
+    </section>
+
+    <section class="ws-card">
         <h2 class="ws-card-title">Existing Workspaces</h2>
         <p class="ws-card-desc">
             {% if memberships %}

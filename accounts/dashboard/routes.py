@@ -25,9 +25,12 @@ from model import AccMemberStatus, AccOrgMember, db
 @require_acc_permissions("dashboard.view")
 @limit_by_user("ACCOUNTS_RL_API_DEFAULT")
 def home():
+    from accounts.activation.services import sync_crm_org_lifecycle_state
+
     user = g.current_acc_user
     org = g.active_acc_org
     member = g.active_acc_member
+    crm_lifecycle = sync_crm_org_lifecycle_state(org, actor_acc_user_id=user.id)
     active_member_count = (
         db.session.query(AccOrgMember.id)
         .filter(
@@ -48,4 +51,5 @@ def home():
         active_member_count=active_member_count,
         switcher_orgs=switcher_orgs,
         pending_invites=pending_invites,
+        crm_lifecycle=crm_lifecycle,
     )

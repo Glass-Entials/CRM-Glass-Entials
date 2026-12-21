@@ -67,6 +67,8 @@ class Config:
             ENABLE_PHONEPE_V3_WEBHOOK = str(secrets.get("ENABLE_PHONEPE_V3_WEBHOOK") or os.environ.get("ENABLE_PHONEPE_V3_WEBHOOK", _default_v3)).strip().lower() == "true"
             ALLOW_LEGACY_PHONEPE_V3 = str(secrets.get("ALLOW_LEGACY_PHONEPE_V3") or os.environ.get("ALLOW_LEGACY_PHONEPE_V3", "false")).strip().lower() == "true"
             PUBLIC_BASE_URL = resolve_public_base_url(secrets)
+            CRM_ACCOUNTS_HANDOFF_SECRET = (secrets.get("CRM_ACCOUNTS_HANDOFF_SECRET") or os.environ.get("CRM_ACCOUNTS_HANDOFF_SECRET", "")).strip()
+            ACCOUNTS_PUBLIC_BASE_URL = str(secrets.get("ACCOUNTS_PUBLIC_BASE_URL") or os.environ.get("ACCOUNTS_PUBLIC_BASE_URL", "https://accounts.glassentials.in")).strip().rstrip("/") or "https://accounts.glassentials.in"
         except Exception as e:
             logging.error("Could not load AWS secrets, falling back to env")
             SECRET_KEY = os.environ.get("SECRET_KEY")
@@ -95,6 +97,8 @@ class Config:
             ENABLE_PHONEPE_V3_WEBHOOK = os.environ.get("ENABLE_PHONEPE_V3_WEBHOOK", _default_v3).strip().lower() == "true"
             ALLOW_LEGACY_PHONEPE_V3 = os.environ.get("ALLOW_LEGACY_PHONEPE_V3", "false").strip().lower() == "true"
             PUBLIC_BASE_URL = resolve_public_base_url()
+            CRM_ACCOUNTS_HANDOFF_SECRET = os.environ.get("CRM_ACCOUNTS_HANDOFF_SECRET", "").strip()
+            ACCOUNTS_PUBLIC_BASE_URL = (os.environ.get("ACCOUNTS_PUBLIC_BASE_URL", "https://accounts.glassentials.in") or "https://accounts.glassentials.in").strip().rstrip("/") or "https://accounts.glassentials.in"
     else:
         SECRET_KEY = os.environ.get("SECRET_KEY")
         SQLALCHEMY_DATABASE_URI = os.environ.get("DATABASE_URL")
@@ -122,6 +126,8 @@ class Config:
         ENABLE_PHONEPE_V3_WEBHOOK = os.environ.get("ENABLE_PHONEPE_V3_WEBHOOK", _default_v3).strip().lower() == "true"
         ALLOW_LEGACY_PHONEPE_V3 = os.environ.get("ALLOW_LEGACY_PHONEPE_V3", "false").strip().lower() == "true"
         PUBLIC_BASE_URL = resolve_public_base_url()
+        CRM_ACCOUNTS_HANDOFF_SECRET = os.environ.get("CRM_ACCOUNTS_HANDOFF_SECRET", "").strip()
+        ACCOUNTS_PUBLIC_BASE_URL = (os.environ.get("ACCOUNTS_PUBLIC_BASE_URL", "https://accounts.glassentials.in") or "https://accounts.glassentials.in").strip().rstrip("/") or "https://accounts.glassentials.in"
 
     FLASK_ENV = os.environ.get("FLASK_ENV", "development")
 

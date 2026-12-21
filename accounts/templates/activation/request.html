@@ -1,0 +1,109 @@
+{% extends "base.html" %}
+{% block title %}Request CRM Workspace Activation | GlassEntials Accounts{% endblock %}
+
+{% block content %}
+<div class="ws-page-header">
+    <div>
+        <h1 class="ws-heading">Request CRM Organization Access</h1>
+        <p class="ws-sub">Submit an activation request using your CRM organization's exact code. Access requires CRM Owner/Admin approval.</p>
+    </div>
+    <a class="ws-btn" href="{{ url_for('acc_org.onboarding') }}">Back to Onboarding</a>
+</div>
+
+<section class="ws-card">
+    <h2 class="ws-card-title">Submit Activation Request (Path B)</h2>
+    <p class="ws-card-desc">Entering an organization code alone never grants access. Your CRM Organization Owner or Administrator will review this request in CRM Settings.</p>
+    <form method="post" action="{{ url_for('acc_activation.submit_request') }}" novalidate>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="ws-form-grid">
+            <div>
+                <label class="ws-label" for="unique_code">CRM Organization Code</label>
+                <input class="ws-input" id="unique_code" name="unique_code" type="text" maxlength="10" value="{{ form_data.get('unique_code', '') }}" placeholder="e.g. CRM101" required>
+            </div>
+            <div>
+                <label class="ws-label" for="requested_role">Requested Role (Non-Owner)</label>
+                <select class="ws-select" id="requested_role" name="requested_role">
+                    <option value="accountant" {% if form_data.get('requested_role', 'accountant') == 'accountant' %}selected{% endif %}>Accountant</option>
+                    <option value="admin" {% if form_data.get('requested_role') == 'admin' %}selected{% endif %}>Administrator</option>
+                    <option value="finance_executive" {% if form_data.get('requested_role') == 'finance_executive' %}selected{% endif %}>Finance Executive</option>
+                    <option value="viewer" {% if form_data.get('requested_role') == 'viewer' %}selected{% endif %}>Viewer</option>
+                </select>
+            </div>
+            <div class="ws-form-full">
+                <label class="ws-label" for="requester_note">Note for CRM Administrator (Optional)</label>
+                <input class="ws-input" id="requester_note" name="requester_note" type="text" maxlength="500" value="{{ form_data.get('requester_note', '') }}" placeholder="e.g. Internal accountant / Chartered Accountant handling GST & ledgers">
+            </div>
+            <div class="ws-form-full">
+                <button class="ws-btn ws-btn--primary" type="submit">Submit Activation Request</button>
+            </div>
+        </div>
+    </form>
+</section>
+
+<section class="ws-card">
+    <h2 class="ws-card-title">Your Activation Requests</h2>
+    {% if requests_list %}
+    <div class="ws-table-wrap">
+        <table class="ws-table">
+            <thead>
+                <tr>
+                    <th>Organization</th>
+                    <th>Requested Role</th>
+                    <th>Status</th>
+                    <th>Expires / Reviewed</th>
+                    <th>Action</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for req in requests_list %}
+                <tr>
+                    <td>
+                        <strong>{{ req.crm_org_name }}</strong>
+                        {% if req.requester_note %}
+                            <div class="ws-muted">{{ req.requester_note }}</div>
+                        {% endif %}
+                        {% if req.review_note %}
+                            <div class="ws-muted">Note: {{ req.review_note }}</div>
+                        {% endif %}
+                    </td>
+                    <td><span class="ws-badge">{{ req.requested_role.replace('_', ' ') | title }}</span></td>
+                    <td>
+                        {% if req.status == 'approved' and req.fulfilled_at %}
+                            <span class="ws-badge ws-badge--success">Approved &amp; Active</span>
+                        {% elif req.status == 'approved' %}
+                            <span class="ws-badge ws-badge--warn">Approved (Awaiting Owner)</span>
+                        {% elif req.status == 'pending' %}
+                            <span class="ws-badge ws-badge--warn">Pending Review</span>
+                        {% elif req.status in ('rejected', 'expired') %}
+                            <span class="ws-badge ws-badge--danger">{{ req.status | title }}</span>
+                        {% else %}
+                            <span class="ws-badge">{{ req.status | title }}</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        {% if req.reviewed_at %}
+                            {{ req.reviewed_at.strftime('%d %b %Y, %H:%M UTC') }}
+                        {% else %}
+                            Expires {{ req.expires_at.strftime('%d %b %Y, %H:%M UTC') }}
+                        {% endif %}
+                    </td>
+                    <td>
+                        {% if req.status == 'pending' %}
+                        <form method="post" action="{{ url_for('acc_activation.cancel_request', req_id=req.id) }}">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <button class="ws-btn ws-btn--sm" type="submit">Cancel</button>
+                        </form>
+                        {% else %}
+                            <span class="ws-muted">-</span>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+        <p class="ws-muted">You have not submitted any CRM organization activation requests yet.</p>
+    {% endif %}
+</section>
+{% endblock %}

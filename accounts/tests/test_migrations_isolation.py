@@ -89,13 +89,15 @@ class AccountsMigrationsIsolationTests(unittest.TestCase):
         with self.engine.connect() as conn:
             acc_ver = conn.exec_driver_sql("SELECT version_num FROM acc_alembic_version").scalar()
             crm_ver = conn.exec_driver_sql("SELECT version_num FROM alembic_version").scalar()
-        self.assertEqual(acc_ver, "c4d5e6f7a8b9")
+        self.assertEqual(acc_ver, "d5e6f7a8b9c0")
         self.assertEqual(crm_ver, "crm_head_rev")
 
         inv_cols = {c["name"] for c in inspect(self.engine).get_columns("acc_invitation")}
         self.assertTrue(
             {"delivery_status", "last_delivery_attempt_at", "delivery_error"}.issubset(inv_cols)
         )
+        req_cols = {c["name"] for c in inspect(self.engine).get_columns("acc_activation_request")}
+        self.assertIn("fulfilled_at", req_cols)
 
         # Verify sentinel columns, composite unique constraints, and check constraints exist
         for table_name, sentinel_col, uq_name, uq_cols, ck_name in (
@@ -330,7 +332,7 @@ class AccountsMigrationsIsolationTests(unittest.TestCase):
 
         with self.engine.connect() as conn:
             ver = conn.exec_driver_sql("SELECT version_num FROM acc_alembic_version").scalar()
-            self.assertEqual(ver, "c4d5e6f7a8b9")
+            self.assertEqual(ver, "d5e6f7a8b9c0")
             m_rows = conn.exec_driver_sql("SELECT id, active_slot_sentinel FROM acc_org_member ORDER BY id").fetchall()
             self.assertEqual([(r[0], r[1]) for r in m_rows], [(1, None), (2, 1)])
             i_rows = conn.exec_driver_sql("SELECT id, pending_slot_sentinel FROM acc_invitation ORDER BY id").fetchall()

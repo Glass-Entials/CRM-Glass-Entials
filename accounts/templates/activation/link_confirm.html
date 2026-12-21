@@ -1,0 +1,45 @@
+{% extends "auth/base_auth.html" %}
+{% block title %}Confirm CRM Link | GlassEntials Accounts{% endblock %}
+{% block card_modifier %}acc-card--wide{% endblock %}
+
+{% block content %}
+<div class="acc-card-header">
+    <h1 class="acc-heading">Confirm Accounts Ownership</h1>
+    <p class="acc-subtitle">
+        An existing Accounts profile matches <strong>{{ email }}</strong>.
+        Confirm ownership before linking your CRM identity and activating the workspace.
+    </p>
+</div>
+
+{% if has_password %}
+<form method="post" action="{{ url_for('acc_activation.link_confirm') }}" novalidate>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="confirm_method" value="password">
+    <div class="acc-form-group">
+        <label class="acc-label" for="password">Accounts Password</label>
+        <input class="acc-input" id="password" name="password" type="password" autocomplete="current-password" required>
+    </div>
+    <button class="acc-btn acc-btn--primary" type="submit">Confirm Password &amp; Activate</button>
+</form>
+<hr class="acc-section-divider">
+{% endif %}
+
+<form method="post" action="{{ url_for('acc_activation.link_send_otp') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button class="acc-btn acc-btn--compact" type="submit">Send 6-Digit Email OTP to {{ email }}</button>
+</form>
+
+<form method="post" action="{{ url_for('acc_activation.link_confirm') }}" novalidate>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="confirm_method" value="otp">
+    <div class="acc-form-group">
+        <label class="acc-label" for="otp_code">Email Verification Code</label>
+        <input class="acc-input" id="otp_code" name="otp_code" type="text" maxlength="6" placeholder="6-digit code" required>
+    </div>
+    <button class="acc-btn" type="submit">Confirm OTP &amp; Activate</button>
+</form>
+
+<div class="acc-footer-links">
+    <a href="{{ url_for('acc_auth.login') }}">Cancel &amp; Sign In</a>
+</div>
+{% endblock %}

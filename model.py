@@ -6240,6 +6240,7 @@ class AccActivationRequest(db.Model):
     designated_owner_email = db.Column(db.String(150), nullable=True)
     review_note = db.Column(db.Text, nullable=True)
     reviewed_at = db.Column(db.DateTime, nullable=True)
+    fulfilled_at = db.Column(db.DateTime, nullable=True)
     expires_at = db.Column(db.DateTime, nullable=False)
     created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
     updated_at = db.Column(

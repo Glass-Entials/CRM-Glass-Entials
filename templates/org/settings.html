@@ -549,6 +549,9 @@
         <button type="button" class="lc-tab-btn" data-org-tab="webhooks" onclick="switchOrgTab('webhooks', this)">
             WhatsMarketing Webhooks ({{ wa_configs|length }})
         </button>
+        <button type="button" class="lc-tab-btn" data-org-tab="accounts" onclick="switchOrgTab('accounts', this)">
+            Accounts Portal{% if acc_pending_requests %} ({{ acc_pending_requests|length }}){% endif %}
+        </button>
         <button type="button" class="lc-tab-btn" data-org-tab="members" onclick="switchOrgTab('members', this)">
             Team Members ({{ members|length }})
         </button>
@@ -690,6 +693,103 @@
             {% endif %}
         </section>
     </div>
+
+    <!-- GlassEntials Accounts Integration & Path B Activation Queue -->
+    <section id="accounts-integration-card" class="lc-table-card" data-org-section="accounts" style="margin-bottom: 1.25rem;">
+        <div class="lc-table-card-head">
+            <div>
+                <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                    <h2 class="lc-card-title">GlassEntials Accounts Portal</h2>
+                    {% if acc_linked_org %}
+                        {% if acc_linked_org.status.value == 'active' %}
+                            <span class="lc-stage-pill is-green">Linked &amp; Active ({{ acc_linked_org.acc_code }})</span>
+                        {% elif acc_linked_org.status.value == 'pending_owner' %}
+                            <span class="lc-stage-pill is-amber">Pending Owner Acceptance ({{ acc_linked_org.acc_code }})</span>
+                        {% else %}
+                            <span class="lc-stage-pill is-red">{{ acc_linked_org.status.value|title }} ({{ acc_linked_org.acc_code }})</span>
+                        {% endif %}
+                    {% else %}
+                        <span class="lc-stage-pill is-slate">Not Yet Activated</span>
+                    {% endif %}
+                </div>
+                <p class="lc-card-desc">
+                    Separate accounting portal (accounts.glassentials.in) using signed single-use handoffs. Organization codes alone never grant access.
+                </p>
+            </div>
+            {% if is_crm_org_admin_member and active_org.has_crm_access %}
+            <form action="{{ url_for('org.initiate_accounts_activation') }}" method="POST" style="display: inline;">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="lc-btn lc-btn-primary">
+                    {% if acc_linked_org %}Open Accounts Portal{% else %}Activate in Accounts Portal{% endif %}
+                </button>
+            </form>
+            {% endif %}
+        </div>
+
+        {% if is_crm_org_admin_member %}
+            {% if acc_pending_requests %}
+            <div style="padding: 0 1.2rem 1.2rem;">
+                <h3 style="margin: 0.25rem 0 0.65rem; font-size: 0.84rem; font-weight: 800; color: #0f172a;">
+                    Pending Staff Activation Requests ({{ acc_pending_requests|length }})
+                </h3>
+                <div style="overflow-x: auto;">
+                    <table class="lc-table">
+                        <thead>
+                            <tr>
+                                <th>Requester</th>
+                                <th>Requested Role</th>
+                                <th>Note</th>
+                                <th>Expires</th>
+                                <th>Approval &amp; Rejection</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for req_row, req_user in acc_pending_requests %}
+                            <tr>
+                                <td>
+                                    <strong>{{ req_user.full_name }}</strong>
+                                    <div style="font-size: 0.76rem; color: #64748b;">{{ req_user.email }}</div>
+                                </td>
+                                <td>
+                                    <span class="lc-stage-pill is-blue">{{ req_row.requested_role.value|replace('_', ' ')|title }}</span>
+                                </td>
+                                <td style="color: #475569; max-width: 240px;">{{ req_row.requester_note or '—' }}</td>
+                                <td style="font-size: 0.78rem; color: #64748b;">{{ req_row.expires_at.strftime('%d %b %Y, %H:%M') }} UTC</td>
+                                <td>
+                                    <div style="display: flex; flex-direction: column; gap: 6px;">
+                                        <form action="{{ url_for('org.approve_accounts_activation_request', req_id=req_row.id) }}" method="POST" style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center;">
+                                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                            <select name="owner_mode" class="lc-input" style="width: auto; padding: 0.35rem 0.6rem; font-size: 0.78rem;">
+                                                <option value="self">Make me Initial Owner</option>
+                                                <option value="designated">Designate Another Owner</option>
+                                            </select>
+                                            <input type="email" name="designated_owner_email" class="lc-input" style="width: 190px; padding: 0.35rem 0.6rem; font-size: 0.78rem;" placeholder="Owner email (if designated)">
+                                            <button type="submit" class="lc-btn lc-btn-primary" style="padding: 0.36rem 0.75rem; font-size: 0.78rem;">Approve</button>
+                                        </form>
+                                        <form action="{{ url_for('org.reject_accounts_activation_request', req_id=req_row.id) }}" method="POST" style="display: flex; gap: 6px; flex-wrap: wrap; align-items: center;">
+                                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                            <input type="text" name="review_note" class="lc-input" style="width: 210px; padding: 0.32rem 0.6rem; font-size: 0.76rem;" placeholder="Optional rejection reason">
+                                            <button type="submit" class="lc-mini-btn" style="padding: 0.35rem 0.72rem; color: #b91c1c; border-color: #fecaca;">Reject</button>
+                                        </form>
+                                    </div>
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            {% else %}
+            <div style="padding: 0 1.2rem 1.15rem; font-size: 0.8rem; color: #64748b;">
+                No pending Accounts activation requests for {{ active_org.name }}.
+            </div>
+            {% endif %}
+        {% else %}
+        <div style="padding: 0 1.2rem 1.15rem; font-size: 0.8rem; color: #64748b;">
+            Only active CRM Organization Owners and Administrators can activate Accounts or review staff requests.
+        </div>
+        {% endif %}
+    </section>
 
     <!-- WhatsMarketing Event Webhook Management Card -->
     <section id="whatsmarketing-settings-card" class="lc-table-card" data-org-section="webhooks">

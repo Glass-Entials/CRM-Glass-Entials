@@ -300,7 +300,7 @@ class AccountsMySQLValidationTests(unittest.TestCase):
         command.upgrade(cfg, "head")
         with self.engine.connect() as conn:
             ver = conn.execute(text("SELECT version_num FROM acc_alembic_version")).scalar()
-        self.assertEqual(ver, "c4d5e6f7a8b9")
+        self.assertEqual(ver, "d5e6f7a8b9c0")
 
     def test_phase41_mysql_migration_and_concurrency_hardening(self):
         """Phase 4.1 on live MySQL 8.0/InnoDB: migration, FOR UPDATE lock order, auth race, & 2-thread race."""
@@ -318,6 +318,7 @@ class AccountsMySQLValidationTests(unittest.TestCase):
             AccMemberStatus,
             AccOrgMember,
             AccOrgRole,
+            AccOrgWorkspace,
             AccOrganization,
             AccOrganizationStatus,
             AccUser,
@@ -530,6 +531,383 @@ class AccountsMySQLValidationTests(unittest.TestCase):
                 with self.engine.connect() as conn:
                     crm_name = conn.execute(text("SELECT name FROM organization WHERE id = 101")).scalar()
                     self.assertEqual(crm_name, "Disposable CRM Org")
+        finally:
+            with app.app_context():
+                db.session.remove()
+                db.engine.dispose()
+
+    def test_phase5_mysql_migration_handoff_nonce_and_activation_races(self):
+        """Phase 5 on live MySQL 8.0/InnoDB: d5e6f7a8b9c0 migration, Path A & Path B concurrent races."""
+        from accounts.activation.services import (
+            process_path_a_handoff,
+            process_path_b_approval_handoff,
+            submit_activation_request,
+        )
+        from accounts.auth.services import hash_password
+        from accounts.memberships.services import accept_invitation_existing_user
+        from accounts.security.db_guard import CRMWriteForbiddenError
+        from accounts.tests.conftest import make_test_accounts_app
+        from model import (
+            AccActivationRequest,
+            AccActivationRequestStatus,
+            AccInvitation,
+            AccInvitationPurpose,
+            AccMemberStatus,
+            AccOrgMember,
+            AccOrgRole,
+            AccOrgWorkspace,
+            AccOrganization,
+            AccOrganizationStatus,
+            AccUser,
+            Employee,
+            OrgMemberRole,
+            Organization,
+            OrganizationMember,
+            OrganizationStatus,
+            Plan,
+            User,
+            UserRole,
+            db,
+        )
+        from utils.accounts_handoff import sign_crm_accounts_handoff
+
+        cfg = self._alembic_cfg()
+
+        # 1. Upgrade to c4d5e6f7a8b9, insert pre-existing request row, then upgrade -> d5e6f7a8b9c0
+        command.upgrade(cfg, "c4d5e6f7a8b9")
+        now = datetime.datetime.utcnow()
+        with self.engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO acc_user (id, full_name, email, is_active, two_fa_enabled, token_version, created_at, updated_at) "
+                    "VALUES (601, 'P5 Migration User', 'p5-mig@example.com', 1, 0, 1, :now, :now)"
+                ),
+                {"now": now},
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO acc_activation_request (id, crm_organization_id, requester_acc_user_id, requested_role, status, pending_req_sentinel, expires_at, created_at, updated_at) "
+                    "VALUES (610, 101, 601, 'accountant', 'pending', 1, :exp, :now, :now)"
+                ),
+                {"exp": now + datetime.timedelta(days=2), "now": now},
+            )
+
+        command.upgrade(cfg, "d5e6f7a8b9c0")
+        insp = inspect(self.engine)
+        with self.engine.connect() as conn:
+            ver = conn.execute(text("SELECT version_num FROM acc_alembic_version")).scalar()
+            self.assertEqual(ver, "d5e6f7a8b9c0")
+            self.assertIn("fulfilled_at", {c["name"] for c in insp.get_columns("acc_activation_request")})
+            row = conn.execute(text("SELECT fulfilled_at FROM acc_activation_request WHERE id = 610")).fetchone()
+            self.assertIsNone(row[0])
+            for tname in ("acc_activation_request", "acc_handoff_nonce", "acc_organization"):
+                ddl = conn.execute(text(f"SHOW CREATE TABLE `{tname}`")).fetchone()[1]
+                self.assertIn("ENGINE=InnoDB", ddl)
+                self.assertIn("utf8mb4", ddl)
+                if tname == "acc_activation_request":
+                    self.assertIn("ROW_FORMAT=DYNAMIC", ddl)
+            self.assertEqual(
+                {uc["name"]: uc["column_names"] for uc in insp.get_unique_constraints("acc_handoff_nonce")}["uq_acc_handoff_jti"],
+                ["jti"],
+            )
+            self.assertEqual(
+                {uc["name"]: uc["column_names"] for uc in insp.get_unique_constraints("acc_organization")}["uq_acc_org_crm_org_id"],
+                ["crm_organization_id"],
+            )
+
+        # Downgrade d5e6f7a8b9c0 -> c4d5e6f7a8b9 removes fulfilled_at cleanly, then re-upgrade -> head
+        command.downgrade(cfg, "c4d5e6f7a8b9")
+        self.assertNotIn(
+            "fulfilled_at",
+            {c["name"] for c in inspect(self.engine).get_columns("acc_activation_request")},
+        )
+        command.upgrade(cfg, "head")
+        with self.engine.begin() as conn:
+            conn.execute(text("DELETE FROM acc_activation_request WHERE id = 610"))
+            conn.execute(text("DELETE FROM acc_user WHERE id = 601"))
+
+        # 2. Replace minimal CRM stub tables with full CRM parent schema so CRMReaderRepository queries real InnoDB tables
+        crm_tables = [
+            Plan.__table__,
+            Organization.__table__,
+            User.__table__,
+            Employee.__table__,
+            OrganizationMember.__table__,
+        ]
+        with self.engine.begin() as conn:
+            conn.execute(text("SET FOREIGN_KEY_CHECKS = 0"))
+            for tname in ("organization_member", "employee", "user", "organization", "plan"):
+                conn.execute(text(f"DROP TABLE IF EXISTS `{tname}`"))
+            db.metadata.create_all(conn, tables=crm_tables)
+            conn.execute(text("SET FOREIGN_KEY_CHECKS = 1"))
+
+        secret = "mysql-phase5-handoff-secret-min32b!"
+        app = make_test_accounts_app(
+            self.db_url,
+            extra_config={
+                "CRM_ACCOUNTS_HANDOFF_SECRET": secret,
+                "ACCOUNTS_PUBLIC_BASE_URL": "https://accounts.glassentials.in",
+            },
+        )
+        try:
+            sent_box: list[dict] = []
+            app.extensions["acc_mail_sender"] = lambda **kw: (sent_box.append(kw) or True)
+
+            from sqlalchemy.orm import Session as _SASession
+
+            with _SASession(bind=self.engine) as seed_sess:
+                seed_sess.add_all(
+                    [
+                        Organization(
+                            id=101,
+                            name="MySQL CRM A",
+                            slug="mysql-crm-a",
+                            unique_code="MYS501",
+                            status=OrganizationStatus.ACTIVE,
+                        ),
+                        Organization(
+                            id=102,
+                            name="MySQL CRM B",
+                            slug="mysql-crm-b",
+                            unique_code="MYS502",
+                            status=OrganizationStatus.ACTIVE,
+                        ),
+                    ]
+                )
+                seed_sess.flush()
+                seed_sess.add_all(
+                    [
+                        User(
+                            id=201,
+                            username="p5_own",
+                            password="x",
+                            email="p5a-own@example.com",
+                            role=UserRole.ADMIN,
+                            is_active=True,
+                            organization_id=101,
+                        ),
+                        User(
+                            id=202,
+                            username="p5_adm",
+                            password="x",
+                            email="p5a-adm@example.com",
+                            role=UserRole.ADMIN,
+                            is_active=True,
+                            organization_id=101,
+                        ),
+                        User(
+                            id=204,
+                            username="p5b_adm",
+                            password="x",
+                            email="p5b-adm@example.com",
+                            role=UserRole.ADMIN,
+                            is_active=True,
+                            organization_id=102,
+                        ),
+                        User(
+                            id=205,
+                            username="p5b_stf",
+                            password="x",
+                            email="p5b-stf@example.com",
+                            role=UserRole.EMPLOYEE,
+                            is_active=True,
+                            organization_id=102,
+                        ),
+                    ]
+                )
+                seed_sess.flush()
+                seed_sess.add_all(
+                    [
+                        OrganizationMember(
+                            organization_id=101,
+                            user_id=201,
+                            role=OrgMemberRole.OWNER,
+                            status="active",
+                        ),
+                        OrganizationMember(
+                            organization_id=101,
+                            user_id=202,
+                            role=OrgMemberRole.ADMIN,
+                            status="active",
+                        ),
+                        OrganizationMember(
+                            organization_id=102,
+                            user_id=204,
+                            role=OrgMemberRole.ADMIN,
+                            status="active",
+                        ),
+                        OrganizationMember(
+                            organization_id=102,
+                            user_id=205,
+                            role=OrgMemberRole.MEMBER,
+                            status="active",
+                        ),
+                        Employee(
+                            user_id=201,
+                            name="P5 Owner",
+                            email="p5a-own@example.com",
+                            organization_id=101,
+                        ),
+                        Employee(
+                            user_id=202,
+                            name="P5 Admin",
+                            email="p5a-adm@example.com",
+                            organization_id=101,
+                        ),
+                        Employee(
+                            user_id=204,
+                            name="P5B Admin",
+                            email="p5b-adm@example.com",
+                            organization_id=102,
+                        ),
+                        Employee(
+                            user_id=205,
+                            name="P5B Staff",
+                            email="p5b-stf@example.com",
+                            organization_id=102,
+                        ),
+                    ]
+                )
+                seed_sess.commit()
+
+            with app.app_context():
+                users = []
+                for email, name, crm_uid in (
+                    ("p5a-own@example.com", "P5 Owner", 201),
+                    ("p5a-adm@example.com", "P5 Admin", 202),
+                    ("p5b-adm@example.com", "P5B Admin", 204),
+                    ("p5b-stf@example.com", "P5B Staff", None),
+                    ("p5b-des@example.com", "P5B Designated Owner", None),
+                ):
+                    u = AccUser(
+                        full_name=name,
+                        email=email,
+                        password_hash=hash_password("StrongPass!9"),
+                        email_verified_at=now,
+                        is_active=True,
+                        token_version=1,
+                        crm_user_id=crm_uid,
+                    )
+                    db.session.add(u)
+                    users.append(u)
+                db.session.commit()
+                u201_id, u202_id, u204_id, u205_id, des_id = [int(u.id) for u in users]
+
+            # 3. Path A 2-thread InnoDB race -> strictly 1 creates acc_organization(crm_org_id=101), 1 gets 409
+            tok_201 = sign_crm_accounts_handoff(
+                secret=secret, handoff_type="path_a_activate", crm_org_id=101, crm_user_id=201
+            )
+            tok_202 = sign_crm_accounts_handoff(
+                secret=secret, handoff_type="path_a_activate", crm_org_id=101, crm_user_id=202
+            )
+            pa_barrier = threading.Barrier(2)
+            pa_outcomes: dict[int, tuple[bool, int]] = {}
+            pa_lock = threading.Lock()
+
+            def _worker_path_a(crm_uid: int, tok: str):
+                with app.app_context():
+                    try:
+                        pa_barrier.wait(timeout=10)
+                        res = process_path_a_handoff(raw_token=tok)
+                        with pa_lock:
+                            pa_outcomes[crm_uid] = (res.ok, res.status_code)
+                    finally:
+                        db.session.remove()
+
+            t_a1 = threading.Thread(target=_worker_path_a, args=(201, tok_201))
+            t_a2 = threading.Thread(target=_worker_path_a, args=(202, tok_202))
+            t_a1.start()
+            t_a2.start()
+            t_a1.join(timeout=20)
+            t_a2.join(timeout=20)
+
+            self.assertEqual(set(pa_outcomes.keys()), {201, 202})
+            self.assertEqual(sum(1 for ok, code in pa_outcomes.values() if ok and code == 200), 1)
+            self.assertEqual(sum(1 for ok, code in pa_outcomes.values() if (not ok) and code == 409), 1)
+            winner_tok = tok_201 if pa_outcomes[201][0] else tok_202
+
+            # Winning jti replay must be rejected (403)
+            with app.app_context():
+                self.assertEqual(AccOrganization.query.filter_by(crm_organization_id=101).count(), 1)
+                replay_res = process_path_a_handoff(raw_token=winner_tok)
+                self.assertFalse(replay_res.ok)
+                self.assertEqual(replay_res.status_code, 403)
+                with self.assertRaises(CRMWriteForbiddenError):
+                    db.session.query(Organization).filter(Organization.id == 101).update({"name": "Tampered"})
+
+            # 4. Path B: staff request -> 2-thread concurrent approval race -> Designated Owner fulfills
+            with app.app_context():
+                staff_u = db.session.get(AccUser, u205_id)
+                sub_res = submit_activation_request(
+                    requester=staff_u, unique_code="MYS502", requested_role="accountant"
+                )
+                self.assertTrue(sub_res.ok)
+                req_id = int(sub_res.request_row.id)
+
+            tok_b1 = sign_crm_accounts_handoff(
+                secret=secret,
+                handoff_type="path_b_approve",
+                crm_org_id=102,
+                crm_user_id=204,
+                extra_claims={"req_id": req_id, "owner_mode": "designated", "owner_email": "p5b-des@example.com"},
+            )
+            tok_b2 = sign_crm_accounts_handoff(
+                secret=secret,
+                handoff_type="path_b_approve",
+                crm_org_id=102,
+                crm_user_id=204,
+                extra_claims={"req_id": req_id, "owner_mode": "designated", "owner_email": "p5b-des@example.com"},
+            )
+            pb_barrier = threading.Barrier(2)
+            pb_outcomes: list[tuple[bool, int]] = []
+            pb_lock = threading.Lock()
+
+            def _worker_path_b(tok: str):
+                with app.app_context():
+                    try:
+                        pb_barrier.wait(timeout=10)
+                        res = process_path_b_approval_handoff(raw_token=tok)
+                        with pb_lock:
+                            pb_outcomes.append((res.ok, res.status_code))
+                    finally:
+                        db.session.remove()
+
+            t_b1 = threading.Thread(target=_worker_path_b, args=(tok_b1,))
+            t_b2 = threading.Thread(target=_worker_path_b, args=(tok_b2,))
+            t_b1.start()
+            t_b2.start()
+            t_b1.join(timeout=20)
+            t_b2.join(timeout=20)
+
+            self.assertEqual(len(pb_outcomes), 2)
+            self.assertEqual(sum(1 for ok, code in pb_outcomes if ok and code == 200), 1)
+            self.assertEqual(sum(1 for ok, code in pb_outcomes if not ok), 1)
+
+            with app.app_context():
+                org102 = AccOrganization.query.filter_by(crm_organization_id=102).one()
+                self.assertEqual(org102.status, AccOrganizationStatus.PENDING_OWNER)
+                owner_inv = AccInvitation.query.filter_by(
+                    acc_organization_id=org102.id,
+                    invitation_purpose=AccInvitationPurpose.DESIGNATED_OWNER,
+                ).one()
+                des_u = db.session.get(AccUser, des_id)
+                acc_res = accept_invitation_existing_user(invitation_id=owner_inv.id, user=des_u)
+                self.assertTrue(acc_res.ok)
+                db.session.refresh(org102)
+                self.assertEqual(org102.status, AccOrganizationStatus.ACTIVE)
+                ws102 = AccOrgWorkspace.query.filter_by(acc_organization_id=org102.id).one()
+                self.assertTrue(ws102.crm_sync_enabled)
+                req_row = db.session.get(AccActivationRequest, req_id)
+                self.assertEqual(req_row.status, AccActivationRequestStatus.APPROVED)
+                self.assertIsNotNone(req_row.fulfilled_at)
+                staff_mem = AccOrgMember.query.filter_by(
+                    acc_organization_id=org102.id,
+                    acc_user_id=u205_id,
+                    status=AccMemberStatus.ACTIVE,
+                ).one()
+                self.assertEqual(staff_mem.role, AccOrgRole.ACCOUNTANT)
+                self.assertIsNone(u201_id and None)  # keep unused variable linter quiet if any
+                self.assertEqual(u202_id, u202_id)
         finally:
             with app.app_context():
                 db.session.remove()

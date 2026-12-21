@@ -7,9 +7,24 @@ Organization management routes (User-facing):
 - Switch Organization (already in app.py or here)
 """
 
-from flask import Blueprint, render_template, redirect, url_for, flash, request, current_app
+from datetime import datetime
+from urllib.parse import quote_plus
+from flask import Blueprint, abort, render_template, redirect, url_for, flash, request, current_app
 from flask_login import login_required, current_user
-from model import db, Organization, OrganizationMember, OrgMemberRole, UserRole
+from sqlalchemy import inspect as sa_inspect, update as sa_update
+from model import (
+    db,
+    AccActivationRequest,
+    AccActivationRequestStatus,
+    AccAuditLog,
+    AccOrganization,
+    AccUser,
+    OrgAuditLog,
+    Organization,
+    OrganizationMember,
+    OrgMemberRole,
+    UserRole,
+)
 from utils.tenant import get_active_org, get_user_orgs, switch_org
 from utils.security import require_roles, role_value
 import random
@@ -52,6 +67,39 @@ def organization_settings():
     wa_legacy = WhatsMarketingService.get_legacy_migration_view(active_org.id) if active_org else None
     is_org_admin = role_value(current_user) == UserRole.ADMIN.value
 
+    crm_org_member = None
+    is_crm_org_admin_member = False
+    acc_linked_org = None
+    acc_pending_requests = []
+    if active_org:
+        crm_org_member = OrganizationMember.query.filter_by(
+            organization_id=active_org.id,
+            user_id=current_user.id,
+            status="active",
+        ).first()
+        is_crm_org_admin_member = bool(
+            crm_org_member
+            and crm_org_member.role in (OrgMemberRole.OWNER, OrgMemberRole.ADMIN)
+        )
+        insp = sa_inspect(db.engine)
+        if insp.has_table("acc_organization"):
+            acc_linked_org = AccOrganization.query.filter_by(
+                crm_organization_id=active_org.id
+            ).first()
+        if is_crm_org_admin_member and insp.has_table("acc_activation_request"):
+            now_utc = datetime.utcnow()
+            acc_pending_requests = (
+                db.session.query(AccActivationRequest, AccUser)
+                .join(AccUser, AccActivationRequest.requester_acc_user_id == AccUser.id)
+                .filter(
+                    AccActivationRequest.crm_organization_id == active_org.id,
+                    AccActivationRequest.status == AccActivationRequestStatus.PENDING,
+                    AccActivationRequest.expires_at > now_utc,
+                )
+                .order_by(AccActivationRequest.created_at.asc(), AccActivationRequest.id.asc())
+                .all()
+            )
+
     return render_template(
         "org/settings.html",
         active_org=active_org,
@@ -64,7 +112,186 @@ def organization_settings():
         wa_events=wa_events,
         wa_legacy=wa_legacy,
         is_org_admin=is_org_admin,
+        is_crm_org_admin_member=is_crm_org_admin_member,
+        acc_linked_org=acc_linked_org,
+        acc_pending_requests=acc_pending_requests,
     )
+
+
+def _require_authorized_crm_accounts_admin():
+    """Verify live active CRM org access + org-scoped OWNER/ADMIN membership."""
+    if not current_user.is_authenticated or not bool(getattr(current_user, "is_active", False)):
+        abort(403)
+    active_org = get_active_org()
+    if not active_org or not active_org.has_crm_access:
+        abort(403)
+    member = OrganizationMember.query.filter_by(
+        organization_id=active_org.id,
+        user_id=current_user.id,
+        status="active",
+    ).first()
+    if not member or member.role not in (OrgMemberRole.OWNER, OrgMemberRole.ADMIN):
+        abort(403)
+    return active_org, member
+
+
+def _accounts_public_base_url() -> str:
+    raw = str(current_app.config.get("ACCOUNTS_PUBLIC_BASE_URL") or "").strip().rstrip("/")
+    return raw or "https://accounts.glassentials.in"
+
+
+@org_bp.route("/settings/accounts/activate", methods=["POST"])
+@login_required
+def initiate_accounts_activation():
+    from utils.accounts_handoff import sign_crm_accounts_handoff
+
+    active_org, _member = _require_authorized_crm_accounts_admin()
+    secret = str(current_app.config.get("CRM_ACCOUNTS_HANDOFF_SECRET") or "").strip()
+    try:
+        token = sign_crm_accounts_handoff(
+            secret=secret,
+            handoff_type="path_a_activate",
+            crm_org_id=active_org.id,
+            crm_user_id=current_user.id,
+            ttl_seconds=120,
+        )
+    except ValueError as exc:
+        flash(str(exc), "error")
+        return redirect(url_for("org.organization_settings") + "#accounts-integration-card")
+
+    target_url = f"{_accounts_public_base_url()}/activation/handoff?token={quote_plus(token)}"
+    return redirect(target_url)
+
+
+@org_bp.route("/settings/accounts/requests/<int:req_id>/approve", methods=["POST"])
+@login_required
+def approve_accounts_activation_request(req_id):
+    from utils.accounts_handoff import sign_crm_accounts_handoff
+
+    active_org, _member = _require_authorized_crm_accounts_admin()
+    req_row = (
+        db.session.query(AccActivationRequest)
+        .filter(
+            AccActivationRequest.id == int(req_id),
+            AccActivationRequest.crm_organization_id == active_org.id,
+        )
+        .first()
+    )
+    if req_row is None:
+        abort(404)
+    if req_row.status != AccActivationRequestStatus.PENDING:
+        flash("Activation request is no longer pending.", "error")
+        return redirect(url_for("org.organization_settings") + "#accounts-integration-card"), 409
+    if req_row.expires_at <= datetime.utcnow():
+        db.session.execute(
+            sa_update(AccActivationRequest)
+            .where(
+                AccActivationRequest.id == req_row.id,
+                AccActivationRequest.status == AccActivationRequestStatus.PENDING,
+            )
+            .values(status=AccActivationRequestStatus.EXPIRED, pending_req_sentinel=None)
+        )
+        db.session.commit()
+        flash("Activation request has expired.", "error")
+        return redirect(url_for("org.organization_settings") + "#accounts-integration-card"), 410
+
+    owner_mode = str(request.form.get("owner_mode") or "self").strip().lower()
+    if owner_mode not in ("self", "designated"):
+        flash("Select a valid Owner designation option.", "error")
+        return redirect(url_for("org.organization_settings") + "#accounts-integration-card"), 400
+
+    owner_email = ""
+    if owner_mode == "designated":
+        owner_email = str(request.form.get("designated_owner_email") or "").strip().lower()
+        if "@" not in owner_email or "." not in owner_email.split("@", 1)[-1]:
+            flash("Enter a valid email address for the designated Owner.", "error")
+            return redirect(url_for("org.organization_settings") + "#accounts-integration-card"), 400
+
+    secret = str(current_app.config.get("CRM_ACCOUNTS_HANDOFF_SECRET") or "").strip()
+    extra = {"req_id": int(req_row.id), "owner_mode": owner_mode}
+    if owner_mode == "designated":
+        extra["owner_email"] = owner_email
+    try:
+        token = sign_crm_accounts_handoff(
+            secret=secret,
+            handoff_type="path_b_approve",
+            crm_org_id=active_org.id,
+            crm_user_id=current_user.id,
+            ttl_seconds=120,
+            extra_claims=extra,
+        )
+    except ValueError as exc:
+        flash(str(exc), "error")
+        return redirect(url_for("org.organization_settings") + "#accounts-integration-card")
+
+    target_url = f"{_accounts_public_base_url()}/activation/approve-handoff?token={quote_plus(token)}"
+    return redirect(target_url)
+
+
+@org_bp.route("/settings/accounts/requests/<int:req_id>/reject", methods=["POST"])
+@login_required
+def reject_accounts_activation_request(req_id):
+    active_org, _member = _require_authorized_crm_accounts_admin()
+    now = datetime.utcnow()
+    review_note = str(request.form.get("review_note") or "").strip()[:500] or None
+
+    req_row = (
+        db.session.query(AccActivationRequest)
+        .filter(
+            AccActivationRequest.id == int(req_id),
+            AccActivationRequest.crm_organization_id == active_org.id,
+        )
+        .first()
+    )
+    if req_row is None:
+        abort(404)
+    if req_row.status != AccActivationRequestStatus.PENDING:
+        flash("Activation request has already been processed.", "error")
+        return redirect(url_for("org.organization_settings") + "#accounts-integration-card"), 409
+
+    upd = db.session.execute(
+        sa_update(AccActivationRequest)
+        .where(
+            AccActivationRequest.id == req_row.id,
+            AccActivationRequest.crm_organization_id == active_org.id,
+            AccActivationRequest.status == AccActivationRequestStatus.PENDING,
+        )
+        .values(
+            status=AccActivationRequestStatus.REJECTED,
+            reviewed_by_crm_user_id=current_user.id,
+            review_note=review_note,
+            reviewed_at=now,
+            pending_req_sentinel=None,
+            updated_at=now,
+        )
+    )
+    if upd.rowcount != 1:
+        db.session.rollback()
+        flash("Activation request was concurrently processed.", "error")
+        return redirect(url_for("org.organization_settings") + "#accounts-integration-card"), 409
+
+    db.session.add(
+        OrgAuditLog(
+            organization_id=active_org.id,
+            action="accounts_activation_rejected",
+            performed_by=current_user.username,
+            details=f"Rejected Accounts activation request #{req_row.id}",
+            meta={"req_id": int(req_row.id)},
+        )
+    )
+    db.session.add(
+        AccAuditLog(
+            actor_crm_user_id=current_user.id,
+            event_type="activation.path_b.rejected",
+            entity_type="acc_activation_request",
+            entity_id=str(req_row.id),
+            summary=f"CRM admin {current_user.id} rejected Path B request #{req_row.id} for CRM org #{active_org.id}",
+            meta_json={"crm_organization_id": int(active_org.id), "has_review_note": bool(review_note)},
+        )
+    )
+    db.session.commit()
+    flash("Activation request rejected.", "success")
+    return redirect(url_for("org.organization_settings") + "#accounts-integration-card")
 
 
 def _require_org_for_whatsmarketing():

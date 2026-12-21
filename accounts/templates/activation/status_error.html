@@ -1,0 +1,17 @@
+{% extends "auth/base_auth.html" %}
+{% block title %}{{ title }} | GlassEntials Accounts{% endblock %}
+{% block card_modifier %}acc-card--wide{% endblock %}
+
+{% block content %}
+<div class="acc-card-header">
+    <h1 class="acc-heading">{{ title }}</h1>
+    <p class="acc-subtitle">Status {{ status_code }}</p>
+</div>
+
+<div class="acc-alert acc-alert--error" role="alert">{{ message }}</div>
+
+<div class="acc-footer-links">
+    <a href="{{ url_for('acc_org.select_workspace') }}">Your Businesses</a>
+    <a href="{{ url_for('acc_auth.login') }}">Sign In to Accounts</a>
+</div>
+{% endblock %}

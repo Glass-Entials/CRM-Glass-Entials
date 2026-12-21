@@ -1,0 +1,11 @@
+{{ headline }}
+
+Hello {{ recipient_name }},
+
+{{ message_text }}
+{% if action_url %}
+
+{{ action_label }}: {{ action_url }}
+{% endif %}
+
+GlassEntials Accounts Security & Governance Notification

@@ -192,6 +192,22 @@ def build_accounts_config(env=None) -> dict:
         "SECRET_KEY": secret_key,
         "ACCOUNTS_OTP_HMAC_SECRET": otp_hmac_secret,
         "CRM_ACCOUNTS_HANDOFF_SECRET": handoff_secret,
+        "CRM_ACCOUNTS_HANDOFF_SECRET_PREVIOUS": str(
+            source.get("CRM_ACCOUNTS_HANDOFF_SECRET_PREVIOUS") or ""
+        ).strip(),
+        "ACCOUNTS_ACTIVATION_REQUEST_TTL_HOURS": int(
+            source.get("ACCOUNTS_ACTIVATION_REQUEST_TTL_HOURS") or 168
+        ),
+        "ACCOUNTS_CRM_ORG_SUSPENSION_POLICY": (
+            str(source.get("ACCOUNTS_CRM_ORG_SUSPENSION_POLICY") or "pause_sync_allow_readonly")
+            .strip()
+            .lower()
+        ),
+        "ACCOUNTS_CRM_USER_DEACTIVATION_POLICY": (
+            str(source.get("ACCOUNTS_CRM_USER_DEACTIVATION_POLICY") or "alert_only")
+            .strip()
+            .lower()
+        ),
         "SQLALCHEMY_DATABASE_URI": resolve_accounts_database_uri(source),
         "SQLALCHEMY_TRACK_MODIFICATIONS": False,
         "SQLALCHEMY_ENGINE_OPTIONS": {

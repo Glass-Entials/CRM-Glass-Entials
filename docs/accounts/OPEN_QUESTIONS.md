@@ -50,3 +50,8 @@
 - `OQ-INT-005` (CRM-to-Accounts sync boundary) -> Resolved via one-way `acc_crm_sync_ledger` (`ARCHITECTURE.md`).
 - `OQ-BIZ-005` (Anti-enumeration org code lookup) -> Resolved via exact `unique_code` lookup + throttling (`SRS.md`).
 - `OQ-BIZ-006` (`accounts/` vs CRM `routes/accounts.py`) -> Resolved via `acc_*` blueprint naming and isolated `wsgi.py` (`ARCHITECTURE.md`).
+
+### Phase 5 Implementation Status Note (2026-12-21 — Provisional Defaults Active, PO Sign-Off Still Required)
+- **`OQ-PO-001` (Who may initiate CRM Path A / approve Path B):** Phase 5 implements CRM organization-scoped `OrganizationMember.role in {OWNER, ADMIN}` with `status == 'active'` and live CRM organization access (`has_crm_access`), rejecting global `UserRole.ADMIN` with `OrgMemberRole.MEMBER`. **Status remains Open (`PO Sign-Off Pending`)** prior to production rollout.
+- **`OQ-PO-002` (CRM org suspension/archival effect on Accounts):** Phase 5 implements `ACCOUNTS_CRM_ORG_SUSPENSION_POLICY` (configurable, default `pause_sync_allow_readonly`) and `sync_crm_org_lifecycle_state()`, pausing `crm_sync_enabled` cleanly while preserving all Accounts ledgers/records and allowing read-only dashboard access (or configurable read-only lock). **Status remains Open (`PO Sign-Off Pending`).**
+- **`OQ-PO-008` (CRM user deactivation / email mismatch effect on linked `AccUser`):** Phase 5 implements `ACCOUNTS_CRM_USER_DEACTIVATION_POLICY` (configurable, default `alert_only`) and self/Admin CRM unlink flows (`crm_user_id` detach), never auto-deleting or locking out standalone `AccUser` identities by default. **Status remains Open (`PO Sign-Off Pending`).**

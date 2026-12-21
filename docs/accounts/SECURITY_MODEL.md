@@ -124,3 +124,17 @@ Under `ADR-005` & `ADR-005-A1` (shared `crm_db` credentials + shared root `model
   - `X-Content-Type-Options: nosniff`
   - `Referrer-Policy: strict-origin-when-cross-origin`
 - **ProxyFix (`werkzeug.middleware.proxy_fix.ProxyFix`):** `x_for=1, x_proto=1, x_host=1, x_port=1` behind localhost Nginx (`127.0.0.1:8002`) so `url_for(..., _external=True)` generates `https://accounts.glassentials.in/...` OAuth callback URLs accurately.
+
+---
+
+## 7. Phase 5 CRM ↔ Accounts Handoff & Unlink Controls (Implemented)
+
+- **Signed CRM Handoff (`utils/accounts_handoff.py` + `accounts/activation/handoff.py`):** HMAC-SHA256 compact tokens (`iss="glassentials-crm"`, `aud="glassentials-accounts"`, `handoff_type in {path_a_activate, path_b_approve}`, `jti`, `iat`, `exp`, `crm_org_id`, `crm_user_id`), strictly bounded `ttl_seconds <= 120`, verified in constant time against `CRM_ACCOUNTS_HANDOFF_SECRET` + optional rotation fallback `CRM_ACCOUNTS_HANDOFF_SECRET_PREVIOUS`, and atomically single-use consumed in `acc_handoff_nonce` (`uq_acc_handoff_jti`) before activation or approval.
+- **Anti-Hijack & Identity Resolution:**
+  - Case 3 (`AccUser` exists with verified matching email and `crm_user_id IS NULL`) pauses for explicit signed confirmation + fresh password/HMAC-OTP re-authentication (`/activation/link-confirm`) before binding `crm_user_id`.
+  - Case 4 (`crm_user_id` vs email cross-link mismatch) fails closed (`409` + `activation.identity_conflict` audit).
+  - Case 5 (`crm_linked` org already exists and actor lacks active Accounts membership) blocks auto-join (`409`) without creating orphan `AccUser` accounts.
+  - Path B (`POST /activation/request`) uses exact-match `unique_code`, generic non-enumerating errors, and dedicated `ACCOUNTS_RL_ORG_CODE_LOOKUP` rate limiting.
+- **CRM Unlink & Policy Flags (`OQ-PO-002` / `OQ-PO-008` Provisional Defaults):**
+  - Self CRM unlink (`POST /auth/account/crm/unlink`) requires current password or HMAC OTP re-authentication; Admin unlink (`POST /memberships/<id>/unlink-crm`) requires `team.manage` RBAC and target hierarchy checks (`can_manage_member_target`).
+  - `ACCOUNTS_CRM_USER_DEACTIVATION_POLICY` (`alert_only` default; configurable `auto_unlink` / `suspend_membership`) and `ACCOUNTS_CRM_ORG_SUSPENSION_POLICY` (`pause_sync_allow_readonly` default) preserve Accounts data with zero destructive cascades.

@@ -24,14 +24,17 @@ from accounts.security.audit import record_audit_event, record_rbac_denied
 from accounts.security.db_guard import is_concurrent_db_conflict
 from accounts.security.permissions import can_manage_member_target, normalize_role
 from accounts.security.tokens import SESSION_ACTIVE_ORG_ID_KEY
-from accounts.utils.email import send_invitation_email, send_security_notice_email
+from accounts.utils.email import send_activation_notice_email, send_invitation_email, send_security_notice_email
 from model import (
+    AccActivationRequest,
+    AccActivationRequestStatus,
     AccInvitation,
     AccInvitationPurpose,
     AccMemberStatus,
     AccOrgMember,
     AccOrgRole,
     AccOrganization,
+    AccOrganizationOrigin,
     AccOrganizationStatus,
     AccUser,
     db,
@@ -825,6 +828,57 @@ def accept_invitation_existing_user(
             joined_at=now,
         )
         db.session.add(new_member)
+
+        activated_requesters: list[tuple[int, int, str, str]] = []
+        if is_designated_owner_flow and org.origin == AccOrganizationOrigin.CRM_LINKED and org.crm_organization_id is not None:
+            if org.workspace is not None:
+                org.workspace.crm_sync_enabled = True
+            pending_approved_reqs = (
+                db.session.query(AccActivationRequest)
+                .populate_existing()
+                .with_for_update()
+                .filter(
+                    AccActivationRequest.crm_organization_id == int(org.crm_organization_id),
+                    AccActivationRequest.status == AccActivationRequestStatus.APPROVED,
+                    AccActivationRequest.fulfilled_at.is_(None),
+                )
+                .order_by(AccActivationRequest.id.asc())
+                .all()
+            )
+            for req_row in pending_approved_reqs:
+                req_row.fulfilled_at = now
+                if int(req_row.requester_acc_user_id) == int(user.id):
+                    continue
+                req_user = db.session.get(AccUser, int(req_row.requester_acc_user_id))
+                if req_user is None or not bool(req_user.is_active) or req_user.email_verified_at is None:
+                    continue
+                already_mem = (
+                    db.session.query(AccOrgMember.id)
+                    .filter(
+                        AccOrgMember.acc_organization_id == org_id_val,
+                        AccOrgMember.acc_user_id == int(req_user.id),
+                        AccOrgMember.status != AccMemberStatus.REMOVED,
+                    )
+                    .first()
+                )
+                if already_mem is not None:
+                    continue
+                req_role_val = req_row.requested_role.value
+                db.session.add(
+                    AccOrgMember(
+                        acc_organization_id=org_id_val,
+                        acc_user_id=int(req_user.id),
+                        role=AccOrgRole(req_role_val),
+                        status=AccMemberStatus.ACTIVE,
+                        active_slot_sentinel=1,
+                        invited_by_acc_user_id=inv.invited_by_acc_user_id,
+                        joined_at=now,
+                    )
+                )
+                activated_requesters.append(
+                    (int(req_row.id), int(req_user.id), req_user.email, req_role_val)
+                )
+
         db.session.commit()
         db.session.expire(inv)
         db.session.expire(org)
@@ -860,6 +914,32 @@ def accept_invitation_existing_user(
             entity_id=org_id_val,
             standalone=True,
         )
+        for req_id_done, req_uid_done, req_email_done, req_role_done in activated_requesters:
+            record_audit_event(
+                event_type="activation.path_b.requester_activated",
+                summary=(
+                    f"Activated requester #{req_uid_done} ({req_role_done}) for '{org_name_val}' "
+                    "after designated Owner acceptance"
+                ),
+                acc_organization_id=org_id_val,
+                actor_acc_user_id=user.id,
+                entity_type="acc_activation_request",
+                entity_id=req_id_done,
+                meta={"requester_acc_user_id": req_uid_done, "role": req_role_done},
+                standalone=True,
+            )
+            send_activation_notice_email(
+                to_email=req_email_done,
+                recipient_name="",
+                subject=f"Workspace active: {org_name_val} on GlassEntials Accounts",
+                headline="Your Accounts Workspace Is Now Active",
+                message_text=(
+                    f"The designated Owner accepted ownership for '{org_name_val}'. "
+                    f"Your {req_role_done.replace('_', ' ').title()} membership is now active."
+                ),
+                action_url=f"{_public_base_url()}/organizations/select",
+                action_label="Open Workspaces",
+            )
 
     return AcceptInviteResult(
         ok=True,

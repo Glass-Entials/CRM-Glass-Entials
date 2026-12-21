@@ -20,6 +20,12 @@
     </div>
 </div>
 
+{% if crm_lifecycle and crm_lifecycle.get('crm_paused') %}
+<div class="ws-alert ws-alert--warning" role="alert">
+    CRM synchronization is paused because the linked CRM organization is currently <strong>{{ crm_lifecycle.get('crm_status') }}</strong>. Statutory Accounts records and read-only access remain preserved.
+</div>
+{% endif %}
+
 <div class="ws-grid-3">
     <div class="ws-kpi">
         <div class="ws-kpi-label">Workspace Status</div>

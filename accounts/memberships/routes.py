@@ -405,6 +405,29 @@ def remove(member_id: int):
     return redirect(url_for("acc_member.team_list"))
 
 
+@acc_member_bp.route("/memberships/<int:member_id>/unlink-crm", methods=["POST"])
+@acc_login_required
+@require_active_org
+@require_acc_permissions("members.change_role")
+@limit_by_user("ACCOUNTS_RL_API_DEFAULT")
+def unlink_member_crm(member_id: int):
+    from accounts.activation.services import admin_unlink_member_crm_identity
+
+    org = g.active_acc_org
+    actor_member = g.active_acc_member
+    ok, msg, status = admin_unlink_member_crm_identity(
+        org=org,
+        actor_member=actor_member,
+        target_member_id=member_id,
+        reason=request.form.get("reason", ""),
+    )
+    if not ok:
+        flash(msg, "danger")
+        return redirect(url_for("acc_member.team_list")), status
+    flash(msg, "info")
+    return redirect(url_for("acc_member.team_list"))
+
+
 @acc_member_bp.route("/memberships/leave", methods=["POST"])
 @acc_login_required
 @require_active_org
