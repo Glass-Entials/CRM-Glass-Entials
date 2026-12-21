@@ -241,6 +241,34 @@ class AccountsConfigValidationTests(unittest.TestCase):
             self.assertEqual(proc.returncode, 0, msg=proc.stderr or proc.stdout)
             self.assertIn("WSGI_DOTENV_AND_REDIS_OK", proc.stdout)
 
+    def test_unsupported_crm_policies_and_invalid_revalidate_ttl_fail_closed(self):
+        cfg_bad_org = build_accounts_config(
+            {"ACCOUNTS_CRM_ORG_SUSPENSION_POLICY": "allow_everything_unsafe"}
+        )
+        with self.assertRaises(RuntimeError):
+            validate_accounts_config(cfg_bad_org)
+
+        cfg_bad_user = build_accounts_config(
+            {"ACCOUNTS_CRM_USER_DEACTIVATION_POLICY": "delete_user"}
+        )
+        with self.assertRaises(RuntimeError):
+            validate_accounts_config(cfg_bad_user)
+
+        cfg_bad_ttl = build_accounts_config(
+            {"ACCOUNTS_CRM_STATUS_REVALIDATE_SECONDS": "999"}
+        )
+        with self.assertRaises(RuntimeError):
+            validate_accounts_config(cfg_bad_ttl)
+
+        cfg_ok = build_accounts_config(
+            {
+                "ACCOUNTS_CRM_ORG_SUSPENSION_POLICY": "pause_sync_lock_non_owners",
+                "ACCOUNTS_CRM_USER_DEACTIVATION_POLICY": "suspend_crm_memberships",
+                "ACCOUNTS_CRM_STATUS_REVALIDATE_SECONDS": "0",
+            }
+        )
+        validate_accounts_config(cfg_ok)
+
 
 if __name__ == "__main__":
     unittest.main()

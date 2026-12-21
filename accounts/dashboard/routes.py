@@ -30,7 +30,9 @@ def home():
     user = g.current_acc_user
     org = g.active_acc_org
     member = g.active_acc_member
-    crm_lifecycle = sync_crm_org_lifecycle_state(org, actor_acc_user_id=user.id)
+    crm_lifecycle = getattr(g, "active_crm_lifecycle", None)
+    if crm_lifecycle is None:
+        crm_lifecycle = sync_crm_org_lifecycle_state(org, actor_acc_user_id=user.id)
     active_member_count = (
         db.session.query(AccOrgMember.id)
         .filter(

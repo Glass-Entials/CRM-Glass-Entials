@@ -22,7 +22,7 @@
 
 {% if crm_lifecycle and crm_lifecycle.get('crm_paused') %}
 <div class="ws-alert ws-alert--warning" role="alert">
-    CRM synchronization is paused because the linked CRM organization is currently <strong>{{ crm_lifecycle.get('crm_status') }}</strong>. Statutory Accounts records and read-only access remain preserved.
+    CRM synchronization is paused because the linked CRM organization is currently <strong>{{ crm_lifecycle.get('crm_status') }}</strong> (policy: <code>{{ crm_lifecycle.get('policy') }}</code>). Statutory Accounts records remain preserved.
 </div>
 {% endif %}
 

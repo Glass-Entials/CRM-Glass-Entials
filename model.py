@@ -5992,6 +5992,7 @@ class AccOrgWorkspace(db.Model):
     crm_sync_enabled = db.Column(
         db.Boolean, nullable=False, default=False, server_default=db.text("0")
     )
+    crm_sync_pre_suspend_enabled = db.Column(db.Boolean, nullable=True)
     crm_sync_paused_reason = db.Column(db.String(100), nullable=True)
     last_crm_sync_at = db.Column(db.DateTime, nullable=True)
     activated_at = db.Column(db.DateTime, nullable=True)

@@ -300,7 +300,7 @@ class AccountsMySQLValidationTests(unittest.TestCase):
         command.upgrade(cfg, "head")
         with self.engine.connect() as conn:
             ver = conn.execute(text("SELECT version_num FROM acc_alembic_version")).scalar()
-        self.assertEqual(ver, "d5e6f7a8b9c0")
+        self.assertEqual(ver, "e6f7a8b9c0d1")
 
     def test_phase41_mysql_migration_and_concurrency_hardening(self):
         """Phase 4.1 on live MySQL 8.0/InnoDB: migration, FOR UPDATE lock order, auth race, & 2-thread race."""
@@ -621,8 +621,26 @@ class AccountsMySQLValidationTests(unittest.TestCase):
             "fulfilled_at",
             {c["name"] for c in inspect(self.engine).get_columns("acc_activation_request")},
         )
+        # Verify e6f7a8b9c0d1 downgrade -> d5e6f7a8b9c0 drops snapshot col cleanly, then re-upgrade -> head
+        command.upgrade(cfg, "head")
+        with self.engine.connect() as conn:
+            self.assertEqual(conn.execute(text("SELECT version_num FROM acc_alembic_version")).scalar(), "e6f7a8b9c0d1")
+            ddl_ws = conn.execute(text("SHOW CREATE TABLE `acc_org_workspace`")).fetchone()[1]
+            self.assertIn("crm_sync_pre_suspend_enabled", ddl_ws)
+
+        command.downgrade(cfg, "d5e6f7a8b9c0")
+        self.assertNotIn(
+            "crm_sync_pre_suspend_enabled",
+            {c["name"] for c in inspect(self.engine).get_columns("acc_org_workspace")},
+        )
         command.upgrade(cfg, "head")
         with self.engine.begin() as conn:
+            ver_head = conn.execute(text("SELECT version_num FROM acc_alembic_version")).scalar()
+            self.assertEqual(ver_head, "e6f7a8b9c0d1")
+            self.assertIn(
+                "crm_sync_pre_suspend_enabled",
+                {c["name"] for c in inspect(self.engine).get_columns("acc_org_workspace")},
+            )
             conn.execute(text("DELETE FROM acc_activation_request WHERE id = 610"))
             conn.execute(text("DELETE FROM acc_user WHERE id = 601"))
 

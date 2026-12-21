@@ -10,6 +10,7 @@ import time
 import unittest
 import uuid
 from pathlib import Path
+from unittest.mock import patch
 from urllib.parse import parse_qs, urlparse
 
 from flask import Flask
@@ -19,9 +20,18 @@ from sqlalchemy import create_engine, text as sa_text
 
 from accounts.activation.services import (
     evaluate_crm_user_deactivation,
+    invalidate_crm_user_cache,
+    set_crm_sync_enabled,
     sync_crm_org_lifecycle_state,
 )
 from accounts.auth.services import hash_password
+from accounts.repositories.crm_reader import CRMReaderRepository
+from accounts.security import (
+    SESSION_ACTIVE_ORG_ID_KEY,
+    acc_login_required,
+    require_acc_permissions,
+    require_active_org,
+)
 from accounts.security.db_guard import CRMWriteForbiddenError
 from accounts.tests.conftest import make_test_accounts_app
 from model import (
@@ -34,6 +44,7 @@ from model import (
     AccMemberStatus,
     AccOrgMember,
     AccOrgRole,
+    AccOrgWorkspace,
     AccOrganization,
     AccOrganizationOrigin,
     AccOrganizationStatus,
@@ -1182,6 +1193,541 @@ class Phase5CRMOrgActivationTests(unittest.TestCase):
             self.assertEqual(AccOrganization.query.filter_by(crm_organization_id=seeded["org_id"]).count(), 1)
             self.assertEqual(db.session.get(AccActivationRequest, req_id).status, AccActivationRequestStatus.APPROVED)
             self.assertIsNotNone(db.session.get(AccActivationRequest, req_id).fulfilled_at)
+
+    # ------------------------------------------------------------------
+    # Targeted Remediation Tests (Sync Preservation, Policy Enforcement, & Boundary Revalidation)
+    # ------------------------------------------------------------------
+
+    def test_07_sync_preserves_manual_disable_across_repeated_cycles_and_edge_cases(self):
+        # Org 1: Sync enabled -> suspended -> restored => sync resumes cleanly across repeated cycles
+        seeded_on = self._seed_crm_org_and_users(
+            org_name="Sync Enabled Co", unique_code="SYNCON", admin_email="syncon@example.com"
+        )
+        tok_on = sign_crm_accounts_handoff(
+            secret=HANDOFF_SECRET,
+            handoff_type="path_a_activate",
+            crm_org_id=seeded_on["org_id"],
+            crm_user_id=seeded_on["owner_id"],
+        )
+        self.assertEqual(self.app.test_client().get(f"/activation/handoff?token={tok_on}").status_code, 302)
+
+        # Org 2: Sync manually disabled -> suspended -> restored => stays disabled across repeated cycles
+        seeded_off = self._seed_crm_org_and_users(
+            org_name="Sync Manual Off Co", unique_code="SYNCOF", admin_email="syncoff@example.com"
+        )
+        tok_off = sign_crm_accounts_handoff(
+            secret=HANDOFF_SECRET,
+            handoff_type="path_a_activate",
+            crm_org_id=seeded_off["org_id"],
+            crm_user_id=seeded_off["owner_id"],
+        )
+        self.assertEqual(self.app.test_client().get(f"/activation/handoff?token={tok_off}").status_code, 302)
+
+        with self.app.app_context():
+            acc_on = AccOrganization.query.filter_by(crm_organization_id=seeded_on["org_id"]).one()
+            acc_off = AccOrganization.query.filter_by(crm_organization_id=seeded_off["org_id"]).one()
+            off_owner = AccUser.query.filter_by(email="syncoff@example.com").one()
+            on_id, off_id = int(acc_on.id), int(acc_off.id)
+
+            ok_tog, _ = set_crm_sync_enabled(acc_off, actor=off_owner, enabled=False)
+            self.assertTrue(ok_tog)
+            self.assertFalse(acc_off.workspace.crm_sync_enabled)
+            self.assertEqual(acc_off.workspace.crm_sync_paused_reason, "manual_disabled")
+
+        # Cycle 1: Suspend BOTH CRM orgs (and also transition archived on repeated call!)
+        with self.crm_app.app_context():
+            db.session.get(Organization, seeded_on["org_id"]).status = OrganizationStatus.SUSPENDED
+            db.session.get(Organization, seeded_off["org_id"]).status = OrganizationStatus.SUSPENDED
+            db.session.commit()
+
+        with self.app.app_context():
+            sync_crm_org_lifecycle_state(db.session.get(AccOrganization, on_id))
+            sync_crm_org_lifecycle_state(db.session.get(AccOrganization, off_id))
+            ws_on = AccOrgWorkspace.query.filter_by(acc_organization_id=on_id).one()
+            ws_off = AccOrgWorkspace.query.filter_by(acc_organization_id=off_id).one()
+            self.assertFalse(ws_on.crm_sync_enabled)
+            self.assertTrue(ws_on.crm_sync_pre_suspend_enabled)
+            self.assertFalse(ws_off.crm_sync_enabled)
+            self.assertFalse(ws_off.crm_sync_pre_suspend_enabled)
+
+        # Transition suspended -> archived must NOT clobber snapshot crm_sync_pre_suspend_enabled
+        with self.crm_app.app_context():
+            db.session.get(Organization, seeded_on["org_id"]).status = OrganizationStatus.ARCHIVED
+            db.session.get(Organization, seeded_off["org_id"]).status = OrganizationStatus.ARCHIVED
+            db.session.commit()
+
+        with self.app.app_context():
+            sync_crm_org_lifecycle_state(db.session.get(AccOrganization, on_id))
+            sync_crm_org_lifecycle_state(db.session.get(AccOrganization, off_id))
+            ws_on2 = AccOrgWorkspace.query.filter_by(acc_organization_id=on_id).one()
+            ws_off2 = AccOrgWorkspace.query.filter_by(acc_organization_id=off_id).one()
+            self.assertTrue(ws_on2.crm_sync_pre_suspend_enabled)
+            self.assertFalse(ws_off2.crm_sync_pre_suspend_enabled)
+
+        # Restore BOTH CRM orgs -> ACTIVE
+        with self.crm_app.app_context():
+            db.session.get(Organization, seeded_on["org_id"]).status = OrganizationStatus.ACTIVE
+            db.session.get(Organization, seeded_off["org_id"]).status = OrganizationStatus.ACTIVE
+            db.session.commit()
+
+        with self.app.app_context():
+            st_on = sync_crm_org_lifecycle_state(db.session.get(AccOrganization, on_id))
+            st_off = sync_crm_org_lifecycle_state(db.session.get(AccOrganization, off_id))
+            self.assertTrue(st_on["crm_sync_enabled"])
+            self.assertFalse(st_off["crm_sync_enabled"])
+            ws_on3 = AccOrgWorkspace.query.filter_by(acc_organization_id=on_id).one()
+            ws_off3 = AccOrgWorkspace.query.filter_by(acc_organization_id=off_id).one()
+            self.assertTrue(ws_on3.crm_sync_enabled)
+            self.assertIsNone(ws_on3.crm_sync_paused_reason)
+            self.assertIsNone(ws_on3.crm_sync_pre_suspend_enabled)
+            self.assertFalse(ws_off3.crm_sync_enabled)
+            self.assertEqual(ws_off3.crm_sync_paused_reason, "manual_disabled")
+            self.assertIsNone(ws_off3.crm_sync_pre_suspend_enabled)
+            self.assertEqual(AccAuditLog.query.filter_by(event_type="org.crm_sync_restored_disabled").count(), 1)
+
+        # Cycle 2: Suspend & restore again -> both still retain exact true intent!
+        with self.crm_app.app_context():
+            db.session.get(Organization, seeded_on["org_id"]).status = OrganizationStatus.SUSPENDED
+            db.session.get(Organization, seeded_off["org_id"]).status = OrganizationStatus.SUSPENDED
+            db.session.commit()
+        with self.app.app_context():
+            sync_crm_org_lifecycle_state(db.session.get(AccOrganization, on_id))
+            sync_crm_org_lifecycle_state(db.session.get(AccOrganization, off_id))
+        with self.crm_app.app_context():
+            db.session.get(Organization, seeded_on["org_id"]).status = OrganizationStatus.ACTIVE
+            db.session.get(Organization, seeded_off["org_id"]).status = OrganizationStatus.ACTIVE
+            db.session.commit()
+        with self.app.app_context():
+            self.assertTrue(sync_crm_org_lifecycle_state(db.session.get(AccOrganization, on_id))["crm_sync_enabled"])
+            self.assertFalse(sync_crm_org_lifecycle_state(db.session.get(AccOrganization, off_id))["crm_sync_enabled"])
+
+        # Edge cases: Missing CRM organization lookup + Missing workspace row (`ws is None`)
+        with self.app.app_context():
+            org_obj = db.session.get(AccOrganization, on_id)
+            with patch.object(CRMReaderRepository, "get_organization_by_id", return_value=None):
+                miss_res = sync_crm_org_lifecycle_state(org_obj)
+            self.assertTrue(miss_res["crm_lookup_failed"])
+            self.assertTrue(miss_res["crm_paused"])
+            # Pre-existing `ws` remained untouched (still enabled)
+            self.assertTrue(AccOrgWorkspace.query.filter_by(acc_organization_id=on_id).one().crm_sync_enabled)
+
+            AccOrgWorkspace.query.filter_by(acc_organization_id=on_id).delete()
+            db.session.commit()
+            with self.crm_app.app_context():
+                db.session.get(Organization, seeded_on["org_id"]).status = OrganizationStatus.SUSPENDED
+                db.session.commit()
+            no_ws_res = sync_crm_org_lifecycle_state(db.session.get(AccOrganization, on_id))
+            self.assertTrue(no_ws_res["crm_paused"])
+            self.assertFalse(no_ws_res["crm_sync_enabled"])
+
+    def test_08_crm_org_suspension_policies_enforced_at_access_boundary(self):
+        # Seed CRM-linked org (Owner + Admin) + unrelated standalone Accounts-only org
+        seeded = self._seed_crm_org_and_users(
+            org_name="Policy Gate Co", unique_code="POLG01", admin_email="pol-owner2@example.com"
+        )
+        own_id = self._seed_acc_user(email="pol-owner2@example.com", crm_user_id=seeded["owner_id"])
+        adm_id = self._seed_acc_user(email="pol-admin2@example.com", crm_user_id=None)
+        sa_own_id = own_id
+
+        with self.app.app_context():
+            crm_org_acc = AccOrganization(
+                crm_organization_id=seeded["org_id"],
+                name="Policy Gate Co",
+                slug="policy-gate-co",
+                acc_code="ACC-PG01",
+                origin=AccOrganizationOrigin.CRM_LINKED,
+                status=AccOrganizationStatus.ACTIVE,
+                created_by_acc_user_id=own_id,
+            )
+            sa_org_acc = AccOrganization(
+                crm_organization_id=None,
+                name="Standalone Safe Co",
+                slug="standalone-safe-co",
+                acc_code="ACC-SA99",
+                origin=AccOrganizationOrigin.ACCOUNTS_ONLY,
+                status=AccOrganizationStatus.ACTIVE,
+                created_by_acc_user_id=sa_own_id,
+            )
+            db.session.add_all([crm_org_acc, sa_org_acc])
+            db.session.flush()
+            db.session.add_all(
+                [
+                    AccOrgWorkspace(acc_organization_id=crm_org_acc.id, crm_sync_enabled=True),
+                    AccOrgWorkspace(acc_organization_id=sa_org_acc.id, crm_sync_enabled=False),
+                    AccOrgMember(
+                        acc_organization_id=crm_org_acc.id,
+                        acc_user_id=own_id,
+                        role=AccOrgRole.OWNER,
+                        status=AccMemberStatus.ACTIVE,
+                        active_slot_sentinel=1,
+                    ),
+                    AccOrgMember(
+                        acc_organization_id=crm_org_acc.id,
+                        acc_user_id=adm_id,
+                        role=AccOrgRole.ADMIN,
+                        status=AccMemberStatus.ACTIVE,
+                        active_slot_sentinel=1,
+                    ),
+                    AccOrgMember(
+                        acc_organization_id=sa_org_acc.id,
+                        acc_user_id=adm_id,
+                        role=AccOrgRole.OWNER,
+                        status=AccMemberStatus.ACTIVE,
+                        active_slot_sentinel=1,
+                    ),
+                ]
+            )
+            db.session.commit()
+            crm_acc_id = int(crm_org_acc.id)
+            sa_acc_id = int(sa_org_acc.id)
+
+        # Register representative read/write permission routes on test app
+        @self.app.route("/_test/p5/records-read", methods=["GET"])
+        @acc_login_required
+        @require_active_org
+        @require_acc_permissions("records.view")
+        def _p5_records_read():
+            return {"ok": True}, 200
+
+        @self.app.route("/_test/p5/voucher-write", methods=["POST"])
+        @acc_login_required
+        @require_active_org
+        @require_acc_permissions("vouchers.create")
+        def _p5_voucher_write():
+            return {"ok": True}, 200
+
+        @self.app.route("/_test/p5/sync-import", methods=["POST"])
+        @acc_login_required
+        @require_active_org
+        @require_acc_permissions("crm_sync.import")
+        def _p5_sync_import():
+            return {"ok": True}, 200
+
+        @self.app.route("/_test/p5/sub-recover", methods=["POST"])
+        @acc_login_required
+        @require_active_org
+        @require_acc_permissions("subscription.manage")
+        def _p5_sub_recover():
+            return {"ok": True}, 200
+
+        c_own = self.app.test_client()
+        self._login_acc(c_own, "pol-owner2@example.com")
+        c_adm = self.app.test_client()
+        self._login_acc(c_adm, "pol-admin2@example.com")
+
+        # Point Admin session cleanly to CRM-linked org first
+        sel_adm = c_adm.get("/organizations/select").get_data(as_text=True)
+        c_adm.post(
+            "/organizations/switch",
+            data={"csrf_token": _extract_csrf(sel_adm), "target_org_id": str(crm_acc_id)},
+        )
+
+        # Baseline active checks
+        csrf_own = _extract_csrf(c_own.get("/organizations/settings").get_data(as_text=True))
+        csrf_adm = _extract_csrf(c_adm.get("/organizations/settings").get_data(as_text=True))
+        self.assertEqual(c_adm.post("/_test/p5/voucher-write", data={"csrf_token": csrf_adm}).status_code, 200)
+
+        # Suspend CRM org -> Test Policy 1: `pause_sync_allow_readonly`
+        with self.crm_app.app_context():
+            db.session.get(Organization, seeded["org_id"]).status = OrganizationStatus.SUSPENDED
+            db.session.commit()
+        self.app.config["ACCOUNTS_CRM_ORG_SUSPENSION_POLICY"] = "pause_sync_allow_readonly"
+
+        # Read-only allowed for BOTH Owner & Admin; direct POST writes blocked (403) at authorization boundary!
+        self.assertEqual(c_own.get("/dashboard").status_code, 200)
+        self.assertEqual(c_adm.get("/dashboard").status_code, 200)
+        self.assertEqual(c_adm.get("/memberships/").status_code, 200)
+        self.assertEqual(c_adm.get("/organizations/settings").status_code, 200)
+        self.assertEqual(c_adm.get("/_test/p5/records-read").status_code, 200)
+
+        adm_v_block = c_adm.post("/_test/p5/voucher-write", data={"csrf_token": csrf_adm})
+        self.assertEqual(adm_v_block.status_code, 403)
+        self.assertEqual(adm_v_block.get_json()["reason"], "crm_org_readonly_paused")
+        self.assertEqual(
+            c_adm.post("/memberships/invite", data={"csrf_token": csrf_adm, "email": "x@example.com", "role": "viewer"}).status_code,
+            403,
+        )
+        self.assertEqual(
+            c_adm.post("/organizations/settings", data={"csrf_token": csrf_adm, "name": "Mutated"}).status_code,
+            403,
+        )
+        self.assertEqual(c_own.post("/_test/p5/sync-import", data={"csrf_token": csrf_own}).status_code, 403)
+        # Owner retains recovery access (`subscription.manage`) under read-only suspension!
+        self.assertEqual(c_own.post("/_test/p5/sub-recover", data={"csrf_token": csrf_own}).status_code, 200)
+
+        # Policy transition -> `pause_sync_lock_non_owners`
+        self.app.config["ACCOUNTS_CRM_ORG_SUSPENSION_POLICY"] = "pause_sync_lock_non_owners"
+
+        # Non-owner Admin locked on ALL workspace reads AND writes (403)
+        adm_dash_lock = c_adm.get("/dashboard")
+        self.assertEqual(adm_dash_lock.status_code, 403)
+        self.assertEqual(adm_dash_lock.get_json()["reason"], "crm_org_suspended_locked_non_owner")
+        self.assertEqual(c_adm.get("/memberships/").status_code, 403)
+        self.assertEqual(c_adm.get("/_test/p5/records-read").status_code, 403)
+
+        # Owner retains workspace & administrative/recovery access while `crm_sync.import` remains paused
+        self.assertEqual(c_own.get("/dashboard").status_code, 200)
+        self.assertEqual(c_own.get("/memberships/").status_code, 200)
+        self.assertEqual(c_own.post("/_test/p5/sub-recover", data={"csrf_token": csrf_own}).status_code, 200)
+        self.assertEqual(c_own.post("/_test/p5/sync-import", data={"csrf_token": csrf_own}).status_code, 403)
+
+        # Standalone `accounts_only` organization remains 100% unaffected for the SAME Admin user (who owns it)
+        sel_adm2 = c_adm.get("/organizations/select").get_data(as_text=True)
+        c_adm.post(
+            "/organizations/switch",
+            data={"csrf_token": _extract_csrf(sel_adm2), "target_org_id": str(sa_acc_id)},
+        )
+        self.assertEqual(c_adm.get("/dashboard").status_code, 200)
+        csrf_sa = _extract_csrf(c_adm.get("/organizations/settings").get_data(as_text=True))
+        self.assertEqual(c_adm.post("/_test/p5/voucher-write", data={"csrf_token": csrf_sa}).status_code, 200)
+
+        # Unsupported policy value fails closed cleanly (403) rather than silently allowing access
+        c_adm.post(
+            "/organizations/switch",
+            data={"csrf_token": _extract_csrf(sel_adm2), "target_org_id": str(crm_acc_id)},
+        )
+        self.app.config["ACCOUNTS_CRM_ORG_SUSPENSION_POLICY"] = "invalid_unsafe_policy"
+        self.assertEqual(c_own.get("/dashboard").status_code, 403)
+        self.assertEqual(c_adm.get("/dashboard").status_code, 403)
+
+        # Restoring CRM org + valid policy restores full Admin read & write access cleanly
+        self.app.config["ACCOUNTS_CRM_ORG_SUSPENSION_POLICY"] = "pause_sync_lock_non_owners"
+        with self.crm_app.app_context():
+            db.session.get(Organization, seeded["org_id"]).status = OrganizationStatus.ACTIVE
+            db.session.commit()
+        self.assertEqual(c_adm.get("/dashboard").status_code, 200)
+        self.assertEqual(c_adm.post("/_test/p5/voucher-write", data={"csrf_token": csrf_adm}).status_code, 200)
+
+    def test_09_crm_user_deactivation_policy_enforced_on_authenticated_requests(self):
+        seeded = self._seed_crm_org_and_users(
+            org_name="User Boundary Co", unique_code="UBND01", admin_email="ub-owner@example.com"
+        )
+        with self.crm_app.app_context():
+            crm_adm_u = User(
+                username="ub_admin_crm",
+                password="x",
+                email="ub-admin@example.com",
+                role=UserRole.ADMIN,
+                is_active=True,
+                organization_id=seeded["org_id"],
+            )
+            db.session.add(crm_adm_u)
+            db.session.flush()
+            db.session.add(
+                OrganizationMember(
+                    organization_id=seeded["org_id"],
+                    user_id=crm_adm_u.id,
+                    role=OrgMemberRole.ADMIN,
+                    status="active",
+                )
+            )
+            db.session.commit()
+            crm_adm_id = int(crm_adm_u.id)
+
+        own_id = self._seed_acc_user(email="ub-owner@example.com", crm_user_id=seeded["owner_id"])
+        adm_id = self._seed_acc_user(email="ub-admin@example.com", crm_user_id=crm_adm_id)
+        sa_only_id = self._seed_acc_user(email="ub-standalone@example.com", crm_user_id=None)
+
+        with self.app.app_context():
+            crm_acc_org = AccOrganization(
+                crm_organization_id=seeded["org_id"],
+                name="User Boundary Co",
+                slug="user-boundary-co",
+                acc_code="ACC-UB01",
+                origin=AccOrganizationOrigin.CRM_LINKED,
+                status=AccOrganizationStatus.ACTIVE,
+                created_by_acc_user_id=own_id,
+            )
+            sa_org = AccOrganization(
+                crm_organization_id=None,
+                name="Admin Own Standalone",
+                slug="admin-own-standalone",
+                acc_code="ACC-SA88",
+                origin=AccOrganizationOrigin.ACCOUNTS_ONLY,
+                status=AccOrganizationStatus.ACTIVE,
+                created_by_acc_user_id=adm_id,
+            )
+            db.session.add_all([crm_acc_org, sa_org])
+            db.session.flush()
+            db.session.add_all(
+                [
+                    AccOrgWorkspace(acc_organization_id=crm_acc_org.id, crm_sync_enabled=True),
+                    AccOrgWorkspace(acc_organization_id=sa_org.id, crm_sync_enabled=False),
+                    AccOrgMember(
+                        acc_organization_id=crm_acc_org.id,
+                        acc_user_id=own_id,
+                        role=AccOrgRole.OWNER,
+                        status=AccMemberStatus.ACTIVE,
+                        active_slot_sentinel=1,
+                    ),
+                    AccOrgMember(
+                        acc_organization_id=crm_acc_org.id,
+                        acc_user_id=adm_id,
+                        role=AccOrgRole.ADMIN,
+                        status=AccMemberStatus.ACTIVE,
+                        active_slot_sentinel=1,
+                    ),
+                    AccOrgMember(
+                        acc_organization_id=sa_org.id,
+                        acc_user_id=adm_id,
+                        role=AccOrgRole.OWNER,
+                        status=AccMemberStatus.ACTIVE,
+                        active_slot_sentinel=1,
+                    ),
+                    AccOrgMember(
+                        acc_organization_id=sa_org.id,
+                        acc_user_id=sa_only_id,
+                        role=AccOrgRole.VIEWER,
+                        status=AccMemberStatus.ACTIVE,
+                        active_slot_sentinel=1,
+                    ),
+                ]
+            )
+            db.session.commit()
+            crm_acc_id = int(crm_acc_org.id)
+            sa_acc_id = int(sa_org.id)
+
+        # 1. Bounded cache avoids repeated CRM queries within `ACCOUNTS_CRM_STATUS_REVALIDATE_SECONDS`,
+        #    while cache expiry forces revalidation!
+        c_adm = self.app.test_client()
+        self._login_acc(c_adm, "ub-admin@example.com")
+        sel_html = c_adm.get("/organizations/select").get_data(as_text=True)
+        c_adm.post(
+            "/organizations/switch",
+            data={"csrf_token": _extract_csrf(sel_html), "target_org_id": str(crm_acc_id)},
+        )
+
+        self.app.config["ACCOUNTS_CRM_STATUS_REVALIDATE_SECONDS"] = 30
+        with self.app.app_context():
+            invalidate_crm_user_cache()
+        real_get_user = CRMReaderRepository.get_user_by_id
+        with patch.object(
+            CRMReaderRepository, "get_user_by_id", side_effect=real_get_user
+        ) as spy_get_user:
+            self.assertEqual(c_adm.get("/dashboard").status_code, 200)
+            self.assertEqual(c_adm.get("/dashboard").status_code, 200)
+            # Only 1 CRM user query across 2 rapid hits within the 30s cache window!
+            self.assertEqual(spy_get_user.call_count, 1)
+
+        # 2. Deactivate CRM admin WHILE they hold an authenticated session; NEVER visit /auth/account!
+        with self.crm_app.app_context():
+            db.session.get(User, crm_adm_id).is_active = False
+            db.session.commit()
+
+        # Under `alert_only` after cache expiry: keeps access & does NOT suspend membership
+        self.app.config["ACCOUNTS_CRM_USER_DEACTIVATION_POLICY"] = "alert_only"
+        fake_now = time.monotonic() + 35.0
+        with patch("accounts.activation.services.time.monotonic", return_value=fake_now):
+            self.assertEqual(c_adm.get("/dashboard").status_code, 200)
+        with self.app.app_context():
+            mem_still = AccOrgMember.query.filter_by(
+                acc_organization_id=crm_acc_id, acc_user_id=adm_id
+            ).one()
+            self.assertEqual(mem_still.status, AccMemberStatus.ACTIVE)
+
+        # Switch to `suspend_crm_memberships` with immediate (`0s`) revalidation -> next protected hit suspends & blocks (403)!
+        self.app.config["ACCOUNTS_CRM_USER_DEACTIVATION_POLICY"] = "suspend_crm_memberships"
+        self.app.config["ACCOUNTS_CRM_STATUS_REVALIDATE_SECONDS"] = 0
+        resp_susp = c_adm.get("/dashboard")
+        self.assertEqual(resp_susp.status_code, 403)
+        self.assertEqual(resp_susp.get_json()["reason"], "membership_suspended")
+
+        # Session cannot switch back into suspended CRM-linked org (403), nor view CRM org routes
+        switch_back = c_adm.post(
+            "/organizations/switch",
+            data={"csrf_token": _extract_csrf(sel_html), "target_org_id": str(crm_acc_id)},
+        )
+        self.assertEqual(switch_back.status_code, 403)
+        # Auto-resolution on /memberships/ lands ONLY on standalone `sa_org`, NEVER `crm_acc_org`!
+        memb_after = c_adm.get("/memberships/")
+        self.assertEqual(memb_after.status_code, 200)
+        self.assertIn("Admin Own Standalone", memb_after.get_data(as_text=True))
+        self.assertNotIn("User Boundary Co", memb_after.get_data(as_text=True))
+
+        # Suspended member with NO standalone orgs cannot access ANY protected workspace route (/dashboard, /memberships/, /organizations/settings)
+        with self.app.app_context():
+            only_crm_uid = self._seed_acc_user(email="ub-onlycrm@example.com", crm_user_id=None)
+        with self.crm_app.app_context():
+            u_oc = User(
+                username="ub_onlycrm",
+                password="x",
+                email="ub-onlycrm@example.com",
+                role=UserRole.EMPLOYEE,
+                is_active=True,
+                organization_id=seeded["org_id"],
+            )
+            db.session.add(u_oc)
+            db.session.commit()
+            oc_crm_id = int(u_oc.id)
+        with self.app.app_context():
+            db.session.get(AccUser, only_crm_uid).crm_user_id = oc_crm_id
+            db.session.add(
+                AccOrgMember(
+                    acc_organization_id=crm_acc_id,
+                    acc_user_id=only_crm_uid,
+                    role=AccOrgRole.VIEWER,
+                    status=AccMemberStatus.ACTIVE,
+                    active_slot_sentinel=1,
+                )
+            )
+            db.session.commit()
+        c_oc = self.app.test_client()
+        self._login_acc(c_oc, "ub-onlycrm@example.com")
+        self.assertEqual(c_oc.get("/dashboard").status_code, 200)
+        with self.crm_app.app_context():
+            db.session.get(User, oc_crm_id).is_active = False
+            db.session.commit()
+        self.assertEqual(c_oc.get("/dashboard").status_code, 403)
+        # Subsequent hits redirect safely to /onboarding (zero access to CRM org & no redirect loop)
+        memb_oc = c_oc.get("/memberships/")
+        self.assertIn(memb_oc.status_code, (302, 403))
+        if memb_oc.status_code == 302:
+            self.assertIn("/onboarding", memb_oc.headers["Location"])
+        self.assertEqual(c_oc.get("/onboarding").status_code, 200)
+        self.assertEqual(c_oc.get("/auth/account").status_code, 200)
+
+        # Suspended member `c_adm` CAN still reach `/auth/account` and standalone `accounts_only` dashboard!
+        acct_resp = c_adm.get("/auth/account")
+        self.assertEqual(acct_resp.status_code, 200)
+        self.assertIn("currently inactive in CRM", acct_resp.get_data(as_text=True))
+        sel_after = c_adm.get("/organizations/select")
+        self.assertEqual(sel_after.status_code, 200)
+        c_adm.post(
+            "/organizations/switch",
+            data={"csrf_token": _extract_csrf(sel_after.get_data(as_text=True)), "target_org_id": str(sa_acc_id)},
+        )
+        self.assertEqual(c_adm.get("/dashboard").status_code, 200)
+
+        # 3. Last active Owner protection: sole Owner of CRM-linked org retains ACTIVE access even if CRM deactivated
+        c_own = self.app.test_client()
+        self._login_acc(c_own, "ub-owner@example.com")
+        with self.crm_app.app_context():
+            db.session.get(User, seeded["owner_id"]).is_active = False
+            db.session.commit()
+        self.assertEqual(c_own.get("/dashboard").status_code, 200)
+
+        # 4. CRM lookup failure (`None` / exception) under `suspend_crm_memberships` fails CLOSED (403) on CRM-linked orgs,
+        #    while recovery `/auth/account` and `accounts_only` users remain unaffected!
+        with patch.object(CRMReaderRepository, "get_user_by_id", side_effect=RuntimeError("crm_db_unreachable")):
+            fail_closed_resp = c_own.get("/dashboard")
+            self.assertEqual(fail_closed_resp.status_code, 403)
+            self.assertEqual(fail_closed_resp.get_json()["reason"], "crm_identity_unverifiable")
+            self.assertEqual(c_own.get("/auth/account").status_code, 200)
+
+        # `accounts_only` user remains completely unaffected
+        c_sa = self.app.test_client()
+        self._login_acc(c_sa, "ub-standalone@example.com")
+        self.assertEqual(c_sa.get("/dashboard").status_code, 200)
+
+        # Self-unlink on suspended CRM admin clears CRM link & keeps `/auth/account` functional
+        ok_unlk = c_adm.post(
+            "/auth/account/crm/unlink",
+            data={"csrf_token": _extract_csrf(acct_resp.get_data(as_text=True)), "confirm_method": "password", "password": "StrongPass!9"},
+            follow_redirects=False,
+        )
+        self.assertEqual(ok_unlk.status_code, 302)
+        with self.app.app_context():
+            self.assertIsNone(db.session.get(AccUser, adm_id).crm_user_id)
 
 
 if __name__ == "__main__":

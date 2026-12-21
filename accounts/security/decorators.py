@@ -14,7 +14,7 @@ from __future__ import annotations
 from functools import wraps
 from typing import Optional
 
-from flask import current_app, g, jsonify, redirect, session, url_for
+from flask import current_app, g, jsonify, redirect, request, session, url_for
 from flask_login import current_user, logout_user
 
 from accounts.security.audit import record_auth_security_event, record_rbac_denied
@@ -28,6 +28,7 @@ from model import (
     AccMemberStatus,
     AccOrgMember,
     AccOrganization,
+    AccOrganizationOrigin,
     AccOrganizationStatus,
     AccUser,
     db,
@@ -147,6 +148,101 @@ def _load_verified_active_acc_user() -> tuple[Optional[AccUser], Optional[tuple]
     return fresh_user, None
 
 
+def _run_crm_user_boundary_check(acc_user: AccUser):
+    """Enforce OQ-PO-008 CRM user deactivation policy at the authenticated-request boundary."""
+    from accounts.activation.services import enforce_crm_user_boundary
+
+    try:
+        g.acc_crm_user_state = enforce_crm_user_boundary(acc_user)
+    except ValueError as exc:
+        db.session.rollback()
+        record_auth_security_event(
+            event_type="auth.crm_policy_invalid",
+            summary=str(exc)[:240],
+            actor_acc_user_id=acc_user.id,
+            meta={"reason": "unsupported_crm_deactivation_policy"},
+            standalone=True,
+        )
+        return _error_response("forbidden", str(exc), 403, reason="unsupported_crm_policy")
+    return None
+
+
+def _verify_crm_org_boundary(acc_user: AccUser, member: AccOrgMember, org: AccOrganization):
+    """Enforce OQ-PO-008 fail-closed lookup + OQ-PO-002 org suspension policy."""
+    if org.origin != AccOrganizationOrigin.CRM_LINKED:
+        g.active_crm_lifecycle = {"is_crm_linked": False, "crm_paused": False}
+        return None
+
+    crm_user_state = getattr(g, "acc_crm_user_state", None) or {}
+    if crm_user_state.get("policy") == "suspend_crm_memberships" and crm_user_state.get("crm_lookup_failed"):
+        role_name = normalize_role(member.role)
+        org_id = org.id
+        db.session.rollback()
+        record_rbac_denied(
+            acc_organization_id=org_id,
+            actor_acc_user_id=acc_user.id,
+            role=role_name,
+            required_permissions=(),
+            missing_permissions=(),
+            reason="crm_identity_unverifiable",
+            standalone=True,
+        )
+        return _error_response(
+            "forbidden",
+            "Unable to verify your linked CRM user status. Please visit Account Security or try again.",
+            403,
+            reason="crm_identity_unverifiable",
+        )
+
+    from accounts.activation.services import (
+        enforce_crm_org_suspension_policy,
+        sync_crm_org_lifecycle_state,
+    )
+
+    try:
+        crm_lifecycle = sync_crm_org_lifecycle_state(org, actor_acc_user_id=acc_user.id)
+        denied = enforce_crm_org_suspension_policy(
+            org,
+            member,
+            crm_lifecycle,
+            perm_keys=(),
+            http_method=request.method,
+        )
+    except ValueError as exc:
+        role_name = normalize_role(member.role)
+        org_id = org.id
+        db.session.rollback()
+        record_rbac_denied(
+            acc_organization_id=org_id,
+            actor_acc_user_id=acc_user.id,
+            role=role_name,
+            required_permissions=(),
+            missing_permissions=(),
+            reason="unsupported_crm_org_suspension_policy",
+            standalone=True,
+        )
+        return _error_response("forbidden", str(exc), 403, reason="unsupported_crm_policy")
+
+    if denied is not None:
+        reason, msg = denied
+        role_name = normalize_role(member.role)
+        org_id = org.id
+        db.session.rollback()
+        record_rbac_denied(
+            acc_organization_id=org_id,
+            actor_acc_user_id=acc_user.id,
+            role=role_name,
+            required_permissions=(),
+            missing_permissions=(),
+            reason=reason,
+            standalone=True,
+        )
+        return _error_response("forbidden", msg, 403, reason=reason)
+
+    g.active_crm_lifecycle = crm_lifecycle
+    return None
+
+
 def acc_login_required(fn):
     """Require an active, email-verified `AccUser` with matching `_acc_token_version`."""
 
@@ -155,6 +251,9 @@ def acc_login_required(fn):
         user, err_resp = _load_verified_active_acc_user()
         if err_resp is not None:
             return err_resp
+        policy_err = _run_crm_user_boundary_check(user)
+        if policy_err is not None:
+            return policy_err
         g.current_acc_user = user
         return fn(*args, **kwargs)
 
@@ -180,6 +279,9 @@ def require_active_org(fn):
             acc_user, err_resp = _load_verified_active_acc_user()
             if err_resp is not None:
                 return err_resp
+            policy_err = _run_crm_user_boundary_check(acc_user)
+            if policy_err is not None:
+                return policy_err
             g.current_acc_user = acc_user
 
         raw_org_id = session.get(SESSION_ACTIVE_ORG_ID_KEY)
@@ -222,6 +324,9 @@ def require_active_org(fn):
             ]
             if len(usable_pairs) == 1:
                 member, org = usable_pairs[0]
+                boundary_err = _verify_crm_org_boundary(acc_user, member, org)
+                if boundary_err is not None:
+                    return boundary_err
                 session[SESSION_ACTIVE_ORG_ID_KEY] = int(org.id)
                 g.active_acc_org = org
                 g.active_acc_member = member
@@ -334,6 +439,10 @@ def require_active_org(fn):
         if org.status != AccOrganizationStatus.ACTIVE:
             return _deny_inactive_org(acc_user, member, org)
 
+        boundary_err = _verify_crm_org_boundary(acc_user, member, org)
+        if boundary_err is not None:
+            return boundary_err
+
         g.active_acc_org = org
         g.active_acc_member = member
         g.active_crm_org_id = org.crm_organization_id
@@ -435,6 +544,57 @@ def require_acc_permissions(*perm_keys: str):
                     reason="permission_denied",
                     missing_permissions=list(missing),
                 )
+
+            if org.origin == AccOrganizationOrigin.CRM_LINKED:
+                from accounts.activation.services import (
+                    enforce_crm_org_suspension_policy,
+                    sync_crm_org_lifecycle_state,
+                )
+
+                try:
+                    crm_lifecycle = getattr(g, "active_crm_lifecycle", None)
+                    if crm_lifecycle is None:
+                        crm_lifecycle = sync_crm_org_lifecycle_state(
+                            org, actor_acc_user_id=acc_user.id
+                        )
+                        g.active_crm_lifecycle = crm_lifecycle
+                    denied = enforce_crm_org_suspension_policy(
+                        org,
+                        member,
+                        crm_lifecycle,
+                        perm_keys=perm_keys,
+                        http_method=request.method,
+                    )
+                except ValueError as exc:
+                    role_name = normalize_role(member.role)
+                    org_id = org.id
+                    db.session.rollback()
+                    record_rbac_denied(
+                        acc_organization_id=org_id,
+                        actor_acc_user_id=acc_user.id,
+                        role=role_name,
+                        required_permissions=perm_keys,
+                        missing_permissions=perm_keys,
+                        reason="unsupported_crm_org_suspension_policy",
+                        standalone=True,
+                    )
+                    return _error_response("forbidden", str(exc), 403, reason="unsupported_crm_policy")
+
+                if denied is not None:
+                    reason, msg = denied
+                    role_name = normalize_role(member.role)
+                    org_id = org.id
+                    db.session.rollback()
+                    record_rbac_denied(
+                        acc_organization_id=org_id,
+                        actor_acc_user_id=acc_user.id,
+                        role=role_name,
+                        required_permissions=perm_keys,
+                        missing_permissions=perm_keys,
+                        reason=reason,
+                        standalone=True,
+                    )
+                    return _error_response("forbidden", msg, 403, reason=reason)
 
             return fn(*args, **kwargs)
 

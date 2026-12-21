@@ -6,6 +6,8 @@ import datetime
 import hashlib
 import secrets
 from dataclasses import dataclass
+import threading
+import time
 from typing import Optional
 
 from flask import current_app, has_app_context
@@ -15,6 +17,12 @@ from sqlalchemy.exc import DBAPIError, IntegrityError, OperationalError
 from accounts.activation.handoff import verify_and_consume_handoff
 from accounts.auth.forms import normalize_email, normalize_phone_e164
 from accounts.auth.services import verify_email_otp, verify_password
+from accounts.config import (
+    DEFAULT_CRM_STATUS_REVALIDATE_SECONDS,
+    MAX_CRM_STATUS_REVALIDATE_SECONDS,
+    SUPPORTED_CRM_ORG_SUSPENSION_POLICIES,
+    SUPPORTED_CRM_USER_DEACTIVATION_POLICIES,
+)
 from accounts.organizations.services import (
     _allocate_unique_acc_code,
     _allocate_unique_slug,
@@ -27,7 +35,12 @@ from accounts.repositories.crm_reader import (
 )
 from accounts.security.audit import record_audit_event, record_rbac_denied
 from accounts.security.db_guard import is_concurrent_db_conflict
-from accounts.security.permissions import can_manage_member_target, normalize_role
+from accounts.security.permissions import (
+    OWNER_RECOVERY_PERMISSIONS,
+    READ_ONLY_PERMISSIONS,
+    can_manage_member_target,
+    normalize_role,
+)
 from accounts.utils.email import send_activation_notice_email, send_invitation_email, send_security_notice_email
 from model import (
     AccAccountingMethod,
@@ -80,23 +93,73 @@ def _activation_request_ttl_hours() -> int:
 
 def get_crm_org_suspension_policy() -> str:
     if has_app_context():
-        val = str(
-            current_app.config.get("ACCOUNTS_CRM_ORG_SUSPENSION_POLICY")
-            or "pause_sync_allow_readonly"
-        ).strip().lower()
-        if val in ("pause_sync_allow_readonly", "pause_sync_lock_non_owners"):
-            return val
+        raw = current_app.config.get("ACCOUNTS_CRM_ORG_SUSPENSION_POLICY")
+        val = str("pause_sync_allow_readonly" if raw is None else raw).strip().lower()
+        if val not in SUPPORTED_CRM_ORG_SUSPENSION_POLICIES:
+            raise ValueError(f"Unsupported ACCOUNTS_CRM_ORG_SUSPENSION_POLICY '{val}'.")
+        return val
     return "pause_sync_allow_readonly"
 
 
 def get_crm_user_deactivation_policy() -> str:
     if has_app_context():
-        val = str(
-            current_app.config.get("ACCOUNTS_CRM_USER_DEACTIVATION_POLICY") or "alert_only"
-        ).strip().lower()
-        if val in ("alert_only", "suspend_crm_memberships"):
-            return val
+        raw = current_app.config.get("ACCOUNTS_CRM_USER_DEACTIVATION_POLICY")
+        val = str("alert_only" if raw is None else raw).strip().lower()
+        if val not in SUPPORTED_CRM_USER_DEACTIVATION_POLICIES:
+            raise ValueError(f"Unsupported ACCOUNTS_CRM_USER_DEACTIVATION_POLICY '{val}'.")
+        return val
     return "alert_only"
+
+
+def get_crm_status_revalidate_seconds() -> int:
+    if has_app_context():
+        raw = current_app.config.get(
+            "ACCOUNTS_CRM_STATUS_REVALIDATE_SECONDS",
+            DEFAULT_CRM_STATUS_REVALIDATE_SECONDS,
+        )
+        if isinstance(raw, bool):
+            raise ValueError("ACCOUNTS_CRM_STATUS_REVALIDATE_SECONDS must be an integer.")
+        val = int(raw if raw is not None else DEFAULT_CRM_STATUS_REVALIDATE_SECONDS)
+        if val < 0 or val > MAX_CRM_STATUS_REVALIDATE_SECONDS:
+            raise ValueError(
+                f"ACCOUNTS_CRM_STATUS_REVALIDATE_SECONDS must be between 0 and {MAX_CRM_STATUS_REVALIDATE_SECONDS}."
+            )
+        return val
+    return DEFAULT_CRM_STATUS_REVALIDATE_SECONDS
+
+
+_CACHE_LOCK = threading.Lock()
+
+
+def _get_crm_status_cache() -> dict[tuple[int, int], float]:
+    if not has_app_context():
+        return {}
+    cache = current_app.extensions.get("acc_crm_status_cache")
+    if cache is None:
+        cache = {}
+        current_app.extensions["acc_crm_status_cache"] = cache
+    return cache
+
+
+def invalidate_crm_user_cache(
+    *, acc_user_id: Optional[int] = None, crm_user_id: Optional[int] = None
+) -> None:
+    """Clear bounded CRM active-status cache entries immediately on change or unlink."""
+    if not has_app_context():
+        return
+    with _CACHE_LOCK:
+        cache = _get_crm_status_cache()
+        if acc_user_id is None and crm_user_id is None:
+            cache.clear()
+            return
+        to_del = [
+            key
+            for key in cache
+            if (acc_user_id is None or key[0] == int(acc_user_id))
+            and (crm_user_id is None or key[1] == int(crm_user_id))
+        ]
+        for key in to_del:
+            cache.pop(key, None)
 
 
 def _verify_live_crm_admin(
@@ -1462,6 +1525,7 @@ def unlink_own_crm_identity(
         locked_user.crm_user_id = None
         locked_user.updated_at = _utcnow()
         db.session.commit()
+        invalidate_crm_user_cache(acc_user_id=locked_user.id, crm_user_id=prev_crm_user_id)
     except (IntegrityError, OperationalError, DBAPIError) as exc:
         if not is_concurrent_db_conflict(exc):
             raise
@@ -1581,6 +1645,7 @@ def admin_unlink_member_crm_identity(
         target_user.crm_user_id = None
         target_user.updated_at = _utcnow()
         db.session.commit()
+        invalidate_crm_user_cache(acc_user_id=target_user.id, crm_user_id=prev_crm_user_id)
     except (IntegrityError, OperationalError, DBAPIError) as exc:
         if not is_concurrent_db_conflict(exc):
             raise
@@ -1617,28 +1682,64 @@ def admin_unlink_member_crm_identity(
     return True, f"Unlinked CRM identity for {target_user.full_name}.", 200
 
 
-def evaluate_crm_user_deactivation(acc_user: AccUser) -> dict:
+def evaluate_crm_user_deactivation(
+    acc_user: AccUser,
+    *,
+    crm_user_override: Optional[CRMUserDTO] = None,
+    crm_lookup_error: bool = False,
+) -> dict:
     """Apply configurable OQ-PO-008 CRM user deactivation policy without deleting standalone access."""
+    policy = get_crm_user_deactivation_policy()
     if acc_user.crm_user_id is None:
-        return {"linked": False, "crm_inactive": False, "policy": get_crm_user_deactivation_policy()}
+        return {"linked": False, "crm_inactive": False, "crm_lookup_failed": False, "policy": policy}
 
-    crm_u = CRMReaderRepository.get_user_by_id(acc_user.crm_user_id)
-    if crm_u is None or crm_u.is_active:
+    if crm_lookup_error:
+        crm_u = None
+        lookup_failed = True
+    elif crm_user_override is not None:
+        crm_u = crm_user_override
+        lookup_failed = False
+    else:
+        try:
+            crm_u = CRMReaderRepository.get_user_by_id(acc_user.crm_user_id)
+            lookup_failed = crm_u is None
+        except Exception:
+            crm_u = None
+            lookup_failed = True
+
+    if lookup_failed:
+        invalidate_crm_user_cache(acc_user_id=acc_user.id, crm_user_id=acc_user.crm_user_id)
+        return {
+            "linked": True,
+            "crm_user": None,
+            "crm_inactive": False,
+            "crm_lookup_failed": True,
+            "policy": policy,
+            "suspended_crm_org_ids": [],
+            "preserved_sole_owner_org_ids": [],
+        }
+
+    if crm_u is not None and crm_u.is_active:
         return {
             "linked": True,
             "crm_user": crm_u,
             "crm_inactive": False,
-            "policy": get_crm_user_deactivation_policy(),
+            "crm_lookup_failed": False,
+            "policy": policy,
+            "suspended_crm_org_ids": [],
+            "preserved_sole_owner_org_ids": [],
         }
 
-    policy = get_crm_user_deactivation_policy()
+    invalidate_crm_user_cache(acc_user_id=acc_user.id, crm_user_id=acc_user.crm_user_id)
     suspended_org_ids: list[int] = []
+    preserved_owner_org_ids: list[int] = []
     if policy == "suspend_crm_memberships":
         # Policy explicitly enabled: suspend non-sole-owner CRM_LINKED memberships only;
-        # NEVER touch standalone `accounts_only` memberships or `acc_user`.
+        # NEVER touch standalone `accounts_only` memberships, `acc_user`, or the last active Owner.
         rows = (
             db.session.query(AccOrgMember, AccOrganization)
             .populate_existing()
+            .with_for_update()
             .join(AccOrganization, AccOrgMember.acc_organization_id == AccOrganization.id)
             .filter(
                 AccOrgMember.acc_user_id == acc_user.id,
@@ -1659,6 +1760,7 @@ def evaluate_crm_user_deactivation(acc_user: AccUser) -> dict:
                     .count()
                 )
                 if active_owners <= 1:
+                    preserved_owner_org_ids.append(int(linked_org.id))
                     continue
             mem.status = AccMemberStatus.SUSPENDED
             suspended_org_ids.append(int(linked_org.id))
@@ -1675,16 +1777,131 @@ def evaluate_crm_user_deactivation(acc_user: AccUser) -> dict:
         actor_crm_user_id=acc_user.crm_user_id,
         entity_type="acc_user",
         entity_id=acc_user.id,
-        meta={"policy": policy, "suspended_crm_org_ids": suspended_org_ids},
+        meta={
+            "policy": policy,
+            "suspended_crm_org_ids": suspended_org_ids,
+            "preserved_sole_owner_org_ids": preserved_owner_org_ids,
+        },
         standalone=True,
     )
     return {
         "linked": True,
         "crm_user": crm_u,
         "crm_inactive": True,
+        "crm_lookup_failed": False,
         "policy": policy,
         "suspended_crm_org_ids": suspended_org_ids,
+        "preserved_sole_owner_org_ids": preserved_owner_org_ids,
     }
+
+
+def enforce_crm_user_boundary(acc_user: AccUser) -> dict:
+    """Revalidate linked CRM user status at the authenticated-request boundary.
+
+    Uses a bounded active-only cache (`ACCOUNTS_CRM_STATUS_REVALIDATE_SECONDS`) so active users
+    do not hit the CRM database on every request, while inactive users and lookup failures
+    are never cached and always evaluated live.
+    """
+    policy = get_crm_user_deactivation_policy()
+    if acc_user.crm_user_id is None:
+        return {"linked": False, "crm_inactive": False, "crm_lookup_failed": False, "policy": policy}
+
+    ttl = get_crm_status_revalidate_seconds()
+    key = (int(acc_user.id), int(acc_user.crm_user_id))
+    now_mono = time.monotonic()
+    if ttl > 0:
+        with _CACHE_LOCK:
+            cache = _get_crm_status_cache()
+            exp_mono = cache.get(key)
+            if exp_mono is not None and exp_mono > now_mono:
+                return {
+                    "linked": True,
+                    "crm_inactive": False,
+                    "crm_lookup_failed": False,
+                    "policy": policy,
+                    "cached": True,
+                }
+            if exp_mono is not None:
+                cache.pop(key, None)
+
+    try:
+        crm_u = CRMReaderRepository.get_user_by_id(acc_user.crm_user_id)
+        lookup_err = False
+    except Exception:
+        crm_u = None
+        lookup_err = True
+
+    if crm_u is not None and crm_u.is_active:
+        if ttl > 0:
+            with _CACHE_LOCK:
+                cache = _get_crm_status_cache()
+                if len(cache) >= 4096:
+                    cache.clear()
+                cache[key] = now_mono + float(ttl)
+        return {
+            "linked": True,
+            "crm_user": crm_u,
+            "crm_inactive": False,
+            "crm_lookup_failed": False,
+            "policy": policy,
+            "cached": False,
+        }
+
+    return evaluate_crm_user_deactivation(
+        acc_user,
+        crm_user_override=crm_u,
+        crm_lookup_error=lookup_err or crm_u is None,
+    )
+
+
+def set_crm_sync_enabled(
+    acc_org: AccOrganization,
+    *,
+    actor: AccUser,
+    enabled: bool,
+) -> tuple[bool, str]:
+    """Explicitly enable or disable CRM sync while preserving intent across CRM suspensions."""
+    if acc_org.origin != AccOrganizationOrigin.CRM_LINKED or acc_org.crm_organization_id is None:
+        return False, "CRM sync settings apply only to CRM-linked organizations."
+
+    ws = (
+        db.session.query(AccOrgWorkspace)
+        .populate_existing()
+        .with_for_update()
+        .filter(AccOrgWorkspace.acc_organization_id == int(acc_org.id))
+        .one_or_none()
+    )
+    if ws is None:
+        return False, "Workspace settings not initialized."
+
+    paused_by_crm = (ws.crm_sync_paused_reason or "").startswith("crm_org_")
+    if paused_by_crm:
+        if enabled:
+            db.session.rollback()
+            return False, "Cannot enable CRM sync while the linked CRM organization is suspended."
+        ws.crm_sync_enabled = False
+        ws.crm_sync_pre_suspend_enabled = False
+        db.session.commit()
+    else:
+        ws.crm_sync_enabled = bool(enabled)
+        ws.crm_sync_pre_suspend_enabled = None
+        if enabled and ws.crm_sync_paused_reason == "manual_disabled":
+            ws.crm_sync_paused_reason = None
+        elif not enabled:
+            ws.crm_sync_paused_reason = "manual_disabled"
+        db.session.commit()
+
+    record_audit_event(
+        event_type="org.crm_sync_toggled",
+        summary=f"Owner #{actor.id} set crm_sync_enabled={bool(enabled)} for '{acc_org.name}'",
+        acc_organization_id=acc_org.id,
+        actor_acc_user_id=actor.id,
+        entity_type="acc_org_workspace",
+        entity_id=ws.id,
+        meta={"crm_sync_enabled": bool(ws.crm_sync_enabled), "paused_by_crm": paused_by_crm},
+        standalone=True,
+    )
+    return True, "CRM sync setting updated."
 
 
 def sync_crm_org_lifecycle_state(
@@ -1692,24 +1909,69 @@ def sync_crm_org_lifecycle_state(
     *,
     actor_acc_user_id: Optional[int] = None,
 ) -> dict:
-    """Enforce OQ-PO-002 safe CRM suspension/archival sync-pause without deleting Accounts data."""
-    if acc_org.origin != AccOrganizationOrigin.CRM_LINKED or acc_org.crm_organization_id is None:
-        return {"is_crm_linked": False, "crm_paused": False, "crm_status": None}
-
-    crm_org = CRMReaderRepository.get_organization_by_id(acc_org.crm_organization_id)
-    if crm_org is None:
-        return {"is_crm_linked": True, "crm_paused": False, "crm_status": "unknown"}
-
-    ws = acc_org.workspace
+    """Enforce OQ-PO-002 CRM suspension/archival pause while preserving pre-suspend manual state."""
     policy = get_crm_org_suspension_policy()
-    is_crm_inactive = not crm_org.has_crm_access  # suspended, archived, cancelled, pending
+    if acc_org.origin != AccOrganizationOrigin.CRM_LINKED or acc_org.crm_organization_id is None:
+        ws = acc_org.workspace
+        return {
+            "is_crm_linked": False,
+            "crm_paused": False,
+            "crm_lookup_failed": False,
+            "crm_status": None,
+            "policy": policy,
+            "crm_sync_enabled": bool(ws.crm_sync_enabled) if ws else False,
+        }
 
-    if is_crm_inactive and ws is not None:
+    try:
+        crm_org = CRMReaderRepository.get_organization_by_id(acc_org.crm_organization_id)
+    except Exception:
+        crm_org = None
+
+    ws = (
+        db.session.query(AccOrgWorkspace)
+        .populate_existing()
+        .with_for_update()
+        .filter(AccOrgWorkspace.acc_organization_id == int(acc_org.id))
+        .one_or_none()
+    )
+    if crm_org is None:
+        db.session.rollback()
+        return {
+            "is_crm_linked": True,
+            "crm_paused": True,
+            "crm_lookup_failed": True,
+            "crm_status": "unknown",
+            "paused_reason": ws.crm_sync_paused_reason if ws else "crm_lookup_failed",
+            "policy": policy,
+            "crm_sync_enabled": bool(ws.crm_sync_enabled) if ws else False,
+        }
+
+    is_crm_inactive = not crm_org.has_crm_access  # suspended, archived, cancelled, pending
+    if ws is None:
+        db.session.rollback()
+        return {
+            "is_crm_linked": True,
+            "crm_paused": is_crm_inactive,
+            "crm_lookup_failed": False,
+            "crm_status": crm_org.status,
+            "paused_reason": f"crm_org_{crm_org.status}" if is_crm_inactive else None,
+            "policy": policy,
+            "crm_sync_enabled": False,
+        }
+
+    if is_crm_inactive:
         target_reason = f"crm_org_{crm_org.status}"
-        changed = bool(ws.crm_sync_enabled) or ws.crm_sync_paused_reason != target_reason
+        already_crm_paused = (ws.crm_sync_paused_reason or "").startswith("crm_org_")
+        changed = (not already_crm_paused) or bool(ws.crm_sync_enabled) or ws.crm_sync_paused_reason != target_reason
         if changed:
+            if not already_crm_paused:
+                ws.crm_sync_pre_suspend_enabled = bool(ws.crm_sync_enabled)
+            elif ws.crm_sync_pre_suspend_enabled is None:
+                # Defensive default for rows created before pre_suspend snapshot existed: never auto-enable unknown state
+                ws.crm_sync_pre_suspend_enabled = False
             ws.crm_sync_enabled = False
             ws.crm_sync_paused_reason = target_reason
+            pre_state = bool(ws.crm_sync_pre_suspend_enabled)
             db.session.commit()
             record_audit_event(
                 event_type="org.crm_sync_paused",
@@ -1722,36 +1984,128 @@ def sync_crm_org_lifecycle_state(
                     "crm_organization_id": crm_org.id,
                     "crm_status": crm_org.status,
                     "policy": policy,
+                    "pre_suspend_enabled": pre_state,
                 },
                 standalone=True,
             )
+        else:
+            db.session.rollback()
         return {
             "is_crm_linked": True,
             "crm_paused": True,
+            "crm_lookup_failed": False,
             "crm_status": crm_org.status,
             "paused_reason": ws.crm_sync_paused_reason,
             "policy": policy,
+            "crm_sync_enabled": bool(ws.crm_sync_enabled),
         }
 
-    if not is_crm_inactive and ws is not None and (ws.crm_sync_paused_reason or "").startswith("crm_org_"):
-        ws.crm_sync_paused_reason = None
-        ws.crm_sync_enabled = True
-        db.session.commit()
-        record_audit_event(
-            event_type="org.crm_sync_resumed",
-            summary=f"Resumed CRM sync for '{acc_org.name}' after CRM restoration ({crm_org.status})",
-            acc_organization_id=acc_org.id,
-            actor_acc_user_id=actor_acc_user_id,
-            entity_type="acc_org_workspace",
-            entity_id=ws.id,
-            meta={"crm_organization_id": crm_org.id, "crm_status": crm_org.status},
-            standalone=True,
+    if (ws.crm_sync_paused_reason or "").startswith("crm_org_"):
+        restore_enabled = (
+            bool(ws.crm_sync_pre_suspend_enabled)
+            if ws.crm_sync_pre_suspend_enabled is not None
+            else False
         )
+        ws.crm_sync_pre_suspend_enabled = None
+        if restore_enabled:
+            ws.crm_sync_paused_reason = None
+            ws.crm_sync_enabled = True
+            db.session.commit()
+            record_audit_event(
+                event_type="org.crm_sync_resumed",
+                summary=f"Resumed CRM sync for '{acc_org.name}' after CRM restoration ({crm_org.status})",
+                acc_organization_id=acc_org.id,
+                actor_acc_user_id=actor_acc_user_id,
+                entity_type="acc_org_workspace",
+                entity_id=ws.id,
+                meta={"crm_organization_id": crm_org.id, "crm_status": crm_org.status},
+                standalone=True,
+            )
+        else:
+            ws.crm_sync_paused_reason = "manual_disabled"
+            ws.crm_sync_enabled = False
+            db.session.commit()
+            record_audit_event(
+                event_type="org.crm_sync_restored_disabled",
+                summary=(
+                    f"Cleared CRM pause for '{acc_org.name}' after CRM restoration ({crm_org.status}); "
+                    "preserved manually disabled sync state"
+                ),
+                acc_organization_id=acc_org.id,
+                actor_acc_user_id=actor_acc_user_id,
+                entity_type="acc_org_workspace",
+                entity_id=ws.id,
+                meta={"crm_organization_id": crm_org.id, "crm_status": crm_org.status},
+                standalone=True,
+            )
+    else:
+        db.session.rollback()
 
     return {
         "is_crm_linked": True,
         "crm_paused": False,
+        "crm_lookup_failed": False,
         "crm_status": crm_org.status,
-        "paused_reason": ws.crm_sync_paused_reason if ws else None,
+        "paused_reason": ws.crm_sync_paused_reason,
         "policy": policy,
+        "crm_sync_enabled": bool(ws.crm_sync_enabled),
     }
+
+
+def enforce_crm_org_suspension_policy(
+    org: AccOrganization,
+    member: AccOrgMember,
+    crm_lifecycle: dict,
+    *,
+    perm_keys: tuple[str, ...] = (),
+    http_method: str = "GET",
+) -> Optional[tuple[str, str]]:
+    """Enforce configured OQ-PO-002 policy at the authorization boundary.
+
+    Returns `(reason, message)` when blocked, or `None` when allowed.
+    """
+    if org.origin != AccOrganizationOrigin.CRM_LINKED:
+        return None
+    if not crm_lifecycle.get("crm_paused"):
+        return None
+
+    policy = crm_lifecycle.get("policy") or get_crm_org_suspension_policy()
+    role_name = normalize_role(member.role)
+
+    if policy == "pause_sync_lock_non_owners":
+        if role_name != "owner":
+            return (
+                "crm_org_suspended_locked_non_owner",
+                "Workspace access is locked for non-owner members while the linked CRM organization is suspended.",
+            )
+        if perm_keys and "crm_sync.import" in perm_keys:
+            return (
+                "crm_sync_paused",
+                "CRM synchronization imports are paused while the linked CRM organization is suspended.",
+            )
+        return None
+
+    if policy == "pause_sync_allow_readonly":
+        if not perm_keys:
+            return None
+        req_set = set(perm_keys)
+        if "crm_sync.import" in req_set:
+            return (
+                "crm_org_readonly_paused",
+                "Workspace is in read-only mode because the linked CRM organization is suspended.",
+            )
+        if req_set.issubset({"org.switch"}):
+            return None
+        if role_name == "owner" and req_set.issubset(OWNER_RECOVERY_PERMISSIONS):
+            return None
+        method_upper = str(http_method or "GET").strip().upper()
+        if method_upper in ("GET", "HEAD", "OPTIONS") and req_set.issubset(
+            READ_ONLY_PERMISSIONS | {"org.settings.manage"}
+        ):
+            return None
+        return (
+            "crm_org_readonly_paused",
+            "Write operations are disabled because the linked CRM organization is suspended (read-only mode).",
+        )
+
+    raise ValueError(f"Unsupported ACCOUNTS_CRM_ORG_SUSPENSION_POLICY '{policy}'.")

@@ -25,6 +25,19 @@ _REQUIRED_PROD_SECRETS = (
 
 _MIN_PROD_SECRET_LENGTH = 32
 
+SUPPORTED_CRM_ORG_SUSPENSION_POLICIES = (
+    "pause_sync_allow_readonly",
+    "pause_sync_lock_non_owners",
+)
+
+SUPPORTED_CRM_USER_DEACTIVATION_POLICIES = (
+    "alert_only",
+    "suspend_crm_memberships",
+)
+
+DEFAULT_CRM_STATUS_REVALIDATE_SECONDS = 30
+MAX_CRM_STATUS_REVALIDATE_SECONDS = 300
+
 
 def is_accounts_production_mode(config_mapping=None) -> bool:
     """Return True when Accounts is configured to run in production mode."""
@@ -109,6 +122,41 @@ def validate_accounts_config(config_mapping: dict) -> None:
 
     if config_mapping.get("SESSION_COOKIE_DOMAIN") is not None:
         raise RuntimeError("SESSION_COOKIE_DOMAIN must remain None (host-only cookie).")
+
+    org_susp_policy = (
+        str(config_mapping.get("ACCOUNTS_CRM_ORG_SUSPENSION_POLICY") or "pause_sync_allow_readonly")
+        .strip()
+        .lower()
+    )
+    if org_susp_policy not in SUPPORTED_CRM_ORG_SUSPENSION_POLICIES:
+        raise RuntimeError(
+            f"Unsupported ACCOUNTS_CRM_ORG_SUSPENSION_POLICY '{org_susp_policy}'."
+        )
+
+    user_deact_policy = (
+        str(config_mapping.get("ACCOUNTS_CRM_USER_DEACTIVATION_POLICY") or "alert_only")
+        .strip()
+        .lower()
+    )
+    if user_deact_policy not in SUPPORTED_CRM_USER_DEACTIVATION_POLICIES:
+        raise RuntimeError(
+            f"Unsupported ACCOUNTS_CRM_USER_DEACTIVATION_POLICY '{user_deact_policy}'."
+        )
+
+    raw_reval = config_mapping.get(
+        "ACCOUNTS_CRM_STATUS_REVALIDATE_SECONDS",
+        DEFAULT_CRM_STATUS_REVALIDATE_SECONDS,
+    )
+    if isinstance(raw_reval, bool):
+        raise RuntimeError("ACCOUNTS_CRM_STATUS_REVALIDATE_SECONDS must be an integer.")
+    try:
+        reval_secs = int(raw_reval)
+    except (TypeError, ValueError) as exc:
+        raise RuntimeError("ACCOUNTS_CRM_STATUS_REVALIDATE_SECONDS must be an integer.") from exc
+    if reval_secs < 0 or reval_secs > MAX_CRM_STATUS_REVALIDATE_SECONDS:
+        raise RuntimeError(
+            f"ACCOUNTS_CRM_STATUS_REVALIDATE_SECONDS must be between 0 and {MAX_CRM_STATUS_REVALIDATE_SECONDS}."
+        )
 
     if prod_mode:
         resolved_secrets = {}
@@ -207,6 +255,11 @@ def build_accounts_config(env=None) -> dict:
             str(source.get("ACCOUNTS_CRM_USER_DEACTIVATION_POLICY") or "alert_only")
             .strip()
             .lower()
+        ),
+        "ACCOUNTS_CRM_STATUS_REVALIDATE_SECONDS": int(
+            source.get("ACCOUNTS_CRM_STATUS_REVALIDATE_SECONDS")
+            if source.get("ACCOUNTS_CRM_STATUS_REVALIDATE_SECONDS") not in (None, "")
+            else DEFAULT_CRM_STATUS_REVALIDATE_SECONDS
         ),
         "SQLALCHEMY_DATABASE_URI": resolve_accounts_database_uri(source),
         "SQLALCHEMY_TRACK_MODIFICATIONS": False,

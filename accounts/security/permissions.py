@@ -51,6 +51,28 @@ ALL_PERMISSIONS: frozenset[str] = frozenset(
 # Canonical 5 organization-scoped roles
 ALL_ROLES: frozenset[str] = frozenset(role.value for role in AccOrgRole)
 
+# Read-only permissions preserved under OQ-PO-002 `pause_sync_allow_readonly`
+READ_ONLY_PERMISSIONS: frozenset[str] = frozenset(
+    {
+        "dashboard.view",
+        "records.view",
+        "period.view",
+        "crm_sync.view",
+        "members.view",
+        "subscription.view",
+        "audit_log.view",
+        "org.switch",
+    }
+)
+
+# Owner administrative/recovery permissions retained even while CRM sync is paused
+OWNER_RECOVERY_PERMISSIONS: frozenset[str] = frozenset(
+    {
+        "org.archive",
+        "subscription.manage",
+    }
+)
+
 # Documented Recommended Safe Engineering Defaults for unresolved `OQ-PO-004`
 # (`⚠️ [PO]`) cells in `docs/accounts/RBAC_MATRIX.md`. Provisional only.
 PROVISIONAL_PO_DEFAULTS: MappingProxyType[tuple[str, str], MappingProxyType] = (
