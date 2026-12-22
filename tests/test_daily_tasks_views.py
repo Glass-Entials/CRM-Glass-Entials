@@ -23,6 +23,13 @@ from model import (
     OrgMemberRole,
     Employee,
     DailyTask,
+    AccOrganization,
+    AccUser,
+    AccOrgMember,
+    AccOrgRole,
+    AccOrganizationOrigin,
+    AccOrganizationStatus,
+    AccMemberStatus,
 )
 from routes.tasks import tasks_bp
 from utils.timezone import ist_filter, utcnow, to_ist
@@ -505,6 +512,247 @@ class DailyTasksViewsTests(unittest.TestCase):
         self._login(self.u_org2.id)
         resp_cross = self.client.get(f"/daily-task/{self.t_emp1_today.id}/view")
         self.assertEqual(resp_cross.status_code, 404)
+
+    def test_add_daily_task_on_behalf_of_employee_roles_and_security(self):
+        """Only Admin and Accountant (CRM or Accounts-linked) can log daily tasks for another employee."""
+        u_crm_acc = User(
+            id=8,
+            username="dt_crm_acc",
+            password="pw",
+            email="dt_crm_acc@test.com",
+            role=UserRole.EMPLOYEE,
+            organization_id=1,
+        )
+        u_portal_acc = User(
+            id=9,
+            username="dt_portal_acc",
+            password="pw",
+            email="dt_portal_acc@test.com",
+            role=UserRole.EMPLOYEE,
+            organization_id=1,
+        )
+        db.session.add_all([u_crm_acc, u_portal_acc])
+        db.session.flush()
+
+        emp_crm_acc = Employee(
+            id=7,
+            user_id=u_crm_acc.id,
+            name="Fiona Accountant",
+            position="Accountant",
+            organization_id=1,
+        )
+        emp_portal_acc = Employee(
+            id=8,
+            user_id=u_portal_acc.id,
+            name="Gaurav Acc Portal",
+            position="Site Engineer",
+            organization_id=1,
+        )
+        db.session.add_all([emp_crm_acc, emp_portal_acc])
+        db.session.flush()
+
+        acc_user = AccUser(
+            email="dt_portal_acc@test.com",
+            full_name="Gaurav Acc Portal",
+            crm_user_id=u_portal_acc.id,
+            is_active=True,
+        )
+        db.session.add(acc_user)
+        db.session.flush()
+        acc_org = AccOrganization(
+            name="GlassEntials Main Accounts",
+            slug="glassentials-main-acc-dt",
+            acc_code="ACCDT001",
+            crm_organization_id=1,
+            origin=AccOrganizationOrigin.CRM_LINKED,
+            status=AccOrganizationStatus.ACTIVE,
+            created_by_acc_user_id=acc_user.id,
+        )
+        db.session.add(acc_org)
+        db.session.flush()
+        acc_member = AccOrgMember(
+            acc_organization_id=acc_org.id,
+            acc_user_id=acc_user.id,
+            role=AccOrgRole.ACCOUNTANT,
+            status=AccMemberStatus.ACTIVE,
+            active_slot_sentinel=1,
+        )
+        db.session.add(acc_member)
+        db.session.commit()
+
+        # 1. Admin / Manager / Owner see the toggle & dropdown and can log task for another employee
+        for uid in (self.u_admin.id, self.u_mgr.id, self.u_owner.id):
+            self._login(uid)
+            get_resp = self.client.get("/add-daily-task")
+            self.assertEqual(get_resp.status_code, 200)
+            html = get_resp.get_data(as_text=True)
+            self.assertIn("Add on behalf of another employee", html)
+            self.assertIn("Charlie Emp1", html)
+            self.assertIn("Diana Emp2", html)
+            self.assertNotIn("Zenith Admin", html)
+
+        self._login(self.u_admin.id)
+        post_admin = self.client.post(
+            "/add-daily-task",
+            data={
+                "date": self.today_ist.strftime("%Y-%m-%d"),
+                "description": "ADMIN_LOGGED_FOR_EMP2",
+                "hours_spent": "4.5",
+                "work_category": "Site Visit",
+                "project_id": "none",
+                "for_someone_else": "1",
+                "employee_id": str(self.emp2.id),
+            },
+            follow_redirects=False,
+        )
+        self.assertEqual(post_admin.status_code, 302)
+        t_admin_for = DailyTask.query.filter_by(task_description="ADMIN_LOGGED_FOR_EMP2").first()
+        self.assertIsNotNone(t_admin_for)
+        self.assertEqual(t_admin_for.employee_id, self.emp2.id)
+        self.assertEqual(t_admin_for.organization_id, 1)
+
+        # 2. Admin without personal Employee record can open /add-daily-task and submit for emp1
+        self._login(self.u_admin_no_emp.id)
+        get_no_emp = self.client.get("/add-daily-task")
+        self.assertEqual(get_no_emp.status_code, 200)
+        self.assertIn("Add on behalf of another employee", get_no_emp.get_data(as_text=True))
+        post_no_emp = self.client.post(
+            "/add-daily-task",
+            data={
+                "date": self.today_ist.strftime("%Y-%m-%d"),
+                "description": "NO_EMP_ADMIN_LOGGED_FOR_EMP1",
+                "hours_spent": "2.0",
+                "work_category": "General",
+                "project_id": "none",
+                "for_someone_else": "1",
+                "employee_id": str(self.emp1.id),
+            },
+            follow_redirects=False,
+        )
+        self.assertEqual(post_no_emp.status_code, 302)
+        t_no_emp = DailyTask.query.filter_by(task_description="NO_EMP_ADMIN_LOGGED_FOR_EMP1").first()
+        self.assertIsNotNone(t_no_emp)
+        self.assertEqual(t_no_emp.employee_id, self.emp1.id)
+
+        # 3. CRM Accountant (position='Accountant') can log daily task for another employee
+        self._login(u_crm_acc.id)
+        get_crm_acc = self.client.get("/add-daily-task")
+        self.assertEqual(get_crm_acc.status_code, 200)
+        self.assertIn("Add on behalf of another employee", get_crm_acc.get_data(as_text=True))
+        post_crm_acc = self.client.post(
+            "/add-daily-task",
+            data={
+                "date": self.today_ist.strftime("%Y-%m-%d"),
+                "description": "CRM_ACC_LOGGED_FOR_EMP1",
+                "hours_spent": "3.0",
+                "work_category": "Quotation",
+                "project_id": "none",
+                "for_someone_else": "1",
+                "employee_id": str(self.emp1.id),
+            },
+            follow_redirects=False,
+        )
+        self.assertEqual(post_crm_acc.status_code, 302)
+        t_crm_acc = DailyTask.query.filter_by(task_description="CRM_ACC_LOGGED_FOR_EMP1").first()
+        self.assertIsNotNone(t_crm_acc)
+        self.assertEqual(t_crm_acc.employee_id, self.emp1.id)
+
+        # 4. Accounts-linked Accountant can log daily task for another employee
+        self._login(u_portal_acc.id)
+        get_portal_acc = self.client.get("/add-daily-task")
+        self.assertEqual(get_portal_acc.status_code, 200)
+        self.assertIn("Add on behalf of another employee", get_portal_acc.get_data(as_text=True))
+        post_portal_acc = self.client.post(
+            "/add-daily-task",
+            data={
+                "date": self.today_ist.strftime("%Y-%m-%d"),
+                "description": "PORTAL_ACC_LOGGED_FOR_EMP2",
+                "hours_spent": "1.5",
+                "work_category": "General",
+                "project_id": "none",
+                "for_someone_else": "1",
+                "employee_id": str(self.emp2.id),
+            },
+            follow_redirects=False,
+        )
+        self.assertEqual(post_portal_acc.status_code, 302)
+        t_portal_acc = DailyTask.query.filter_by(task_description="PORTAL_ACC_LOGGED_FOR_EMP2").first()
+        self.assertIsNotNone(t_portal_acc)
+        self.assertEqual(t_portal_acc.employee_id, self.emp2.id)
+
+        # 5. Regular Employee cannot see option and receives 403 if forging employee_id
+        self._login(self.u_emp1.id)
+        get_emp = self.client.get("/add-daily-task")
+        self.assertEqual(get_emp.status_code, 200)
+        html_emp = get_emp.get_data(as_text=True)
+        self.assertNotIn("Add on behalf of another employee", html_emp)
+        self.assertNotIn("task_employee_select", html_emp)
+
+        forged_1 = self.client.post(
+            "/add-daily-task",
+            data={
+                "date": self.today_ist.strftime("%Y-%m-%d"),
+                "description": "FORGED_TASK_1",
+                "hours_spent": "2.0",
+                "work_category": "General",
+                "project_id": "none",
+                "for_someone_else": "1",
+                "employee_id": str(self.emp2.id),
+            },
+            follow_redirects=False,
+        )
+        self.assertEqual(forged_1.status_code, 403)
+        self.assertIsNone(DailyTask.query.filter_by(task_description="FORGED_TASK_1").first())
+
+        forged_2 = self.client.post(
+            "/add-daily-task",
+            data={
+                "date": self.today_ist.strftime("%Y-%m-%d"),
+                "description": "FORGED_TASK_2",
+                "hours_spent": "2.0",
+                "work_category": "General",
+                "project_id": "none",
+                "employee_id": str(self.emp2.id),
+            },
+            follow_redirects=False,
+        )
+        self.assertEqual(forged_2.status_code, 403)
+        self.assertIsNone(DailyTask.query.filter_by(task_description="FORGED_TASK_2").first())
+
+        # Normal self submission works
+        self_post = self.client.post(
+            "/add-daily-task",
+            data={
+                "date": self.today_ist.strftime("%Y-%m-%d"),
+                "description": "SELF_EMP1_LOG",
+                "hours_spent": "2.0",
+                "work_category": "General",
+                "project_id": "none",
+            },
+            follow_redirects=False,
+        )
+        self.assertEqual(self_post.status_code, 302)
+        t_self = DailyTask.query.filter_by(task_description="SELF_EMP1_LOG").first()
+        self.assertIsNotNone(t_self)
+        self.assertEqual(t_self.employee_id, self.emp1.id)
+
+        # 6. Cross-tenant target employee returns 404
+        self._login(self.u_admin.id)
+        cross_resp = self.client.post(
+            "/add-daily-task",
+            data={
+                "date": self.today_ist.strftime("%Y-%m-%d"),
+                "description": "CROSS_TENANT_TASK",
+                "hours_spent": "2.0",
+                "work_category": "General",
+                "project_id": "none",
+                "for_someone_else": "1",
+                "employee_id": str(self.emp_org2.id),
+            },
+            follow_redirects=False,
+        )
+        self.assertEqual(cross_resp.status_code, 404)
+        self.assertIsNone(DailyTask.query.filter_by(task_description="CROSS_TENANT_TASK").first())
 
 
 if __name__ == "__main__":

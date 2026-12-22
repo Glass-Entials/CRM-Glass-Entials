@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
@@ -58,6 +58,7 @@
                             <label>Position / Role <span style="color: red; opacity: 0.7;">*</span></label>
                             <select name="position" class="form-control" required>
                                 <option value="Manager" {% if employee.position == 'Manager' %}selected{% endif %}>Manager</option>
+                                <option value="Accountant" {% if employee.position == 'Accountant' %}selected{% endif %}>Accountant</option>
                                 <option value="HR" {% if employee.position == 'HR' %}selected{% endif %}>HR</option>
                                 <option value="Sales Agent" {% if employee.position == 'Sales Agent' %}selected{% endif %}>Sales Agent</option>
                                 <option value="Technician" {% if employee.position == 'Technician' %}selected{% endif %}>Technician</option>

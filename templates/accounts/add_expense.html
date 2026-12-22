@@ -196,6 +196,34 @@
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
                 <!-- Hidden input: serialized travel rows JSON -->
                 <input type="hidden" name="travel_data" id="travel_data_input">
+
+                {% if can_add_for_others %}
+                <div class="form-group" style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 1rem 1.25rem; margin-bottom: 1.5rem;">
+                    <label style="display: flex; align-items: center; gap: 10px; cursor: pointer; margin: 0; font-weight: 700; color: var(--primary-color); text-transform: none; letter-spacing: normal;">
+                        <input type="checkbox" id="for_someone_else_exp" name="for_someone_else" value="1"
+                               {% if not current_emp %}checked{% endif %}
+                               onchange="toggleExpenseOnBehalf(this.checked)"
+                               style="width: 17px; height: 17px; accent-color: var(--primary-color); cursor: pointer;">
+                        <span>Add on behalf of another employee</span>
+                    </label>
+                    <p style="margin: 4px 0 0 27px; font-size: 0.8rem; color: #64748b;">
+                        Select a team member below to record this expense under their name.
+                    </p>
+                    <div id="exp_on_behalf_wrap" style="margin-top: 0.9rem; display: {% if not current_emp %}block{% else %}none{% endif %};">
+                        <label for="exp_employee_select" style="display: block; margin-bottom: 6px;">Select Employee <span style="color:#ef4444;">*</span></label>
+                        <input type="text" id="exp_emp_search" class="form-input" placeholder="Search employee by name or role..."
+                               oninput="filterEmployeeSelect('exp_emp_search', 'exp_employee_select')"
+                               style="margin-bottom: 8px; font-size: 0.9rem; padding: 0.55rem 0.85rem;">
+                        <select name="employee_id" id="exp_employee_select" class="form-input"
+                                {% if not current_emp %}required{% else %}disabled{% endif %}>
+                            <option value="">-- Select Employee --</option>
+                            {% for emp in employees %}
+                            <option value="{{ emp.id }}">{{ emp.name }}{% if emp.position %} ({{ emp.position }}){% endif %}{% if current_emp and emp.id == current_emp.id %} — You{% endif %}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                </div>
+                {% endif %}
                 
                 <!-- Title -->
                 <div class="form-group">
@@ -473,6 +501,36 @@
                 document.getElementById('description_field').disabled = true;
             }
         }
+
+        {% if can_add_for_others %}
+        // ─── ON-BEHALF EMPLOYEE TOGGLE ────────────────────────────────────────────
+        function toggleExpenseOnBehalf(checked) {
+            const wrap = document.getElementById('exp_on_behalf_wrap');
+            const sel = document.getElementById('exp_employee_select');
+            if (!wrap || !sel) return;
+            wrap.style.display = checked ? 'block' : 'none';
+            sel.disabled = !checked;
+            sel.required = !!checked;
+            if (!checked) {
+                sel.value = '';
+            }
+        }
+
+        function filterEmployeeSelect(inputId, selectId) {
+            const inp = document.getElementById(inputId);
+            const sel = document.getElementById(selectId);
+            if (!inp || !sel) return;
+            const q = inp.value.trim().toLowerCase();
+            Array.from(sel.options).forEach((opt, idx) => {
+                if (idx === 0) {
+                    opt.hidden = false;
+                    return;
+                }
+                const txt = (opt.textContent || '').toLowerCase();
+                opt.hidden = !!q && !txt.includes(q);
+            });
+        }
+        {% endif %}
 
         // ─── INIT ─────────────────────────────────────────────────────────────────
         // Run on page load to set correct state

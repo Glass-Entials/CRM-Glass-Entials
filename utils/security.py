@@ -16,6 +16,77 @@ def role_value(user):
     return str(val).lower() if val else None
 
 
+def is_admin_or_accountant(user, org_id=None):
+    """Return True for CRM Admin/Manager/Owner or active Accountant in `org_id`."""
+    if not user or not getattr(user, "is_authenticated", False):
+        return False
+    if not bool(getattr(user, "is_active", True)):
+        return False
+
+    r_val = role_value(user)
+    if r_val in ("admin", "manager", "super_admin", "superadmin"):
+        return True
+
+    target_org_id = org_id or getattr(user, "organization_id", None)
+    if not target_org_id:
+        return False
+
+    from sqlalchemy import inspect as sa_inspect
+    from model import Employee, OrganizationMember, OrgMemberRole, db
+
+    member = OrganizationMember.query.filter_by(
+        user_id=user.id, organization_id=target_org_id, status="active"
+    ).first()
+    if member and member.role in (OrgMemberRole.OWNER, OrgMemberRole.ADMIN):
+        return True
+
+    emp = (
+        Employee.query.filter_by(user_id=user.id, organization_id=target_org_id)
+        .filter(Employee.is_deleted.isnot(True))
+        .first()
+    )
+    if emp and (emp.position or "").strip().lower() == "accountant":
+        return True
+
+    try:
+        tables = set(sa_inspect(db.engine).get_table_names())
+        if {"acc_organization", "acc_user", "acc_org_member"}.issubset(tables):
+            from model import (
+                AccMemberStatus,
+                AccOrgMember,
+                AccOrgRole,
+                AccOrganization,
+                AccOrganizationStatus,
+                AccUser,
+            )
+
+            acc_row = (
+                db.session.query(AccOrgMember.id)
+                .join(
+                    AccOrganization,
+                    AccOrgMember.acc_organization_id == AccOrganization.id,
+                )
+                .join(AccUser, AccOrgMember.acc_user_id == AccUser.id)
+                .filter(
+                    AccOrganization.crm_organization_id == int(target_org_id),
+                    AccOrganization.status == AccOrganizationStatus.ACTIVE,
+                    AccUser.crm_user_id == int(user.id),
+                    AccUser.is_active.is_(True),
+                    AccOrgMember.status == AccMemberStatus.ACTIVE,
+                    AccOrgMember.role.in_(
+                        (AccOrgRole.OWNER, AccOrgRole.ADMIN, AccOrgRole.ACCOUNTANT)
+                    ),
+                )
+                .first()
+            )
+            if acc_row is not None:
+                return True
+    except Exception:
+        pass
+
+    return False
+
+
 def require_roles(*roles):
     allowed = {str(getattr(role, "value", role)).lower() for role in roles}
 

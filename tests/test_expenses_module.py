@@ -24,6 +24,13 @@ from model import (
     Expense,
     ExpenseCategory,
     ExpenseStatus,
+    AccOrganization,
+    AccUser,
+    AccOrgMember,
+    AccOrgRole,
+    AccOrganizationOrigin,
+    AccOrganizationStatus,
+    AccMemberStatus,
 )
 
 
@@ -324,6 +331,264 @@ class ExpenseModuleFilterAndUITestCase(unittest.TestCase):
             self.flask_app.config["UPLOAD_FOLDER"] = prev_up
             self.flask_app.config["PRIVATE_UPLOAD_FOLDER"] = prev_priv
             shutil.rmtree(tmp_dir, ignore_errors=True)
+
+    def test_add_expense_on_behalf_of_employee_roles_and_security(self):
+        """Only Admin and Accountant (CRM or Accounts-linked) can add expenses for another employee."""
+        u_acc = User(
+            username="exp_crm_acc",
+            email="exp_crm_acc@glass.test",
+            password=generate_password_hash("Pass123!"),
+            role=UserRole.EMPLOYEE,
+            organization_id=self.org1_id,
+        )
+        u_acc_portal = User(
+            username="exp_portal_acc",
+            email="exp_portal_acc@glass.test",
+            password=generate_password_hash("Pass123!"),
+            role=UserRole.EMPLOYEE,
+            organization_id=self.org1_id,
+        )
+        u_admin_no_emp = User(
+            username="exp_admin_no_emp",
+            email="exp_admin_no_emp@glass.test",
+            password=generate_password_hash("Pass123!"),
+            role=UserRole.ADMIN,
+            organization_id=self.org1_id,
+        )
+        db.session.add_all([u_acc, u_acc_portal, u_admin_no_emp])
+        db.session.flush()
+
+        e_crm_acc = Employee(
+            user_id=u_acc.id,
+            name="Kavita Accountant",
+            position="Accountant",
+            organization_id=self.org1_id,
+        )
+        e_portal_acc = Employee(
+            user_id=u_acc_portal.id,
+            name="Neha Accounts Role",
+            position="Coordinator",
+            organization_id=self.org1_id,
+        )
+        db.session.add_all([e_crm_acc, e_portal_acc])
+        db.session.flush()
+
+        acc_user = AccUser(
+            email="exp_portal_acc@glass.test",
+            full_name="Neha Accounts Role",
+            crm_user_id=u_acc_portal.id,
+            is_active=True,
+        )
+        db.session.add(acc_user)
+        db.session.flush()
+        acc_org = AccOrganization(
+            name="GlassEntials Exp Org1 Accounts",
+            slug="glassentials-exp-org1-acc",
+            acc_code="ACCEXP01",
+            crm_organization_id=self.org1_id,
+            origin=AccOrganizationOrigin.CRM_LINKED,
+            status=AccOrganizationStatus.ACTIVE,
+            created_by_acc_user_id=acc_user.id,
+        )
+        db.session.add(acc_org)
+        db.session.flush()
+        acc_member = AccOrgMember(
+            acc_organization_id=acc_org.id,
+            acc_user_id=acc_user.id,
+            role=AccOrgRole.ACCOUNTANT,
+            status=AccMemberStatus.ACTIVE,
+            active_slot_sentinel=1,
+        )
+        db.session.add(acc_member)
+        db.session.commit()
+
+        created_expense_ids = []
+        try:
+            # 1. Admin sees toggle & employee dropdown and can submit for another org employee
+            admin_client = self._login(self.u_admin_id)
+            get_admin = admin_client.get("/expenses/add")
+            self.assertEqual(get_admin.status_code, 200)
+            html_admin = get_admin.get_data(as_text=True)
+            self.assertIn("Add on behalf of another employee", html_admin)
+            self.assertIn("Asha Patel", html_admin)
+            self.assertIn("Vikram Solanki", html_admin)
+            self.assertNotIn("Foreign Intruder", html_admin)
+
+            post_admin = admin_client.post(
+                "/expenses/add",
+                data={
+                    "title": "ADMIN_FOR_EMP2_EXP",
+                    "amount": "850",
+                    "category": "Travel",
+                    "date": "2026-12-15",
+                    "description": "Cab booked by admin",
+                    "for_someone_else": "1",
+                    "employee_id": str(self.e_emp2_id),
+                },
+                follow_redirects=False,
+            )
+            self.assertEqual(post_admin.status_code, 302)
+            exp_admin_for = Expense.query.filter_by(title="ADMIN_FOR_EMP2_EXP").first()
+            self.assertIsNotNone(exp_admin_for)
+            created_expense_ids.append(exp_admin_for.id)
+            self.assertEqual(exp_admin_for.employee_id, self.e_emp2_id)
+            self.assertEqual(exp_admin_for.organization_id, self.org1_id)
+
+            # 2. Admin without personal Employee record can open /expenses/add and submit for e_emp1
+            no_emp_client = self._login(u_admin_no_emp.id)
+            get_no_emp = no_emp_client.get("/expenses/add")
+            self.assertEqual(get_no_emp.status_code, 200)
+            html_no_emp = get_no_emp.get_data(as_text=True)
+            self.assertIn("Add on behalf of another employee", html_no_emp)
+            post_no_emp = no_emp_client.post(
+                "/expenses/add",
+                data={
+                    "title": "NO_EMP_ADMIN_FOR_EMP1_EXP",
+                    "amount": "420",
+                    "category": "Meals",
+                    "date": "2026-12-16",
+                    "for_someone_else": "1",
+                    "employee_id": str(self.e_emp1_id),
+                },
+                follow_redirects=False,
+            )
+            self.assertEqual(post_no_emp.status_code, 302)
+            exp_no_emp = Expense.query.filter_by(title="NO_EMP_ADMIN_FOR_EMP1_EXP").first()
+            self.assertIsNotNone(exp_no_emp)
+            created_expense_ids.append(exp_no_emp.id)
+            self.assertEqual(exp_no_emp.employee_id, self.e_emp1_id)
+
+            # 3. CRM Employee with position='Accountant' can add expense on behalf of another employee
+            crm_acc_client = self._login(u_acc.id)
+            get_crm_acc = crm_acc_client.get("/expenses/add")
+            self.assertEqual(get_crm_acc.status_code, 200)
+            self.assertIn("Add on behalf of another employee", get_crm_acc.get_data(as_text=True))
+            post_crm_acc = crm_acc_client.post(
+                "/expenses/add",
+                data={
+                    "title": "CRM_ACC_FOR_EMP1_EXP",
+                    "amount": "1200",
+                    "category": "Materials",
+                    "date": "2026-12-17",
+                    "for_someone_else": "1",
+                    "employee_id": str(self.e_emp1_id),
+                },
+                follow_redirects=False,
+            )
+            self.assertEqual(post_crm_acc.status_code, 302)
+            exp_crm_acc = Expense.query.filter_by(title="CRM_ACC_FOR_EMP1_EXP").first()
+            self.assertIsNotNone(exp_crm_acc)
+            created_expense_ids.append(exp_crm_acc.id)
+            self.assertEqual(exp_crm_acc.employee_id, self.e_emp1_id)
+
+            # 4. Accounts-linked AccOrgRole.ACCOUNTANT user can also add expense on behalf of another employee
+            portal_acc_client = self._login(u_acc_portal.id)
+            get_portal_acc = portal_acc_client.get("/expenses/add")
+            self.assertEqual(get_portal_acc.status_code, 200)
+            self.assertIn("Add on behalf of another employee", get_portal_acc.get_data(as_text=True))
+            post_portal_acc = portal_acc_client.post(
+                "/expenses/add",
+                data={
+                    "title": "PORTAL_ACC_FOR_EMP2_EXP",
+                    "amount": "640",
+                    "category": "Fuel",
+                    "date": "2026-12-18",
+                    "for_someone_else": "1",
+                    "employee_id": str(self.e_emp2_id),
+                },
+                follow_redirects=False,
+            )
+            self.assertEqual(post_portal_acc.status_code, 302)
+            exp_portal_acc = Expense.query.filter_by(title="PORTAL_ACC_FOR_EMP2_EXP").first()
+            self.assertIsNotNone(exp_portal_acc)
+            created_expense_ids.append(exp_portal_acc.id)
+            self.assertEqual(exp_portal_acc.employee_id, self.e_emp2_id)
+
+            # 5. Regular Employee does NOT see the option and is blocked (403) if forging employee_id
+            emp_client = self._login(self.u_emp1_id)
+            get_emp = emp_client.get("/expenses/add")
+            self.assertEqual(get_emp.status_code, 200)
+            html_emp = get_emp.get_data(as_text=True)
+            self.assertNotIn("Add on behalf of another employee", html_emp)
+            self.assertNotIn("exp_employee_select", html_emp)
+
+            forged_1 = emp_client.post(
+                "/expenses/add",
+                data={
+                    "title": "FORGED_EMP_EXP_1",
+                    "amount": "999",
+                    "category": "Other",
+                    "date": "2026-12-18",
+                    "for_someone_else": "1",
+                    "employee_id": str(self.e_emp2_id),
+                },
+                follow_redirects=False,
+            )
+            self.assertEqual(forged_1.status_code, 403)
+            self.assertIsNone(Expense.query.filter_by(title="FORGED_EMP_EXP_1").first())
+
+            forged_2 = emp_client.post(
+                "/expenses/add",
+                data={
+                    "title": "FORGED_EMP_EXP_2",
+                    "amount": "999",
+                    "category": "Other",
+                    "date": "2026-12-18",
+                    "employee_id": str(self.e_emp2_id),
+                },
+                follow_redirects=False,
+            )
+            self.assertEqual(forged_2.status_code, 403)
+            self.assertIsNone(Expense.query.filter_by(title="FORGED_EMP_EXP_2").first())
+
+            # Normal self submission by regular employee still succeeds
+            self_emp_post = emp_client.post(
+                "/expenses/add",
+                data={
+                    "title": "SELF_EMP1_EXP",
+                    "amount": "310",
+                    "category": "Meals",
+                    "date": "2026-12-18",
+                },
+                follow_redirects=False,
+            )
+            self.assertEqual(self_emp_post.status_code, 302)
+            self_exp = Expense.query.filter_by(title="SELF_EMP1_EXP").first()
+            self.assertIsNotNone(self_exp)
+            created_expense_ids.append(self_exp.id)
+            self.assertEqual(self_exp.employee_id, self.e_emp1_id)
+
+            # 6. Cross-tenant employee target must return 404
+            admin_client = self._login(self.u_admin_id)
+            foreign_emp = Employee.query.filter_by(organization_id=self.org2_id).first()
+            cross_resp = admin_client.post(
+                "/expenses/add",
+                data={
+                    "title": "CROSS_TENANT_EXP",
+                    "amount": "500",
+                    "category": "Other",
+                    "date": "2026-12-18",
+                    "for_someone_else": "1",
+                    "employee_id": str(foreign_emp.id),
+                },
+                follow_redirects=False,
+            )
+            self.assertEqual(cross_resp.status_code, 404)
+            self.assertIsNone(Expense.query.filter_by(title="CROSS_TENANT_EXP").first())
+        finally:
+            for eid in created_expense_ids:
+                obj = db.session.get(Expense, eid)
+                if obj:
+                    db.session.delete(obj)
+            db.session.delete(acc_member)
+            db.session.delete(acc_user)
+            db.session.delete(acc_org)
+            db.session.delete(e_crm_acc)
+            db.session.delete(e_portal_acc)
+            db.session.delete(u_acc)
+            db.session.delete(u_acc_portal)
+            db.session.delete(u_admin_no_emp)
+            db.session.commit()
 
 
 if __name__ == "__main__":

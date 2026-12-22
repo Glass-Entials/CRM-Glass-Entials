@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 
 from flask import (
     Blueprint,
+    abort,
     render_template,
     request,
     flash,
@@ -24,7 +25,7 @@ from model import (
     UserRole,
 )
 from werkzeug.utils import secure_filename
-from utils.security import tenant_record_id, safe_redirect_target
+from utils.security import is_admin_or_accountant, tenant_record_id, safe_redirect_target
 
 expenses_bp = Blueprint("expenses", __name__, url_prefix="/expenses")
 
@@ -53,11 +54,30 @@ def save_uploaded_files(file_list):
     return ",".join(saved) if saved else None
 
 
+def _get_current_org_employee(user, org_id):
+    if not user or not getattr(user, "is_authenticated", False) or not org_id:
+        return None
+    return (
+        Employee.query.filter_by(user_id=user.id, organization_id=org_id)
+        .filter(Employee.is_deleted.isnot(True))
+        .first()
+    )
+
+
+def _active_org_employees(org_id):
+    return (
+        Employee.query.filter_by(organization_id=org_id)
+        .filter(Employee.is_deleted.isnot(True))
+        .order_by(Employee.name.asc())
+        .all()
+    )
+
+
 @expenses_bp.route("/")
 @login_required
 def expenses_list():
     org_id = current_user.organization_id
-    is_privileged = current_user.role in [UserRole.ADMIN, UserRole.MANAGER]
+    is_privileged = is_admin_or_accountant(current_user, org_id)
 
     # Permission Logic
     if is_privileged:
@@ -187,11 +207,46 @@ def expenses_list():
 @login_required
 def add_expense():
     org_id = current_user.organization_id
+    is_privileged = is_admin_or_accountant(current_user, org_id)
+    current_emp = _get_current_org_employee(current_user, org_id)
+
+    if not current_emp and not is_privileged:
+        flash("Employee record not found for your user.", "profileerror")
+        return redirect(url_for("home_page"))
+
     if request.method == "POST":
         title = request.form.get("title")
         amount = request.form.get("amount")
         category_val = request.form.get("category")
         project_id = request.form.get("project_id")
+
+        for_someone_else = str(request.form.get("for_someone_else") or "").strip().lower() in (
+            "1",
+            "true",
+            "on",
+            "yes",
+        )
+        raw_emp_id = (request.form.get("employee_id") or "").strip()
+
+        if for_someone_else or (
+            raw_emp_id and (not current_emp or str(current_emp.id) != raw_emp_id)
+        ):
+            if not is_privileged:
+                abort(403)
+            if not raw_emp_id:
+                flash("Please select an employee for this expense.", "expenseerror")
+                return redirect(url_for("expenses.add_expense"))
+            target_emp_id = tenant_record_id(
+                Employee, raw_emp_id, org_id, allow_none=False, is_deleted=False
+            )
+        else:
+            if not current_emp:
+                flash(
+                    "Please select an employee using 'Add on behalf of another employee'.",
+                    "expenseerror",
+                )
+                return redirect(url_for("expenses.add_expense"))
+            target_emp_id = current_emp.id
 
         # Date parsing
         date_str = request.form.get("date")
@@ -231,7 +286,7 @@ def add_expense():
             description=description,
             receipt_path=receipt_filename,
             organization_id=org_id,
-            employee_id=current_user.employee.id if current_user.employee else None,
+            employee_id=target_emp_id,
         )
 
         new_expense.project_id = tenant_record_id(
@@ -252,19 +307,23 @@ def add_expense():
     categories = [e.value for e in ExpenseCategory]
     projects = Project.query.filter_by(organization_id=org_id, is_deleted=False).all()
     today_date = datetime.utcnow().strftime("%Y-%m-%d")
+    employees = _active_org_employees(org_id) if is_privileged else []
     return render_template(
         "accounts/add_expense.html",
         categories=categories,
         projects=projects,
         today_date=today_date,
+        can_add_for_others=is_privileged,
+        employees=employees,
+        current_emp=current_emp,
     )
 
 
 @expenses_bp.route("/status/<int:expense_id>", methods=["POST"])
 @login_required
 def update_status(expense_id):
-    # Only Admin/Manager can update status
-    if current_user.role not in [UserRole.ADMIN, UserRole.MANAGER]:
+    # Only Admin/Manager/Accountant can update status
+    if not is_admin_or_accountant(current_user, current_user.organization_id):
         flash("Unauthorized.", "profileerror")
         return redirect(url_for("expenses.expenses_list"))
 
@@ -298,9 +357,9 @@ def view_expense(expense_id):
         id=expense_id, organization_id=org_id, is_deleted=False
     ).first_or_404()
 
-    # Permission Check: Admin/Manager can see any organizational expense,
+    # Permission Check: Admin/Manager/Accountant can see any organizational expense,
     # Employee can only see their own.
-    if current_user.role not in [UserRole.ADMIN, UserRole.MANAGER]:
+    if not is_admin_or_accountant(current_user, org_id):
         if not current_user.employee or expense.employee_id != current_user.employee.id:
             flash("Unauthorized access.", "profileerror")
             return redirect(url_for("expenses.expenses_list"))
@@ -335,7 +394,7 @@ def view_expense(expense_id):
 @login_required
 def view_receipt(expense_id, filename):
     """Serve expense receipt privately with tenant, RBAC/owner, and allowlist enforcement."""
-    from flask import abort, make_response, send_from_directory
+    from flask import make_response, send_from_directory
 
     expense = Expense.query.filter_by(
         id=expense_id,
@@ -343,7 +402,7 @@ def view_receipt(expense_id, filename):
         is_deleted=False,
     ).first_or_404()
 
-    if current_user.role not in [UserRole.ADMIN, UserRole.MANAGER]:
+    if not is_admin_or_accountant(current_user, current_user.organization_id):
         if not current_user.employee or expense.employee_id != current_user.employee.id:
             abort(403)
 
@@ -400,7 +459,7 @@ def edit_expense(expense_id):
         id=expense_id, organization_id=current_user.organization_id, is_deleted=False
     ).first_or_404()
     # Check permissions
-    if current_user.role not in [UserRole.ADMIN, UserRole.MANAGER]:
+    if not is_admin_or_accountant(current_user, current_user.organization_id):
         if not current_user.employee or expense.employee_id != current_user.employee.id:
             flash("Unauthorized.", "profileerror")
             return redirect(url_for("expenses.expenses_list"))
@@ -475,7 +534,7 @@ def delete_expense(expense_id):
         id=expense_id, organization_id=current_user.organization_id, is_deleted=False
     ).first_or_404()
     # Check permissions
-    if current_user.role not in [UserRole.ADMIN, UserRole.MANAGER]:
+    if not is_admin_or_accountant(current_user, current_user.organization_id):
         if not current_user.employee or expense.employee_id != current_user.employee.id:
             flash("Unauthorized.", "profileerror")
             return redirect(url_for("expenses.expenses_list"))

@@ -1,6 +1,6 @@
 import calendar
 from datetime import datetime, date
-from flask import Blueprint, render_template, request, flash, redirect, url_for, current_app, jsonify
+from flask import Blueprint, abort, render_template, request, flash, redirect, url_for, current_app, jsonify
 from flask_login import login_required, current_user
 from model import (
     db, Task, Employee, Project, Lead, TaskStatus, DailyTask, UserRole,
@@ -10,7 +10,7 @@ from model import (
 )
 from utils.activity import log_activity, build_changes
 from utils.notifications import create_notification
-from utils.security import tenant_record_id, role_value
+from utils.security import is_admin_or_accountant, tenant_record_id, role_value
 from utils.timezone import utcnow, to_ist
 
 tasks_bp = Blueprint("tasks", __name__)
@@ -397,19 +397,8 @@ _MONTH_NAMES = [
 
 
 def _is_privileged_daily_task_user(user, org_id: int) -> bool:
-    """Return True for Admin, Manager, Super Admin, or Org Owner/Admin in org_id."""
-    if not user or not getattr(user, "is_authenticated", False):
-        return False
-    r_val = role_value(user)
-    if r_val in ("admin", "manager", "super_admin", "superadmin"):
-        return True
-    if org_id:
-        member = OrganizationMember.query.filter_by(
-            user_id=user.id, organization_id=org_id, status="active"
-        ).first()
-        if member and member.role in (OrgMemberRole.OWNER, OrgMemberRole.ADMIN):
-            return True
-    return False
+    """Return True for Admin, Manager, Super Admin, Org Owner/Admin, or Accountant in org_id."""
+    return is_admin_or_accountant(user, org_id)
 
 
 def _get_current_org_employee(user, org_id: int):
@@ -611,9 +600,10 @@ def daily_tasks_list():
 @login_required
 def add_daily_task():
     org_id = current_user.organization_id
+    is_privileged = _is_privileged_daily_task_user(current_user, org_id)
     employee = _get_current_org_employee(current_user, org_id)
 
-    if not employee:
+    if not employee and not is_privileged:
         flash("Employee profile not found.", "taskerror")
         return redirect(url_for("tasks.daily_tasks_list"))
 
@@ -626,6 +616,34 @@ def add_daily_task():
         project_id = request.form.get("project_id")
         work_category = request.form.get("work_category", "General")
 
+        for_someone_else = str(request.form.get("for_someone_else") or "").strip().lower() in (
+            "1",
+            "true",
+            "on",
+            "yes",
+        )
+        raw_emp_id = (request.form.get("employee_id") or "").strip()
+
+        if for_someone_else or (
+            raw_emp_id and (not employee or str(employee.id) != raw_emp_id)
+        ):
+            if not is_privileged:
+                abort(403)
+            if not raw_emp_id:
+                flash("Please select an employee for this daily task.", "taskerror")
+                return redirect(url_for("tasks.add_daily_task"))
+            target_emp_id = tenant_record_id(
+                Employee, raw_emp_id, org_id, allow_none=False, is_deleted=False
+            )
+        else:
+            if not employee:
+                flash(
+                    "Please select an employee using 'Add on behalf of another employee'.",
+                    "taskerror",
+                )
+                return redirect(url_for("tasks.add_daily_task"))
+            target_emp_id = employee.id
+
         if not description:
             flash("Task description is required.", "taskerror")
             return redirect(url_for("tasks.add_daily_task"))
@@ -637,7 +655,7 @@ def add_daily_task():
                 else today_ist
             )
             new_daily_task = DailyTask(
-                employee_id=employee.id,
+                employee_id=target_emp_id,
                 date=task_date,
                 task_description=description,
                 hours_spent=float(hours) if hours else None,
@@ -660,7 +678,7 @@ def add_daily_task():
                         entity_type="daily_task",
                         entity_id=new_daily_task.id,
                         organization_id=org_id,
-                        uploader_id=employee.id,
+                        uploader_id=employee.id if employee else target_emp_id,
                         description=f"Attached to daily log: {task_date}",
                     )
 
@@ -674,10 +692,21 @@ def add_daily_task():
             return redirect(url_for("tasks.add_daily_task"))
 
     projects = Project.query.filter_by(organization_id=org_id, is_deleted=False).all()
+    employees = (
+        Employee.query.filter_by(organization_id=org_id)
+        .filter(Employee.is_deleted.isnot(True))
+        .order_by(Employee.name.asc())
+        .all()
+        if is_privileged
+        else []
+    )
     return render_template(
         "tasks/add_daily_task.html",
         today_date=today_ist.strftime("%Y-%m-%d"),
         projects=projects,
+        can_add_for_others=is_privileged,
+        employees=employees,
+        current_emp=employee,
     )
 
 
