@@ -61,6 +61,39 @@ class VerifiedHandoffClaims:
     req_id: Optional[int] = None
     owner_mode: Optional[str] = None
     owner_email: Optional[str] = None
+    next_path: Optional[str] = None
+
+
+def sanitize_sso_next_path(raw_path: Any) -> Optional[str]:
+    """Allowlist safe relative Accounts Portal destinations for CRM SSO deep-linking."""
+    if not isinstance(raw_path, str):
+        return None
+    val = raw_path.strip()
+    if (
+        not val
+        or len(val) > 250
+        or not val.startswith("/")
+        or val.startswith("//")
+        or "\\" in val
+        or "\r" in val
+        or "\n" in val
+    ):
+        return None
+    base_part = val.split("?", 1)[0]
+    allowed_prefixes = (
+        "/dashboard",
+        "/quotations",
+        "/invoices",
+        "/payments",
+        "/expenses",
+        "/gst-reports",
+        "/reports",
+        "/finance-settings",
+        "/organizations",
+    )
+    if any(base_part == p or base_part.startswith(p + "/") for p in allowed_prefixes):
+        return val
+    return None
 
 
 @dataclass(frozen=True)
@@ -255,6 +288,8 @@ def verify_and_consume_handoff(
                     reason="invalid_owner_email",
                 )
 
+    next_path = sanitize_sso_next_path(payload.get("next_path")) if htype == AccHandoffType.SSO_LAUNCH.value else None
+
     claims = VerifiedHandoffClaims(
         handoff_type=htype,
         crm_org_id=crm_org_id,
@@ -265,6 +300,7 @@ def verify_and_consume_handoff(
         req_id=req_id,
         owner_mode=owner_mode,
         owner_email=owner_email,
+        next_path=next_path,
     )
 
     # Atomic single-use nonce insert: persists even if later authorization/conflict checks fail.

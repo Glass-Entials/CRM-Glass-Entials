@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block title %}Receipt {{ payment.payment_number }} | {{ org.name }}{% endblock %}
+
+{% block content %}
+<div class="fin-header-bar no-print">
+    <h1 class="ws-heading">Payment Receipt &middot; {{ payment.payment_number }}</h1>
+    <div class="fin-inline-actions">
+        <a class="ws-btn" href="{{ url_for('acc_finance.view_payment', payment_id=payment.id) }}">&larr; Back</a>
+        <button class="ws-btn ws-btn--primary" type="button" data-print-trigger>Print / Save PDF</button>
+    </div>
+</div>
+
+<div class="fin-doc-sheet">
+    <div class="fin-doc-banner">
+        <img src="{{ url_for('static', filename='img/invoice-quotation-header.png') }}" alt="GlassEntials Banner">
+    </div>
+    <div class="fin-doc-body">
+        <div class="fin-header-bar">
+            <div>
+                <h2 style="margin:0;">OFFICIAL PAYMENT RECEIPT</h2>
+                <div>Receipt No: <strong>{{ payment.payment_number }}</strong></div>
+            </div>
+            <div style="text-align:right;">
+                <div>Date: <strong>{{ (payment.received_date or payment.due_date).strftime('%d %B %Y') if (payment.received_date or payment.due_date) else '—' }}</strong></div>
+                <div>Status: <strong>{{ payment.status.value }}</strong></div>
+            </div>
+        </div>
+        <div class="fin-grid-2" style="margin:1rem 0;">
+            <div>
+                <div class="fin-label">RECEIVED BY</div>
+                <strong>{{ settings.company_name or org.name }}</strong>
+                <div>{{ settings.company_address or org.address or '' }}</div>
+                {% if settings.company_gstin or org.gstin %}<div>GSTIN: {{ settings.company_gstin or org.gstin }}</div>{% endif %}
+            </div>
+            <div>
+                <div class="fin-label">RECEIVED FROM</div>
+                <strong>{{ payment.company_name or payment.customer_name }}</strong>
+                <div>{{ payment.customer_name }} &middot; {{ payment.mobile }}</div>
+                {% if payment.email %}<div>{{ payment.email }}</div>{% endif %}
+            </div>
+        </div>
+        <div class="fin-totals-box" style="max-width:100%; margin:1rem 0;">
+            <div class="fin-totals-row"><span>Payment Mode</span><strong>{{ payment_method }}</strong></div>
+            <div class="fin-totals-row"><span>Transaction / UTR / Cheque Ref</span><strong>{{ payment.transaction_reference or '—' }}</strong></div>
+            <div class="fin-totals-row fin-totals-row--grand"><span>Amount Received</span><span>₹{{ '{:,.2f}'.format(payment.amount or 0) }}</span></div>
+        </div>
+        {% if allocations %}
+            <h4>Applied Against Invoices</h4>
+            <table class="fin-items-table">
+                <thead><tr><th>Invoice #</th><th>Type</th><th>Allocated Amount</th></tr></thead>
+                <tbody>
+                    {% for al in allocations %}
+                    {% set inv = inv_map.get(al.invoice_id) %}
+                    <tr>
+                        <td>{{ inv.invoice_number if inv else 'Advance Credit' }}</td>
+                        <td>{{ 'Advance' if al.is_advance else 'Invoice Settlement' }}</td>
+                        <td><strong>₹{{ '{:,.2f}'.format(al.allocated_amount or 0) }}</strong></td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

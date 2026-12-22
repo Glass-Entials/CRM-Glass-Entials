@@ -9,6 +9,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet">
     <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/logo2.png') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/accounts_portal.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/accounts_finance.css') }}">
 </head>
 <body>
     <div class="ws-app">
@@ -50,32 +51,56 @@
                     <a class="ws-side-link {% if request.blueprint == 'acc_dash' %}ws-side-link--active{% endif %}" href="{{ url_for('acc_dash.home') }}">
                         <span>Dashboard</span>
                     </a>
+
+                    <div class="ws-side-group">Sales</div>
+                    <a class="ws-side-link {% if request.endpoint and request.endpoint.startswith('acc_finance.quotation') or request.endpoint in ('acc_finance.add_quotation', 'acc_finance.edit_quotation', 'acc_finance.view_quotation') %}ws-side-link--active{% endif %}" href="{{ url_for('acc_finance.quotation_list') }}">
+                        <span>Quotations</span>
+                    </a>
+                    <a class="ws-side-link {% if request.endpoint and 'invoice' in request.endpoint %}ws-side-link--active{% endif %}" href="{{ url_for('acc_finance.invoice_list') }}">
+                        <span>Invoices</span>
+                    </a>
+
+                    <div class="ws-side-group">Payments</div>
+                    <a class="ws-side-link {% if request.endpoint == 'acc_finance.due_payments' %}ws-side-link--active{% endif %}" href="{{ url_for('acc_finance.due_payments') }}">
+                        <span>Due Payments</span>
+                    </a>
+                    <a class="ws-side-link {% if request.endpoint == 'acc_finance.received_payments' %}ws-side-link--active{% endif %}" href="{{ url_for('acc_finance.received_payments') }}">
+                        <span>Received Payments</span>
+                    </a>
+                    <a class="ws-side-link {% if request.endpoint == 'acc_finance.payment_history' or request.endpoint in ('acc_finance.view_payment', 'acc_finance.add_payment', 'acc_finance.edit_payment') %}ws-side-link--active{% endif %}" href="{{ url_for('acc_finance.payment_history') }}">
+                        <span>Payment History</span>
+                    </a>
+
+                    <div class="ws-side-group">Expenses</div>
+                    <a class="ws-side-link {% if request.endpoint and 'expense' in request.endpoint %}ws-side-link--active{% endif %}" href="{{ url_for('acc_finance.expenses_list') }}">
+                        <span>Expenses</span>
+                    </a>
+
+                    <div class="ws-side-group">GST &amp; Tax</div>
+                    <a class="ws-side-link {% if request.endpoint == 'acc_finance.gst_reports' %}ws-side-link--active{% endif %}" href="{{ url_for('acc_finance.gst_reports') }}">
+                        <span>GST Reports (GSTR-1 &amp; 3B)</span>
+                    </a>
+                    <a class="ws-side-link {% if request.endpoint == 'acc_finance.tax_summary' %}ws-side-link--active{% endif %}" href="{{ url_for('acc_finance.tax_summary') }}">
+                        <span>Tax Summaries</span>
+                    </a>
+
+                    <div class="ws-side-group">Reports &amp; Settings</div>
+                    <a class="ws-side-link {% if request.endpoint == 'acc_finance.financial_reports' %}ws-side-link--active{% endif %}" href="{{ url_for('acc_finance.financial_reports') }}">
+                        <span>Financial Reports</span>
+                    </a>
                     {% if acc_has_perm('members.view') %}
                         <a class="ws-side-link {% if request.blueprint == 'acc_member' %}ws-side-link--active{% endif %}" href="{{ url_for('acc_member.team_list') }}">
                             <span>Manage Team</span>
                         </a>
                     {% endif %}
                     {% if acc_has_perm('org.settings.manage') %}
+                        <a class="ws-side-link {% if request.endpoint == 'acc_finance.finance_settings' %}ws-side-link--active{% endif %}" href="{{ url_for('acc_finance.finance_settings') }}">
+                            <span>Finance &amp; Tax Settings</span>
+                        </a>
                         <a class="ws-side-link {% if request.endpoint == 'acc_org.settings' %}ws-side-link--active{% endif %}" href="{{ url_for('acc_org.settings') }}">
-                            <span>Business Settings</span>
+                            <span>Organization Settings</span>
                         </a>
                     {% endif %}
-
-                    <div class="ws-side-group">Finance &amp; Operations</div>
-                    <a class="ws-side-link" href="{{ url_for('acc_dash.home') }}#business-health">
-                        <span>Business Health</span>
-                    </a>
-                    <a class="ws-side-link" href="{{ url_for('acc_dash.home') }}#recent-sales">
-                        <span>Sales &amp; Invoices</span>
-                        <span class="ws-side-tag">{{ 'CRM' if acc_active_org.origin.value == 'crm_linked' else 'Phase 8' }}</span>
-                    </a>
-                    <a class="ws-side-link" href="{{ url_for('acc_dash.home') }}#recent-sales">
-                        <span>Purchases &amp; Expenses</span>
-                        <span class="ws-side-tag">{{ 'CRM' if acc_active_org.origin.value == 'crm_linked' else 'Phase 8' }}</span>
-                    </a>
-                    <a class="ws-side-link" href="{{ url_for('acc_org.settings') if acc_has_perm('org.settings.manage') else url_for('acc_dash.home') }}">
-                        <span>Fiscal &amp; Tax Setup</span>
-                    </a>
                 {% endif %}
 
                 <div class="ws-side-group">Organizations &amp; Profile</div>
@@ -161,5 +186,6 @@
         </div>
     </div>
     <script src="{{ url_for('static', filename='js/accounts_portal.js') }}" defer></script>
+    <script src="{{ url_for('static', filename='js/accounts_finance.js') }}" defer></script>
 </body>
 </html>

@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}{{ module_title }} Moved to Accounts Portal | GlassEntials{% endblock %}
+
+{% block content %}
+<main style="max-width: 720px; margin: 3rem auto; padding: 0 1.25rem;">
+    <section style="background: #ffffff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 2rem; box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06);">
+        <div style="display: inline-block; padding: 4px 10px; border-radius: 999px; background: #eff6ff; color: #1d4ed8; font-size: 0.78rem; font-weight: 700; margin-bottom: 0.75rem;">
+            FINANCE MOVED TO ACCOUNTS PORTAL
+        </div>
+        <h1 style="margin: 0 0 0.65rem; font-size: 1.45rem; color: #0f172a;">
+            {{ module_title }} is now managed in GlassEntials Accounts
+        </h1>
+        <p style="margin: 0 0 1.25rem; color: #475569; line-height: 1.6;">
+            All Quotations, Invoices, Payments, Expenses, GST Returns (GSTR-1 &amp; GSTR-3B), and Financial Reports have moved to the dedicated <strong>GlassEntials Accounts Portal</strong>.
+            All existing financial records, numbers, attachments, and CRM/OMS links remain intact.
+        </p>
+
+        <div style="display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center;">
+            {% if active_org and active_org.has_crm_access %}
+                <form action="{{ url_for('org.launch_accounts_sso') }}" method="POST" style="margin: 0;">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="next_path" value="{{ target_path or '/dashboard' }}">
+                    <button type="submit" style="background: #0d1b2a; color: #ffffff; border: none; border-radius: 9px; padding: 0.7rem 1.25rem; font-weight: 700; cursor: pointer;">
+                        Open {{ module_title }} in Accounts Portal (SSO) &rarr;
+                    </button>
+                </form>
+            {% else %}
+                <a href="{{ url_for('org.organization_settings') }}#accounts-integration-card" style="background: #1d4ed8; color: #ffffff; border-radius: 9px; padding: 0.7rem 1.25rem; font-weight: 700; text-decoration: none;">
+                    Activate Accounts Portal &rarr;
+                </a>
+            {% endif %}
+            <a href="{{ url_for('home_page') }}" style="border: 1px solid #cbd5e1; color: #0f172a; border-radius: 9px; padding: 0.68rem 1.1rem; font-weight: 600; text-decoration: none;">
+                Return to CRM Dashboard
+            </a>
+        </div>
+    </section>
+</main>
+{% endblock %}

@@ -44,7 +44,10 @@ import datetime, os, uuid, json, base64, traceback
 from collections import defaultdict
 from werkzeug.exceptions import HTTPException
 
+from utils.legacy_finance_lock import register_legacy_finance_lock
+
 quotations_bp = Blueprint("quotations", __name__, url_prefix="/quotations")
+register_legacy_finance_lock(quotations_bp, module_title="Quotations", target_path="/quotations")
 IMAGE_EXTENSIONS = {"png", "jpg", "jpeg", "gif", "webp"}
 ATTACHMENT_EXTENSIONS = {"pdf", "png", "jpg", "jpeg", "doc", "docx", "xls", "xlsx"}
 

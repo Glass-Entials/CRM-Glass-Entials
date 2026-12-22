@@ -1023,7 +1023,7 @@
                            data-workflow-url="{{ url_for('leads.lead_workflow', lead_id=card.id) }}"
                            onclick="return openEditChoiceModal(event, this)">Edit</a>
                         <button type="button" class="lc-mini-btn" onclick="openLogFollowupModal({{ card.id }})">+ Follow-up</button>
-                        <a href="{{ url_for('quotations.add_quotation', lead_id=card.id, from_workflow=1) }}" class="lc-mini-btn">+ Quote</a>
+                        <a href="{{ url_for('org.launch_accounts_sso', next_path='/quotations/new?lead_id=' ~ card.id) }}" class="lc-mini-btn">+ Quote (Accounts ↗)</a>
                         {% if card.order_id %}
                         <a href="{{ url_for('orders.order_workplace', order_id=card.order_id) }}" class="lc-mini-btn is-gold">Order Workplace →</a>
                         {% elif card.raw_status != 'Closed' and card.raw_status != 'Converted to Customer' %}
@@ -1189,7 +1189,7 @@
                         <h2 style="margin:0; font-size:1rem; font-weight:800;">Quotations &amp; Converted Customer Links</h2>
                         <p style="margin:2px 0 0; font-size:0.78rem; color:#64748b;">Proposals, estimates, and converted customer accounts attached to your Leads.</p>
                     </div>
-                    <a href="{{ url_for('quotations.add_quotation') }}" class="lc-btn lc-btn-primary">+ Create Quotation</a>
+                    <a href="{{ url_for('org.launch_accounts_sso', next_path='/quotations/new') }}" class="lc-btn lc-btn-primary">+ Create Quotation (Accounts ↗)</a>
                 </div>
                 {% if canvas.quotation_records %}
                 <div style="overflow-x:auto;">
@@ -1219,7 +1219,7 @@
                                 <td style="font-weight:700;">₹{{ "{:,.0f}".format(q.total_amount) }}</td>
                                 <td><span class="lc-stage-pill st-QUOTATION_SENT">{{ q.status }}</span></td>
                                 <td style="text-align:right; white-space:nowrap;">
-                                    <a href="{{ url_for('quotations.view_quotation', quotation_id=q.quotation_id) }}" class="lc-mini-btn">View Quote →</a>
+                                    <a href="{{ url_for('org.launch_accounts_sso', next_path='/quotations/' ~ q.quotation_id) }}" class="lc-mini-btn">Open in Accounts ↗</a>
                                 </td>
                             </tr>
                             {% endfor %}

@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}Tax Summaries | {{ org.name }}{% endblock %}
+
+{% block content %}
+<div class="fin-header-bar">
+    <div>
+        <h1 class="ws-heading">GST &amp; Tax Summary &middot; {{ report.period_label }}</h1>
+        <p class="ws-sub">Outward CGST / SGST / IGST breakup, document count, and approved business expenditure summary.</p>
+    </div>
+    <div class="fin-inline-actions">
+        <a class="ws-btn" href="{{ url_for('acc_finance.gst_reports', report_type=report_type, year=selected_year, month=selected_month, fy_year=selected_fy) }}">&larr; Full GSTR-1 &amp; 3B</a>
+        <a class="ws-btn ws-btn--primary" href="{{ url_for('acc_finance.financial_reports', report_type=report_type, year=selected_year, month=selected_month, fy_year=selected_fy) }}">Financial Reports</a>
+    </div>
+</div>
+
+{% set g3b = report.gstr3b %}
+<div class="fin-kpi-grid">
+    <div class="fin-kpi fin-kpi--blue"><div class="fin-kpi-label">Outward Taxable</div><div class="fin-kpi-val">₹{{ '{:,.2f}'.format(g3b.outward_taxable) }}</div></div>
+    <div class="fin-kpi fin-kpi--gold"><div class="fin-kpi-label">Total Tax Output</div><div class="fin-kpi-val">₹{{ '{:,.2f}'.format(g3b.total_outward_tax) }}</div></div>
+    <div class="fin-kpi"><div class="fin-kpi-label">CGST</div><div class="fin-kpi-val">₹{{ '{:,.2f}'.format(g3b.outward_cgst) }}</div></div>
+    <div class="fin-kpi"><div class="fin-kpi-label">SGST</div><div class="fin-kpi-val">₹{{ '{:,.2f}'.format(g3b.outward_sgst) }}</div></div>
+    <div class="fin-kpi"><div class="fin-kpi-label">IGST</div><div class="fin-kpi-val">₹{{ '{:,.2f}'.format(g3b.outward_igst) }}</div></div>
+</div>
+
+<section class="ws-card">
+    <h2 class="ws-card-title">Document &amp; Expense Summary</h2>
+    <table class="ws-table">
+        <tbody>
+            <tr><th>Active Tax Invoices in Period</th><td>{{ g3b.invoice_count }}</td></tr>
+            <tr><th>Cancelled Invoices</th><td>{{ report.summary.cancelled_count }}</td></tr>
+            <tr><th>Nil / Exempt Supplies</th><td>₹{{ '{:,.2f}'.format(g3b.nil_exempt_taxable) }}</td></tr>
+            <tr><th>Approved &amp; Reimbursed Business Expenses</th><td>₹{{ '{:,.2f}'.format(g3b.approved_expense_spend) }} ({{ g3b.expense_count }} entries)</td></tr>
+        </tbody>
+    </table>
+</section>
+{% endblock %}

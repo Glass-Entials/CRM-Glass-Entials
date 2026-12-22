@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<style>
+    body { font-family: Helvetica, Arial, sans-serif; font-size: 11px; color: #0f172a; }
+    .hdr { border-bottom: 2px solid #0d1b2a; padding-bottom: 8px; margin-bottom: 12px; }
+    .hdr h1 { margin: 0; font-size: 18px; color: #0d1b2a; }
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+    th { background: #0d1b2a; color: #ffffff; padding: 6px; text-align: left; font-size: 10px; }
+    td { border-bottom: 1px solid #cbd5e1; padding: 6px; }
+    .right { text-align: right; }
+    .tot { margin-top: 14px; width: 45%; margin-left: 55%; }
+</style>
+</head>
+<body>
+    <div class="hdr">
+        <h1>{{ invoice.invoice_title or 'Tax Invoice' }} - {{ invoice.invoice_number }}</h1>
+        <div>{{ settings.company_name or 'GlassEntials' }} {% if settings.company_gstin %}| GSTIN: {{ settings.company_gstin }}{% endif %}</div>
+        <div>{{ settings.company_address or '' }}</div>
+        <div>Date: {{ invoice.issue_date.strftime('%d-%m-%Y') if invoice.issue_date else '' }} {% if invoice.due_date %}| Due: {{ invoice.due_date.strftime('%d-%m-%Y') }}{% endif %}</div>
+    </div>
+
+    <div>
+        <strong>Billed To:</strong>
+        {% if invoice.customer %}
+            {{ invoice.customer.company or invoice.customer.name }} ({{ invoice.customer.name }})
+            {% if invoice.customer.gst_number %}| GSTIN: {{ invoice.customer.gst_number }}{% endif %}
+            <div>{{ invoice.customer.address or '' }} {{ invoice.customer.state or '' }}</div>
+        {% endif %}
+    </div>
+
+    <table>
+        <thead>
+            <tr>
+                <th>#</th>
+                <th>Item &amp; Description</th>
+                <th>HSN/SAC</th>
+                <th class="right">Qty</th>
+                <th class="right">Rate</th>
+                <th class="right">GST %</th>
+                <th class="right">Total</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for it in invoice.items %}
+            <tr>
+                <td>{{ loop.index }}</td>
+                <td><strong>{{ it.item_name }}</strong>{% if it.description %}<br>{{ it.description }}{% endif %}</td>
+                <td>{{ it.hsn_sac or '-' }}</td>
+                <td class="right">{{ it.chargeable_quantity or it.quantity }} {{ it.unit }}</td>
+                <td class="right">{{ '{:,.2f}'.format(it.rate or 0) }}</td>
+                <td class="right">{{ it.gst_percentage or 0 }}%</td>
+                <td class="right">{{ '{:,.2f}'.format(it.total or 0) }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+
+    <table class="tot">
+        <tr><td>Subtotal</td><td class="right">INR {{ '{:,.2f}'.format(invoice.subtotal or 0) }}</td></tr>
+        <tr><td>Discount</td><td class="right">- INR {{ '{:,.2f}'.format(invoice.total_discount or 0) }}</td></tr>
+        {% if invoice.is_igst %}
+            <tr><td>IGST</td><td class="right">INR {{ '{:,.2f}'.format(invoice.igst or 0) }}</td></tr>
+        {% else %}
+            <tr><td>CGST</td><td class="right">INR {{ '{:,.2f}'.format(invoice.cgst or 0) }}</td></tr>
+            <tr><td>SGST</td><td class="right">INR {{ '{:,.2f}'.format(invoice.sgst or 0) }}</td></tr>
+        {% endif %}
+        <tr><td><strong>Grand Total</strong></td><td class="right"><strong>INR {{ '{:,.2f}'.format(invoice.total_amount or 0) }}</strong></td></tr>
+        <tr><td>Paid</td><td class="right">INR {{ '{:,.2f}'.format(paid_amount) }}</td></tr>
+        <tr><td><strong>Balance Due</strong></td><td class="right"><strong>INR {{ '{:,.2f}'.format(balance_due) }}</strong></td></tr>
+    </table>
+
+    {% if invoice.total_in_words %}
+    <p><strong>In Words:</strong> {{ invoice.total_in_words }}</p>
+    {% endif %}
+</body>
+</html>

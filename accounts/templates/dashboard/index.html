@@ -25,11 +25,15 @@
         </div>
     </div>
     <div class="ws-actions">
-        {% if acc_has_perm('members.view') %}
-            <a class="ws-btn ws-btn--primary" href="{{ url_for('acc_member.team_list') }}">Manage Team</a>
+        {% if acc_has_perm('vouchers.create') %}
+            <a class="ws-btn ws-btn--primary" href="{{ url_for('acc_finance.add_quotation') }}">+ Quotation</a>
+            <a class="ws-btn ws-btn--primary" href="{{ url_for('acc_finance.add_invoice') }}">+ Invoice</a>
+            <a class="ws-btn" href="{{ url_for('acc_finance.add_payment') }}">+ Payment</a>
+            <a class="ws-btn" href="{{ url_for('acc_finance.add_expense') }}">+ Expense</a>
         {% endif %}
+        <a class="ws-btn" href="{{ url_for('acc_finance.gst_reports') }}">GST Reports</a>
         {% if acc_has_perm('org.settings.manage') %}
-            <a class="ws-btn" href="{{ url_for('acc_org.settings') }}">Business Settings</a>
+            <a class="ws-btn" href="{{ url_for('acc_org.settings') }}">Organization Settings</a>
         {% endif %}
         <a class="ws-btn" href="{{ url_for('acc_org.select_workspace') }}">Switch Business</a>
     </div>
@@ -79,8 +83,8 @@
                 <div class="ws-health-sub">{{ health.expense_count }} recorded expense entries</div>
             </div>
             <div class="ws-health-cta">
-                <a class="ws-btn ws-btn--sm ws-btn--outline-primary" href="{{ url_for('acc_org.settings') if acc_has_perm('org.settings.manage') else url_for('acc_org.select_workspace') }}">
-                    {{ 'Configure Defaults' if not is_crm else 'Fiscal Settings' }}
+                <a class="ws-btn ws-btn--sm ws-btn--outline-primary" href="{{ url_for('acc_finance.expenses_list') }}">
+                    Open Expenses
                 </a>
             </div>
         </div>
@@ -170,14 +174,14 @@
 
     <div class="ws-grid-3">
         <section class="ws-card">
-            <h3 class="ws-card-title">Recent CRM Invoices</h3>
-            <p class="ws-card-desc">Read-only billing snapshot scoped strictly to {{ org.name }}.</p>
+            <h3 class="ws-card-title">Recent Invoices &amp; Quotations</h3>
+            <p class="ws-card-desc">Live billing workspace scoped to {{ org.name }}.</p>
             {% if recent_invoices %}
                 <div class="ws-mini-list">
                     {% for inv in recent_invoices %}
                     <div class="ws-mini-item">
                         <div>
-                            <div class="ws-mini-title">{{ inv.invoice_number }}</div>
+                            <div class="ws-mini-title"><a class="acc-link" href="{{ url_for('acc_finance.view_invoice', invoice_id=inv.id) }}">{{ inv.invoice_number }}</a></div>
                             <div class="ws-mini-meta">
                                 {{ inv.issue_date.strftime('%d %b %Y') if inv.issue_date else 'Issued' }} &middot; {{ inv.status }}
                             </div>
@@ -186,12 +190,16 @@
                     </div>
                     {% endfor %}
                 </div>
+                <div class="ws-actions" style="margin-top: 0.75rem;">
+                    <a class="ws-btn ws-btn--sm ws-btn--primary" href="{{ url_for('acc_finance.invoice_list') }}">All Invoices</a>
+                    <a class="ws-btn ws-btn--sm" href="{{ url_for('acc_finance.quotation_list') }}">All Quotations</a>
+                </div>
             {% elif is_crm %}
-                <div class="ws-empty">No CRM invoices recorded yet for this organization.</div>
+                <div class="ws-empty">No invoices recorded yet for this organization. <a href="{{ url_for('acc_finance.add_invoice') }}">Create Invoice</a></div>
             {% else %}
                 <div class="ws-empty">
-                    Standalone business mode (`accounts_only`). You can link a CRM organization anytime from
-                    <a href="{{ url_for('acc_activation.request_page') }}">CRM Activation</a>.
+                    Standalone business mode (<code>accounts_only</code>). Link a CRM organization from
+                    <a href="{{ url_for('acc_activation.request_page') }}">CRM Activation</a> to access CRM-linked Finance records.
                 </div>
             {% endif %}
         </section>

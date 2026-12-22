@@ -512,6 +512,7 @@ class ActivationHandoffResult:
     user: Optional[AccUser] = None
     pending_link_payload: Optional[dict] = None
     delivery_succeeded: bool = True
+    next_path: Optional[str] = None
 
 
 def _reenter_existing_crm_org(
@@ -1224,6 +1225,7 @@ def complete_pending_activation_link(
                 status_code=200,
                 organization=existing_org,
                 user=locked_user,
+                next_path=pending_payload.get("next_path"),
             )
         else:
             existing_org = (
@@ -1536,6 +1538,7 @@ def process_sso_launch_handoff(*, raw_token: str) -> ActivationHandoffResult:
                 "acc_user_id": int(res.acc_user.id),
                 "crm_org_id": int(crm_org.id),
                 "crm_user_id": int(crm_user.id),
+                "next_path": claims.next_path,
                 "exp": int(now.timestamp()) + 600,
             }
             db.session.rollback()
@@ -1610,6 +1613,7 @@ def process_sso_launch_handoff(*, raw_token: str) -> ActivationHandoffResult:
         status_code=200,
         organization=acc_org,
         user=acc_user,
+        next_path=claims.next_path,
     )
 
 

@@ -173,20 +173,21 @@ class LeadDynamicWorkflowTestCase(unittest.TestCase):
         self.assertIn("sizes.xlsx", ver_html)
         self.assertIn('id="box-quotation"', ver_html)
 
-        # Quotation created = NO -> shows redirect button to Create Quotation with Lead details prefilled
+        # Quotation created = NO -> shows Accounts Portal SSO button with Lead deep-link
         no_q_res = client.post(
             f"/leads/{lead.id}/workflow/quotation-created",
             data={"quotation_created": "NO"},
             follow_redirects=True,
         )
         no_q_html = no_q_res.get_data(as_text=True)
-        self.assertIn(f"/quotations/new?lead_id={lead.id}", no_q_html)
+        self.assertIn("/org/accounts/sso?next_path=", no_q_html)
+        self.assertIn(f"lead_id%3D{lead.id}", no_q_html)
+        self.assertIn("Create Quotation in Accounts Portal", no_q_html)
 
-        # Verify /quotations/new?lead_id=<id> prefills lead selection cleanly
-        q_form_html = client.get(f"/quotations/new?lead_id={lead.id}&from_workflow=1").get_data(as_text=True)
-        self.assertIn(f'value="{lead.id}"', q_form_html)
-        self.assertIn('selected', q_form_html)
-        self.assertIn('name="from_workflow" value="1"', q_form_html)
+        # Legacy CRM /quotations/new renders Accounts Portal migration notice (locked on CRM)
+        q_mig_res = client.get(f"/quotations/new?lead_id={lead.id}&from_workflow=1")
+        self.assertEqual(q_mig_res.status_code, 200)
+        self.assertIn("GlassEntials Accounts", q_mig_res.get_data(as_text=True))
 
         # Save uploaded external quotation + mark Sent to Customer -> unlocks Decision
         client.post(

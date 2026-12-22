@@ -1,0 +1,143 @@
+{% extends "base.html" %}
+{% block title %}Quotations | {{ org.name }}{% endblock %}
+
+{% block content %}
+<div class="fin-header-bar">
+    <div>
+        <h1 class="ws-heading">Quotations &amp; Proforma Invoices</h1>
+        <p class="ws-sub">Manage customer estimates, GST calculations, PDFs, and invoice conversions for {{ org.name }}.</p>
+    </div>
+    <div class="ws-actions">
+        {% if acc_has_perm('org.settings.manage') %}
+            <a class="ws-btn" href="{{ url_for('acc_finance.finance_settings') }}">Quotation Settings</a>
+        {% endif %}
+        {% if acc_has_perm('vouchers.create') %}
+            <a class="ws-btn ws-btn--primary" href="{{ url_for('acc_finance.add_quotation') }}">+ Create Quotation</a>
+        {% endif %}
+    </div>
+</div>
+
+<div class="fin-kpi-grid">
+    <div class="fin-kpi">
+        <div class="fin-kpi-label">Total Quotations</div>
+        <div class="fin-kpi-val">{{ stats.total }}</div>
+    </div>
+    <div class="fin-kpi fin-kpi--warn">
+        <div class="fin-kpi-label">Drafts</div>
+        <div class="fin-kpi-val">{{ stats.draft }}</div>
+    </div>
+    <div class="fin-kpi fin-kpi--blue">
+        <div class="fin-kpi-label">Sent</div>
+        <div class="fin-kpi-val">{{ stats.sent }}</div>
+    </div>
+    <div class="fin-kpi fin-kpi--success">
+        <div class="fin-kpi-label">Accepted</div>
+        <div class="fin-kpi-val">{{ stats.accepted }}</div>
+    </div>
+    <div class="fin-kpi fin-kpi--danger">
+        <div class="fin-kpi-label">Rejected</div>
+        <div class="fin-kpi-val">{{ stats.rejected }}</div>
+    </div>
+</div>
+
+<form method="get" action="{{ url_for('acc_finance.quotation_list') }}" class="fin-filter-bar">
+    <div class="fin-filter-field fin-filter-field--grow">
+        <label class="fin-label" for="q_search">Search</label>
+        <input class="fin-input" id="q_search" name="q" value="{{ search }}" placeholder="Quotation number or title...">
+    </div>
+    <div class="fin-filter-field">
+        <label class="fin-label" for="q_status">Status</label>
+        <select class="fin-select" id="q_status" name="status">
+            <option value="all" {% if status_filter == 'all' %}selected{% endif %}>All Statuses</option>
+            {% for s in ['Draft', 'Sent', 'Accepted', 'Rejected'] %}
+                <option value="{{ s }}" {% if status_filter == s %}selected{% endif %}>{{ s }}</option>
+            {% endfor %}
+        </select>
+    </div>
+    <div class="fin-filter-field">
+        <label class="fin-label" for="q_doc_type">Document Type</label>
+        <select class="fin-select" id="q_doc_type" name="doc_type">
+            <option value="all" {% if doc_type_filter == 'all' %}selected{% endif %}>All Types</option>
+            <option value="Quotation" {% if doc_type_filter == 'Quotation' %}selected{% endif %}>Quotation</option>
+            <option value="Proforma Invoice" {% if doc_type_filter == 'Proforma Invoice' %}selected{% endif %}>Proforma Invoice</option>
+        </select>
+    </div>
+    <button class="ws-btn ws-btn--primary" type="submit">Apply Filters</button>
+    <a class="ws-btn" href="{{ url_for('acc_finance.quotation_list') }}">Reset</a>
+</form>
+
+<section class="ws-card">
+    {% if quotations %}
+    <div class="ws-table-wrap">
+        <table class="ws-table">
+            <thead>
+                <tr>
+                    <th>Number</th>
+                    <th>Type &amp; Title</th>
+                    <th>Customer / Lead</th>
+                    <th>Issue Date</th>
+                    <th>GST</th>
+                    <th>Total Amount</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for q in quotations %}
+                <tr>
+                    <td>
+                        <a class="acc-link" href="{{ url_for('acc_finance.view_quotation', quotation_id=q.id) }}">
+                            <strong>{{ q.quotation_number }}</strong>
+                        </a>
+                        {% if q.id in converted_invoice_map %}
+                            <div><a class="fin-badge-pill fin-badge-pill--info" href="{{ url_for('acc_finance.view_invoice', invoice_id=converted_invoice_map[q.id]) }}">Invoice Linked</a></div>
+                        {% endif %}
+                    </td>
+                    <td>
+                        <div>{{ q.doc_type_display }}</div>
+                        <div class="ws-muted">{{ q.quotation_title or 'Quotation' }}</div>
+                    </td>
+                    <td>
+                        {% if q.customer %}
+                            <strong>{{ q.customer.company or q.customer.name }}</strong>
+                            <div class="ws-muted">{{ q.customer.name }}</div>
+                        {% elif q.lead %}
+                            <strong>{{ q.lead.company or q.lead.name }}</strong>
+                            <div class="ws-muted">Lead: {{ q.lead.name }}</div>
+                        {% else %}
+                            <span class="ws-muted">Unassigned</span>
+                        {% endif %}
+                    </td>
+                    <td>{{ q.issue_date.strftime('%d %b %Y') if q.issue_date else '—' }}</td>
+                    <td>₹{{ '{:,.2f}'.format(q.gst_amount or 0) }}</td>
+                    <td><strong>₹{{ '{:,.2f}'.format(q.total_amount or 0) }}</strong></td>
+                    <td>
+                        {% set st = q.status.value if q.status else 'Draft' %}
+                        <span class="fin-badge-pill {% if st == 'Accepted' %}fin-badge-pill--success{% elif st == 'Sent' %}fin-badge-pill--info{% elif st == 'Rejected' %}fin-badge-pill--danger{% else %}fin-badge-pill--warn{% endif %}">
+                            {{ st }}
+                        </span>
+                    </td>
+                    <td>
+                        <div class="fin-inline-actions">
+                            <a class="ws-btn ws-btn--sm" href="{{ url_for('acc_finance.view_quotation', quotation_id=q.id) }}">View</a>
+                            <a class="ws-btn ws-btn--sm" href="{{ url_for('acc_finance.quotation_pdf', quotation_id=q.id) }}" target="_blank">PDF</a>
+                            {% if acc_has_perm('vouchers.edit_draft') %}
+                                <a class="ws-btn ws-btn--sm" href="{{ url_for('acc_finance.edit_quotation', quotation_id=q.id) }}">Edit</a>
+                            {% endif %}
+                        </div>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+        <div class="ws-empty">
+            No quotations match the selected criteria.
+            {% if acc_has_perm('vouchers.create') %}
+                <a class="acc-link" href="{{ url_for('acc_finance.add_quotation') }}">Create the first quotation</a>.
+            {% endif %}
+        </div>
+    {% endif %}
+</section>
+{% endblock %}

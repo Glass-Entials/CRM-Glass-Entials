@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% block title %}Expense #{{ expense.id }} | {{ org.name }}{% endblock %}
+
+{% block content %}
+<div class="fin-header-bar">
+    <div>
+        <h1 class="ws-heading">{{ expense.title }} &middot; ₹{{ '{:,.2f}'.format(expense.amount or 0) }}</h1>
+        <p class="ws-sub">
+            {{ expense.category.value if expense.category else 'Other' }}
+            &middot; {{ expense.date.strftime('%d %b %Y') if expense.date else '—' }}
+            &middot; Employee: <strong>{{ expense.employee.name if expense.employee else '—' }}</strong>
+            &middot; Status: <strong>{{ expense.status.value if expense.status else 'Pending' }}</strong>
+        </p>
+    </div>
+    <div class="fin-inline-actions">
+        <a class="ws-btn" href="{{ url_for('acc_finance.expenses_list') }}">&larr; Expenses</a>
+        {% if acc_has_perm('vouchers.edit_draft') %}
+            <a class="ws-btn" href="{{ url_for('acc_finance.edit_expense', expense_id=expense.id) }}">Edit</a>
+        {% endif %}
+        {% if acc_has_perm('vouchers.reverse') %}
+            <form method="post" action="{{ url_for('acc_finance.delete_expense', expense_id=expense.id) }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button class="ws-btn ws-btn--danger" type="submit">Delete</button>
+            </form>
+        {% endif %}
+    </div>
+</div>
+
+{% if acc_has_perm('vouchers.post') %}
+<section class="ws-card" style="margin-bottom: 1rem;">
+    <h2 class="ws-card-title">Approval &amp; Reimbursement Workflow</h2>
+    <div class="fin-inline-actions">
+        {% for st in ['Pending', 'Approved', 'Paid', 'Rejected'] %}
+            <form method="post" action="{{ url_for('acc_finance.update_expense_status', expense_id=expense.id) }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="status" value="{{ st }}">
+                <button class="ws-btn ws-btn--sm {% if expense.status and expense.status.value == st %}ws-btn--primary{% endif %}" type="submit">
+                    Mark {{ st }}
+                </button>
+            </form>
+        {% endfor %}
+    </div>
+</section>
+{% endif %}
+
+<div class="fin-grid-2">
+    <section class="ws-card">
+        <h3 class="ws-card-title">Expense Details</h3>
+        <p><strong>Project:</strong> {{ expense.project.name if expense.project else '—' }}</p>
+        {% if travel_rows %}
+            <table class="ws-table">
+                <thead><tr><th>Destination</th><th>Mode</th><th>Fare</th></tr></thead>
+                <tbody>
+                    {% for tr in travel_rows %}
+                    <tr><td>{{ tr.destination or '—' }}</td><td>{{ tr.mode or '—' }}</td><td>₹{{ '{:,.2f}'.format(tr.fare or 0) }}</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        {% else %}
+            <p>{{ expense.description or 'No additional notes.' }}</p>
+        {% endif %}
+    </section>
+
+    <section class="ws-card">
+        <h3 class="ws-card-title">Private Receipts</h3>
+        {% if expense.receipt_path %}
+            {% for fname in expense.receipt_path.split(',') %}
+                {% if fname.strip() %}
+                <div style="margin-bottom:0.5rem;">
+                    <a class="ws-btn ws-btn--sm" href="{{ url_for('acc_finance.view_expense_receipt', expense_id=expense.id, filename=fname.strip()) }}" target="_blank">
+                        Open Receipt: {{ fname.strip() }}
+                    </a>
+                </div>
+                {% endif %}
+            {% endfor %}
+        {% else %}
+            <p class="ws-muted">No receipts attached.</p>
+        {% endif %}
+    </section>
+</div>
+{% endblock %}

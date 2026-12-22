@@ -1164,14 +1164,12 @@
                 <a href="{{ url_for('orders.new_order') }}" class="bw-btn bw-btn-primary">+ New Order</a>
                 <a href="{{ url_for('leads.add_lead') }}" class="bw-btn bw-btn-sky">+ New Lead</a>
                 <a href="{{ url_for('customers.add_customer') }}" class="bw-btn bw-btn-indigo">+ Add Customer</a>
-                <a href="{{ url_for('quotations.add_quotation') }}" class="bw-btn bw-btn-violet">+ Quotation</a>
-                <a href="{{ url_for('accounts.add_invoice') }}" class="bw-btn bw-btn-emerald">+ Invoice</a>
                 <a href="{{ url_for('projects.add_project') }}" class="bw-btn bw-btn-teal">+ Project</a>
                 <a href="{{ url_for('tasks.add_daily_task') }}" class="bw-btn bw-btn-cyan">+ Log Work</a>
                 <a href="{{ url_for('tasks.add_task') }}" class="bw-btn bw-btn-rose">+ Task</a>
-                <a href="{{ url_for('expenses.add_expense') }}" class="bw-btn">+ Expense</a>
             </div>
             <div style="display: flex; gap: 0.45rem; align-items: center;">
+                <a href="{{ url_for('org.launch_accounts_sso') }}" class="bw-btn bw-btn-emerald bw-btn-sm">Accounts Portal (SSO) ↗</a>
                 <a href="{{ url_for('orders.order_workplace') }}" class="bw-btn bw-btn-indigo bw-btn-sm">Order Workplace →</a>
                 <a href="{{ url_for('leads.all_follow_ups') }}" class="bw-btn bw-btn-teal bw-btn-sm">All Follow-ups →</a>
             </div>
@@ -1296,60 +1294,50 @@
                 </div>
             </div>
 
-            <!-- 6. Payments -->
+            <!-- 6. Employees & Team -->
             <div class="bw-kpi-card"
-                onclick="window.location.href='{% if payment_filter == 'Received' %}{{ url_for('payments.received_payments') }}{% else %}{{ url_for('payments.due_payments') }}{% endif %}'">
+                onclick="window.location.href='{{ url_for('employees.employee_list') }}'">
                 <div class="bw-kpi-top">
                     <div>
-                        <div class="bw-kpi-label">Payments ({{ payment_filter }})</div>
-                        <div class="bw-kpi-value">₹{{ "{:,.0f}".format(total_payments) }}</div>
-                        <div class="bw-kpi-sub">{{ payment_summary.collection_pct }}% collection rate</div>
+                        <div class="bw-kpi-label">Active Team Members</div>
+                        <div class="bw-kpi-value">{{ active_employees_count }}</div>
+                        <div class="bw-kpi-sub">{{ todays_calls_count }} calls logged today</div>
                     </div>
                     <div class="bw-kpi-icon">
-                        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="1" x2="12" y2="23"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+                        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><line x1="20" y1="8" x2="20" y2="14"/><line x1="23" y1="11" x2="17" y2="11"/></svg>
                     </div>
                 </div>
                 <div class="bw-kpi-foot" onclick="event.stopPropagation()">
-                    <div class="bw-pill-row">
-                        {% for p_mode in ['Total', 'Due', 'Received'] %}
-                        <a href="{{ url_for('home_page', payment_status=p_mode, expense_status=expense_filter, customer_status=customer_filter, project_status=project_filter, lead_status=lead_filter, task_status=task_filter, vendor_status=vendor_filter) }}"
-                            class="bw-pill {% if payment_filter == p_mode %}active{% endif %}">{{ p_mode }}</a>
-                        {% endfor %}
-                    </div>
+                    <a href="{{ url_for('employees.employee_list') }}" class="bw-link-arrow">Employee Directory →</a>
                 </div>
             </div>
 
-            <!-- 7. Expenses -->
+            <!-- 7. Accounts Portal (Finance Moved) -->
             <div class="bw-kpi-card"
-                onclick="window.location.href='{{ url_for('expenses.expenses_list') }}{% if expense_filter and expense_filter != 'Total' %}?status={{ expense_filter|urlencode }}{% endif %}'">
+                onclick="window.location.href='{{ url_for('org.launch_accounts_sso') }}'">
                 <div class="bw-kpi-top">
                     <div>
-                        <div class="bw-kpi-label">Expenses ({{ expense_filter }})</div>
-                        <div class="bw-kpi-value">₹{{ "{:,.0f}".format(total_Expenses) }}</div>
-                        <div class="bw-kpi-sub">Operational spend</div>
+                        <div class="bw-kpi-label">Finance &amp; Accounting</div>
+                        <div class="bw-kpi-value" style="font-size:1.1rem;">Accounts Portal</div>
+                        <div class="bw-kpi-sub">Quotations, Invoices, Payments, Expenses &amp; GST</div>
                     </div>
                     <div class="bw-kpi-icon">
                         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
                     </div>
                 </div>
                 <div class="bw-kpi-foot" onclick="event.stopPropagation()">
-                    <div class="bw-pill-row">
-                        {% for e_mode in ['Total', 'Approved', 'Paid', 'Rejected'] %}
-                        <a href="{{ url_for('home_page', expense_status=e_mode, customer_status=customer_filter, project_status=project_filter, lead_status=lead_filter, task_status=task_filter, payment_status=payment_filter, vendor_status=vendor_filter) }}"
-                            class="bw-pill {% if expense_filter == e_mode %}active{% endif %}">{{ e_mode }}</a>
-                        {% endfor %}
-                    </div>
+                    <a href="{{ url_for('org.launch_accounts_sso') }}" class="bw-link-arrow">Open Accounts (SSO) ↗</a>
                 </div>
             </div>
 
-            <!-- 8. Vendors & Quotations -->
+            <!-- 8. Vendors -->
             <div class="bw-kpi-card"
                 onclick="window.location.href='{{ url_for('vendors.vendor_list') }}{% if vendor_filter and vendor_filter != 'Total' %}?status={{ vendor_filter|urlencode }}{% endif %}'">
                 <div class="bw-kpi-top">
                     <div>
-                        <div class="bw-kpi-label">Vendors & Quotes</div>
-                        <div class="bw-kpi-value">{{ total_vendors }} <span style="font-size: 0.85rem; font-weight: 500; color: var(--bw-gray-500);">vendors · {{ total_quotations_count }} quotes</span></div>
-                        <div class="bw-kpi-sub">Quote book ₹{{ '{:,.0f}'.format(quotations_value) }}</div>
+                        <div class="bw-kpi-label">Vendors Directory</div>
+                        <div class="bw-kpi-value">{{ total_vendors }}</div>
+                        <div class="bw-kpi-sub">Active supplier network</div>
                     </div>
                     <div class="bw-kpi-icon">
                         <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
@@ -1587,47 +1575,37 @@
             </div>
         </div>
 
-        <!-- Card C: Financial & Receivables Ledger -->
+        <!-- Card C: Accounts Portal Hub -->
         <div class="bw-card bw-card-emerald">
             <div class="bw-card-head">
                 <div>
-                    <h2 class="bw-card-title">Finance & Cashflow Ledger</h2>
-                    <p class="bw-card-sub">Quotations, invoices, receivables & expenses</p>
+                    <h2 class="bw-card-title">Accounts Portal Integration</h2>
+                    <p class="bw-card-sub">Financial operations live in GlassEntials Accounts</p>
                 </div>
-                <a href="{{ url_for('gst_reports.gst_report_page') }}" class="bw-link-arrow">GST Reports →</a>
+                <a href="{{ url_for('org.launch_accounts_sso') }}" class="bw-link-arrow">Open Portal (SSO) ↗</a>
             </div>
 
             <div class="bw-ledger-grid">
-                <a href="{{ url_for('quotations.quotation_list') }}" class="bw-ledger-box box-violet">
-                    <div class="lbl">Quotations ({{ total_quotations_count }})</div>
-                    <div class="val">₹{{ '{:,.0f}'.format(quotations_value) }}</div>
-                    <div class="hint">Proposals issued</div>
+                <a href="{{ url_for('org.launch_accounts_sso', next_path='/quotations') }}" class="bw-ledger-box box-violet">
+                    <div class="lbl">Quotations</div>
+                    <div class="val">Accounts ↗</div>
+                    <div class="hint">Proposals &amp; Proforma</div>
                 </a>
-                <a href="{{ url_for('accounts.invoice_list') }}" class="bw-ledger-box box-sky">
-                    <div class="lbl">Tax Invoices ({{ invoice_summary.count }})</div>
-                    <div class="val">₹{{ '{:,.0f}'.format(invoice_summary.total_amount) }}</div>
-                    <div class="hint">Unpaid ₹{{ '{:,.0f}'.format(invoice_summary.unpaid_amount) }}</div>
+                <a href="{{ url_for('org.launch_accounts_sso', next_path='/invoices') }}" class="bw-ledger-box box-sky">
+                    <div class="lbl">Tax Invoices</div>
+                    <div class="val">Accounts ↗</div>
+                    <div class="hint">GST Billing &amp; PDFs</div>
                 </a>
-                <a href="{{ url_for('payments.due_payments') }}" class="bw-ledger-box box-rose">
-                    <div class="lbl">Due Receivables ({{ payment_summary.due_count }})</div>
-                    <div class="val">₹{{ '{:,.0f}'.format(payment_summary.due_amount) }}</div>
-                    <div class="hint">Pending collection</div>
+                <a href="{{ url_for('org.launch_accounts_sso', next_path='/payments/due') }}" class="bw-ledger-box box-rose">
+                    <div class="lbl">Payments</div>
+                    <div class="val">Accounts ↗</div>
+                    <div class="hint">Due &amp; Collections</div>
                 </a>
-                <a href="{{ url_for('payments.received_payments') }}" class="bw-ledger-box box-emerald">
-                    <div class="lbl">Received Payments</div>
-                    <div class="val">₹{{ '{:,.0f}'.format(payment_summary.received_amount) }}</div>
-                    <div class="hint">{{ payment_summary.collection_pct }}% collected</div>
+                <a href="{{ url_for('org.launch_accounts_sso', next_path='/gst-reports') }}" class="bw-ledger-box box-emerald">
+                    <div class="lbl">GST &amp; Reports</div>
+                    <div class="val">Accounts ↗</div>
+                    <div class="hint">GSTR-1, 3B &amp; Exports</div>
                 </a>
-            </div>
-
-            <div>
-                <div class="bw-metric-row" style="margin-bottom: 5px; font-size: 0.76rem;">
-                    <span style="font-weight: 700;">Payment Collection Progress</span>
-                    <span style="font-weight: 800; color: #047857;">{{ payment_summary.collection_pct }}%</span>
-                </div>
-                <div class="bw-progress-track">
-                    <div class="bw-progress-fill bw-progress-fill-emerald" style="width: {{ payment_summary.collection_pct }}%;"></div>
-                </div>
             </div>
         </div>
     </section>
@@ -1734,32 +1712,29 @@
             </div>
         </div>
 
-        <!-- Queue 3: Due Payments Watchlist -->
+        <!-- Queue 3: Order Fulfillment Summary -->
         <div class="bw-card bw-card-rose">
             <div class="bw-card-head">
                 <div>
-                    <h2 class="bw-card-title">Receivables Watchlist</h2>
-                    <p class="bw-card-sub">Upcoming & overdue customer collections</p>
+                    <h2 class="bw-card-title">Recent OMS Orders</h2>
+                    <p class="bw-card-sub">Active production &amp; delivery pipeline</p>
                 </div>
-                <a href="{{ url_for('payments.add_payment') }}" class="bw-link-arrow">+ Add Payment →</a>
+                <a href="{{ url_for('orders.order_workplace') }}" class="bw-link-arrow">Workplace →</a>
             </div>
 
             <div class="bw-list-rows">
-                {% for pay in due_payments_list %}
-                <a href="{{ url_for('payments.view_payment', payment_id=pay.id) }}" class="bw-queue-item">
+                {% for ord in recent_orders[:5] %}
+                <a href="{{ url_for('orders.order_workplace', order_id=ord.id) }}" class="bw-queue-item">
                     <div style="min-width: 0;">
-                        <div class="bw-queue-title">{{ pay.customer_name }} <span style="font-weight: 500; color: var(--bw-gray-500);">({{ pay.payment_number }})</span></div>
-                        <div class="bw-queue-meta">Due {{ pay.due_date.strftime('%d %b %Y') if pay.due_date else '—' }} · {{ pay.priority.value if pay.priority else 'Medium' }}</div>
+                        <div class="bw-queue-title">{{ ord.master_order_number }}</div>
+                        <div class="bw-queue-meta">{{ ord.customer.name if ord.customer else 'Customer' }} · {{ ord.status }}</div>
                     </div>
                     <div style="text-align: right;">
-                        <div style="font-weight: 800; font-size: 0.86rem; color: #0f172a;">₹{{ '{:,.0f}'.format(pay.amount or 0) }}</div>
-                        <span class="bw-badge {% if pay.due_date and pay.due_date < today %}bw-badge-black{% else %}bw-badge-emerald{% endif %}">
-                            {% if pay.due_date and pay.due_date < today %}Overdue{% else %}Due{% endif %}
-                        </span>
+                        <span class="bw-badge bw-badge-outline">{{ ord.customer_payment_status or 'unpaid' }}</span>
                     </div>
                 </a>
                 {% else %}
-                <div class="bw-empty">All customer payments settled. <a href="{{ url_for('payments.due_payments') }}" class="bw-link-arrow">Payments →</a></div>
+                <div class="bw-empty">No recent orders. <a href="{{ url_for('orders.new_order') }}" class="bw-link-arrow">New Order →</a></div>
                 {% endfor %}
             </div>
         </div>
@@ -1780,9 +1755,6 @@
                     </button>
                     <button type="button" class="bw-tab-btn" onclick="switchTab('leads', this)">
                         Leads <span class="bw-tab-count">{{ recent_leads|length }}</span>
-                    </button>
-                    <button type="button" class="bw-tab-btn" onclick="switchTab('quotations', this)">
-                        Quotations <span class="bw-tab-count">{{ recent_quotations|length }}</span>
                     </button>
                     <button type="button" class="bw-tab-btn" onclick="switchTab('projects', this)">
                         Projects <span class="bw-tab-count">{{ recent_projects|length }}</span>
@@ -1984,52 +1956,6 @@
                 </div>
             </div>
 
-            <!-- TAB 4: QUOTATIONS -->
-            <div id="quotationsTab" class="tab-content">
-                <div class="bw-table-wrap">
-                    <table class="bw-table">
-                        <thead>
-                            <tr>
-                                <th>Quote #</th>
-                                <th>Type</th>
-                                <th>Client</th>
-                                <th>Total</th>
-                                <th>Status</th>
-                                <th>Issued</th>
-                                <th style="text-align: right;">Actions</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {% for q in recent_quotations %}
-                            <tr>
-                                <td>
-                                    <a href="{{ url_for('quotations.view_quotation', quotation_id=q.id) }}" class="bw-table-link">
-                                        {{ q.quotation_number }}
-                                    </a>
-                                </td>
-                                <td><span class="bw-badge">{{ q.doc_type.value if q.doc_type else 'Quotation' }}</span></td>
-                                <td>{{ q.customer.name if q.customer else (q.lead.name if q.lead else '—') }}</td>
-                                <td style="font-weight: 700;">₹{{ '{:,.0f}'.format(q.total_amount or 0) }}</td>
-                                <td><span class="bw-badge {% if q.status and q.status.value == 'Accepted' %}bw-badge-black{% endif %}">{{ q.status.value if q.status else 'Draft' }}</span></td>
-                                <td>{{ q.issue_date.strftime('%d %b %Y') if q.issue_date else '—' }}</td>
-                                <td style="text-align: right; white-space: nowrap;">
-                                    <a href="{{ url_for('quotations.view_quotation', quotation_id=q.id) }}" class="bw-btn bw-btn-sm">View</a>
-                                    <a href="{{ url_for('quotations.generate_pdf', quotation_id=q.id) }}" class="bw-btn bw-btn-sm">PDF</a>
-                                </td>
-                            </tr>
-                            {% else %}
-                            <tr>
-                                <td colspan="7"><div class="bw-empty">No quotations yet. <a href="{{ url_for('quotations.add_quotation') }}" class="bw-link-arrow">New Quotation →</a></div></td>
-                            </tr>
-                            {% endfor %}
-                        </tbody>
-                    </table>
-                </div>
-                <div style="padding-top: 0.8rem; text-align: right;">
-                    <a href="{{ url_for('quotations.quotation_list') }}" class="bw-link-arrow">View All Quotations →</a>
-                </div>
-            </div>
-
             <!-- TAB 5: PROJECTS -->
             <div id="projectsTab" class="tab-content">
                 <div class="bw-table-wrap">
@@ -2179,14 +2105,14 @@
                             <a href="{{ url_for('orders.order_workplace') }}" class="bw-module-tile">
                                 Workplace <span class="sub">OMS Console</span>
                             </a>
-                            <a href="{{ url_for('quotations.quotation_list') }}" class="bw-module-tile">
-                                Quotations <span class="sub">Sales Docs</span>
+                            <a href="{{ url_for('org.launch_accounts_sso', next_path='/quotations') }}" class="bw-module-tile">
+                                Quotations <span class="sub">Accounts Portal ↗</span>
                             </a>
-                            <a href="{{ url_for('accounts.invoice_list') }}" class="bw-module-tile">
-                                Invoices <span class="sub">Tax Billing</span>
+                            <a href="{{ url_for('org.launch_accounts_sso', next_path='/invoices') }}" class="bw-module-tile">
+                                Invoices <span class="sub">Accounts Portal ↗</span>
                             </a>
-                            <a href="{{ url_for('payments.due_payments') }}" class="bw-module-tile">
-                                Payments <span class="sub">Receivables</span>
+                            <a href="{{ url_for('org.launch_accounts_sso', next_path='/payments/due') }}" class="bw-module-tile">
+                                Payments <span class="sub">Accounts Portal ↗</span>
                             </a>
                             <a href="{{ url_for('vendors.vendor_list') }}" class="bw-module-tile">
                                 Vendors <span class="sub">Suppliers</span>
@@ -2195,13 +2121,13 @@
                                 Products <span class="sub">Catalog</span>
                             </a>
                             <a href="{{ url_for('org_customers.org_customers_list') }}" class="bw-module-tile">
-                                B2B Orgs <span class="sub">Accounts</span>
+                                B2B Orgs <span class="sub">Directory</span>
                             </a>
                             <a href="{{ url_for('call_logger.dashboard') }}" class="bw-module-tile">
                                 Call Logs <span class="sub">{{ todays_calls_count }} today</span>
                             </a>
-                            <a href="{{ url_for('gst_reports.gst_report_page') }}" class="bw-module-tile">
-                                GST Reports <span class="sub">Compliance</span>
+                            <a href="{{ url_for('org.launch_accounts_sso', next_path='/gst-reports') }}" class="bw-module-tile">
+                                GST Reports <span class="sub">Accounts Portal ↗</span>
                             </a>
                         </div>
                     </div>

@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% block title %}Received Payments | {{ org.name }}{% endblock %}
+
+{% block content %}
+<div class="fin-header-bar">
+    <div>
+        <h1 class="ws-heading">Received Payments</h1>
+        <p class="ws-sub">Settled collections, transfer references (NEFT/RTGS/IMPS/UPI/Cheque/Cash), receipts &amp; unallocated advances.</p>
+    </div>
+    <div class="ws-actions">
+        <a class="ws-btn" href="{{ url_for('acc_finance.due_payments') }}">Due Payments</a>
+        <a class="ws-btn" href="{{ url_for('acc_finance.payment_history') }}">Payment History</a>
+        {% if acc_has_perm('vouchers.create') %}
+            <a class="ws-btn ws-btn--primary" href="{{ url_for('acc_finance.add_payment') }}">+ Record Payment</a>
+        {% endif %}
+    </div>
+</div>
+
+<div class="fin-kpi-grid">
+    <div class="fin-kpi fin-kpi--success"><div class="fin-kpi-label">Collected Today</div><div class="fin-kpi-val">₹{{ '{:,.2f}'.format(today_total) }}</div></div>
+    <div class="fin-kpi fin-kpi--blue"><div class="fin-kpi-label">This Month</div><div class="fin-kpi-val">₹{{ '{:,.2f}'.format(month_total) }}</div></div>
+    <div class="fin-kpi fin-kpi--gold"><div class="fin-kpi-label">Filtered Grand Total</div><div class="fin-kpi-val">₹{{ '{:,.2f}'.format(grand_total) }}</div></div>
+    <div class="fin-kpi"><div class="fin-kpi-label">Transactions</div><div class="fin-kpi-val">{{ total_transactions }}</div></div>
+</div>
+
+<form method="get" action="{{ url_for('acc_finance.received_payments') }}" class="fin-filter-bar">
+    <div class="fin-filter-field fin-filter-field--grow">
+        <label class="fin-label">Search</label>
+        <input class="fin-input" name="search" value="{{ filters.search }}" placeholder="Customer, PAY-..., UTR / Reference...">
+    </div>
+    <div class="fin-filter-field">
+        <label class="fin-label">Payment Mode</label>
+        <select class="fin-select" name="payment_mode">
+            <option value="">All Modes</option>
+            {% for pm in payment_modes %}
+                <option value="{{ pm }}" {% if filters.payment_mode == pm %}selected{% endif %}>{{ pm }}</option>
+            {% endfor %}
+        </select>
+    </div>
+    <button class="ws-btn ws-btn--primary" type="submit">Filter</button>
+</form>
+
+<section class="ws-card">
+    {% if payments %}
+    <div class="ws-table-wrap">
+        <table class="ws-table">
+            <thead>
+                <tr>
+                    <th>Payment #</th>
+                    <th>Customer</th>
+                    <th>Received Date</th>
+                    <th>Mode</th>
+                    <th>Reference</th>
+                    <th>Amount</th>
+                    <th>Unallocated</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for pay in payments %}
+                <tr>
+                    <td><a class="acc-link" href="{{ url_for('acc_finance.view_payment', payment_id=pay.id) }}"><strong>{{ pay.payment_number }}</strong></a></td>
+                    <td>{{ pay.company_name or pay.customer_name }}</td>
+                    <td>{{ pay.received_date.strftime('%d %b %Y') if pay.received_date else '—' }}</td>
+                    <td><span class="ws-badge">{{ method_labels.get(pay.id, '—') }}</span></td>
+                    <td><code>{{ pay.transaction_reference or '—' }}</code></td>
+                    <td><strong>₹{{ '{:,.2f}'.format(pay.amount or 0) }}</strong></td>
+                    <td>₹{{ '{:,.2f}'.format(unallocated_map.get(pay.id, 0)) }}</td>
+                    <td>
+                        <div class="fin-inline-actions">
+                            <a class="ws-btn ws-btn--sm" href="{{ url_for('acc_finance.view_payment', payment_id=pay.id) }}">Details / Allocate</a>
+                            <a class="ws-btn ws-btn--sm" href="{{ url_for('acc_finance.payment_receipt', payment_id=pay.id) }}" target="_blank">Receipt</a>
+                        </div>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+        <div class="ws-empty">No received payments found.</div>
+    {% endif %}
+</section>
+{% endblock %}

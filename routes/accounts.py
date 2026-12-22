@@ -28,7 +28,10 @@ from utils.security import tenant_record_id
 import datetime, os, uuid, json
 from collections import defaultdict
 
+from utils.legacy_finance_lock import register_legacy_finance_lock
+
 accounts = Blueprint("accounts", __name__)
+register_legacy_finance_lock(accounts, module_title="Invoices", target_path="/invoices")
 
 # ─────────────────────────────────────────────────────────────
 # HELPERS

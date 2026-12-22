@@ -805,7 +805,6 @@ class DriverVehicleManagementTestCase(unittest.TestCase):
             "/vendors/add",
             "/org-customers/add",
             "/orders/new",
-            "/quotations/new",
         ):
             html = admin_client.get(route_url).get_data(as_text=True)
             self.assertIn("city_autosuggest.js", html, f"Missing city_autosuggest.js on {route_url}")

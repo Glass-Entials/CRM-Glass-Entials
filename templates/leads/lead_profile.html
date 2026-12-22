@@ -862,7 +862,7 @@
                                 <div class="lp-kv-lbl">Quotation Reference</div>
                                 <div class="lp-kv-val">
                                     {% if wf.active_quote %}
-                                    <a href="{{ url_for('quotations.view_quotation', quotation_id=wf.active_quote.id) }}" style="color:#1d4ed8; text-decoration:none;">{{ wf.active_quote.number }} →</a>
+                                    <a href="{{ url_for('org.launch_accounts_sso', next_path='/quotations/' ~ wf.active_quote.id) }}" style="color:#1d4ed8; text-decoration:none;">{{ wf.active_quote.number }} (Accounts ↗)</a>
                                     {% elif wf.external_quotation_ref %}
                                     {{ wf.external_quotation_ref }}
                                     {% else %}—{% endif %}

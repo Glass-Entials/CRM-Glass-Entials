@@ -1,0 +1,109 @@
+{% extends "base.html" %}
+{% block title %}Invoices | {{ org.name }}{% endblock %}
+
+{% block content %}
+<div class="fin-header-bar">
+    <div>
+        <h1 class="ws-heading">Tax Invoices &amp; Receivables</h1>
+        <p class="ws-sub">GST-compliant invoices, collections, balances, and quotation conversions for {{ org.name }}.</p>
+    </div>
+    <div class="ws-actions">
+        <a class="ws-btn" href="{{ url_for('acc_finance.quotation_list') }}">Quotations</a>
+        {% if acc_has_perm('vouchers.create') %}
+            <a class="ws-btn ws-btn--primary" href="{{ url_for('acc_finance.add_invoice') }}">+ Create Invoice</a>
+        {% endif %}
+    </div>
+</div>
+
+<div class="fin-kpi-grid">
+    <div class="fin-kpi"><div class="fin-kpi-label">Invoices Count</div><div class="fin-kpi-val">{{ kpis.count }}</div></div>
+    <div class="fin-kpi fin-kpi--blue"><div class="fin-kpi-label">Total Invoiced</div><div class="fin-kpi-val">₹{{ '{:,.2f}'.format(kpis.total_invoiced) }}</div></div>
+    <div class="fin-kpi fin-kpi--success"><div class="fin-kpi-label">Collected</div><div class="fin-kpi-val">₹{{ '{:,.2f}'.format(kpis.total_collected) }}</div></div>
+    <div class="fin-kpi fin-kpi--warn"><div class="fin-kpi-label">Outstanding Due</div><div class="fin-kpi-val">₹{{ '{:,.2f}'.format(kpis.total_outstanding) }}</div></div>
+    <div class="fin-kpi fin-kpi--danger"><div class="fin-kpi-label">Overdue Invoices</div><div class="fin-kpi-val">{{ kpis.overdue_count }}</div></div>
+</div>
+
+<form method="get" action="{{ url_for('acc_finance.invoice_list') }}" class="fin-filter-bar">
+    <div class="fin-filter-field fin-filter-field--grow">
+        <label class="fin-label" for="inv_q">Search</label>
+        <input class="fin-input" id="inv_q" name="q" value="{{ search }}" placeholder="Invoice #, customer, project...">
+    </div>
+    <div class="fin-filter-field">
+        <label class="fin-label" for="inv_status">Status</label>
+        <select class="fin-select" id="inv_status" name="status">
+            <option value="all" {% if status_filter == 'all' %}selected{% endif %}>All</option>
+            {% for s in ['Unpaid', 'Partially Paid', 'Paid', 'Overdue', 'Cancelled'] %}
+                <option value="{{ s }}" {% if status_filter == s %}selected{% endif %}>{{ s }}</option>
+            {% endfor %}
+        </select>
+    </div>
+    <div class="fin-filter-field">
+        <label class="fin-label" for="inv_cust">Customer</label>
+        <select class="fin-select" id="inv_cust" name="customer_id">
+            <option value="">All Customers</option>
+            {% for c in customers %}
+                <option value="{{ c.id }}" {% if customer_filter == (c.id | string) %}selected{% endif %}>{{ c.company or c.name }}</option>
+            {% endfor %}
+        </select>
+    </div>
+    <button class="ws-btn ws-btn--primary" type="submit">Apply</button>
+    <a class="ws-btn" href="{{ url_for('acc_finance.invoice_list') }}">Reset</a>
+</form>
+
+<section class="ws-card">
+    {% if invoices_data %}
+    <div class="ws-table-wrap">
+        <table class="ws-table">
+            <thead>
+                <tr>
+                    <th>Invoice #</th>
+                    <th>Customer</th>
+                    <th>Issue / Due Date</th>
+                    <th>GST</th>
+                    <th>Total</th>
+                    <th>Paid</th>
+                    <th>Balance Due</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in invoices_data %}
+                <tr>
+                    <td><a class="acc-link" href="{{ url_for('acc_finance.view_invoice', invoice_id=row.id) }}"><strong>{{ row.invoice_number }}</strong></a></td>
+                    <td>
+                        <strong>{{ row.company_name or row.customer_name or 'Customer' }}</strong>
+                        {% if row.company_name and row.customer_name %}<div class="ws-muted">{{ row.customer_name }}</div>{% endif %}
+                    </td>
+                    <td>
+                        <div>{{ row.issue_date_display }}</div>
+                        <div class="ws-muted">Due: {{ row.due_date_display }}</div>
+                    </td>
+                    <td>₹{{ '{:,.2f}'.format(row.gst_amount) }}</td>
+                    <td><strong>₹{{ '{:,.2f}'.format(row.total_amount) }}</strong></td>
+                    <td>₹{{ '{:,.2f}'.format(row.payment_received) }}</td>
+                    <td><strong>₹{{ '{:,.2f}'.format(row.amount_due) }}</strong></td>
+                    <td>
+                        <span class="fin-badge-pill {% if row.status == 'Paid' %}fin-badge-pill--success{% elif row.status == 'Partially Paid' %}fin-badge-pill--info{% elif row.status in ['Overdue', 'Cancelled'] %}fin-badge-pill--danger{% else %}fin-badge-pill--warn{% endif %}">
+                            {{ row.status }}
+                        </span>
+                    </td>
+                    <td>
+                        <div class="fin-inline-actions">
+                            <a class="ws-btn ws-btn--sm" href="{{ url_for('acc_finance.view_invoice', invoice_id=row.id) }}">View</a>
+                            <a class="ws-btn ws-btn--sm" href="{{ url_for('acc_finance.invoice_pdf', invoice_id=row.id) }}" target="_blank">PDF</a>
+                            {% if acc_has_perm('vouchers.edit_draft') %}
+                                <a class="ws-btn ws-btn--sm" href="{{ url_for('acc_finance.edit_invoice', invoice_id=row.id) }}">Edit</a>
+                            {% endif %}
+                        </div>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+        <div class="ws-empty">No invoices found.</div>
+    {% endif %}
+</section>
+{% endblock %}

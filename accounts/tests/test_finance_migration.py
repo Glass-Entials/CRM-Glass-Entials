@@ -1,0 +1,894 @@
+"""End-to-end integration tests for Migrated Finance Modules in Accounts Portal."""
+
+from __future__ import annotations
+
+import datetime
+import io
+import os
+import shutil
+import tempfile
+import unittest
+from urllib.parse import parse_qs, urlparse
+
+from flask import g, session
+from flask_login import login_user
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from werkzeug.security import generate_password_hash
+
+from accounts.security import (
+    SESSION_ACTIVE_ORG_ID_KEY,
+    SESSION_TOKEN_VERSION_KEY,
+    bind_session_token_version,
+)
+from accounts.security.db_guard import (
+    CRMWriteForbiddenError,
+    accounts_oms_reconcile_context,
+)
+from accounts.tests.conftest import make_test_accounts_app
+from model import (
+    AccAuditLog,
+    AccInvoicePaymentAllocation,
+    AccMemberStatus,
+    AccOrgMember,
+    AccOrgRole,
+    AccOrganization,
+    AccOrganizationOrigin,
+    AccOrganizationStatus,
+    AccPaymentDetail,
+    AccQuotationInvoiceLink,
+    AccUser,
+    Customer,
+    Employee,
+    Expense,
+    ExpenseCategory,
+    ExpenseStatus,
+    Invoice,
+    InvoiceStatus,
+    Lead,
+    MasterOrderStatus,
+    OrderMaster,
+    OrderPaymentAllocation,
+    Organization,
+    OrganizationMember,
+    OrgMemberRole,
+    Payment,
+    PaymentStatus,
+    Product,
+    Project,
+    Quotation,
+    QuotationDocType,
+    QuotationSettings,
+    QuotationStatus,
+    User,
+    UserRole,
+    db,
+)
+
+
+class AccountsFinanceMigrationTests(unittest.TestCase):
+    """Comprehensive tests for migrated Quotations, Invoices, Payments, Expenses & GST/Reports."""
+
+    def setUp(self):
+        self.tmpdir = tempfile.mkdtemp(prefix="acc_fin_test_")
+        self.db_path = os.path.join(self.tmpdir, "finance_migration.db")
+        self.priv_uploads = os.path.join(self.tmpdir, "private_uploads")
+        self.static_uploads = os.path.join(self.tmpdir, "static_uploads")
+        os.makedirs(self.priv_uploads, exist_ok=True)
+        os.makedirs(self.static_uploads, exist_ok=True)
+
+        self.app = make_test_accounts_app(
+            f"sqlite:///{self.db_path.replace(os.sep, '/')}",
+            extra_config={
+                "WTF_CSRF_ENABLED": False,
+                "PRIVATE_UPLOAD_FOLDER": self.priv_uploads,
+                "UPLOAD_FOLDER": self.static_uploads,
+            },
+        )
+        db_uri = f"sqlite:///{self.db_path.replace(os.sep, '/')}"
+        self.setup_engine = create_engine(db_uri)
+        with self.app.app_context():
+            db.metadata.create_all(self.setup_engine)
+
+        @self.app.route("/_test/fin-login/<int:user_id>/<int:org_id>", methods=["POST"])
+        def _test_fin_login(user_id, org_id):
+            u = db.session.get(AccUser, user_id)
+            login_user(u)
+            bind_session_token_version(u)
+            session[SESSION_ACTIVE_ORG_ID_KEY] = org_id
+            return {"ok": True}, 200
+
+        self.ctx = self.app.app_context()
+        self.ctx.push()
+
+        now = datetime.datetime.utcnow()
+
+        # Seed shared CRM parent records & Accounts records on the unguarded setup session
+        SetupSession = sessionmaker(bind=self.setup_engine, expire_on_commit=False)
+        setup_sess = SetupSession()
+        try:
+            self.crm_org1 = Organization(
+                name="GlassEntials Primary Pvt Ltd",
+                unique_code="GEFIN001",
+            )
+            self.crm_org2 = Organization(
+                name="Foreign Tenant Corp",
+                unique_code="GEFIN002",
+            )
+            setup_sess.add_all([self.crm_org1, self.crm_org2])
+            setup_sess.flush()
+
+            self.crm_u_owner = User(
+                username="fin_owner",
+                email="owner@glassfin.test",
+                password=generate_password_hash("Pass123!"),
+                role=UserRole.ADMIN,
+                organization_id=self.crm_org1.id,
+            )
+            self.crm_u_acc = User(
+                username="fin_acc",
+                email="acc@glassfin.test",
+                password=generate_password_hash("Pass123!"),
+                role=UserRole.EMPLOYEE,
+                organization_id=self.crm_org1.id,
+            )
+            self.crm_u_exec = User(
+                username="fin_exec",
+                email="exec@glassfin.test",
+                password=generate_password_hash("Pass123!"),
+                role=UserRole.EMPLOYEE,
+                organization_id=self.crm_org1.id,
+            )
+            self.crm_u_viewer = User(
+                username="fin_viewer",
+                email="viewer@glassfin.test",
+                password=generate_password_hash("Pass123!"),
+                role=UserRole.EMPLOYEE,
+                organization_id=self.crm_org1.id,
+            )
+            self.crm_u_foreign = User(
+                username="fin_foreign",
+                email="foreign@other.test",
+                password=generate_password_hash("Pass123!"),
+                role=UserRole.ADMIN,
+                organization_id=self.crm_org2.id,
+            )
+            setup_sess.add_all(
+                [self.crm_u_owner, self.crm_u_acc, self.crm_u_exec, self.crm_u_viewer, self.crm_u_foreign]
+            )
+            setup_sess.flush()
+
+            self.emp_owner = Employee(
+                user_id=self.crm_u_owner.id,
+                name="Rohan Owner",
+                position="Director",
+                organization_id=self.crm_org1.id,
+            )
+            self.emp_acc = Employee(
+                user_id=self.crm_u_acc.id,
+                name="Kavita Accountant",
+                position="Accountant",
+                organization_id=self.crm_org1.id,
+            )
+            self.emp_exec = Employee(
+                user_id=self.crm_u_exec.id,
+                name="Sagar Finance Exec",
+                position="Finance Executive",
+                organization_id=self.crm_org1.id,
+            )
+            self.emp_viewer = Employee(
+                user_id=self.crm_u_viewer.id,
+                name="Neha Viewer",
+                position="Coordinator",
+                organization_id=self.crm_org1.id,
+            )
+            self.emp_foreign = Employee(
+                user_id=self.crm_u_foreign.id,
+                name="Foreign Owner",
+                position="Director",
+                organization_id=self.crm_org2.id,
+            )
+            setup_sess.add_all(
+                [self.emp_owner, self.emp_acc, self.emp_exec, self.emp_viewer, self.emp_foreign]
+            )
+            setup_sess.add_all(
+                [
+                    OrganizationMember(
+                        organization_id=self.crm_org1.id,
+                        user_id=self.crm_u_owner.id,
+                        role=OrgMemberRole.OWNER,
+                        status="active",
+                    ),
+                    OrganizationMember(
+                        organization_id=self.crm_org1.id,
+                        user_id=self.crm_u_acc.id,
+                        role=OrgMemberRole.MEMBER,
+                        status="active",
+                    ),
+                ]
+            )
+            setup_sess.flush()
+
+            self.acc_u_owner = AccUser(
+                full_name="Rohan Owner",
+                email="owner@glassfin.test",
+                crm_user_id=self.crm_u_owner.id,
+                email_verified_at=now,
+                is_active=True,
+            )
+            self.acc_u_acc = AccUser(
+                full_name="Kavita Accountant",
+                email="acc@glassfin.test",
+                crm_user_id=self.crm_u_acc.id,
+                email_verified_at=now,
+                is_active=True,
+            )
+            self.acc_u_exec = AccUser(
+                full_name="Sagar Finance Exec",
+                email="exec@glassfin.test",
+                crm_user_id=self.crm_u_exec.id,
+                email_verified_at=now,
+                is_active=True,
+            )
+            self.acc_u_viewer = AccUser(
+                full_name="Neha Viewer",
+                email="viewer@glassfin.test",
+                crm_user_id=self.crm_u_viewer.id,
+                email_verified_at=now,
+                is_active=True,
+            )
+            self.acc_u_foreign = AccUser(
+                full_name="Foreign Owner",
+                email="foreign@other.test",
+                crm_user_id=self.crm_u_foreign.id,
+                email_verified_at=now,
+                is_active=True,
+            )
+            self.acc_u_standalone = AccUser(
+                full_name="Standalone User",
+                email="standalone@only.test",
+                email_verified_at=now,
+                is_active=True,
+            )
+            setup_sess.add_all(
+                [
+                    self.acc_u_owner,
+                    self.acc_u_acc,
+                    self.acc_u_exec,
+                    self.acc_u_viewer,
+                    self.acc_u_foreign,
+                    self.acc_u_standalone,
+                ]
+            )
+            setup_sess.flush()
+
+            self.acc_org1 = AccOrganization(
+                crm_organization_id=self.crm_org1.id,
+                name="GlassEntials Primary Pvt Ltd",
+                slug="glassentials-primary-fin",
+                acc_code="ACCFIN01",
+                origin=AccOrganizationOrigin.CRM_LINKED,
+                status=AccOrganizationStatus.ACTIVE,
+                gstin="24AABCG1234F1Z5",
+                state_name="Gujarat",
+                state_code="24",
+                created_by_acc_user_id=self.acc_u_owner.id,
+            )
+            self.acc_org2 = AccOrganization(
+                crm_organization_id=self.crm_org2.id,
+                name="Foreign Tenant Corp",
+                slug="foreign-tenant-fin",
+                acc_code="ACCFIN02",
+                origin=AccOrganizationOrigin.CRM_LINKED,
+                status=AccOrganizationStatus.ACTIVE,
+                created_by_acc_user_id=self.acc_u_foreign.id,
+            )
+            self.acc_org_standalone = AccOrganization(
+                crm_organization_id=None,
+                name="Unlinked Standalone Biz",
+                slug="unlinked-standalone-biz",
+                acc_code="ACCSTD01",
+                origin=AccOrganizationOrigin.ACCOUNTS_ONLY,
+                status=AccOrganizationStatus.ACTIVE,
+                created_by_acc_user_id=self.acc_u_standalone.id,
+            )
+            setup_sess.add_all([self.acc_org1, self.acc_org2, self.acc_org_standalone])
+            setup_sess.flush()
+
+            setup_sess.add_all(
+                [
+                    AccOrgMember(
+                        acc_organization_id=self.acc_org1.id,
+                        acc_user_id=self.acc_u_owner.id,
+                        role=AccOrgRole.OWNER,
+                        status=AccMemberStatus.ACTIVE,
+                        active_slot_sentinel=1,
+                    ),
+                    AccOrgMember(
+                        acc_organization_id=self.acc_org1.id,
+                        acc_user_id=self.acc_u_acc.id,
+                        role=AccOrgRole.ACCOUNTANT,
+                        status=AccMemberStatus.ACTIVE,
+                        active_slot_sentinel=1,
+                    ),
+                    AccOrgMember(
+                        acc_organization_id=self.acc_org1.id,
+                        acc_user_id=self.acc_u_exec.id,
+                        role=AccOrgRole.FINANCE_EXECUTIVE,
+                        status=AccMemberStatus.ACTIVE,
+                        active_slot_sentinel=1,
+                    ),
+                    AccOrgMember(
+                        acc_organization_id=self.acc_org1.id,
+                        acc_user_id=self.acc_u_viewer.id,
+                        role=AccOrgRole.VIEWER,
+                        status=AccMemberStatus.ACTIVE,
+                        active_slot_sentinel=1,
+                    ),
+                    AccOrgMember(
+                        acc_organization_id=self.acc_org2.id,
+                        acc_user_id=self.acc_u_foreign.id,
+                        role=AccOrgRole.OWNER,
+                        status=AccMemberStatus.ACTIVE,
+                        active_slot_sentinel=1,
+                    ),
+                    AccOrgMember(
+                        acc_organization_id=self.acc_org_standalone.id,
+                        acc_user_id=self.acc_u_standalone.id,
+                        role=AccOrgRole.OWNER,
+                        status=AccMemberStatus.ACTIVE,
+                        active_slot_sentinel=1,
+                    ),
+                ]
+            )
+
+            self.cust1 = Customer(
+                name="Apex Glazing Pvt Ltd",
+                email="billing@apex.test",
+                phone_number="9876543210",
+                gst_number="24AAACA9999B1Z2",
+                address="SG Highway, Ahmedabad",
+                state="Gujarat",
+                organization_id=self.crm_org1.id,
+                created_by=self.emp_owner.id,
+            )
+            self.cust_interstate = Customer(
+                name="Mumbai Skyline Builders",
+                email="accounts@mumbaisky.test",
+                phone_number="9820011223",
+                gst_number="27AAACM1111C1Z9",
+                address="Lower Parel, Mumbai, Maharashtra",
+                state="Maharashtra",
+                organization_id=self.crm_org1.id,
+                created_by=self.emp_owner.id,
+            )
+            self.cust_foreign = Customer(
+                name="Foreign Secret Customer",
+                email="secret@other.test",
+                phone_number="9000000001",
+                organization_id=self.crm_org2.id,
+                created_by=self.emp_foreign.id,
+            )
+            setup_sess.add_all([self.cust1, self.cust_interstate, self.cust_foreign])
+            setup_sess.flush()
+
+            self.proj1 = Project(
+                name="Skyline Curtain Wall",
+                organization_id=self.crm_org1.id,
+                customer_id=self.cust1.id,
+                created_by=self.emp_owner.id,
+            )
+            self.lead1 = Lead(
+                name="Skyline Phase 2 Facade",
+                email="lead@apex.test",
+                phone_number="9876543210",
+                company="Apex Glazing Pvt Ltd",
+                organization_id=self.crm_org1.id,
+                created_by=self.emp_owner.id,
+            )
+            self.prod1 = Product(
+                name="12mm Toughened Clear Glass",
+                sku="GL-12T",
+                hsn_code="7007",
+                unit="Sq.ft",
+                selling_price=450.0,
+                gst_rate=18.0,
+                organization_id=self.crm_org1.id,
+            )
+            setup_sess.add_all([self.proj1, self.lead1, self.prod1])
+            setup_sess.flush()
+
+            self.settings1 = QuotationSettings(
+                organization_id=self.crm_org1.id,
+                company_name="GlassEntials Primary Pvt Ltd",
+                company_gstin="24AABCG1234F1Z5",
+                company_state="Gujarat",
+                number_prefix="GL",
+                number_counter=1,
+                invoice_counter=1,
+            )
+            setup_sess.add(self.settings1)
+            setup_sess.commit()
+            self.settings1_id = self.settings1.id
+        finally:
+            setup_sess.close()
+
+    def tearDown(self):
+        db.session.remove()
+        db.engine.dispose()
+        self.setup_engine.dispose()
+        self.ctx.pop()
+        shutil.rmtree(self.tmpdir, ignore_errors=True)
+
+    def _acc_client(self, acc_user: AccUser, acc_org: AccOrganization):
+        g.pop("_login_user", None)
+        client = self.app.test_client()
+        resp = client.post(f"/_test/fin-login/{acc_user.id}/{acc_org.id}")
+        self.assertEqual(resp.status_code, 200)
+        return client
+
+    def test_01_quotations_crud_pdf_proforma_convert_to_invoice_and_oms_compat(self):
+        client = self._acc_client(self.acc_u_owner, self.acc_org1)
+
+        # Create quotation (prefilled with lead_id)
+        form_get = client.get(f"/quotations/new?lead_id={self.lead1.id}")
+        self.assertEqual(form_get.status_code, 200)
+        self.assertIn("GlassEntials Primary Pvt Ltd", form_get.get_data(as_text=True))
+
+        post_res = client.post(
+            "/quotations/new",
+            data={
+                "quotation_title": "Quotation",
+                "doc_type": "Quotation",
+                "quotation_number": "GL/26/0001",
+                "auto_preview_number": "GL/26/0001",
+                "issue_date": "2026-12-20",
+                "valid_until": "2027-01-20",
+                "customer_id": str(self.cust1.id),
+                "lead_id": str(self.lead1.id),
+                "project_id": str(self.proj1.id),
+                "status": "Sent",
+                "item_name[]": ["12mm Toughened Clear Glass"],
+                "description[]": ["Facet glass supply"],
+                "hsn_sac[]": ["7007"],
+                "quantity[]": ["100"],
+                "unit[]": ["Sq.ft"],
+                "rate[]": ["500"],
+                "gst_rate[]": ["18"],
+            },
+            follow_redirects=True,
+        )
+        self.assertEqual(post_res.status_code, 200)
+        q = Quotation.query.filter_by(quotation_number="GL/26/0001").first()
+        self.assertIsNotNone(q)
+        self.assertAlmostEqual(float(q.subtotal), 50000.0)
+        self.assertAlmostEqual(float(q.gst_amount), 9000.0)
+        self.assertAlmostEqual(float(q.total_amount), 59000.0)
+        self.assertEqual(q.lead_id, self.lead1.id)
+
+        # PDF generation returns real PDF bytes
+        pdf_res = client.get(f"/quotations/{q.id}/pdf")
+        self.assertEqual(pdf_res.status_code, 200)
+        self.assertEqual(pdf_res.mimetype, "application/pdf")
+        self.assertTrue(pdf_res.data.startswith(b"%PDF"))
+        pdf_res.close()
+
+        # Duplicate creates Draft copy with next number
+        dup_res = client.post(f"/quotations/{q.id}/duplicate", follow_redirects=False)
+        self.assertEqual(dup_res.status_code, 302)
+        self.assertEqual(Quotation.query.filter_by(organization_id=self.crm_org1.id, is_deleted=False).count(), 2)
+
+        # Convert to Proforma Invoice
+        prof_res = client.post(f"/quotations/{q.id}/convert-proforma", follow_redirects=False)
+        self.assertEqual(prof_res.status_code, 302)
+        db.session.refresh(q)
+        self.assertEqual(q.doc_type, QuotationDocType.PROFORMA_INVOICE)
+
+        # Convert Quotation -> Invoice (creates Invoice + AccQuotationInvoiceLink + sets ACCEPTED)
+        conv_res = client.post(f"/quotations/{q.id}/convert-invoice", follow_redirects=False)
+        self.assertEqual(conv_res.status_code, 302)
+        inv = Invoice.query.filter_by(organization_id=self.crm_org1.id).first()
+        self.assertIsNotNone(inv)
+        self.assertAlmostEqual(float(inv.total_amount), 59000.0)
+        link = AccQuotationInvoiceLink.query.filter_by(
+            acc_organization_id=self.acc_org1.id, quotation_id=q.id, invoice_id=inv.id
+        ).first()
+        self.assertIsNotNone(link)
+
+        # Duplicate conversion is idempotent & returns the existing linked invoice
+        conv_dup = client.post(f"/quotations/{q.id}/convert-invoice", follow_redirects=True)
+        self.assertEqual(conv_dup.status_code, 200)
+        self.assertIn(inv.invoice_number, conv_dup.get_data(as_text=True))
+        self.assertEqual(Invoice.query.filter_by(organization_id=self.crm_org1.id).count(), 1)
+
+        # Soft-delete duplicate quote works for owner/accountant
+        dup_q = Quotation.query.filter(Quotation.id != q.id, Quotation.organization_id == self.crm_org1.id).first()
+        del_res = client.post(f"/quotations/{dup_q.id}/delete", follow_redirects=False)
+        self.assertEqual(del_res.status_code, 302)
+        db.session.refresh(dup_q)
+        self.assertTrue(dup_q.is_deleted)
+
+        # OMS OrderMaster quotation foreign-key link compatibility preserved
+        with accounts_oms_reconcile_context():
+            master_order = OrderMaster(
+                master_order_number="ORD-QT-COMPAT-001",
+                organization_id=self.crm_org1.id,
+                customer_id=self.cust1.id,
+                quotation_id=q.id,
+                status=MasterOrderStatus.CONFIRMED.value,
+                total_ordered_amount=q.total_amount,
+                net_order_amount=q.total_amount,
+                created_by_id=self.emp_owner.id,
+            )
+            db.session.add(master_order)
+            db.session.commit()
+        self.assertIsNotNone(master_order.id)
+        self.assertEqual(master_order.quotation_id, q.id)
+
+        # Audit log recorded immutable finance events
+        audit_types = {a.event_type for a in AccAuditLog.query.filter_by(acc_organization_id=self.acc_org1.id).all()}
+        self.assertTrue(
+            {"finance.quotation.created", "finance.quotation.converted_to_invoice"}.issubset(audit_types)
+        )
+
+    def test_02_invoices_payments_allocations_oms_sync_and_reports(self):
+        client = self._acc_client(self.acc_u_acc, self.acc_org1)
+
+        # 1. Create intrastate invoice + interstate (IGST) invoice
+        r_inv1 = client.post(
+            "/invoices/new",
+            data={
+                "invoice_date": "2026-12-10",
+                "due_date": "2026-12-25",
+                "customer_id": str(self.cust1.id),
+                "status": "Sent",
+                "item_name[]": ["Tempered Skylight Glass"],
+                "description[]": ["Supply & install"],
+                "hsn_sac[]": ["7007"],
+                "quantity[]": ["2"],
+                "unit[]": ["Nos"],
+                "rate[]": ["10000"],
+                "gst_rate[]": ["18"],
+            },
+            follow_redirects=False,
+        )
+        self.assertEqual(r_inv1.status_code, 302)
+        inv1 = Invoice.query.filter_by(customer_id=self.cust1.id).first()
+        self.assertIsNotNone(inv1)
+        self.assertAlmostEqual(float(inv1.total_amount), 23600.0)
+        self.assertAlmostEqual(float(inv1.cgst), 1800.0)
+        self.assertAlmostEqual(float(inv1.sgst), 1800.0)
+        self.assertAlmostEqual(float(inv1.igst), 0.0)
+
+        r_inv2 = client.post(
+            "/invoices/new",
+            data={
+                "invoice_date": "2026-12-12",
+                "due_date": "2026-12-27",
+                "customer_id": str(self.cust_interstate.id),
+                "status": "Sent",
+                "is_igst": "1",
+                "item_name[]": ["Spider Fitting Assembly"],
+                "description[]": ["SS 316 hardware"],
+                "hsn_sac[]": ["8302"],
+                "quantity[]": ["10"],
+                "unit[]": ["Set"],
+                "rate[]": ["2000"],
+                "gst_rate[]": ["18"],
+            },
+            follow_redirects=False,
+        )
+        self.assertEqual(r_inv2.status_code, 302)
+        inv2 = Invoice.query.filter_by(customer_id=self.cust_interstate.id).first()
+        self.assertAlmostEqual(float(inv2.igst), 3600.0)
+        self.assertAlmostEqual(float(inv2.total_amount), 23600.0)
+
+        # Printable invoice PDF view
+        inv_pdf_html = client.get(f"/invoices/{inv1.id}/pdf")
+        self.assertEqual(inv_pdf_html.status_code, 200)
+        self.assertIn(inv1.invoice_number, inv_pdf_html.get_data(as_text=True))
+
+        # 2. Record Due payment, then Mark Received via NEFT (10000 partial toward inv1)
+        r_due = client.post(
+            "/payments/add",
+            data={
+                "customer_id": str(self.cust1.id),
+                "customer_name": self.cust1.name,
+                "mobile": self.cust1.phone_number,
+                "invoice_id": str(inv1.id),
+                "amount": "23600",
+                "due_date": "2026-12-25",
+                "status": "Pending",
+                "priority": "High",
+                "payment_mode": "NEFT",
+                "notes": "First stage invoice follow-up",
+            },
+            follow_redirects=False,
+        )
+        self.assertEqual(r_due.status_code, 302, r_due.get_data(as_text=True)[:1500])
+        pay1 = Payment.query.filter_by(organization_id=self.crm_org1.id).first()
+        self.assertIsNotNone(pay1)
+        self.assertEqual(pay1.status, PaymentStatus.PENDING)
+        detail1 = AccPaymentDetail.query.filter_by(payment_id=pay1.id).first()
+        self.assertIsNotNone(detail1)
+        self.assertEqual(detail1.payment_method, "NEFT")
+
+        # Mark partial 10000 received using RTGS
+        r_recv = client.post(
+            f"/payments/{pay1.id}/mark-received",
+            data={
+                "payment_mode": "RTGS",
+                "amount_received": "10000",
+                "transaction_reference": "RTGS-AXIS-9988",
+                "received_date": "2026-12-20",
+                "invoice_id": str(inv1.id),
+                "received_remarks": "Part tranche 1",
+            },
+            follow_redirects=False,
+        )
+        self.assertEqual(r_recv.status_code, 302)
+        db.session.refresh(pay1)
+        db.session.refresh(inv1)
+        self.assertEqual(pay1.status, PaymentStatus.RECEIVED)
+        self.assertAlmostEqual(float(pay1.amount), 10000.0)
+        self.assertEqual(inv1.status, InvoiceStatus.PARTIALLY_PAID)
+
+        # Record advance / second IMPS payment 20000 and allocate 13600 to settle inv1 (leaving 6400 advance!)
+        r_adv = client.post(
+            "/payments/add",
+            data={
+                "customer_id": str(self.cust1.id),
+                "customer_name": self.cust1.name,
+                "mobile": self.cust1.phone_number,
+                "amount": "20000",
+                "received_date": "2026-12-21",
+                "status": "Received",
+                "payment_mode": "IMPS",
+                "transaction_reference": "IMPS-HDFC-7711",
+                "is_advance": "1",
+            },
+            follow_redirects=False,
+        )
+        self.assertEqual(r_adv.status_code, 302)
+        pay2 = Payment.query.filter(Payment.id != pay1.id, Payment.organization_id == self.crm_org1.id).first()
+        self.assertIsNotNone(pay2)
+
+        # Allocate 13600 to inv1 -> inv1 becomes PAID; 6400 remains unallocated advance!
+        r_alloc = client.post(
+            f"/payments/{pay2.id}/allocate",
+            data={
+                "invoice_id": str(inv1.id),
+                "allocated_amount": "13600",
+                "payment_mode": "IMPS",
+                "reference_number": "IMPS-ALLOC-1",
+            },
+            follow_redirects=False,
+        )
+        self.assertEqual(r_alloc.status_code, 302)
+        db.session.refresh(inv1)
+        self.assertEqual(inv1.status, InvoiceStatus.PAID)
+        from services.finance.payments_service import payment_unallocated_balance
+
+        self.assertAlmostEqual(float(payment_unallocated_balance(pay2)), 6400.0)
+
+        # Payment receipt & history render cleanly
+        rec_res = client.get(f"/payments/{pay2.id}/receipt")
+        self.assertEqual(rec_res.status_code, 200)
+        self.assertIn("IMPS", rec_res.get_data(as_text=True))
+        hist_res = client.get("/payments/history")
+        self.assertEqual(hist_res.status_code, 200)
+        self.assertIn("6,400.00", hist_res.get_data(as_text=True))
+
+        # 3. OMS OrderPaymentAllocation bridge inside accounts_oms_reconcile_context works without DB guard error!
+        with accounts_oms_reconcile_context():
+            oms_ord = OrderMaster(
+                master_order_number="ORD-FIN-001",
+                organization_id=self.crm_org1.id,
+                customer_id=self.cust_interstate.id,
+                status=MasterOrderStatus.CONFIRMED.value,
+                total_ordered_amount=23600,
+                net_order_amount=23600,
+                created_by_id=self.emp_owner.id,
+            )
+            db.session.add(oms_ord)
+            db.session.commit()
+        r_oms_alloc = client.post(
+            f"/payments/{pay2.id}/allocate",
+            data={
+                "invoice_id": str(inv2.id),
+                "order_id": str(oms_ord.id),
+                "allocated_amount": "5000",
+                "payment_mode": "IMPS",
+            },
+            follow_redirects=False,
+        )
+        self.assertEqual(r_oms_alloc.status_code, 302)
+        self.assertIsNotNone(OrderPaymentAllocation.query.filter_by(order_id=oms_ord.id).first())
+
+        # 4. GST Reports (GSTR-1 + GSTR-3B JSON, Excel, CSV) & Financial Reports
+        gst_page = client.get("/gst-reports?report_type=monthly&year=2026&month=12")
+        self.assertEqual(gst_page.status_code, 200)
+        self.assertIn("GSTR-1", gst_page.get_data(as_text=True))
+        self.assertIn("GSTR-3B", gst_page.get_data(as_text=True))
+
+        gst_json = client.post(
+            "/gst-reports/generate",
+            data={"report_type": "monthly", "year": "2026", "month": "12"},
+        )
+        self.assertEqual(gst_json.status_code, 200)
+        payload = gst_json.get_json()
+        self.assertTrue(payload["success"])
+        self.assertEqual(payload["report"]["summary"]["total_invoices"], 2)
+        self.assertIn("gstr3b", payload["report"])
+
+        gst_xlsx = client.post(
+            "/gst-reports/export",
+            data={"report_type": "monthly", "year": "2026", "month": "12"},
+        )
+        self.assertEqual(gst_xlsx.status_code, 200)
+        self.assertTrue(gst_xlsx.data.startswith(b"PK"))  # .xlsx zip signature
+        gst_xlsx.close()
+
+        gstr3b_csv = client.post(
+            "/gst-reports/export-gstr3b",
+            data={"report_type": "monthly", "year": "2026", "month": "12"},
+        )
+        self.assertEqual(gstr3b_csv.status_code, 200)
+        self.assertIn(b"3.1(a),Outward Taxable Supplies (Taxable Value),40000.00", gstr3b_csv.data)
+        gstr3b_csv.close()
+
+        fin_rep = client.get("/reports/financial")
+        self.assertEqual(fin_rep.status_code, 200)
+        fin_csv = client.get("/reports/financial/export")
+        self.assertEqual(fin_csv.status_code, 200)
+        self.assertIn(b"Total Invoiced Revenue (Incl. GST),47200.00", fin_csv.data)
+        fin_csv.close()
+
+    def test_03_expenses_on_behalf_receipt_security_and_rbac_matrix(self):
+        # 1. Accountant creates expense on behalf of Finance Executive WITH PNG receipt
+        acc_client = self._acc_client(self.acc_u_acc, self.acc_org1)
+        png_bytes = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" + b"receipt-image-payload"
+        r_exp = acc_client.post(
+            "/expenses/add",
+            data={
+                "title": "Crane Hire Site B",
+                "amount": "4500",
+                "category": "Materials",
+                "date": "2026-12-18",
+                "for_someone_else": "1",
+                "employee_id": str(self.emp_exec.id),
+                "receipts": (io.BytesIO(png_bytes), "crane_bill.png"),
+            },
+            content_type="multipart/form-data",
+            follow_redirects=False,
+        )
+        self.assertEqual(r_exp.status_code, 302)
+        exp = Expense.query.filter_by(title="Crane Hire Site B").first()
+        self.assertIsNotNone(exp)
+        self.assertEqual(exp.employee_id, self.emp_exec.id)
+        self.assertTrue(exp.receipt_path)
+
+        # Approve -> Paid by Accountant (vouchers.post)
+        r_appr = acc_client.post(f"/expenses/{exp.id}/status", data={"status": "Approved"}, follow_redirects=False)
+        self.assertEqual(r_appr.status_code, 302)
+        db.session.refresh(exp)
+        self.assertEqual(exp.status, ExpenseStatus.APPROVED)
+
+        # Private receipt download sets Cache-Control: no-store
+        r_rec = acc_client.get(f"/expenses/{exp.id}/receipt/{exp.receipt_path}")
+        self.assertEqual(r_rec.status_code, 200)
+        self.assertIn("no-store", r_rec.headers.get("Cache-Control", ""))
+        self.assertTrue(r_rec.data.startswith(b"\x89PNG"))
+        r_rec.close()
+
+        # Path traversal & cross-tenant receipt blocked
+        self.assertEqual(acc_client.get(f"/expenses/{exp.id}/receipt/../evil.png").status_code, 404)
+        foreign_client = self._acc_client(self.acc_u_foreign, self.acc_org2)
+        self.assertEqual(foreign_client.get(f"/expenses/{exp.id}/receipt/{exp.receipt_path}").status_code, 404)
+        self.assertEqual(foreign_client.get(f"/expenses/{exp.id}").status_code, 404)
+
+        # 2. Viewer RBAC enforcement: can view list/reports, blocked (403) on create/edit/post/reverse/settings
+        viewer_client = self._acc_client(self.acc_u_viewer, self.acc_org1)
+        self.assertEqual(viewer_client.get("/quotations/").status_code, 200)
+        self.assertEqual(viewer_client.get("/invoices").status_code, 200)
+        self.assertEqual(viewer_client.get("/payments/due").status_code, 200)
+        self.assertEqual(viewer_client.get("/expenses").status_code, 200)
+        self.assertEqual(viewer_client.get("/gst-reports").status_code, 200)
+        self.assertEqual(viewer_client.get("/reports/financial").status_code, 200)
+
+        self.assertEqual(viewer_client.get("/quotations/new").status_code, 403)
+        self.assertEqual(viewer_client.get("/invoices/new").status_code, 403)
+        self.assertEqual(viewer_client.get("/payments/add").status_code, 403)
+        self.assertEqual(viewer_client.get("/expenses/add").status_code, 403)
+        self.assertEqual(viewer_client.get("/finance-settings").status_code, 403)
+        self.assertEqual(viewer_client.post(f"/expenses/{exp.id}/status", data={"status": "Paid"}).status_code, 403)
+
+        # 3. Finance Executive RBAC enforcement: can create drafts/expenses for self, blocked (403) on post/delete/settings/behalf
+        exec_client = self._acc_client(self.acc_u_exec, self.acc_org1)
+        self.assertEqual(exec_client.get("/quotations/new").status_code, 200)
+        self.assertEqual(exec_client.post(f"/expenses/{exp.id}/status", data={"status": "Paid"}).status_code, 403)
+        self.assertEqual(exec_client.post(f"/expenses/{exp.id}/delete").status_code, 403)
+        self.assertEqual(exec_client.get("/finance-settings").status_code, 403)
+        self.assertEqual(
+            exec_client.post(
+                "/expenses/add",
+                data={
+                    "title": "Forged Behalf Expense",
+                    "amount": "100",
+                    "category": "Other",
+                    "for_someone_else": "1",
+                    "employee_id": str(self.emp_owner.id),
+                },
+            ).status_code,
+            403,
+        )
+
+        # 4. Accountant denied (403) on org.settings.manage; Owner allowed (200)
+        self.assertEqual(acc_client.get("/finance-settings").status_code, 403)
+        owner_client = self._acc_client(self.acc_u_owner, self.acc_org1)
+        r_set = owner_client.get("/finance-settings")
+        self.assertEqual(r_set.status_code, 200)
+        r_set_post = owner_client.post(
+            "/finance-settings",
+            data={
+                "section": "numbering",
+                "number_prefix": "GE",
+            },
+            follow_redirects=False,
+        )
+        self.assertEqual(r_set_post.status_code, 302)
+        s1 = db.session.get(QuotationSettings, self.settings1_id)
+        self.assertEqual(s1.number_prefix, "GE")
+
+        # 5. Standalone org with no CRM link renders explicit linking notice cleanly
+        std_client = self._acc_client(self.acc_u_standalone, self.acc_org_standalone)
+        std_res = std_client.get("/quotations/")
+        self.assertEqual(std_res.status_code, 200)
+        self.assertIn("requires a CRM-Linked Business", std_res.get_data(as_text=True))
+
+    def test_04_db_guard_still_blocks_non_finance_crm_writes(self):
+        with self.assertRaises(CRMWriteForbiddenError):
+            cust = db.session.get(Customer, self.cust1.id)
+            cust.name = "Tampered Name"
+            db.session.flush()
+        db.session.rollback()
+
+    def test_05_crm_sso_deep_link_preserves_finance_next_path(self):
+        from accounts.activation.handoff import sanitize_sso_next_path
+        from utils.accounts_handoff import sign_crm_accounts_handoff
+
+        self.assertEqual(sanitize_sso_next_path("/quotations/new?lead_id=42"), "/quotations/new?lead_id=42")
+        self.assertIsNone(sanitize_sso_next_path("https://evil.test/phish"))
+
+        token = sign_crm_accounts_handoff(
+            secret=self.app.config["CRM_ACCOUNTS_HANDOFF_SECRET"],
+            handoff_type="sso_launch",
+            crm_org_id=self.crm_org1.id,
+            crm_user_id=self.crm_u_owner.id,
+            ttl_seconds=120,
+            extra_claims={"next_path": f"/quotations/new?lead_id={self.lead1.id}"},
+        )
+        acc_anon = self.app.test_client()
+        redeem_resp = acc_anon.get(
+            f"/auth/sso?token={token}",
+            follow_redirects=False,
+        )
+        self.assertEqual(redeem_resp.status_code, 302)
+        self.assertIn(f"/quotations/new?lead_id={self.lead1.id}", redeem_resp.location)
+
+        # Malicious open-redirect next_path in signed payload is stripped safely to /dashboard
+        evil_token = sign_crm_accounts_handoff(
+            secret=self.app.config["CRM_ACCOUNTS_HANDOFF_SECRET"],
+            handoff_type="sso_launch",
+            crm_org_id=self.crm_org1.id,
+            crm_user_id=self.crm_u_owner.id,
+            ttl_seconds=120,
+            extra_claims={"next_path": "https://evil.test/steal"},
+        )
+        evil_resp = acc_anon.get(f"/auth/sso?token={evil_token}", follow_redirects=False)
+        self.assertEqual(evil_resp.status_code, 302)
+        self.assertTrue(evil_resp.location.endswith("/dashboard"))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -14,7 +14,10 @@ from model import (
 from datetime import datetime, date
 from utils.security import tenant_record_id
 
+from utils.legacy_finance_lock import register_legacy_finance_lock
+
 payments_bp = Blueprint("payments", __name__, url_prefix="/payments")
+register_legacy_finance_lock(payments_bp, module_title="Payments", target_path="/payments/due")
 
 
 def _next_payment_number(org_id):

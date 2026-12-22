@@ -300,7 +300,7 @@ class AccountsMySQLValidationTests(unittest.TestCase):
         command.upgrade(cfg, "head")
         with self.engine.connect() as conn:
             ver = conn.execute(text("SELECT version_num FROM acc_alembic_version")).scalar()
-        self.assertEqual(ver, "f7a8b9c0d1e2")
+        self.assertEqual(ver, "g8b9c0d1e2f3")
 
     def test_phase41_mysql_migration_and_concurrency_hardening(self):
         """Phase 4.1 on live MySQL 8.0/InnoDB: migration, FOR UPDATE lock order, auth race, & 2-thread race."""
@@ -636,7 +636,7 @@ class AccountsMySQLValidationTests(unittest.TestCase):
         command.upgrade(cfg, "head")
         with self.engine.begin() as conn:
             ver_head = conn.execute(text("SELECT version_num FROM acc_alembic_version")).scalar()
-            self.assertEqual(ver_head, "f7a8b9c0d1e2")
+            self.assertEqual(ver_head, "g8b9c0d1e2f3")
             self.assertIn(
                 "crm_sync_pre_suspend_enabled",
                 {c["name"] for c in inspect(self.engine).get_columns("acc_org_workspace")},
@@ -963,7 +963,7 @@ class AccountsMySQLValidationTests(unittest.TestCase):
         with self.engine.connect() as conn:
             self.assertEqual(
                 conn.execute(text("SELECT version_num FROM acc_alembic_version")).scalar(),
-                "f7a8b9c0d1e2",
+                "g8b9c0d1e2f3",
             )
         self.assertIn("address", {c["name"] for c in inspect(self.engine).get_columns("acc_organization")})
 

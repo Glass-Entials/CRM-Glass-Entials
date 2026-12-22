@@ -23,8 +23,15 @@ import os, uuid, json
 
 IMAGE_EXTENSIONS = {"png", "jpg", "jpeg", "gif", "webp"}
 
+from utils.legacy_finance_lock import register_legacy_finance_lock
+
 quotation_settings_bp = Blueprint(
     "quotation_settings", __name__, url_prefix="/quotation-settings"
+)
+register_legacy_finance_lock(
+    quotation_settings_bp,
+    module_title="Finance & Tax Settings",
+    target_path="/finance-settings",
 )
 
 

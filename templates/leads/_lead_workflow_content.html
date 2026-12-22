@@ -540,8 +540,8 @@
                         <strong style="color:#1e3a8a; font-size:0.88rem;">Ready to generate formal Quotation for {{ lead.name }}</strong>
                         <div style="font-size:0.76rem; color:#475569; margin-top:2px;">Customer/Lead info, GSTIN, address, and city will auto-fill in the Quotation Builder.</div>
                     </div>
-                    <a href="{{ url_for('quotations.add_quotation', lead_id=lead.id, from_workflow=1) }}" class="lc-btn lc-btn-primary">
-                        Create Quotation with Customer Details →
+                    <a href="{{ url_for('org.launch_accounts_sso', next_path='/quotations/new?lead_id=' ~ lead.id) }}" class="lc-btn lc-btn-primary">
+                        Create Quotation in Accounts Portal ↗
                     </a>
                 </div>
                 {% endif %}
@@ -608,9 +608,9 @@
                         <div style="display:flex; justify-content:space-between; align-items:center; gap:0.75rem; margin-top:0.85rem; flex-wrap:wrap;">
                             <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
                                 {% if wf.active_quote %}
-                                <a href="{{ url_for('quotations.view_quotation', quotation_id=wf.active_quote.id) }}" class="lc-mini-btn lc-btn" style="padding:0.4rem 0.75rem;">View {{ wf.active_quote.number }} →</a>
+                                <a href="{{ url_for('org.launch_accounts_sso', next_path='/quotations/' ~ wf.active_quote.id) }}" class="lc-mini-btn lc-btn" style="padding:0.4rem 0.75rem;">Open {{ wf.active_quote.number }} in Accounts ↗</a>
                                 {% endif %}
-                                <a href="{{ url_for('quotations.add_quotation', lead_id=lead.id, from_workflow=1) }}" class="lc-btn">+ New CRM Quotation</a>
+                                <a href="{{ url_for('org.launch_accounts_sso', next_path='/quotations/new?lead_id=' ~ lead.id) }}" class="lc-btn">+ New Quotation (Accounts ↗)</a>
                             </div>
                             <button type="submit" class="lc-btn {{ 'lc-btn' if has_saved_quote else 'lc-btn-primary' }}">
                                 {{ 'Update Quotation Details ✓' if has_saved_quote else 'Save Quotation Upload / Link ✓' }}

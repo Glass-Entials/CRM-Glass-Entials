@@ -6386,3 +6386,95 @@ class AccAuditLog(db.Model):
     )
 
 
+class AccQuotationInvoiceLink(db.Model):
+    """Links converted CRM/Accounts Quotations to Invoices without duplicating records."""
+
+    __tablename__ = "acc_quotation_invoice_link"
+
+    id = db.Column(db.Integer, primary_key=True)
+    acc_organization_id = db.Column(
+        db.Integer,
+        db.ForeignKey("acc_organization.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    crm_organization_id = db.Column(db.Integer, nullable=False)
+    quotation_id = db.Column(db.Integer, nullable=False)
+    invoice_id = db.Column(db.Integer, nullable=False)
+    converted_by_acc_user_id = db.Column(
+        db.Integer,
+        db.ForeignKey("acc_user.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    notes = db.Column(db.String(500), nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint("invoice_id", name="uq_acc_qi_link_invoice"),
+        Index("ix_acc_qi_link_org_quote", "acc_organization_id", "quotation_id"),
+    )
+
+
+class AccInvoicePaymentAllocation(db.Model):
+    """Supports partial/multi-invoice allocations & advances from Payments to Invoices."""
+
+    __tablename__ = "acc_invoice_payment_allocation"
+
+    id = db.Column(db.Integer, primary_key=True)
+    acc_organization_id = db.Column(
+        db.Integer,
+        db.ForeignKey("acc_organization.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    crm_organization_id = db.Column(db.Integer, nullable=False)
+    payment_id = db.Column(db.Integer, nullable=False)
+    invoice_id = db.Column(db.Integer, nullable=True)
+    allocated_amount = db.Column(db.Numeric(12, 2), nullable=False)
+    payment_method = db.Column(db.String(24), nullable=True)
+    reference_number = db.Column(db.String(100), nullable=True)
+    is_advance = db.Column(db.Boolean, default=False, nullable=False)
+    notes = db.Column(db.String(500), nullable=True)
+    created_by_acc_user_id = db.Column(
+        db.Integer,
+        db.ForeignKey("acc_user.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    __table_args__ = (
+        Index("ix_acc_ipa_org_inv", "acc_organization_id", "invoice_id"),
+        Index("ix_acc_ipa_org_pay", "acc_organization_id", "payment_id"),
+    )
+
+
+class AccPaymentDetail(db.Model):
+    """Extended Accounts Portal metadata (NEFT/RTGS/IMPS method, customer link, advance flag) per Payment."""
+
+    __tablename__ = "acc_payment_detail"
+
+    id = db.Column(db.Integer, primary_key=True)
+    acc_organization_id = db.Column(
+        db.Integer,
+        db.ForeignKey("acc_organization.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    crm_organization_id = db.Column(db.Integer, nullable=False)
+    payment_id = db.Column(db.Integer, nullable=False)
+    customer_id = db.Column(db.Integer, nullable=True)
+    payment_method = db.Column(db.String(24), nullable=True)
+    is_advance = db.Column(db.Boolean, default=False, nullable=False)
+    created_by_acc_user_id = db.Column(
+        db.Integer,
+        db.ForeignKey("acc_user.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = db.Column(
+        db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False
+    )
+
+    __table_args__ = (
+        UniqueConstraint("payment_id", name="uq_acc_pay_detail_payment"),
+        Index("ix_acc_pay_detail_org", "acc_organization_id", "crm_organization_id"),
+    )
+
+

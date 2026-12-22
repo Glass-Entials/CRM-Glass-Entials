@@ -105,6 +105,9 @@ class AccountsModelsTests(unittest.TestCase):
             "acc_activation_request",
             "acc_handoff_nonce",
             "acc_audit_log",
+            "acc_quotation_invoice_link",
+            "acc_invoice_payment_allocation",
+            "acc_payment_detail",
         }
         registered_tables = set(db.metadata.tables.keys())
         self.assertTrue(expected_acc_tables.issubset(registered_tables))

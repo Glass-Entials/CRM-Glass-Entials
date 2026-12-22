@@ -27,6 +27,54 @@ _GUARDED_ENGINE_EVENTS_ATTACHED: WeakSet = WeakSet()
 _ACC_MIGRATION_DDL_CTX: ContextVar[bool] = ContextVar(
     "_acc_migration_ddl_context", default=False
 )
+_ACC_FINANCE_RECONCILE_CTX: ContextVar[bool] = ContextVar(
+    "_acc_finance_reconcile_context", default=False
+)
+
+# Shared Finance tables managed natively by Accounts Portal (DML only; DDL stays strictly blocked).
+ACCOUNTS_FINANCE_OWNED_TABLES: frozenset[str] = frozenset(
+    {
+        "quotation",
+        "quotation_item",
+        "quotation_settings",
+        "quotation_custom_field",
+        "quotation_custom_field_value",
+        "quotation_term_group",
+        "quotation_term",
+        "quotation_term_link",
+        "quotation_attachment",
+        "quotation_signature",
+        "quotation_tax_summary",
+        "invoice",
+        "invoice_item",
+        "payment",
+        "payment_remark",
+        "payment_document",
+        "expense",
+        "activity_log",
+        "notification",
+    }
+)
+
+_ACC_OMS_RECONCILE_TABLES: frozenset[str] = frozenset(
+    {
+        "order_payment_allocation",
+        "order_master",
+        "order_status_history",
+        "lead_workflow",
+        "lead_system_log",
+    }
+)
+
+
+@contextmanager
+def accounts_oms_reconcile_context():
+    """Narrow scoped context allowing customer payment allocation sync into OMS order ledgers."""
+    token = _ACC_FINANCE_RECONCILE_CTX.set(True)
+    try:
+        yield
+    finally:
+        _ACC_FINANCE_RECONCILE_CTX.reset(token)
 
 
 def is_accounts_migration_ddl_active() -> bool:
@@ -130,6 +178,18 @@ def is_accounts_table_name(table_name: str | None) -> bool:
     return normalized.startswith("acc_")
 
 
+def is_accounts_dml_writable_table(table_name: str | None) -> bool:
+    """Return True for `acc_*` tables and Accounts-managed shared Finance tables (DML only)."""
+    if is_accounts_table_name(table_name):
+        return True
+    normalized = _normalize_identifier(table_name)
+    if normalized in ACCOUNTS_FINANCE_OWNED_TABLES:
+        return True
+    if bool(_ACC_FINANCE_RECONCILE_CTX.get()) and normalized in _ACC_OMS_RECONCILE_TABLES:
+        return True
+    return False
+
+
 def _is_accounts_guard_active(session=None, engine=None) -> bool:
     """Determine cleanly whether the current call belongs to Accounts rather than CRM."""
     if engine is not None:
@@ -205,9 +265,9 @@ def _validate_ast_clause(clauseelement) -> None:
 
     if isinstance(clauseelement, (Insert, Update, Delete)):
         target_name = getattr(clauseelement.table, "name", None)
-        if not is_accounts_table_name(target_name):
+        if not is_accounts_dml_writable_table(target_name):
             raise CRMWriteForbiddenError(
-                f"Blocked Accounts Core/AST write to non-acc_ table '{target_name}'."
+                f"Blocked Accounts Core/AST write to CRM-owned table '{target_name}'."
             )
         if isinstance(clauseelement, (Update, Delete)) and _is_audit_log_table(target_name):
             raise AuditLogImmutableError(
@@ -219,7 +279,7 @@ def _validate_ast_clause(clauseelement) -> None:
             if extra_froms:
                 for from_obj in extra_froms:
                     fname = getattr(from_obj, "name", None)
-                    if fname and not is_accounts_table_name(fname):
+                    if fname and not is_accounts_dml_writable_table(fname):
                         # Only SELECT-joins can be ambiguous in UPDATE..JOIN; fail closed.
                         raise CRMWriteForbiddenError(
                             f"Blocked ambiguous multi-table UPDATE referencing '{fname}'."
@@ -345,7 +405,19 @@ def _validate_raw_sql_statement(
             match = pattern.match(raw_clean.rstrip().rstrip(";"))
             if match:
                 target_table = _extract_target_from_match(match)
-                if not is_accounts_table_name(target_table):
+                is_ddl_op = op_name in (
+                    "CREATE TABLE",
+                    "CREATE INDEX",
+                    "ALTER TABLE",
+                    "DROP TABLE",
+                    "DROP INDEX",
+                    "TRUNCATE",
+                )
+                if is_ddl_op and not is_accounts_table_name(target_table):
+                    raise CRMWriteForbiddenError(
+                        f"Blocked Accounts raw {op_name} on non-acc_ table '{target_table}'."
+                    )
+                if not is_ddl_op and not is_accounts_dml_writable_table(target_table):
                     raise CRMWriteForbiddenError(
                         f"Blocked Accounts raw {op_name} on non-acc_ table '{target_table}'."
                     )
@@ -404,7 +476,7 @@ def _before_flush_guard(session, flush_context, instances):
     for obj in list(session.new) + list(session.dirty) + list(session.deleted):
         mapper = sa_inspect(obj).mapper
         table_name = getattr(mapper.persist_selectable, "name", None)
-        if not is_accounts_table_name(table_name):
+        if not is_accounts_dml_writable_table(table_name):
             raise CRMWriteForbiddenError(
                 f"Blocked Accounts ORM write on CRM-owned table '{table_name}'."
             )
@@ -420,7 +492,7 @@ def _do_orm_execute_guard(execute_state):
         mapper = execute_state.bind_mapper
         if mapper is not None:
             table_name = getattr(mapper.persist_selectable, "name", None)
-            if not is_accounts_table_name(table_name):
+            if not is_accounts_dml_writable_table(table_name):
                 raise CRMWriteForbiddenError(
                     f"Blocked Accounts bulk ORM write on non-acc_ table '{table_name}'."
                 )

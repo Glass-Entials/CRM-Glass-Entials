@@ -1,0 +1,236 @@
+/* GlassEntials Accounts Portal — Finance Modules UI (Navy & Gold / Slate Design Tokens) */
+
+.fin-header-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    flex-wrap: wrap;
+    margin-bottom: 1.25rem;
+}
+
+.fin-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
+    gap: 0.9rem;
+    margin-bottom: 1.25rem;
+}
+
+.fin-kpi {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    padding: 0.95rem 1.05rem;
+    border-left: 4px solid #0d1b2a;
+}
+
+.fin-kpi--gold { border-left-color: #d4af37; }
+.fin-kpi--success { border-left-color: #16a34a; }
+.fin-kpi--warn { border-left-color: #d97706; }
+.fin-kpi--danger { border-left-color: #dc2626; }
+.fin-kpi--blue { border-left-color: #1d4ed8; }
+
+.fin-kpi-label {
+    font-size: 0.72rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: #64748b;
+    margin-bottom: 0.25rem;
+}
+
+.fin-kpi-val {
+    font-size: 1.35rem;
+    font-weight: 800;
+    color: #0f172a;
+    font-variant-numeric: tabular-nums;
+}
+
+.fin-kpi-sub {
+    font-size: 0.76rem;
+    color: #64748b;
+    margin-top: 0.2rem;
+}
+
+.fin-filter-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.65rem;
+    align-items: flex-end;
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    padding: 0.9rem 1rem;
+    margin-bottom: 1.15rem;
+}
+
+.fin-filter-field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    min-width: 150px;
+}
+
+.fin-filter-field--grow {
+    flex: 1 1 220px;
+}
+
+.fin-label {
+    font-size: 0.74rem;
+    font-weight: 700;
+    color: #334155;
+}
+
+.fin-input,
+.fin-select,
+.fin-textarea {
+    width: 100%;
+    padding: 0.5rem 0.7rem;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    background: #ffffff;
+    color: #0f172a;
+    font-family: inherit;
+    font-size: 0.85rem;
+}
+
+.fin-input:focus,
+.fin-select:focus,
+.fin-textarea:focus {
+    outline: none;
+    border-color: #1d4ed8;
+    box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.12);
+}
+
+.fin-items-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.83rem;
+}
+
+.fin-items-table th {
+    background: #0d1b2a;
+    color: #ffffff;
+    font-weight: 600;
+    padding: 0.6rem 0.55rem;
+    text-align: left;
+    font-size: 0.75rem;
+    white-space: nowrap;
+}
+
+.fin-items-table td {
+    padding: 0.5rem 0.45rem;
+    border-bottom: 1px solid #e2e8f0;
+    vertical-align: top;
+}
+
+.fin-num-input {
+    width: 78px;
+}
+
+.fin-totals-box {
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    padding: 1rem 1.2rem;
+    max-width: 420px;
+    margin-left: auto;
+}
+
+.fin-totals-row {
+    display: flex;
+    justify-content: space-between;
+    padding: 0.3rem 0;
+    font-size: 0.88rem;
+}
+
+.fin-totals-row--grand {
+    border-top: 2px solid #0d1b2a;
+    margin-top: 0.4rem;
+    padding-top: 0.55rem;
+    font-size: 1.05rem;
+    font-weight: 800;
+    color: #0d1b2a;
+}
+
+.fin-grid-2 {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 1rem;
+}
+
+.fin-grid-3 {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 0.85rem;
+}
+
+.fin-doc-sheet {
+    background: #ffffff;
+    border: 1px solid #cbd5e1;
+    border-radius: 12px;
+    overflow: hidden;
+    box-shadow: 0 6px 24px rgba(15, 23, 42, 0.06);
+}
+
+.fin-doc-banner img {
+    width: 100%;
+    display: block;
+}
+
+.fin-doc-body {
+    padding: 1.5rem 2rem;
+}
+
+.fin-badge-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.22rem 0.6rem;
+    border-radius: 999px;
+    font-size: 0.75rem;
+    font-weight: 700;
+    background: #f1f5f9;
+    color: #334155;
+}
+
+.fin-badge-pill--success { background: #dcfce7; color: #166534; }
+.fin-badge-pill--warn { background: #fef3c7; color: #92400e; }
+.fin-badge-pill--danger { background: #fee2e2; color: #991b1b; }
+.fin-badge-pill--info { background: #dbeafe; color: #1e40af; }
+
+.fin-inline-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    align-items: center;
+}
+
+.fin-on-behalf-card {
+    border: 1px solid #fde68a;
+    background: #fffbeb;
+    border-radius: 10px;
+    padding: 0.9rem 1rem;
+    margin-bottom: 1rem;
+}
+
+.fin-hidden {
+    display: none;
+}
+
+@media print {
+    .ws-sidebar,
+    .ws-topbar,
+    .no-print {
+        display: none !important;
+    }
+    .ws-main-col,
+    .ws-shell {
+        margin: 0 !important;
+        padding: 0 !important;
+        background: #ffffff !important;
+    }
+    .fin-doc-sheet {
+        border: none;
+        box-shadow: none;
+    }
+}

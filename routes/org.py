@@ -175,7 +175,7 @@ def initiate_accounts_activation():
     return redirect(target_url)
 
 
-@org_bp.route("/accounts/sso", methods=["POST"])
+@org_bp.route("/accounts/sso", methods=["GET", "POST"])
 @login_required
 def launch_accounts_sso():
     from model import Employee
@@ -213,6 +213,17 @@ def launch_accounts_sso():
         )
         return redirect(url_for("org.organization_settings") + "#accounts-integration-card")
 
+    raw_next = (request.form.get("next_path") or request.args.get("next_path") or "").strip()
+    extra_claims = None
+    if (
+        raw_next
+        and len(raw_next) <= 250
+        and raw_next.startswith("/")
+        and not raw_next.startswith("//")
+        and "\\" not in raw_next
+    ):
+        extra_claims = {"next_path": raw_next}
+
     secret = str(current_app.config.get("CRM_ACCOUNTS_HANDOFF_SECRET") or "").strip()
     try:
         token = sign_crm_accounts_handoff(
@@ -221,6 +232,7 @@ def launch_accounts_sso():
             crm_org_id=active_org.id,
             crm_user_id=current_user.id,
             ttl_seconds=120,
+            extra_claims=extra_claims,
         )
     except ValueError as exc:
         flash(str(exc), "error")

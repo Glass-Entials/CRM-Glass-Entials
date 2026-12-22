@@ -35,7 +35,7 @@ from model import (
 
 
 class ExpenseModuleFilterAndUITestCase(unittest.TestCase):
-    """Integration tests for Expense Module Team Member & Month filters and upgraded UI."""
+    """CRM Expense lockdown, private avatar route, and role helper regression tests."""
 
     @classmethod
     def setUpClass(cls):
@@ -152,76 +152,43 @@ class ExpenseModuleFilterAndUITestCase(unittest.TestCase):
             sess["_fresh"] = True
         return client
 
-    def test_01_admin_sees_team_member_and_month_filters_with_tenant_isolation(self):
+    def test_01_legacy_crm_expenses_locked_with_migration_notice(self):
         client = self._login(self.u_admin_id)
-        resp = client.get(f"/expenses/?member={self.e_emp1_id}&month=2026-11")
-        self.assertEqual(resp.status_code, 200)
-        html = resp.get_data(as_text=True)
+        for path in ("/expenses/", "/expenses/add", f"/expenses/view/{self.exp1_id}"):
+            resp = client.get(path)
+            self.assertEqual(resp.status_code, 200)
+            html = resp.get_data(as_text=True)
+            self.assertIn("GlassEntials Accounts", html)
+            self.assertIn('value="/expenses"', html)
 
-        # Upgraded UI controls & filter dropdowns present
-        for token in (
-            'id="memberFilter"',
-            'id="monthFilter"',
-            'id="categoryFilter"',
-            'id="statusFilter"',
-            'id="kpiTotalAmount"',
-            'id="activeFilterChips"',
-            'id="exportCsvBtn"',
-            "Asha Patel",
-            "Vikram Solanki",
-            "November 2026",
-            "December 2026",
-            'data-month="2026-11"',
-            f'data-employee-id="{self.e_emp1_id}"',
-            f'option value="{self.e_emp1_id}" data-label="Asha Patel" selected',
-            'option value="2026-11" data-label="November 2026" selected',
-        ):
-            self.assertIn(token, html)
+        # Unauthenticated still redirects to login
+        g.pop("_login_user", None)
+        unauth = self.flask_app.test_client().get("/expenses/")
+        self.assertIn(unauth.status_code, (302, 401))
 
-        # Foreign org member/expense must NOT leak
-        self.assertNotIn("Foreign Intruder", html)
-        self.assertNotIn("Foreign Tenant Expense", html)
-
-    def test_02_employee_sees_only_own_expenses_and_month_filter(self):
-        client = self._login(self.u_emp1_id)
-        resp = client.get(f"/expenses/?member={self.e_emp2_id}&month=2026-11")
-        self.assertEqual(resp.status_code, 200)
-        html = resp.get_data(as_text=True)
-
-        self.assertIn("Site Visit Cab", html)
-        self.assertNotIn("Silicone Sealant Purchase", html)
-        self.assertNotIn("Vikram Solanki", html)
-        self.assertIn('id="monthFilter"', html)
-        self.assertIn('<input type="hidden" id="memberFilter" value="">', html)
-
-    def test_03_status_update_preserves_safe_filter_redirect_and_blocks_external(self):
+    def test_02_legacy_crm_expense_mutations_blocked_403(self):
         client = self._login(self.u_admin_id)
-        target_next = f"/expenses/?member={self.e_emp1_id}&month=2026-11"
-        resp = client.post(
-            f"/expenses/status/{self.exp1_id}",
-            data={"status": "Approved", "next": target_next},
-            follow_redirects=False,
+        resp_add = client.post(
+            "/expenses/add",
+            data={"title": "BLOCKED_LEGACY_EXP", "amount": "500", "category": "Travel"},
         )
-        self.assertEqual(resp.status_code, 302)
-        self.assertIn(target_next, resp.location)
+        self.assertEqual(resp_add.status_code, 403)
+        self.assertTrue(resp_add.get_json().get("migrated"))
+        self.assertIsNone(Expense.query.filter_by(title="BLOCKED_LEGACY_EXP").first())
 
-        # Unsafe external redirect fallback to /expenses/
-        resp_ext = client.post(
+        resp_status = client.post(
             f"/expenses/status/{self.exp1_id}",
-            data={"status": "Paid", "next": "https://evil.example.com/phish"},
-            follow_redirects=False,
+            data={"status": "Approved"},
         )
-        self.assertEqual(resp_ext.status_code, 302)
-        self.assertTrue(resp_ext.location.endswith("/expenses/"))
+        self.assertEqual(resp_status.status_code, 403)
 
-    def test_04_private_receipt_storage_authorization_and_profile_pic_route(self):
+    def test_03_private_receipt_storage_and_crm_profile_pic_route(self):
         tmp_dir = tempfile.mkdtemp(prefix="exp_priv_")
         prev_up = self.flask_app.config.get("UPLOAD_FOLDER")
         prev_priv = self.flask_app.config.get("PRIVATE_UPLOAD_FOLDER")
         self.flask_app.config["UPLOAD_FOLDER"] = tmp_dir
         self.flask_app.config["PRIVATE_UPLOAD_FOLDER"] = tmp_dir
         try:
-            # 1. Saving receipt stores cleanly under PRIVATE_UPLOAD_FOLDER/receipts (outside static/)
             from routes.expenses import save_uploaded_files
             from werkzeug.datastructures import FileStorage
 
@@ -232,80 +199,11 @@ class ExpenseModuleFilterAndUITestCase(unittest.TestCase):
             priv_file = os.path.join(tmp_dir, "receipts", saved_name)
             self.assertTrue(os.path.isfile(priv_file))
 
-            exp_no_proj = Expense(
-                title="Cab Proof Standalone",
-                amount=850.0,
-                date=datetime(2026, 11, 20, 11, 0),
-                category=ExpenseCategory.TRAVEL,
-                status=ExpenseStatus.PENDING,
-                organization_id=self.org1_id,
-                employee_id=self.e_emp1_id,
-                receipt_path=saved_name,
-            )
-            db.session.add(exp_no_proj)
-            db.session.commit()
-
-            # Reconciled templates render /expenses/receipt/<id>/<file> rather than static/uploads/receipts/
-            owner_client = self._login(self.u_emp1_id)
-            view_html = owner_client.get(f"/expenses/view/{exp_no_proj.id}").get_data(as_text=True)
-            self.assertIn(f"/expenses/receipt/{exp_no_proj.id}/{saved_name}", view_html)
-            self.assertNotIn("static/uploads/receipts", view_html)
-
-            list_html = owner_client.get("/expenses/").get_data(as_text=True)
-            self.assertIn(f"/expenses/receipt/{exp_no_proj.id}/{saved_name}", list_html)
-            self.assertNotIn("static/uploads/receipts", list_html)
-
-            edit_html = owner_client.get(f"/expenses/edit/{exp_no_proj.id}").get_data(as_text=True)
-            self.assertIn(f"/expenses/receipt/{exp_no_proj.id}/{saved_name}", edit_html)
-            self.assertNotIn("static/uploads/receipts", edit_html)
-
-            # Owner & Admin can read privately served receipt
-            r_own = owner_client.get(f"/expenses/receipt/{exp_no_proj.id}/{saved_name}")
-            self.assertEqual(r_own.status_code, 200)
-            r_own.close()
+            # Legacy CRM /expenses/receipt/... is locked down too
             admin_client = self._login(self.u_admin_id)
-            adm_r = admin_client.get(f"/expenses/receipt/{exp_no_proj.id}/{saved_name}")
-            self.assertEqual(adm_r.status_code, 200)
-            self.assertIn("no-store", adm_r.headers.get("Cache-Control", ""))
-            adm_r.close()
+            self.assertEqual(admin_client.get(f"/expenses/receipt/{self.exp1_id}/{saved_name}").status_code, 403)
 
-            # Other Org 1 employee -> 403 Forbidden; Manager in Org 1 -> 200 OK
-            emp2_client = self._login(self.u_emp2_id)
-            self.assertEqual(emp2_client.get(f"/expenses/receipt/{exp_no_proj.id}/{saved_name}").status_code, 403)
-            u_emp2 = db.session.get(User, self.u_emp2_id)
-            u_emp2.role = UserRole.MANAGER
-            db.session.commit()
-            try:
-                mgr_client = self._login(self.u_emp2_id)
-                mgr_r = mgr_client.get(f"/expenses/receipt/{exp_no_proj.id}/{saved_name}")
-                self.assertEqual(mgr_r.status_code, 200)
-                mgr_r.close()
-            finally:
-                u_emp2.role = UserRole.EMPLOYEE
-                db.session.commit()
-
-            # Foreign org admin -> 404; Unlisted / traversal / separator / null-byte paths -> 404
-            foreign_client = self._login(self.u_foreign_id)
-            self.assertEqual(foreign_client.get(f"/expenses/receipt/{exp_no_proj.id}/{saved_name}").status_code, 404)
-            admin_client = self._login(self.u_admin_id)
-            for bad_path in (
-                "unlisted.png",
-                f"../{saved_name}",
-                f"sub/{saved_name}",
-                f"..\\{saved_name}",
-                f"{saved_name}%00.png",
-            ):
-                self.assertEqual(
-                    admin_client.get(f"/expenses/receipt/{exp_no_proj.id}/{bad_path}").status_code,
-                    404,
-                    f"Expected 404 for {bad_path!r}",
-                )
-
-            g.pop("_login_user", None)
-            unauth = self.flask_app.test_client().get(f"/expenses/receipt/{exp_no_proj.id}/{saved_name}")
-            self.assertIn(unauth.status_code, (302, 401))
-
-            # 2. Private employee profile pic route (/media/profile/<employee_id>)
+            # Private employee profile pic route (/media/profile/<employee_id>) remains active on CRM
             pic_dir = os.path.join(tmp_dir, "profile_pics")
             os.makedirs(pic_dir, exist_ok=True)
             with open(os.path.join(pic_dir, "asha_avatar.png"), "wb") as fp:
@@ -332,8 +230,10 @@ class ExpenseModuleFilterAndUITestCase(unittest.TestCase):
             self.flask_app.config["PRIVATE_UPLOAD_FOLDER"] = prev_priv
             shutil.rmtree(tmp_dir, ignore_errors=True)
 
-    def test_add_expense_on_behalf_of_employee_roles_and_security(self):
-        """Only Admin and Accountant (CRM or Accounts-linked) can add expenses for another employee."""
+    def test_04_is_admin_or_accountant_role_resolution(self):
+        """CRM Admin, Accountant Employee, and Accounts-linked Accountant resolve accurately."""
+        from utils.security import is_admin_or_accountant
+
         u_acc = User(
             username="exp_crm_acc",
             email="exp_crm_acc@glass.test",
@@ -348,14 +248,7 @@ class ExpenseModuleFilterAndUITestCase(unittest.TestCase):
             role=UserRole.EMPLOYEE,
             organization_id=self.org1_id,
         )
-        u_admin_no_emp = User(
-            username="exp_admin_no_emp",
-            email="exp_admin_no_emp@glass.test",
-            password=generate_password_hash("Pass123!"),
-            role=UserRole.ADMIN,
-            organization_id=self.org1_id,
-        )
-        db.session.add_all([u_acc, u_acc_portal, u_admin_no_emp])
+        db.session.add_all([u_acc, u_acc_portal])
         db.session.flush()
 
         e_crm_acc = Employee(
@@ -402,184 +295,12 @@ class ExpenseModuleFilterAndUITestCase(unittest.TestCase):
         db.session.add(acc_member)
         db.session.commit()
 
-        created_expense_ids = []
         try:
-            # 1. Admin sees toggle & employee dropdown and can submit for another org employee
-            admin_client = self._login(self.u_admin_id)
-            get_admin = admin_client.get("/expenses/add")
-            self.assertEqual(get_admin.status_code, 200)
-            html_admin = get_admin.get_data(as_text=True)
-            self.assertIn("Add on behalf of another employee", html_admin)
-            self.assertIn("Asha Patel", html_admin)
-            self.assertIn("Vikram Solanki", html_admin)
-            self.assertNotIn("Foreign Intruder", html_admin)
-
-            post_admin = admin_client.post(
-                "/expenses/add",
-                data={
-                    "title": "ADMIN_FOR_EMP2_EXP",
-                    "amount": "850",
-                    "category": "Travel",
-                    "date": "2026-12-15",
-                    "description": "Cab booked by admin",
-                    "for_someone_else": "1",
-                    "employee_id": str(self.e_emp2_id),
-                },
-                follow_redirects=False,
-            )
-            self.assertEqual(post_admin.status_code, 302)
-            exp_admin_for = Expense.query.filter_by(title="ADMIN_FOR_EMP2_EXP").first()
-            self.assertIsNotNone(exp_admin_for)
-            created_expense_ids.append(exp_admin_for.id)
-            self.assertEqual(exp_admin_for.employee_id, self.e_emp2_id)
-            self.assertEqual(exp_admin_for.organization_id, self.org1_id)
-
-            # 2. Admin without personal Employee record can open /expenses/add and submit for e_emp1
-            no_emp_client = self._login(u_admin_no_emp.id)
-            get_no_emp = no_emp_client.get("/expenses/add")
-            self.assertEqual(get_no_emp.status_code, 200)
-            html_no_emp = get_no_emp.get_data(as_text=True)
-            self.assertIn("Add on behalf of another employee", html_no_emp)
-            post_no_emp = no_emp_client.post(
-                "/expenses/add",
-                data={
-                    "title": "NO_EMP_ADMIN_FOR_EMP1_EXP",
-                    "amount": "420",
-                    "category": "Meals",
-                    "date": "2026-12-16",
-                    "for_someone_else": "1",
-                    "employee_id": str(self.e_emp1_id),
-                },
-                follow_redirects=False,
-            )
-            self.assertEqual(post_no_emp.status_code, 302)
-            exp_no_emp = Expense.query.filter_by(title="NO_EMP_ADMIN_FOR_EMP1_EXP").first()
-            self.assertIsNotNone(exp_no_emp)
-            created_expense_ids.append(exp_no_emp.id)
-            self.assertEqual(exp_no_emp.employee_id, self.e_emp1_id)
-
-            # 3. CRM Employee with position='Accountant' can add expense on behalf of another employee
-            crm_acc_client = self._login(u_acc.id)
-            get_crm_acc = crm_acc_client.get("/expenses/add")
-            self.assertEqual(get_crm_acc.status_code, 200)
-            self.assertIn("Add on behalf of another employee", get_crm_acc.get_data(as_text=True))
-            post_crm_acc = crm_acc_client.post(
-                "/expenses/add",
-                data={
-                    "title": "CRM_ACC_FOR_EMP1_EXP",
-                    "amount": "1200",
-                    "category": "Materials",
-                    "date": "2026-12-17",
-                    "for_someone_else": "1",
-                    "employee_id": str(self.e_emp1_id),
-                },
-                follow_redirects=False,
-            )
-            self.assertEqual(post_crm_acc.status_code, 302)
-            exp_crm_acc = Expense.query.filter_by(title="CRM_ACC_FOR_EMP1_EXP").first()
-            self.assertIsNotNone(exp_crm_acc)
-            created_expense_ids.append(exp_crm_acc.id)
-            self.assertEqual(exp_crm_acc.employee_id, self.e_emp1_id)
-
-            # 4. Accounts-linked AccOrgRole.ACCOUNTANT user can also add expense on behalf of another employee
-            portal_acc_client = self._login(u_acc_portal.id)
-            get_portal_acc = portal_acc_client.get("/expenses/add")
-            self.assertEqual(get_portal_acc.status_code, 200)
-            self.assertIn("Add on behalf of another employee", get_portal_acc.get_data(as_text=True))
-            post_portal_acc = portal_acc_client.post(
-                "/expenses/add",
-                data={
-                    "title": "PORTAL_ACC_FOR_EMP2_EXP",
-                    "amount": "640",
-                    "category": "Fuel",
-                    "date": "2026-12-18",
-                    "for_someone_else": "1",
-                    "employee_id": str(self.e_emp2_id),
-                },
-                follow_redirects=False,
-            )
-            self.assertEqual(post_portal_acc.status_code, 302)
-            exp_portal_acc = Expense.query.filter_by(title="PORTAL_ACC_FOR_EMP2_EXP").first()
-            self.assertIsNotNone(exp_portal_acc)
-            created_expense_ids.append(exp_portal_acc.id)
-            self.assertEqual(exp_portal_acc.employee_id, self.e_emp2_id)
-
-            # 5. Regular Employee does NOT see the option and is blocked (403) if forging employee_id
-            emp_client = self._login(self.u_emp1_id)
-            get_emp = emp_client.get("/expenses/add")
-            self.assertEqual(get_emp.status_code, 200)
-            html_emp = get_emp.get_data(as_text=True)
-            self.assertNotIn("Add on behalf of another employee", html_emp)
-            self.assertNotIn("exp_employee_select", html_emp)
-
-            forged_1 = emp_client.post(
-                "/expenses/add",
-                data={
-                    "title": "FORGED_EMP_EXP_1",
-                    "amount": "999",
-                    "category": "Other",
-                    "date": "2026-12-18",
-                    "for_someone_else": "1",
-                    "employee_id": str(self.e_emp2_id),
-                },
-                follow_redirects=False,
-            )
-            self.assertEqual(forged_1.status_code, 403)
-            self.assertIsNone(Expense.query.filter_by(title="FORGED_EMP_EXP_1").first())
-
-            forged_2 = emp_client.post(
-                "/expenses/add",
-                data={
-                    "title": "FORGED_EMP_EXP_2",
-                    "amount": "999",
-                    "category": "Other",
-                    "date": "2026-12-18",
-                    "employee_id": str(self.e_emp2_id),
-                },
-                follow_redirects=False,
-            )
-            self.assertEqual(forged_2.status_code, 403)
-            self.assertIsNone(Expense.query.filter_by(title="FORGED_EMP_EXP_2").first())
-
-            # Normal self submission by regular employee still succeeds
-            self_emp_post = emp_client.post(
-                "/expenses/add",
-                data={
-                    "title": "SELF_EMP1_EXP",
-                    "amount": "310",
-                    "category": "Meals",
-                    "date": "2026-12-18",
-                },
-                follow_redirects=False,
-            )
-            self.assertEqual(self_emp_post.status_code, 302)
-            self_exp = Expense.query.filter_by(title="SELF_EMP1_EXP").first()
-            self.assertIsNotNone(self_exp)
-            created_expense_ids.append(self_exp.id)
-            self.assertEqual(self_exp.employee_id, self.e_emp1_id)
-
-            # 6. Cross-tenant employee target must return 404
-            admin_client = self._login(self.u_admin_id)
-            foreign_emp = Employee.query.filter_by(organization_id=self.org2_id).first()
-            cross_resp = admin_client.post(
-                "/expenses/add",
-                data={
-                    "title": "CROSS_TENANT_EXP",
-                    "amount": "500",
-                    "category": "Other",
-                    "date": "2026-12-18",
-                    "for_someone_else": "1",
-                    "employee_id": str(foreign_emp.id),
-                },
-                follow_redirects=False,
-            )
-            self.assertEqual(cross_resp.status_code, 404)
-            self.assertIsNone(Expense.query.filter_by(title="CROSS_TENANT_EXP").first())
+            self.assertTrue(is_admin_or_accountant(db.session.get(User, self.u_admin_id), self.org1_id))
+            self.assertTrue(is_admin_or_accountant(u_acc, self.org1_id))
+            self.assertTrue(is_admin_or_accountant(u_acc_portal, self.org1_id))
+            self.assertFalse(is_admin_or_accountant(db.session.get(User, self.u_emp1_id), self.org1_id))
         finally:
-            for eid in created_expense_ids:
-                obj = db.session.get(Expense, eid)
-                if obj:
-                    db.session.delete(obj)
             db.session.delete(acc_member)
             db.session.delete(acc_user)
             db.session.delete(acc_org)
@@ -587,7 +308,6 @@ class ExpenseModuleFilterAndUITestCase(unittest.TestCase):
             db.session.delete(e_portal_acc)
             db.session.delete(u_acc)
             db.session.delete(u_acc_portal)
-            db.session.delete(u_admin_no_emp)
             db.session.commit()
 
 

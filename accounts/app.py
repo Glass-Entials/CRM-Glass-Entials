@@ -143,6 +143,13 @@ def create_app(test_config: dict | None = None) -> Flask:
     from accounts.auth import routes as _acc_auth_routes  # noqa: F401
     from accounts.dashboard import acc_dash_bp
     from accounts.dashboard import routes as _acc_dash_routes  # noqa: F401
+    from accounts.finance import acc_finance_bp
+    from accounts.finance import expenses as _acc_fin_expenses  # noqa: F401
+    from accounts.finance import invoices as _acc_fin_invoices  # noqa: F401
+    from accounts.finance import payments as _acc_fin_payments  # noqa: F401
+    from accounts.finance import quotations as _acc_fin_quotations  # noqa: F401
+    from accounts.finance import reports as _acc_fin_reports  # noqa: F401
+    from accounts.finance import settings as _acc_fin_settings  # noqa: F401
     from accounts.memberships import acc_member_bp
     from accounts.memberships import routes as _acc_member_routes  # noqa: F401
     from accounts.organizations import acc_org_bp
@@ -155,6 +162,7 @@ def create_app(test_config: dict | None = None) -> Flask:
     app.register_blueprint(acc_member_bp)
     app.register_blueprint(acc_activation_bp)
     app.register_blueprint(acc_dash_bp)
+    app.register_blueprint(acc_finance_bp)
 
     @app.context_processor
     def _inject_workspace_context():

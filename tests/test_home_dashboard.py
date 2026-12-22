@@ -281,13 +281,12 @@ class HomeDashboardIntegrationTestCase(unittest.TestCase):
         dash_main = html[html.index('<main class="bw-dash">'):html.index("</main>")]
         self.assertNotIn("#d4af37", dash_main.lower())
 
-        # Rich feature sections wired to real data
+        # Rich CRM feature sections wired to real data (Finance widgets moved to Accounts Portal)
         self.assertIn("Order Lifecycle & Fulfillment", html)
         self.assertIn("GLS-ORD-2026-001", html)
         self.assertIn("Sales & Lead Funnel", html)
-        self.assertIn("Finance & Cashflow Ledger", html)
-        self.assertIn("QT-2026-001", html)
-        self.assertIn("PAY-2026-001", html)
+        self.assertIn("Accounts Portal (SSO)", html)
+        self.assertNotIn("Finance & Cashflow Ledger", html)
         self.assertIn("Finalize dispatch checklist", html)
         self.assertIn("Skyview Builders", html)
         self.assertIn("Team Output Today", html)
@@ -301,12 +300,12 @@ class HomeDashboardIntegrationTestCase(unittest.TestCase):
         resp = client.get(
             "/home?customer_status=Order+Confirmed&lead_status=Prospect"
             "&project_status=In+Progress&task_status=Pending"
-            "&payment_status=Due&expense_status=Paid&vendor_status=Active"
+            "&vendor_status=Active"
         )
         self.assertEqual(resp.status_code, 200)
         html = resp.get_data(as_text=True)
-        self.assertIn("134,500", html)
-        self.assertIn("12,500", html)
+        self.assertIn("Patel Interiors", html)
+        self.assertIn("Skyview Builders", html)
 
 
 if __name__ == "__main__":

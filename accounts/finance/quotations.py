@@ -1,0 +1,792 @@
+"""Accounts Portal Quotations routes (CRUD, lifecycle, Proforma, PDF, & Invoice conversion)."""
+
+from __future__ import annotations
+
+import datetime
+import io
+import os
+import traceback
+
+from flask import (
+    abort,
+    current_app,
+    flash,
+    g,
+    jsonify,
+    redirect,
+    render_template,
+    request,
+    send_file,
+    url_for,
+)
+from werkzeug.exceptions import HTTPException
+
+from accounts.finance import (
+    acc_finance_bp,
+    get_finance_crm_context,
+    list_org_products,
+    render_crm_link_required_page,
+)
+from accounts.security import (
+    acc_login_required,
+    limit_by_user,
+    require_acc_permissions,
+    require_active_org,
+)
+from accounts.security.audit import record_audit_event
+from accounts.security.permissions import can_edit_draft_voucher
+from model import (
+    AccQuotationInvoiceLink,
+    ActivityLog,
+    Customer,
+    Employee,
+    Invoice,
+    Lead,
+    Project,
+    Quotation,
+    QuotationAttachment,
+    QuotationCustomField,
+    QuotationDocType,
+    QuotationStatus,
+    QuotationTermGroup,
+    db,
+)
+from services.finance import (
+    get_or_create_finance_settings,
+    resolve_actor_employee_id,
+    static_uploads_dir,
+)
+from services.finance.quotations_service import (
+    advance_counter_if_matching,
+    build_quotation_term_sections,
+    calc_quotation_totals,
+    convert_quotation_to_invoice,
+    duplicate_quotation,
+    generate_quotation_number,
+    get_history_logs_for_quotation,
+    next_available_quotation_seq,
+    render_quotation_pdf_bytes,
+    save_quotation_from_form,
+)
+from utils.number_words import number_to_words
+
+
+@acc_finance_bp.route("/quotations/", methods=["GET"])
+@acc_login_required
+@require_active_org
+@require_acc_permissions("records.view")
+@limit_by_user("ACCOUNTS_RL_API_DEFAULT")
+def quotation_list():
+    acc_org, crm_org_id, _acc_user = get_finance_crm_context()
+    if crm_org_id is None:
+        return render_crm_link_required_page("Quotations")
+
+    status_filter = request.args.get("status", "all").strip()
+    doc_type_filter = request.args.get("doc_type", "all").strip()
+    search = request.args.get("q", "").strip()
+
+    q = Quotation.query.filter_by(organization_id=crm_org_id, is_deleted=False)
+    if status_filter != "all":
+        try:
+            q = q.filter(Quotation.status == QuotationStatus(status_filter))
+        except ValueError:
+            pass
+    if doc_type_filter != "all":
+        try:
+            q = q.filter(Quotation.doc_type == QuotationDocType(doc_type_filter))
+        except ValueError:
+            pass
+    if search:
+        like = f"%{search}%"
+        q = q.filter(
+            db.or_(
+                Quotation.quotation_number.ilike(like),
+                Quotation.quotation_title.ilike(like),
+            )
+        )
+
+    quotations = q.order_by(Quotation.created_at.desc(), Quotation.id.desc()).all()
+    all_q = Quotation.query.filter_by(organization_id=crm_org_id, is_deleted=False)
+    stats = {
+        "total": all_q.count(),
+        "draft": all_q.filter(Quotation.status == QuotationStatus.DRAFT).count(),
+        "sent": all_q.filter(Quotation.status == QuotationStatus.SENT).count(),
+        "accepted": all_q.filter(Quotation.status == QuotationStatus.ACCEPTED).count(),
+        "rejected": all_q.filter(Quotation.status == QuotationStatus.REJECTED).count(),
+    }
+
+    links = AccQuotationInvoiceLink.query.filter_by(acc_organization_id=acc_org.id).all()
+    converted_invoice_map = {int(lk.quotation_id): int(lk.invoice_id) for lk in links}
+
+    settings = get_or_create_finance_settings(crm_org_id)
+    return render_template(
+        "finance/quotation_list.html",
+        org=acc_org,
+        quotations=quotations,
+        stats=stats,
+        status_filter=status_filter,
+        doc_type_filter=doc_type_filter,
+        search=search,
+        settings=settings,
+        converted_invoice_map=converted_invoice_map,
+        now=datetime.datetime.now(),
+    )
+
+
+@acc_finance_bp.route("/quotations/new", methods=["GET", "POST"])
+@acc_login_required
+@require_active_org
+@require_acc_permissions("vouchers.create")
+@limit_by_user("ACCOUNTS_RL_API_DEFAULT")
+def add_quotation():
+    acc_org, crm_org_id, acc_user = get_finance_crm_context()
+    if crm_org_id is None:
+        return render_crm_link_required_page("Quotations")
+
+    actor_emp_id = resolve_actor_employee_id(acc_user, crm_org_id)
+
+    if request.method == "POST":
+        if not actor_emp_id:
+            flash("No active CRM employee record is available to bind this quotation.", "error")
+            return redirect(url_for("acc_finance.add_quotation"))
+        try:
+            submitted_number = request.form.get("quotation_number", "").strip()
+            auto_preview_number = request.form.get("auto_preview_number", "").strip()
+
+            if submitted_number:
+                conflict = Quotation.query.filter_by(quotation_number=submitted_number).first()
+                if conflict:
+                    if auto_preview_number and submitted_number == auto_preview_number:
+                        initial_number = generate_quotation_number(crm_org_id)
+                    else:
+                        flash(
+                            f"Quotation number '{submitted_number}' is already in use. Please choose another.",
+                            "error",
+                        )
+                        return redirect(url_for("acc_finance.add_quotation"))
+                else:
+                    initial_number = submitted_number
+                    advance_counter_if_matching(crm_org_id, initial_number)
+            else:
+                initial_number = generate_quotation_number(crm_org_id)
+
+            quotation = Quotation(
+                quotation_number=initial_number,
+                organization_id=crm_org_id,
+                created_by=actor_emp_id,
+            )
+            db.session.add(quotation)
+            db.session.flush()
+
+            save_quotation_from_form(
+                quotation,
+                request.form,
+                request.files,
+                crm_org_id,
+                actor_emp_id,
+                allow_number_change=False,
+            )
+
+            db.session.add(
+                ActivityLog(
+                    action="quotation_created",
+                    entity_type="quotation",
+                    entity_id=quotation.id,
+                    entity_name=quotation.quotation_number,
+                    description=f"Created {quotation.doc_type_display} {quotation.quotation_number} via Accounts",
+                    actor_id=actor_emp_id,
+                    organization_id=crm_org_id,
+                )
+            )
+
+            if quotation.lead_id:
+                try:
+                    from accounts.security.db_guard import accounts_oms_reconcile_context
+                    from services.lead_workflow_service import LeadWorkflowService
+
+                    lead_obj = Lead.query.filter_by(
+                        id=quotation.lead_id, organization_id=crm_org_id, is_deleted=False
+                    ).first()
+                    if lead_obj:
+                        with accounts_oms_reconcile_context():
+                            LeadWorkflowService.save_quotation_details(
+                                org_id=crm_org_id,
+                                lead=lead_obj,
+                                quotation_id=quotation.id,
+                                external_ref=quotation.quotation_number,
+                                external_amount=float(quotation.total_amount or 0),
+                                files=[],
+                                actor_id=actor_emp_id,
+                            )
+                            db.session.flush()
+                except Exception:
+                    current_app.logger.warning("LeadWorkflow quote sync skipped", exc_info=True)
+
+            record_audit_event(
+                event_type="finance.quotation.created",
+                summary=f"Created quotation {quotation.quotation_number} (₹{float(quotation.total_amount or 0):,.2f})",
+                acc_organization_id=acc_org.id,
+                actor_acc_user_id=acc_user.id,
+                actor_crm_user_id=acc_user.crm_user_id,
+                entity_type="quotation",
+                entity_id=quotation.id,
+                meta={"quotation_number": quotation.quotation_number, "total_amount": quotation.total_amount},
+                standalone=False,
+            )
+            db.session.commit()
+            flash(
+                f"{quotation.doc_type_display} {quotation.quotation_number} created.",
+                "success",
+            )
+            if request.form.get("save_and_new"):
+                return redirect(url_for("acc_finance.add_quotation"))
+            return redirect(url_for("acc_finance.view_quotation", quotation_id=quotation.id))
+        except HTTPException:
+            db.session.rollback()
+            raise
+        except Exception as exc:
+            db.session.rollback()
+            current_app.logger.error("Accounts quotation create error: %s\n%s", exc, traceback.format_exc())
+            flash(f"Could not create quotation: {exc}", "error")
+
+    settings = get_or_create_finance_settings(crm_org_id)
+    customers = Customer.query.filter_by(organization_id=crm_org_id, is_deleted=False).order_by(Customer.name.asc()).all()
+    leads = Lead.query.filter_by(organization_id=crm_org_id, is_deleted=False).order_by(Lead.name.asc()).all()
+    projects = Project.query.filter_by(organization_id=crm_org_id, is_deleted=False).order_by(Project.name.asc()).all()
+    products = list_org_products(crm_org_id)
+    custom_fields = (
+        QuotationCustomField.query.filter_by(organization_id=crm_org_id, is_active=True)
+        .order_by(QuotationCustomField.sort_order)
+        .all()
+    )
+    term_groups = (
+        QuotationTermGroup.query.filter_by(organization_id=crm_org_id, is_active=True)
+        .order_by(QuotationTermGroup.sort_order)
+        .all()
+    )
+    default_term_ids = [
+        t.id for tg in term_groups if tg.is_default for t in tg.terms if t.is_active
+    ]
+    _, _, _, next_number = next_available_quotation_seq(crm_org_id, settings)
+
+    prefill_lead_id = request.args.get("lead_id", type=int)
+    prefill_lead = (
+        Lead.query.filter_by(id=prefill_lead_id, organization_id=crm_org_id, is_deleted=False).first()
+        if prefill_lead_id
+        else None
+    )
+    prefill_customer_id = request.args.get("customer_id", type=int)
+    if (
+        not prefill_customer_id
+        and prefill_lead
+        and prefill_lead.converted_customer
+        and not prefill_lead.converted_customer.is_deleted
+    ):
+        prefill_customer_id = prefill_lead.converted_customer.id
+
+    return render_template(
+        "finance/quotation_form.html",
+        org=acc_org,
+        quotation=None,
+        settings=settings,
+        customers=customers,
+        leads=leads,
+        projects=projects,
+        products=products,
+        custom_fields=custom_fields,
+        term_groups=term_groups,
+        default_term_ids=default_term_ids,
+        attached_term_ids=default_term_ids,
+        next_number=next_number,
+        today=datetime.date.today(),
+        mode="create",
+        prefill_lead=prefill_lead,
+        prefill_customer_id=prefill_customer_id,
+    )
+
+
+@acc_finance_bp.route("/quotations/<int:quotation_id>/edit", methods=["GET", "POST"])
+@acc_login_required
+@require_active_org
+@require_acc_permissions("vouchers.edit_draft")
+@limit_by_user("ACCOUNTS_RL_API_DEFAULT")
+def edit_quotation(quotation_id: int):
+    acc_org, crm_org_id, acc_user = get_finance_crm_context()
+    if crm_org_id is None:
+        return render_crm_link_required_page("Quotations")
+
+    quotation = Quotation.query.filter_by(
+        id=quotation_id, organization_id=crm_org_id, is_deleted=False
+    ).first_or_404()
+
+    member = g.active_acc_member
+    actor_emp_id = resolve_actor_employee_id(acc_user, crm_org_id)
+    if not can_edit_draft_voucher(
+        member.role,
+        actor_acc_user_id=actor_emp_id or acc_user.id,
+        draft_created_by_acc_user_id=quotation.created_by,
+    ):
+        abort(403)
+
+    if request.method == "POST":
+        try:
+            save_quotation_from_form(
+                quotation,
+                request.form,
+                request.files,
+                crm_org_id,
+                actor_emp_id or quotation.created_by,
+                allow_number_change=True,
+            )
+            db.session.add(
+                ActivityLog(
+                    action="quotation_updated",
+                    entity_type="quotation",
+                    entity_id=quotation.id,
+                    entity_name=quotation.quotation_number,
+                    description=f"Updated {quotation.doc_type_display} {quotation.quotation_number} via Accounts",
+                    actor_id=actor_emp_id or quotation.created_by,
+                    organization_id=crm_org_id,
+                )
+            )
+            record_audit_event(
+                event_type="finance.quotation.updated",
+                summary=f"Updated quotation {quotation.quotation_number} (₹{float(quotation.total_amount or 0):,.2f})",
+                acc_organization_id=acc_org.id,
+                actor_acc_user_id=acc_user.id,
+                actor_crm_user_id=acc_user.crm_user_id,
+                entity_type="quotation",
+                entity_id=quotation.id,
+                standalone=False,
+            )
+            db.session.commit()
+            flash(f"Quotation {quotation.quotation_number} updated.", "success")
+            return redirect(url_for("acc_finance.view_quotation", quotation_id=quotation.id))
+        except ValueError as ve:
+            db.session.rollback()
+            flash(str(ve), "error")
+            return redirect(url_for("acc_finance.edit_quotation", quotation_id=quotation.id))
+        except HTTPException:
+            db.session.rollback()
+            raise
+        except Exception as exc:
+            db.session.rollback()
+            current_app.logger.error("Accounts quotation edit error: %s", exc, exc_info=True)
+            flash(f"Could not update quotation: {exc}", "error")
+
+    settings = get_or_create_finance_settings(crm_org_id)
+    customers = Customer.query.filter_by(organization_id=crm_org_id, is_deleted=False).order_by(Customer.name.asc()).all()
+    leads = Lead.query.filter_by(organization_id=crm_org_id, is_deleted=False).order_by(Lead.name.asc()).all()
+    projects = Project.query.filter_by(organization_id=crm_org_id, is_deleted=False).order_by(Project.name.asc()).all()
+    products = list_org_products(crm_org_id)
+    custom_fields = (
+        QuotationCustomField.query.filter_by(organization_id=crm_org_id, is_active=True)
+        .order_by(QuotationCustomField.sort_order)
+        .all()
+    )
+    term_groups = (
+        QuotationTermGroup.query.filter_by(organization_id=crm_org_id, is_active=True)
+        .order_by(QuotationTermGroup.sort_order)
+        .all()
+    )
+    attached_term_ids = [tl.term_id for tl in quotation.term_links if tl.term_id]
+
+    return render_template(
+        "finance/quotation_form.html",
+        org=acc_org,
+        quotation=quotation,
+        settings=settings,
+        customers=customers,
+        leads=leads,
+        projects=projects,
+        products=products,
+        custom_fields=custom_fields,
+        term_groups=term_groups,
+        default_term_ids=attached_term_ids,
+        attached_term_ids=attached_term_ids,
+        next_number=quotation.quotation_number,
+        today=datetime.date.today(),
+        mode="edit",
+        prefill_lead=None,
+        prefill_customer_id=quotation.customer_id,
+    )
+
+
+@acc_finance_bp.route("/quotations/<int:quotation_id>", methods=["GET"])
+@acc_login_required
+@require_active_org
+@require_acc_permissions("records.view")
+@limit_by_user("ACCOUNTS_RL_API_DEFAULT")
+def view_quotation(quotation_id: int):
+    acc_org, crm_org_id, _acc_user = get_finance_crm_context()
+    if crm_org_id is None:
+        return render_crm_link_required_page("Quotations")
+
+    quotation = Quotation.query.filter_by(
+        id=quotation_id, organization_id=crm_org_id, is_deleted=False
+    ).first_or_404()
+    settings = get_or_create_finance_settings(crm_org_id)
+    term_sections = build_quotation_term_sections(quotation)
+    signature = quotation.signatures[0] if quotation.signatures else None
+    history_logs = get_history_logs_for_quotation(quotation, crm_org_id)
+
+    link = AccQuotationInvoiceLink.query.filter_by(
+        acc_organization_id=acc_org.id, quotation_id=quotation.id
+    ).first()
+    linked_invoice = db.session.get(Invoice, link.invoice_id) if link else None
+    customers = Customer.query.filter_by(organization_id=crm_org_id, is_deleted=False).order_by(Customer.name.asc()).all()
+
+    return render_template(
+        "finance/quotation_view.html",
+        org=acc_org,
+        quotation=quotation,
+        settings=settings,
+        term_sections=term_sections,
+        signature=signature,
+        history_logs=history_logs,
+        linked_invoice=linked_invoice,
+        customers=customers,
+    )
+
+
+@acc_finance_bp.route("/quotations/<int:quotation_id>/status", methods=["POST"])
+@acc_login_required
+@require_active_org
+@require_acc_permissions("vouchers.post")
+@limit_by_user("ACCOUNTS_RL_API_DEFAULT")
+def update_quotation_status(quotation_id: int):
+    acc_org, crm_org_id, acc_user = get_finance_crm_context()
+    if crm_org_id is None:
+        return jsonify({"success": False, "error": "CRM org link required"}), 400
+
+    quotation = Quotation.query.filter_by(
+        id=quotation_id, organization_id=crm_org_id, is_deleted=False
+    ).first_or_404()
+    payload = (request.get_json(silent=True) if request.is_json else None) or request.form
+    new_status = payload.get("status")
+    try:
+        quotation.status = QuotationStatus(new_status)
+        if quotation.lead_id:
+            try:
+                from services.lead_workflow_service import LeadWorkflowService
+
+                l_obj = Lead.query.filter_by(
+                    id=quotation.lead_id, organization_id=crm_org_id, is_deleted=False
+                ).first()
+                if l_obj:
+                    emp_id = resolve_actor_employee_id(acc_user, crm_org_id)
+                    if quotation.status in (QuotationStatus.SENT, QuotationStatus.ACCEPTED):
+                        LeadWorkflowService.update_quotation_workflow_status(
+                            crm_org_id, l_obj, "SENT_TO_CUSTOMER", emp_id
+                        )
+                    else:
+                        LeadWorkflowService.save_quotation_details(
+                            crm_org_id,
+                            l_obj,
+                            quotation.id,
+                            quotation.quotation_number,
+                            float(quotation.total_amount or 0),
+                            [],
+                            emp_id,
+                        )
+            except Exception:
+                pass
+        record_audit_event(
+            event_type="finance.quotation.status_changed",
+            summary=f"Changed quotation {quotation.quotation_number} status to {quotation.status.value}",
+            acc_organization_id=acc_org.id,
+            actor_acc_user_id=acc_user.id,
+            actor_crm_user_id=acc_user.crm_user_id,
+            entity_type="quotation",
+            entity_id=quotation.id,
+            meta={"status": quotation.status.value},
+            standalone=False,
+        )
+        db.session.commit()
+        if request.is_json:
+            return jsonify({"success": True, "status": quotation.status.value})
+        flash(f"Quotation status updated to {quotation.status.value}.", "success")
+    except Exception as exc:
+        db.session.rollback()
+        if request.is_json:
+            return jsonify({"success": False, "error": str(exc)}), 400
+        flash("Invalid quotation status.", "error")
+    return redirect(url_for("acc_finance.view_quotation", quotation_id=quotation.id))
+
+
+@acc_finance_bp.route("/quotations/<int:quotation_id>/duplicate", methods=["POST"])
+@acc_login_required
+@require_active_org
+@require_acc_permissions("vouchers.create")
+@limit_by_user("ACCOUNTS_RL_API_DEFAULT")
+def duplicate_quotation_route(quotation_id: int):
+    acc_org, crm_org_id, acc_user = get_finance_crm_context()
+    if crm_org_id is None:
+        return render_crm_link_required_page("Quotations")
+
+    src = Quotation.query.filter_by(
+        id=quotation_id, organization_id=crm_org_id, is_deleted=False
+    ).first_or_404()
+    actor_emp_id = resolve_actor_employee_id(acc_user, crm_org_id) or src.created_by
+    try:
+        new_q = duplicate_quotation(src, org_id=crm_org_id, actor_employee_id=actor_emp_id)
+        record_audit_event(
+            event_type="finance.quotation.duplicated",
+            summary=f"Duplicated {src.quotation_number} as {new_q.quotation_number}",
+            acc_organization_id=acc_org.id,
+            actor_acc_user_id=acc_user.id,
+            actor_crm_user_id=acc_user.crm_user_id,
+            entity_type="quotation",
+            entity_id=new_q.id,
+            standalone=False,
+        )
+        db.session.commit()
+        flash(f"Duplicated as {new_q.quotation_number}.", "success")
+        return redirect(url_for("acc_finance.edit_quotation", quotation_id=new_q.id))
+    except Exception as exc:
+        db.session.rollback()
+        flash(f"Could not duplicate quotation: {exc}", "error")
+        return redirect(url_for("acc_finance.view_quotation", quotation_id=src.id))
+
+
+@acc_finance_bp.route("/quotations/<int:quotation_id>/convert-proforma", methods=["POST"])
+@acc_login_required
+@require_active_org
+@require_acc_permissions("vouchers.post")
+@limit_by_user("ACCOUNTS_RL_API_DEFAULT")
+def convert_to_proforma(quotation_id: int):
+    acc_org, crm_org_id, acc_user = get_finance_crm_context()
+    if crm_org_id is None:
+        return render_crm_link_required_page("Quotations")
+
+    quotation = Quotation.query.filter_by(
+        id=quotation_id, organization_id=crm_org_id, is_deleted=False
+    ).first_or_404()
+    quotation.doc_type = QuotationDocType.PROFORMA_INVOICE
+    quotation.quotation_title = "Proforma Invoice"
+    record_audit_event(
+        event_type="finance.quotation.converted_proforma",
+        summary=f"Converted {quotation.quotation_number} to Proforma Invoice",
+        acc_organization_id=acc_org.id,
+        actor_acc_user_id=acc_user.id,
+        actor_crm_user_id=acc_user.crm_user_id,
+        entity_type="quotation",
+        entity_id=quotation.id,
+        standalone=False,
+    )
+    db.session.commit()
+    flash("Converted to Proforma Invoice.", "success")
+    return redirect(url_for("acc_finance.view_quotation", quotation_id=quotation.id))
+
+
+@acc_finance_bp.route("/quotations/<int:quotation_id>/convert-invoice", methods=["POST"])
+@acc_login_required
+@require_active_org
+@require_acc_permissions("vouchers.post")
+@limit_by_user("ACCOUNTS_RL_API_DEFAULT")
+def convert_to_invoice(quotation_id: int):
+    acc_org, crm_org_id, acc_user = get_finance_crm_context()
+    if crm_org_id is None:
+        return render_crm_link_required_page("Quotations")
+
+    quotation = Quotation.query.filter_by(
+        id=quotation_id, organization_id=crm_org_id, is_deleted=False
+    ).first_or_404()
+    actor_emp_id = resolve_actor_employee_id(acc_user, crm_org_id) or quotation.created_by
+    cust_override = request.form.get("customer_id", type=int)
+
+    try:
+        invoice = convert_quotation_to_invoice(
+            quotation=quotation,
+            acc_org=acc_org,
+            acc_user=acc_user,
+            actor_employee_id=actor_emp_id,
+            customer_id=cust_override,
+            notes=request.form.get("notes"),
+        )
+        record_audit_event(
+            event_type="finance.quotation.converted_to_invoice",
+            summary=f"Converted quotation {quotation.quotation_number} to Invoice {invoice.invoice_number}",
+            acc_organization_id=acc_org.id,
+            actor_acc_user_id=acc_user.id,
+            actor_crm_user_id=acc_user.crm_user_id,
+            entity_type="invoice",
+            entity_id=invoice.id,
+            meta={"quotation_id": quotation.id, "invoice_number": invoice.invoice_number},
+            standalone=False,
+        )
+        db.session.commit()
+        flash(f"Converted to Invoice {invoice.invoice_number}.", "success")
+        return redirect(url_for("acc_finance.view_invoice", invoice_id=invoice.id))
+    except ValueError as ve:
+        db.session.rollback()
+        flash(str(ve), "error")
+        return redirect(url_for("acc_finance.view_quotation", quotation_id=quotation.id))
+
+
+@acc_finance_bp.route("/quotations/<int:quotation_id>/delete", methods=["POST"])
+@acc_login_required
+@require_active_org
+@require_acc_permissions("vouchers.reverse")
+@limit_by_user("ACCOUNTS_RL_API_DEFAULT")
+def delete_quotation(quotation_id: int):
+    acc_org, crm_org_id, acc_user = get_finance_crm_context()
+    if crm_org_id is None:
+        return render_crm_link_required_page("Quotations")
+
+    quotation = Quotation.query.filter_by(
+        id=quotation_id, organization_id=crm_org_id, is_deleted=False
+    ).first_or_404()
+    quotation.is_deleted = True
+    record_audit_event(
+        event_type="finance.quotation.deleted",
+        summary=f"Soft-deleted quotation {quotation.quotation_number}",
+        acc_organization_id=acc_org.id,
+        actor_acc_user_id=acc_user.id,
+        actor_crm_user_id=acc_user.crm_user_id,
+        entity_type="quotation",
+        entity_id=quotation.id,
+        standalone=False,
+    )
+    db.session.commit()
+    flash(f"Quotation {quotation.quotation_number} deleted.", "info")
+    return redirect(url_for("acc_finance.quotation_list"))
+
+
+@acc_finance_bp.route("/quotations/<int:quotation_id>/pdf", methods=["GET"])
+@acc_login_required
+@require_active_org
+@require_acc_permissions("records.view")
+@limit_by_user("ACCOUNTS_RL_API_DEFAULT")
+def quotation_pdf(quotation_id: int):
+    _acc_org, crm_org_id, _acc_user = get_finance_crm_context()
+    if crm_org_id is None:
+        return render_crm_link_required_page("Quotations")
+
+    quotation = Quotation.query.filter_by(
+        id=quotation_id, organization_id=crm_org_id, is_deleted=False
+    ).first_or_404()
+    settings = get_or_create_finance_settings(crm_org_id)
+    try:
+        pdf_bytes = render_quotation_pdf_bytes(quotation, settings)
+        return send_file(
+            io.BytesIO(pdf_bytes),
+            mimetype="application/pdf",
+            as_attachment=request.args.get("download") == "1",
+            download_name=f"{quotation.quotation_number.replace('/', '-')}.pdf",
+        )
+    except Exception as exc:
+        current_app.logger.error("Quotation PDF error: %s", exc, exc_info=True)
+        flash(f"Could not generate PDF: {exc}", "error")
+        return redirect(url_for("acc_finance.view_quotation", quotation_id=quotation.id))
+
+
+@acc_finance_bp.route("/quotations/api/next-number", methods=["GET"])
+@acc_login_required
+@require_active_org
+@require_acc_permissions("records.view")
+def quotation_api_next_number():
+    _acc_org, crm_org_id, _acc_user = get_finance_crm_context()
+    if crm_org_id is None:
+        return jsonify({"number": ""}), 400
+    settings = get_or_create_finance_settings(crm_org_id)
+    _, _, _, candidate = next_available_quotation_seq(crm_org_id, settings)
+    return jsonify({"number": candidate})
+
+
+@acc_finance_bp.route("/quotations/api/customer/<int:customer_id>", methods=["GET"])
+@acc_login_required
+@require_active_org
+@require_acc_permissions("records.view")
+def quotation_api_customer(customer_id: int):
+    _acc_org, crm_org_id, _acc_user = get_finance_crm_context()
+    if crm_org_id is None:
+        return jsonify({"error": "crm_link_required"}), 400
+    c = Customer.query.filter_by(
+        id=customer_id, organization_id=crm_org_id, is_deleted=False
+    ).first_or_404()
+    return jsonify(
+        {
+            "id": c.id,
+            "name": c.name,
+            "email": c.email,
+            "phone": c.phone_number,
+            "address": c.address or "",
+            "city": c.city or "",
+            "state": c.state or "",
+            "gstin": c.gst_number or "",
+            "company": c.company or "",
+            "trade_name": c.trade_name or "",
+        }
+    )
+
+
+@acc_finance_bp.route("/quotations/api/calculate", methods=["POST"])
+@acc_login_required
+@require_active_org
+@require_acc_permissions("records.view")
+def quotation_api_calculate():
+    data = request.get_json(silent=True) or {}
+    try:
+        totals = calc_quotation_totals(
+            data.get("items", []),
+            data.get("total_discount", 0),
+            data.get("total_discount_type", "flat"),
+            data.get("additional_charges", 0),
+            data.get("additional_charges_taxable", False),
+            data.get("is_igst", False),
+        )
+        totals["total_in_words"] = number_to_words(totals["total_amount"])
+        totals["words"] = totals["total_in_words"]
+        return jsonify({"success": True, "result": totals})
+    except Exception as exc:
+        return jsonify({"success": False, "error": str(exc)}), 400
+
+
+@acc_finance_bp.route("/quotations/attachment/<int:att_id>", methods=["GET"])
+@acc_login_required
+@require_active_org
+@require_acc_permissions("records.view")
+def quotation_download_attachment(att_id: int):
+    _acc_org, crm_org_id, _acc_user = get_finance_crm_context()
+    if crm_org_id is None:
+        abort(404)
+    att = QuotationAttachment.query.filter_by(
+        id=att_id, organization_id=crm_org_id
+    ).first_or_404()
+    base = os.path.realpath(static_uploads_dir("quotation_attachments"))
+    target = os.path.realpath(os.path.join(base, att.filename))
+    if not target.startswith(base + os.sep) or not os.path.isfile(target):
+        abort(404)
+    resp = send_file(target, as_attachment=True, download_name=att.original_name)
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@acc_finance_bp.route("/quotations/attachment/<int:att_id>/delete", methods=["POST"])
+@acc_login_required
+@require_active_org
+@require_acc_permissions("vouchers.edit_draft")
+def quotation_delete_attachment(att_id: int):
+    acc_org, crm_org_id, acc_user = get_finance_crm_context()
+    if crm_org_id is None:
+        return jsonify({"success": False}), 400
+    att = QuotationAttachment.query.filter_by(
+        id=att_id, organization_id=crm_org_id
+    ).first_or_404()
+    base = os.path.realpath(static_uploads_dir("quotation_attachments"))
+    target = os.path.realpath(os.path.join(base, att.filename))
+    if target.startswith(base + os.sep) and os.path.isfile(target):
+        os.remove(target)
+    db.session.delete(att)
+    record_audit_event(
+        event_type="finance.quotation.attachment_deleted",
+        summary=f"Deleted quotation attachment #{att_id}",
+        acc_organization_id=acc_org.id,
+        actor_acc_user_id=acc_user.id,
+        entity_type="quotation_attachment",
+        entity_id=att_id,
+        standalone=False,
+    )
+    db.session.commit()
+    return jsonify({"success": True})

@@ -27,7 +27,10 @@ from model import (
 from werkzeug.utils import secure_filename
 from utils.security import is_admin_or_accountant, tenant_record_id, safe_redirect_target
 
+from utils.legacy_finance_lock import register_legacy_finance_lock
+
 expenses_bp = Blueprint("expenses", __name__, url_prefix="/expenses")
+register_legacy_finance_lock(expenses_bp, module_title="Expenses", target_path="/expenses")
 
 
 def allowed_file(filename):

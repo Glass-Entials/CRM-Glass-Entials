@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Edit Expense' if mode == 'edit' else 'Record Expense' }} | {{ org.name }}{% endblock %}
+
+{% block content %}
+<div class="fin-header-bar">
+    <div>
+        <h1 class="ws-heading">{{ 'Edit Expense' if mode == 'edit' else 'Record Business Expense' }}</h1>
+        <p class="ws-sub">Submit employee expenses, travel breakdown, and private receipts for approval.</p>
+    </div>
+    <a class="ws-btn" href="{{ url_for('acc_finance.expenses_list') }}">Back to Expenses</a>
+</div>
+
+<form id="fin-expense-form" method="post" enctype="multipart/form-data"
+      action="{{ url_for('acc_finance.edit_expense', expense_id=expense.id) if mode == 'edit' else url_for('acc_finance.add_expense') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" id="fin-travel-data" name="travel_data" value="">
+
+    {% if can_add_for_others and mode == 'create' %}
+    <div class="fin-on-behalf-card">
+        <label class="fin-inline-actions" style="font-weight:700;">
+            <input type="checkbox" id="fin-exp-for-others" name="for_someone_else" value="1" {% if not current_emp %}checked{% endif %}>
+            Add on behalf of another employee
+        </label>
+        <div id="fin-exp-behalf-wrap" class="fin-grid-2" style="margin-top:0.65rem;">
+            <div>
+                <label class="fin-label" for="fin-exp-emp-search">Filter Employee</label>
+                <input class="fin-input" id="fin-exp-emp-search" type="text" placeholder="Search employee name...">
+            </div>
+            <div>
+                <label class="fin-label" for="fin-exp-emp-select">Select Employee *</label>
+                <select class="fin-select" id="fin-exp-emp-select" name="employee_id">
+                    <option value="">-- Choose Employee --</option>
+                    {% for emp in employees %}
+                        <option value="{{ emp.id }}">{{ emp.name }}{% if emp.position %} — {{ emp.position }}{% endif %}</option>
+                    {% endfor %}
+                </select>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
+    <section class="ws-card" style="margin-bottom: 1rem;">
+        <div class="fin-grid-3">
+            <div><label class="fin-label">Title *</label><input class="fin-input" name="title" value="{{ expense.title if expense else '' }}" required></div>
+            <div><label class="fin-label">Amount (₹) *</label><input class="fin-input" name="amount" type="number" step="0.01" value="{{ expense.amount if expense else '' }}" required></div>
+            <div><label class="fin-label">Date</label><input class="fin-input" name="date" type="date" value="{{ today_date }}"></div>
+            <div>
+                <label class="fin-label" for="fin-exp-category">Category</label>
+                <select class="fin-select" id="fin-exp-category" name="category">
+                    {% set cat_cur = expense.category.value if (expense and expense.category) else 'Other' %}
+                    {% for cat in categories %}
+                        <option value="{{ cat }}" {% if cat_cur == cat %}selected{% endif %}>{{ cat }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div>
+                <label class="fin-label">Project (Optional)</label>
+                <select class="fin-select" name="project_id">
+                    <option value="">-- None --</option>
+                    {% for pr in projects %}
+                        <option value="{{ pr.id }}" {% if expense and expense.project_id == pr.id %}selected{% endif %}>{{ pr.name }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div><label class="fin-label">Receipts (Private Storage)</label><input class="fin-input" name="receipts" type="file" multiple accept=".png,.jpg,.jpeg,.gif,.pdf,.webp"></div>
+        </div>
+
+        <div id="fin-travel-box" class="fin-hidden" style="margin-top:1rem;">
+            <div class="fin-header-bar" style="margin-bottom:0.5rem;">
+                <span class="fin-label">Travel Breakdown</span>
+                <button type="button" id="fin-add-travel-row" class="ws-btn ws-btn--sm">+ Add Leg</button>
+            </div>
+            <table class="fin-items-table">
+                <thead><tr><th>Destination</th><th>Mode</th><th>Fare (₹)</th></tr></thead>
+                <tbody id="fin-travel-tbody">
+                    <tr>
+                        <td><input type="text" class="fin-input travel-dest" placeholder="Destination"></td>
+                        <td><select class="fin-select travel-mode"><option value="Cab">Cab</option><option value="Auto">Auto</option><option value="Train">Train</option><option value="Bus">Bus</option><option value="Fuel">Fuel</option><option value="Flight">Flight</option></select></td>
+                        <td><input type="number" step="0.01" class="fin-input travel-fare" placeholder="0.00"></td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+
+        <div style="margin-top:0.85rem;">
+            <label class="fin-label">Description / Notes</label>
+            <textarea class="fin-textarea" name="description" rows="3">{{ expense.description if (expense and expense.description) else '' }}</textarea>
+        </div>
+    </section>
+
+    <div class="ws-actions">
+        <button class="ws-btn ws-btn--primary" type="submit">{{ 'Update Expense' if mode == 'edit' else 'Submit Expense' }}</button>
+        <a class="ws-btn" href="{{ url_for('acc_finance.expenses_list') }}">Cancel</a>
+    </div>
+</form>
+{% endblock %}

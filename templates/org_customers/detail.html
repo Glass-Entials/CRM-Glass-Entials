@@ -749,8 +749,8 @@
                                     </span>
                                 </td>
                                 <td style="text-align: right;">
-                                    <a href="{{ url_for('quotations.view_quotation', quotation_id=q.id) }}" class="action-btn-sm" style="color: #0284c7;">
-                                        View Quotation →
+                                    <a href="{{ url_for('org.launch_accounts_sso', next_path='/quotations/' ~ q.id) }}" class="action-btn-sm" style="color: #0284c7;">
+                                        Open in Accounts ↗
                                     </a>
                                 </td>
                             </tr>

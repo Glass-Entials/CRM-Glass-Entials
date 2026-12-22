@@ -125,7 +125,10 @@ def crm_sso_handoff():
         session[SESSION_ACTIVE_ORG_ID_KEY] = int(res.organization.id)
 
     flash(res.message, "success")
-    return redirect(url_for("acc_dash.home"))
+    from accounts.activation.handoff import sanitize_sso_next_path
+
+    safe_next = sanitize_sso_next_path(res.next_path)
+    return redirect(safe_next or url_for("acc_dash.home"))
 
 
 @acc_activation_bp.route("/activation/link-confirm", methods=["GET", "POST"])
@@ -182,7 +185,10 @@ def link_confirm():
         session[SESSION_ACTIVE_ORG_ID_KEY] = int(res.organization.id)
 
     flash(res.message, "success")
-    return redirect(url_for("acc_dash.home"))
+    from accounts.activation.handoff import sanitize_sso_next_path
+
+    safe_next = sanitize_sso_next_path(res.next_path)
+    return redirect(safe_next or url_for("acc_dash.home"))
 
 
 @acc_activation_bp.route("/activation/link-send-otp", methods=["POST"])

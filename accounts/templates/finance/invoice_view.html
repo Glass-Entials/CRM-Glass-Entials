@@ -1,0 +1,194 @@
+{% extends "base.html" %}
+{% block title %}Invoice {{ invoice.invoice_number }} | {{ org.name }}{% endblock %}
+
+{% block content %}
+<div class="fin-header-bar no-print">
+    <div>
+        <h1 class="ws-heading">{{ invoice.invoice_title or 'Tax Invoice' }} &middot; {{ invoice.invoice_number }}</h1>
+        <p class="ws-sub">
+            Status: <strong>{{ invoice.status.value }}</strong>
+            &middot; Paid: <strong>₹{{ '{:,.2f}'.format(paid_amount) }}</strong>
+            &middot; Balance Due: <strong>₹{{ '{:,.2f}'.format(balance_due) }}</strong>
+        </p>
+    </div>
+    <div class="fin-inline-actions">
+        <a class="ws-btn" href="{{ url_for('acc_finance.invoice_list') }}">&larr; Invoices</a>
+        <a class="ws-btn" href="{{ url_for('acc_finance.invoice_pdf', invoice_id=invoice.id) }}" target="_blank">Download PDF</a>
+        <button class="ws-btn" type="button" data-print-trigger>Print</button>
+        {% if acc_has_perm('vouchers.edit_draft') %}
+            <a class="ws-btn" href="{{ url_for('acc_finance.edit_invoice', invoice_id=invoice.id) }}">Edit</a>
+        {% endif %}
+        {% if acc_has_perm('vouchers.create') %}
+            <a class="ws-btn ws-btn--primary" href="{{ url_for('acc_finance.add_payment', invoice_id=invoice.id) }}">+ Record Payment</a>
+        {% endif %}
+    </div>
+</div>
+
+{% if source_quotation %}
+<div class="ws-alert ws-alert--info no-print">
+    Converted from Quotation <a class="acc-link" href="{{ url_for('acc_finance.view_quotation', quotation_id=source_quotation.id) }}"><strong>{{ source_quotation.quotation_number }}</strong></a>.
+</div>
+{% endif %}
+
+<div class="fin-doc-sheet">
+    <div class="fin-doc-banner">
+        <img src="{{ url_for('static', filename='img/invoice-quotation-header.png') }}" alt="GlassEntials Banner">
+    </div>
+    <div class="fin-doc-body">
+        <div class="fin-header-bar">
+            <div>
+                <h2 style="margin:0;">{{ invoice.invoice_title or 'Tax Invoice' }}</h2>
+                <div>Invoice No: <strong>{{ invoice.invoice_number }}</strong></div>
+                {% if invoice.references %}<div class="ws-muted">Ref: {{ invoice.references }}</div>{% endif %}
+            </div>
+            <div style="text-align:right;">
+                <div>Issue Date: <strong>{{ invoice.issue_date.strftime('%d %b %Y') if invoice.issue_date else '—' }}</strong></div>
+                {% if invoice.due_date %}<div>Due Date: <strong>{{ invoice.due_date.strftime('%d %b %Y') }}</strong></div>{% endif %}
+            </div>
+        </div>
+
+        <div class="fin-grid-2" style="margin-bottom:1.25rem;">
+            <div>
+                <div class="fin-label">BILLED BY</div>
+                <strong>{{ settings.company_name or org.name }}</strong>
+                <div>{{ settings.company_address or org.address or '' }}</div>
+                {% if settings.company_gstin or org.gstin %}<div>GSTIN: {{ settings.company_gstin or org.gstin }}</div>{% endif %}
+            </div>
+            <div>
+                <div class="fin-label">BILLED TO</div>
+                {% if invoice.customer %}
+                    <strong>{{ invoice.customer.company or invoice.customer.name }}</strong>
+                    <div>{{ invoice.customer.name }} &middot; {{ invoice.customer.phone_number }}</div>
+                    <div>{{ invoice.customer.address or '' }}</div>
+                    {% if invoice.customer.state %}<div>{{ invoice.customer.state }}</div>{% endif %}
+                    {% if invoice.customer.gst_number %}<div>GSTIN: {{ invoice.customer.gst_number }}</div>{% endif %}
+                {% endif %}
+            </div>
+        </div>
+
+        <div class="ws-table-wrap">
+            <table class="fin-items-table">
+                <thead>
+                    <tr>
+                        <th>#</th>
+                        <th>Description</th>
+                        <th>HSN/SAC</th>
+                        <th>Qty</th>
+                        <th>Rate</th>
+                        <th>GST</th>
+                        <th>Total</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for item in invoice.items %}
+                    <tr>
+                        <td>{{ loop.index }}</td>
+                        <td>
+                            <strong>{{ item.item_name }}</strong>
+                            {% if item.description %}<div class="ws-muted">{{ item.description }}</div>{% endif %}
+                        </td>
+                        <td>{{ item.hsn_sac or '—' }}</td>
+                        <td>{{ item.chargeable_quantity or item.quantity }} {{ item.unit }}</td>
+                        <td>₹{{ '{:,.2f}'.format(item.rate or 0) }}</td>
+                        <td>{{ item.gst_percentage or 0 }}%</td>
+                        <td><strong>₹{{ '{:,.2f}'.format(item.total or 0) }}</strong></td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <div class="fin-grid-2" style="margin-top:1.25rem;">
+            <div>
+                {% if invoice.total_in_words %}
+                    <div class="fin-label">Amount in Words</div>
+                    <p>{{ invoice.total_in_words }}</p>
+                {% endif %}
+                {% if invoice.notes %}<p><strong>Notes:</strong> {{ invoice.notes }}</p>{% endif %}
+                {% if settings.bank_name %}
+                    <div class="fin-label">Bank Details</div>
+                    <div class="ws-muted">{{ settings.bank_name }} &middot; A/C: {{ settings.bank_account_no or '' }} &middot; IFSC: {{ settings.bank_ifsc or '' }}</div>
+                {% endif %}
+            </div>
+            <div class="fin-totals-box">
+                <div class="fin-totals-row"><span>Subtotal</span><span>₹{{ '{:,.2f}'.format(invoice.subtotal or 0) }}</span></div>
+                <div class="fin-totals-row"><span>Discount</span><span>- ₹{{ '{:,.2f}'.format(invoice.total_discount or 0) }}</span></div>
+                {% if invoice.is_igst %}
+                    <div class="fin-totals-row"><span>IGST</span><span>₹{{ '{:,.2f}'.format(invoice.igst or 0) }}</span></div>
+                {% else %}
+                    <div class="fin-totals-row"><span>CGST</span><span>₹{{ '{:,.2f}'.format(invoice.cgst or 0) }}</span></div>
+                    <div class="fin-totals-row"><span>SGST</span><span>₹{{ '{:,.2f}'.format(invoice.sgst or 0) }}</span></div>
+                {% endif %}
+                <div class="fin-totals-row fin-totals-row--grand"><span>Total</span><span>₹{{ '{:,.2f}'.format(invoice.total_amount or 0) }}</span></div>
+                <div class="fin-totals-row"><span>Paid / Allocated</span><span>₹{{ '{:,.2f}'.format(paid_amount) }}</span></div>
+                <div class="fin-totals-row"><strong>Balance Due</strong><strong>₹{{ '{:,.2f}'.format(balance_due) }}</strong></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+{% if acc_has_perm('vouchers.post') and available_received_payments and balance_due > 0 %}
+<section class="ws-card no-print" style="margin-top: 1rem;">
+    <h3 class="ws-card-title">Allocate Existing Received / Advance Payment</h3>
+    <div class="ws-grid-2">
+        {% for pay in available_received_payments[:6] %}
+        <form method="post" action="{{ url_for('acc_finance.allocate_payment_route', payment_id=pay.id) }}" class="fin-inline-actions" style="padding:0.5rem; border:1px solid #e2e8f0; border-radius:8px;">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="invoice_id" value="{{ invoice.id }}">
+            <input type="hidden" name="return_to" value="invoice">
+            <span><strong>{{ pay.payment_number }}</strong> ({{ pay.customer_name }} · ₹{{ '{:,.2f}'.format(pay.amount or 0) }})</span>
+            <input class="fin-input" type="number" step="0.01" name="allocated_amount" value="{{ balance_due }}" style="width:120px;">
+            <button class="ws-btn ws-btn--sm ws-btn--primary" type="submit">Allocate</button>
+        </form>
+        {% endfor %}
+    </div>
+</section>
+{% endif %}
+
+{% if allocations or customer_history %}
+<div class="fin-grid-2 no-print" style="margin-top: 1rem;">
+    <section class="ws-card">
+        <h3 class="ws-card-title">Allocated Payments</h3>
+        {% if allocations %}
+            <table class="ws-table">
+                <thead><tr><th>Date</th><th>Payment #</th><th>Mode</th><th>Amount</th></tr></thead>
+                <tbody>
+                    {% for al in allocations %}
+                    {% set p = alloc_payment_map.get(al.payment_id) %}
+                    <tr>
+                        <td>{{ al.created_at.strftime('%d %b %Y') if al.created_at else '—' }}</td>
+                        <td>{% if p %}<a class="acc-link" href="{{ url_for('acc_finance.view_payment', payment_id=p.id) }}">{{ p.payment_number }}</a>{% else %}#{{ al.payment_id }}{% endif %}</td>
+                        <td>{{ al.payment_method or '—' }}</td>
+                        <td><strong>₹{{ '{:,.2f}'.format(al.allocated_amount or 0) }}</strong></td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        {% else %}
+            <p class="ws-muted">No payment allocations recorded against this invoice yet.</p>
+        {% endif %}
+    </section>
+
+    <section class="ws-card">
+        <h3 class="ws-card-title">Customer Invoice History</h3>
+        {% if customer_history %}
+            <table class="ws-table">
+                <thead><tr><th>Invoice #</th><th>Date</th><th>Total</th><th>Status</th></tr></thead>
+                <tbody>
+                    {% for hi in customer_history %}
+                    <tr>
+                        <td><a class="acc-link" href="{{ url_for('acc_finance.view_invoice', invoice_id=hi.id) }}">{{ hi.invoice_number }}</a></td>
+                        <td>{{ hi.issue_date.strftime('%d %b %Y') if hi.issue_date else '—' }}</td>
+                        <td>₹{{ '{:,.2f}'.format(hi.total_amount or 0) }}</td>
+                        <td>{{ hi.status.value }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        {% else %}
+            <p class="ws-muted">No prior invoices for this customer.</p>
+        {% endif %}
+    </section>
+</div>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,141 @@
+{% extends "base.html" %}
+{% block title %}{{ 'Edit ' ~ payment.payment_number if payment else 'Record Payment' }} | {{ org.name }}{% endblock %}
+
+{% block content %}
+<div class="fin-header-bar">
+    <div>
+        <h1 class="ws-heading">{{ 'Edit Payment ' ~ payment.payment_number if payment else 'Add / Record Payment' }}</h1>
+        <p class="ws-sub">Record due schedules, received payments (NEFT/RTGS/IMPS/UPI/Cheque/Cash), partial payments &amp; advances.</p>
+    </div>
+    <a class="ws-btn" href="{{ url_for('acc_finance.due_payments') }}">Back to Payments</a>
+</div>
+
+<form method="post" enctype="multipart/form-data"
+      action="{{ url_for('acc_finance.edit_payment', payment_id=payment.id) if payment else url_for('acc_finance.add_payment') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+    <section class="ws-card" style="margin-bottom: 1rem;">
+        <div class="fin-grid-3">
+            {% if not payment %}
+            <div>
+                <label class="fin-label" for="fin-pay-customer">Select CRM Customer (Optional)</label>
+                <select class="fin-select" id="fin-pay-customer" name="customer_id">
+                    <option value="">-- Manual / Walk-in --</option>
+                    {% for c in customers %}
+                        <option value="{{ c.id }}"
+                                data-name="{{ c.name }}"
+                                data-company="{{ c.company or '' }}"
+                                data-phone="{{ c.phone_number }}"
+                                data-email="{{ c.email or '' }}">{{ c.name }}{% if c.company %} ({{ c.company }}){% endif %}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            {% endif %}
+            <div>
+                <label class="fin-label" for="fin-pay-cname">Customer Name *</label>
+                <input class="fin-input" id="fin-pay-cname" name="customer_name" value="{{ payment.customer_name if payment else '' }}" required>
+            </div>
+            <div>
+                <label class="fin-label" for="fin-pay-comp">Company Name</label>
+                <input class="fin-input" id="fin-pay-comp" name="company_name" value="{{ payment.company_name if (payment and payment.company_name) else '' }}">
+            </div>
+            <div>
+                <label class="fin-label" for="fin-pay-mobile">Mobile *</label>
+                <input class="fin-input" id="fin-pay-mobile" name="mobile" value="{{ payment.mobile if payment else '' }}" required>
+            </div>
+            <div>
+                <label class="fin-label" for="fin-pay-email">Email</label>
+                <input class="fin-input" id="fin-pay-email" name="email" type="email" value="{{ payment.email if (payment and payment.email) else '' }}">
+            </div>
+            <div>
+                <label class="fin-label" for="pay_amount">Amount (₹) *</label>
+                <input class="fin-input" id="pay_amount" name="amount" type="number" step="0.01" value="{{ payment.amount if payment else '' }}" required>
+            </div>
+            <div>
+                <label class="fin-label" for="due_date">Due Date</label>
+                <input class="fin-input" id="due_date" name="due_date" type="date" value="{{ payment.due_date.isoformat() if (payment and payment.due_date) else today }}">
+            </div>
+            <div>
+                <label class="fin-label" for="assigned_to">Assigned Collector</label>
+                <select class="fin-select" id="assigned_to" name="assigned_to">
+                    <option value="">-- Unassigned --</option>
+                    {% for emp in employees %}
+                        <option value="{{ emp.id }}" {% if payment and payment.assigned_to == emp.id %}selected{% endif %}>{{ emp.name }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div>
+                <label class="fin-label" for="priority">Priority</label>
+                <select class="fin-select" id="priority" name="priority">
+                    {% for p in priorities %}
+                        <option value="{{ p.value }}" {% if payment and payment.priority == p %}selected{% endif %}>{{ p.value }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div>
+                <label class="fin-label" for="invoice_id">Link Invoice (Optional)</label>
+                <select class="fin-select" id="invoice_id" name="invoice_id">
+                    <option value="">-- Advance / Unlinked --</option>
+                    {% for inv in invoices %}
+                        <option value="{{ inv.id }}" {% if prefill_invoice_id and prefill_invoice_id == inv.id %}selected{% endif %}>
+                            {{ inv.invoice_number }} (₹{{ '{:,.2f}'.format(inv.total_amount or 0) }})
+                        </option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div>
+                <label class="fin-label" for="documents">Supporting Proof / Cheque Copy</label>
+                <input class="fin-input" id="documents" name="documents" type="file" multiple>
+            </div>
+        </div>
+
+        <div style="margin-top:0.85rem;">
+            <label class="fin-label">Notes</label>
+            <textarea class="fin-textarea" name="notes" rows="2">{{ payment.notes if (payment and payment.notes) else '' }}</textarea>
+        </div>
+
+        {% if not payment %}
+        <div style="margin-top: 1rem; padding: 0.9rem; background:#f8fafc; border:1px solid #cbd5e1; border-radius:8px;">
+            <label class="fin-inline-actions" style="font-weight: 700;">
+                <input type="checkbox" id="fin-pay-received-now" name="mark_received_now" value="1">
+                Payment Already Received (Record Collection / Advance Immediately)
+            </label>
+            <div id="fin-pay-received-fields" class="fin-hidden" style="margin-top:0.75rem;">
+                <div class="fin-grid-3">
+                    <div>
+                        <label class="fin-label">Payment Mode</label>
+                        <select class="fin-select" name="payment_mode">
+                            {% for pm in payment_modes %}
+                                <option value="{{ pm }}">{{ pm }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div>
+                        <label class="fin-label">Transaction / UTR / Cheque Ref</label>
+                        <input class="fin-input" name="transaction_reference" placeholder="UTR / Cheque / UPI Ref">
+                    </div>
+                    <div>
+                        <label class="fin-label">Received Date</label>
+                        <input class="fin-input" type="date" name="received_date" value="{{ today }}">
+                    </div>
+                    <div>
+                        <label class="fin-label">Allocate to Invoice (₹ optional)</label>
+                        <input class="fin-input" type="number" step="0.01" name="allocate_amount" placeholder="Leave blank for full">
+                    </div>
+                    <div>
+                        <label class="fin-label" style="margin-top:1.4rem;">
+                            <input type="checkbox" name="is_advance" value="1"> Mark as Advance Payment
+                        </label>
+                    </div>
+                </div>
+            </div>
+        </div>
+        {% endif %}
+    </section>
+
+    <div class="ws-actions">
+        <button class="ws-btn ws-btn--primary" type="submit">{{ 'Update Payment' if payment else 'Save Payment' }}</button>
+        <a class="ws-btn" href="{{ url_for('acc_finance.due_payments') }}">Cancel</a>
+    </div>
+</form>
+{% endblock %}

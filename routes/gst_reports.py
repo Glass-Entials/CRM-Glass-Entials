@@ -1,4 +1,4 @@
-﻿from flask import (
+from flask import (
     Blueprint, render_template, request, jsonify, send_file, current_app
 )
 from flask_login import login_required, current_user
@@ -9,7 +9,10 @@ from services.gst_export_service import (
     build_gst_report, build_excel, monthly_range, fy_range
 )
 
+from utils.legacy_finance_lock import register_legacy_finance_lock
+
 gst_bp = Blueprint("gst_reports", __name__, url_prefix="/accounts/gst-reports")
+register_legacy_finance_lock(gst_bp, module_title="GST & Financial Reports", target_path="/gst-reports")
 
 
 def _get_org_id():

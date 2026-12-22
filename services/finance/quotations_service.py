@@ -1,0 +1,877 @@
+"""Shared Quotations domain service: totals, atomic numbering, lifecycle, PDF & invoice conversion."""
+
+from __future__ import annotations
+
+import datetime
+import os
+import uuid
+from collections import defaultdict
+from typing import Optional
+
+from flask import current_app
+from werkzeug.utils import secure_filename
+
+from model import (
+    AccAuditLog,
+    AccOrganization,
+    AccQuotationInvoiceLink,
+    AccUser,
+    ActivityLog,
+    Customer,
+    Invoice,
+    InvoiceItem,
+    InvoiceStatus,
+    Lead,
+    Project,
+    Quotation,
+    QuotationAttachment,
+    QuotationCustomField,
+    QuotationCustomFieldValue,
+    QuotationDocType,
+    QuotationItem,
+    QuotationSettings,
+    QuotationSignature,
+    QuotationStatus,
+    QuotationTaxSummary,
+    QuotationTerm,
+    QuotationTermLink,
+    db,
+)
+from services.finance import get_or_create_finance_settings, static_uploads_dir
+from services.finance.invoices_service import generate_invoice_number
+from utils.number_words import number_to_words
+from utils.security import tenant_record_id, validate_upload
+
+IMAGE_EXTENSIONS = {"png", "jpg", "jpeg", "gif", "webp"}
+ATTACHMENT_EXTENSIONS = {"pdf", "png", "jpg", "jpeg", "doc", "docx", "xls", "xlsx"}
+
+
+def next_available_quotation_seq(org_id: int, settings: QuotationSettings):
+    """Find next unused sequential quotation number >= settings.number_counter."""
+    prefix = (settings.number_prefix or "GL").strip() or "GL"
+    year = datetime.datetime.now().strftime("%y")
+    base_prefix = f"{prefix}/{year}/"
+
+    seq = max(1, int(settings.number_counter or 1))
+    existing_nums = (
+        db.session.query(Quotation.quotation_number)
+        .filter(Quotation.quotation_number.like(f"{base_prefix}%"))
+        .all()
+    )
+    existing_set = set()
+    max_existing_seq = 0
+    for (qnum,) in existing_nums:
+        if not qnum:
+            continue
+        existing_set.add(qnum)
+        tail = qnum[len(base_prefix) :]
+        if tail.isdigit():
+            max_existing_seq = max(max_existing_seq, int(tail))
+
+    if max_existing_seq >= seq:
+        seq = max_existing_seq + 1
+
+    while True:
+        candidate = f"{base_prefix}{seq:04d}"
+        if (
+            candidate not in existing_set
+            and not Quotation.query.filter_by(quotation_number=candidate).first()
+        ):
+            return prefix, year, seq, candidate
+        seq += 1
+
+
+def generate_quotation_number(org_id: int) -> str:
+    """Generate next unique quotation number atomically using row-level lock."""
+    settings = (
+        QuotationSettings.query.filter_by(organization_id=int(org_id))
+        .with_for_update()
+        .first()
+    )
+    if not settings:
+        settings = QuotationSettings(organization_id=int(org_id), number_counter=1)
+        db.session.add(settings)
+        db.session.flush()
+
+    _, _, seq, candidate = next_available_quotation_seq(int(org_id), settings)
+    settings.number_counter = seq + 1
+    db.session.flush()
+    return candidate
+
+
+def advance_counter_if_matching(org_id: int, quotation_number: str) -> None:
+    """Advance `QuotationSettings.number_counter` if manual number >= current seq."""
+    settings = (
+        QuotationSettings.query.filter_by(organization_id=int(org_id))
+        .with_for_update()
+        .first()
+    )
+    if not settings:
+        return
+    prefix = (settings.number_prefix or "GL").strip() or "GL"
+    year = datetime.datetime.now().strftime("%y")
+    base_prefix = f"{prefix}/{year}/"
+    if quotation_number and quotation_number.startswith(base_prefix):
+        tail = quotation_number[len(base_prefix) :]
+        if tail.isdigit():
+            used_seq = int(tail)
+            if used_seq >= (settings.number_counter or 1):
+                settings.number_counter = used_seq + 1
+                db.session.flush()
+
+
+def calc_quotation_totals(
+    items_data,
+    total_discount,
+    total_discount_type,
+    additional_charges,
+    additional_charges_taxable,
+    is_igst,
+) -> dict:
+    """Compute subtotal, discounts, CGST/SGST/IGST splits, tax summary buckets & grand total."""
+    subtotal = 0.0
+    total_quantity = 0.0
+    tax_buckets = defaultdict(float)
+
+    items_out = []
+    for it in items_data:
+        qty = float(it.get("quantity") or 1)
+        rate = float(it.get("rate") or 0)
+        c_qty = it.get("chargeable_quantity")
+
+        if c_qty is not None and str(c_qty).strip() != "":
+            base = float(c_qty) * rate
+        else:
+            base = qty * rate
+
+        disc = float(it.get("discount") or 0)
+        disc_type = it.get("discount_type", "flat")
+        gst = float(it.get("gst_percentage") or 18)
+
+        discount_amt = (base * disc / 100) if disc_type == "percent" else disc
+        amount = max(base - discount_amt, 0)
+        gst_amount = amount * gst / 100
+        total_item = amount + gst_amount
+
+        items_out.append(
+            {**it, "amount": amount, "gst_amount": gst_amount, "total": total_item}
+        )
+        subtotal += amount
+        total_quantity += qty
+        tax_buckets[gst] += amount
+
+    if total_discount_type == "percent":
+        disc_amt = subtotal * float(total_discount or 0) / 100
+    else:
+        disc_amt = float(total_discount or 0)
+    taxable_base = max(subtotal - disc_amt, 0)
+    charges = float(additional_charges or 0)
+
+    sgst = cgst = igst = 0.0
+    tax_summary_rows = []
+    for rate, taxable in tax_buckets.items():
+        scale = taxable_base / subtotal if subtotal else 1
+        scaled = taxable * scale
+        if additional_charges_taxable:
+            scaled += charges * (taxable / subtotal if subtotal else 0)
+
+        if is_igst:
+            i_amt = scaled * rate / 100
+            igst += i_amt
+            tax_summary_rows.append(
+                {
+                    "gst_rate": rate,
+                    "taxable_amount": scaled,
+                    "sgst_amount": 0,
+                    "cgst_amount": 0,
+                    "igst_amount": i_amt,
+                    "total_tax": i_amt,
+                }
+            )
+        else:
+            s_amt = scaled * (rate / 2) / 100
+            c_amt = scaled * (rate / 2) / 100
+            sgst += s_amt
+            cgst += c_amt
+            tax_summary_rows.append(
+                {
+                    "gst_rate": rate,
+                    "taxable_amount": scaled,
+                    "sgst_amount": s_amt,
+                    "cgst_amount": c_amt,
+                    "igst_amount": 0,
+                    "total_tax": s_amt + c_amt,
+                }
+            )
+
+    gst_amount = sgst + cgst + igst
+    total_amount = (
+        taxable_base + gst_amount + (0 if additional_charges_taxable else charges)
+    )
+
+    return {
+        "subtotal": subtotal,
+        "items": items_out,
+        "total_quantity": total_quantity,
+        "total_discount": disc_amt,
+        "is_igst": is_igst,
+        "additional_charges": charges,
+        "sgst": sgst,
+        "cgst": cgst,
+        "igst": igst,
+        "gst_amount": gst_amount,
+        "total_amount": total_amount,
+        "tax_summary_rows": tax_summary_rows,
+    }
+
+
+def save_quotation_from_form(
+    quotation: Quotation,
+    form,
+    files,
+    org_id: int,
+    employee_id: int,
+    *,
+    allow_number_change: bool = True,
+) -> None:
+    """Populate a Quotation (new or existing) from form data, preserving items, terms, signature & attachments."""
+    custom_number = (form.get("quotation_number") or "").strip()
+    if allow_number_change and custom_number and custom_number != quotation.quotation_number:
+        conflict = Quotation.query.filter(
+            Quotation.quotation_number == custom_number,
+            Quotation.id != quotation.id,
+        ).first()
+        if conflict:
+            raise ValueError(
+                f"Quotation number '{custom_number}' is already used by another quotation."
+            )
+        quotation.quotation_number = custom_number
+
+    quotation.quotation_title = form.get("quotation_title", "Quotation")
+    doc_type_val = form.get("doc_type", "Quotation")
+    try:
+        quotation.doc_type = QuotationDocType(doc_type_val)
+    except ValueError:
+        quotation.doc_type = QuotationDocType.QUOTATION
+
+    issue_date_str = form.get("issue_date")
+    due_date_str = form.get("due_date")
+    quotation.issue_date = (
+        datetime.datetime.strptime(issue_date_str, "%Y-%m-%d")
+        if issue_date_str
+        else datetime.datetime.now()
+    )
+    quotation.due_date = (
+        datetime.datetime.strptime(due_date_str, "%Y-%m-%d") if due_date_str else None
+    )
+    quotation.valid_till_type = form.get("valid_till_type", "date")
+    vdays = form.get("valid_till_days")
+    quotation.valid_till_days = int(vdays) if vdays else None
+
+    quotation.customer_id = tenant_record_id(
+        Customer, form.get("customer_id"), org_id, is_deleted=False
+    )
+    quotation.lead_id = tenant_record_id(
+        Lead, form.get("lead_id"), org_id, is_deleted=False
+    )
+    quotation.project_id = tenant_record_id(
+        Project, form.get("project_id"), org_id, is_deleted=False
+    )
+
+    for field in (
+        "source",
+        "timeline",
+        "amendment_no",
+        "measurements",
+        "quote_level",
+        "sales_source",
+        "delivery_terms",
+        "payment_terms",
+        "shop_drawings",
+        "project_lead_name",
+        "application",
+        "manager_in_charge",
+        "references",
+        "delivery_tat",
+        "mode_of_delivery",
+        "unloading",
+        "freight_unloading",
+    ):
+        setattr(quotation, field, form.get(field) or None)
+
+    quotation.total_discount = float(form.get("total_discount") or 0)
+    quotation.total_discount_type = form.get("total_discount_type", "flat")
+    quotation.additional_charges = float(form.get("additional_charges") or 0)
+    quotation.additional_charges_taxable = form.get("additional_charges_taxable") == "1"
+    quotation.additional_charges_label = form.get("additional_charges_label") or None
+    quotation.is_igst = form.get("is_igst") == "1"
+
+    quotation.advance_payment = float(form.get("advance_payment") or 0)
+    quotation.mode_of_payment = form.get("mode_of_payment") or None
+    quotation.balance_payment = float(form.get("balance_payment") or 0)
+
+    quotation.notes = form.get("notes") or None
+    quotation.additional_info = form.get("additional_info") or None
+    quotation.terms_conditions = form.get("terms_conditions") or None
+    quotation.signature_label = form.get("signature_label", "Authorised Signatory")
+
+    status_val = form.get("status", "Draft")
+    try:
+        quotation.status = QuotationStatus(status_val)
+    except ValueError:
+        quotation.status = QuotationStatus.DRAFT
+
+    QuotationItem.query.filter_by(quotation_id=quotation.id).delete()
+
+    item_names = form.getlist("item_name[]")
+    descriptions = form.getlist("description[]")
+    group_names = form.getlist("group_name[]")
+    formula_types = form.getlist("formula_type[]")
+    widths = form.getlist("width[]")
+    heights = form.getlist("height[]")
+    quantities = form.getlist("quantity[]")
+    chargeable_qtys = form.getlist("chargeable_quantity[]")
+    units = form.getlist("unit[]")
+    rates = form.getlist("rate[]")
+    discounts = form.getlist("discount[]")
+    discount_types = form.getlist("discount_type[]")
+    gst_rates = form.getlist("gst_rate[]")
+    hsn_sacs = form.getlist("hsn_sac[]")
+
+    items_data = []
+    for i in range(len(item_names)):
+        name = item_names[i].strip() if i < len(item_names) else ""
+        desc = descriptions[i].strip() if i < len(descriptions) else ""
+        if not name and not desc:
+            continue
+        c_qty_val = None
+        if i < len(chargeable_qtys) and chargeable_qtys[i]:
+            c_qty_val = float(chargeable_qtys[i])
+        items_data.append(
+            {
+                "sort_order": i,
+                "group_name": group_names[i].strip() if i < len(group_names) else "",
+                "item_name": name,
+                "description": desc,
+                "width": float(widths[i]) if i < len(widths) and widths[i] else 0,
+                "height": float(heights[i]) if i < len(heights) and heights[i] else 0,
+                "formula_type": (
+                    formula_types[i].strip() if i < len(formula_types) and formula_types[i] else "standard"
+                ),
+                "quantity": float(quantities[i]) if i < len(quantities) and quantities[i] else 1,
+                "chargeable_quantity": c_qty_val,
+                "unit": units[i] if i < len(units) and units[i] else "Sq.Ft",
+                "rate": float(rates[i]) if i < len(rates) and rates[i] else 0,
+                "discount": float(discounts[i]) if i < len(discounts) and discounts[i] else 0,
+                "discount_type": discount_types[i] if i < len(discount_types) and discount_types[i] else "flat",
+                "gst_percentage": float(gst_rates[i]) if i < len(gst_rates) and gst_rates[i] else 18,
+                "hsn_sac": hsn_sacs[i].strip() if i < len(hsn_sacs) else "",
+            }
+        )
+
+    totals = calc_quotation_totals(
+        items_data,
+        quotation.total_discount,
+        quotation.total_discount_type,
+        quotation.additional_charges,
+        quotation.additional_charges_taxable,
+        quotation.is_igst,
+    )
+
+    for it in totals["items"]:
+        gst = it["gst_percentage"]
+        half = gst / 2
+        db.session.add(
+            QuotationItem(
+                quotation_id=quotation.id,
+                sort_order=it["sort_order"],
+                group_name=it.get("group_name"),
+                item_name=it["item_name"],
+                description=it["description"],
+                formula_type=it.get("formula_type"),
+                width=it["width"],
+                height=it["height"],
+                quantity=it["quantity"],
+                chargeable_quantity=it.get("chargeable_quantity"),
+                unit=it["unit"],
+                rate=it["rate"],
+                discount=it["discount"],
+                discount_type=it["discount_type"],
+                gst_percentage=gst,
+                hsn_sac=it.get("hsn_sac", ""),
+                sgst_rate=0 if quotation.is_igst else half,
+                cgst_rate=0 if quotation.is_igst else half,
+                igst_rate=gst if quotation.is_igst else 0,
+                amount=it["amount"],
+                gst_amount=it["gst_amount"],
+                total=it["total"],
+            )
+        )
+
+    quotation.subtotal = totals["subtotal"]
+    quotation.total_quantity = totals["total_quantity"]
+    quotation.sgst = totals["sgst"]
+    quotation.cgst = totals["cgst"]
+    quotation.igst = totals["igst"]
+    quotation.gst_amount = totals["gst_amount"]
+    quotation.total_amount = totals["total_amount"]
+    quotation.total_in_words = number_to_words(totals["total_amount"])
+
+    QuotationTaxSummary.query.filter_by(quotation_id=quotation.id).delete()
+    for row in totals["tax_summary_rows"]:
+        db.session.add(
+            QuotationTaxSummary(
+                quotation_id=quotation.id,
+                gst_rate=row["gst_rate"],
+                taxable_amount=row["taxable_amount"],
+                sgst_amount=row["sgst_amount"],
+                cgst_amount=row["cgst_amount"],
+                igst_amount=row["igst_amount"],
+                total_tax=row["total_tax"],
+            )
+        )
+
+    if files is not None:
+        sig_type = form.get("sig_type", "upload")
+        pad_data = form.get("pad_data") or None
+        sig_label = form.get("signature_label", "Authorised Signatory")
+        sig_file = files.get("sig_upload")
+        sig_image_path = None
+        if sig_file and sig_file.filename:
+            _, ext, _ = validate_upload(sig_file, IMAGE_EXTENSIONS)
+            fname = f"sig_{uuid.uuid4().hex}.{ext}"
+            sig_file.save(os.path.join(static_uploads_dir("signatures"), fname))
+            sig_image_path = fname
+        if sig_image_path or pad_data:
+            QuotationSignature.query.filter_by(quotation_id=quotation.id).delete()
+            db.session.add(
+                QuotationSignature(
+                    quotation_id=quotation.id,
+                    sig_type=sig_type,
+                    image_path=sig_image_path,
+                    pad_data=pad_data,
+                    label=sig_label,
+                )
+            )
+
+        attach_files = files.getlist("attachments[]")
+        att_dir = static_uploads_dir("quotation_attachments")
+        for af in attach_files:
+            if af and af.filename:
+                original_name, ext, file_size = validate_upload(af, ATTACHMENT_EXTENSIONS)
+                fname = f"att_{uuid.uuid4().hex}.{ext}"
+                af.save(os.path.join(att_dir, fname))
+                db.session.add(
+                    QuotationAttachment(
+                        quotation_id=quotation.id,
+                        filename=fname,
+                        original_name=original_name,
+                        file_type=ext,
+                        file_size=file_size,
+                        organization_id=org_id,
+                    )
+                )
+
+    attached_term_ids = form.getlist("term_ids[]")
+    QuotationTermLink.query.filter_by(quotation_id=quotation.id).delete()
+    for idx, tid in enumerate(attached_term_ids):
+        try:
+            term = QuotationTerm.query.filter_by(
+                id=int(tid), organization_id=org_id
+            ).first()
+            if term:
+                db.session.add(
+                    QuotationTermLink(
+                        quotation_id=quotation.id,
+                        term_id=term.id,
+                        group_id=term.group_id,
+                        sort_order=idx,
+                    )
+                )
+        except (ValueError, TypeError):
+            pass
+
+    custom_field_ids = form.getlist("custom_field_id[]")
+    custom_field_vals = form.getlist("custom_field_value[]")
+    QuotationCustomFieldValue.query.filter_by(quotation_id=quotation.id).delete()
+    for fid, fval in zip(custom_field_ids, custom_field_vals):
+        try:
+            field_id = tenant_record_id(
+                QuotationCustomField, fid, org_id, allow_none=False
+            )
+            db.session.add(
+                QuotationCustomFieldValue(
+                    quotation_id=quotation.id,
+                    field_id=field_id,
+                    value=fval,
+                )
+            )
+        except (ValueError, TypeError):
+            pass
+
+
+def build_quotation_term_sections(quotation: Quotation) -> list[dict]:
+    """Group linked terms into ordered sections for display & PDF rendering."""
+    group_map = {}
+    for tl in sorted(quotation.term_links, key=lambda x: x.sort_order):
+        grp = tl.group
+        if grp and grp.id not in group_map:
+            group_map[grp.id] = {"group": grp, "terms": []}
+        if grp:
+            group_map[grp.id]["terms"].append(
+                {
+                    "title": tl.custom_title or (tl.term.term_title if tl.term else ""),
+                    "body": tl.custom_body or (tl.term.term_body if tl.term else ""),
+                }
+            )
+    return list(group_map.values())
+
+
+def render_quotation_pdf_bytes(quotation: Quotation, settings: QuotationSettings) -> bytes:
+    """Render PDF bytes for a quotation using xhtml2pdf, falling back to ReportLab if unavailable."""
+    from utils.quotation_pdf import render_quotation_pdf
+
+    term_sections = build_quotation_term_sections(quotation)
+    signature = quotation.signatures[0] if quotation.signatures else None
+    try:
+        return render_quotation_pdf(quotation, settings, term_sections, signature)
+    except RuntimeError as exc:
+        if "xhtml2pdf" not in str(exc).lower():
+            raise
+
+    import io as _io
+    from reportlab.lib.pagesizes import A4
+    from reportlab.pdfgen import canvas
+
+    buf = _io.BytesIO()
+    c = canvas.Canvas(buf, pagesize=A4)
+    width, height = A4
+    y = height - 48
+
+    c.setFont("Helvetica-Bold", 14)
+    c.drawString(40, y, settings.company_name or "GlassEntials")
+    c.setFont("Helvetica-Bold", 12)
+    c.drawRightString(width - 40, y, f"{quotation.doc_type_display}: {quotation.quotation_number}")
+    y -= 20
+
+    c.setFont("Helvetica", 9)
+    if settings.company_gstin:
+        c.drawString(40, y, f"GSTIN: {settings.company_gstin}")
+        y -= 14
+    if quotation.customer:
+        c.drawString(40, y, f"To: {quotation.customer.name}")
+        y -= 16
+
+    c.line(40, y, width - 40, y)
+    y -= 16
+    c.setFont("Helvetica-Bold", 9)
+    c.drawString(40, y, "Item")
+    c.drawRightString(360, y, "Qty")
+    c.drawRightString(445, y, "Rate")
+    c.drawRightString(width - 40, y, "Total")
+    y -= 14
+
+    c.setFont("Helvetica", 9)
+    for it in quotation.items:
+        c.drawString(40, y, (it.item_name or "")[:48])
+        c.drawRightString(360, y, f"{float(it.quantity or 0):g}")
+        c.drawRightString(445, y, f"{float(it.rate or 0):,.2f}")
+        c.drawRightString(width - 40, y, f"{float(it.total or 0):,.2f}")
+        y -= 14
+        if y < 80:
+            c.showPage()
+            y = height - 48
+
+    y -= 10
+    c.line(40, y, width - 40, y)
+    y -= 16
+    c.setFont("Helvetica-Bold", 10)
+    c.drawRightString(width - 40, y, f"Subtotal: INR {float(quotation.subtotal or 0):,.2f}")
+    y -= 14
+    c.drawRightString(width - 40, y, f"GST: INR {float(quotation.gst_amount or 0):,.2f}")
+    y -= 14
+    c.drawRightString(width - 40, y, f"Grand Total: INR {float(quotation.total_amount or 0):,.2f}")
+    c.showPage()
+    c.save()
+    buf.seek(0)
+    return buf.read()
+
+
+def duplicate_quotation(
+    src: Quotation, *, org_id: int, actor_employee_id: int
+) -> Quotation:
+    """Create a deep copy of `src` as a fresh Draft quotation with a new sequence number."""
+    new_q = Quotation(
+        quotation_number=generate_quotation_number(org_id),
+        quotation_title=src.quotation_title,
+        doc_type=src.doc_type,
+        issue_date=datetime.datetime.now(),
+        due_date=src.due_date,
+        valid_till_type=src.valid_till_type,
+        valid_till_days=src.valid_till_days,
+        customer_id=src.customer_id,
+        lead_id=src.lead_id,
+        project_id=src.project_id,
+        organization_id=org_id,
+        source=src.source,
+        timeline=src.timeline,
+        amendment_no=src.amendment_no,
+        measurements=src.measurements,
+        quote_level=src.quote_level,
+        sales_source=src.sales_source,
+        delivery_terms=src.delivery_terms,
+        payment_terms=src.payment_terms,
+        shop_drawings=src.shop_drawings,
+        project_lead_name=src.project_lead_name,
+        application=src.application,
+        manager_in_charge=src.manager_in_charge,
+        references=src.references,
+        delivery_tat=src.delivery_tat,
+        mode_of_delivery=src.mode_of_delivery,
+        unloading=src.unloading,
+        freight_unloading=src.freight_unloading,
+        total_discount=src.total_discount,
+        total_discount_type=src.total_discount_type,
+        additional_charges=src.additional_charges,
+        additional_charges_taxable=src.additional_charges_taxable,
+        additional_charges_label=src.additional_charges_label,
+        is_igst=src.is_igst,
+        notes=src.notes,
+        additional_info=src.additional_info,
+        terms_conditions=src.terms_conditions,
+        signature_label=src.signature_label,
+        status=QuotationStatus.DRAFT,
+        created_by=actor_employee_id,
+        subtotal=src.subtotal,
+        total_quantity=src.total_quantity,
+        sgst=src.sgst,
+        cgst=src.cgst,
+        igst=src.igst,
+        gst_amount=src.gst_amount,
+        total_amount=src.total_amount,
+        total_in_words=src.total_in_words,
+    )
+    db.session.add(new_q)
+    db.session.flush()
+
+    for it in src.items:
+        db.session.add(
+            QuotationItem(
+                quotation_id=new_q.id,
+                sort_order=it.sort_order,
+                group_name=it.group_name,
+                item_name=it.item_name,
+                description=it.description,
+                formula_type=it.formula_type,
+                width=it.width,
+                height=it.height,
+                quantity=it.quantity,
+                chargeable_quantity=it.chargeable_quantity,
+                unit=it.unit,
+                rate=it.rate,
+                discount=it.discount,
+                discount_type=it.discount_type,
+                gst_percentage=it.gst_percentage,
+                hsn_sac=it.hsn_sac,
+                sgst_rate=it.sgst_rate,
+                cgst_rate=it.cgst_rate,
+                igst_rate=it.igst_rate,
+                amount=it.amount,
+                gst_amount=it.gst_amount,
+                total=it.total,
+            )
+        )
+    for tl in src.term_links:
+        db.session.add(
+            QuotationTermLink(
+                quotation_id=new_q.id,
+                term_id=tl.term_id,
+                group_id=tl.group_id,
+                sort_order=tl.sort_order,
+                custom_title=tl.custom_title,
+                custom_body=tl.custom_body,
+            )
+        )
+    return new_q
+
+
+def convert_quotation_to_invoice(
+    *,
+    quotation: Quotation,
+    acc_org: AccOrganization,
+    acc_user: AccUser,
+    actor_employee_id: int,
+    customer_id: Optional[int] = None,
+    notes: Optional[str] = None,
+) -> Invoice:
+    """Atomically convert a Quotation into a GST-compliant Invoice and record `AccQuotationInvoiceLink`."""
+    crm_org_id = int(acc_org.crm_organization_id)
+    target_customer_id = customer_id or quotation.customer_id
+    if not target_customer_id and quotation.lead_id:
+        lead_obj = Lead.query.filter_by(
+            id=quotation.lead_id, organization_id=crm_org_id, is_deleted=False
+        ).first()
+        if lead_obj and lead_obj.converted_customer and not lead_obj.converted_customer.is_deleted:
+            target_customer_id = int(lead_obj.converted_customer.id)
+
+    if not target_customer_id:
+        raise ValueError(
+            "Select or link a CRM Customer on this Quotation before converting it to an Invoice."
+        )
+
+    tenant_record_id(
+        Customer, target_customer_id, crm_org_id, allow_none=False, is_deleted=False
+    )
+
+    # Prevent accidental duplicate invoice creation if already converted unless explicitly creating another?
+    existing_link = AccQuotationInvoiceLink.query.filter_by(
+        acc_organization_id=acc_org.id,
+        quotation_id=quotation.id,
+    ).first()
+    if existing_link is not None:
+        existing_inv = Invoice.query.filter_by(
+            id=existing_link.invoice_id, organization_id=crm_org_id
+        ).first()
+        if existing_inv is not None and existing_inv.status != InvoiceStatus.CANCELLED:
+            return existing_inv
+
+    now = datetime.datetime.utcnow()
+    inv_number = generate_invoice_number(crm_org_id)
+    subtotal_val = float(quotation.subtotal or 0.0)
+    disc_val = float(quotation.total_discount or 0.0)
+    if (quotation.total_discount_type or "flat") == "percent":
+        taxable_amt = max(subtotal_val - (subtotal_val * disc_val / 100.0), 0.0)
+    else:
+        taxable_amt = max(subtotal_val - disc_val, 0.0)
+
+    invoice = Invoice(
+        invoice_number=inv_number,
+        customer_id=int(target_customer_id),
+        project_id=quotation.project_id,
+        organization_id=crm_org_id,
+        invoice_title="Tax Invoice",
+        subtotal=subtotal_val,
+        amount=taxable_amt,
+        total_discount=disc_val,
+        total_discount_type=quotation.total_discount_type or "flat",
+        additional_charges=float(quotation.additional_charges or 0.0),
+        additional_charges_taxable=bool(quotation.additional_charges_taxable),
+        additional_charges_label=quotation.additional_charges_label,
+        sgst=float(quotation.sgst or 0.0),
+        cgst=float(quotation.cgst or 0.0),
+        igst=float(quotation.igst or 0.0),
+        gst_amount=float(quotation.gst_amount or 0.0),
+        total_amount=float(quotation.total_amount or 0.0),
+        total_in_words=quotation.total_in_words or number_to_words(float(quotation.total_amount or 0.0)),
+        total_quantity=float(quotation.total_quantity or 0.0),
+        status=InvoiceStatus.UNPAID,
+        issue_date=now,
+        due_date=quotation.due_date or (now + datetime.timedelta(days=15)),
+        is_igst=bool(quotation.is_igst),
+        notes=notes or quotation.notes,
+        terms_conditions=quotation.terms_conditions,
+        references=quotation.quotation_number,
+        signature_label=quotation.signature_label or "Authorised Signatory",
+        created_by=int(actor_employee_id),
+    )
+    db.session.add(invoice)
+    db.session.flush()
+
+    for q_it in sorted(quotation.items, key=lambda r: r.sort_order or 0):
+        db.session.add(
+            InvoiceItem(
+                invoice_id=invoice.id,
+                sort_order=q_it.sort_order,
+                group_name=q_it.group_name,
+                item_name=q_it.item_name,
+                description=q_it.description,
+                hsn_sac=q_it.hsn_sac,
+                width=q_it.width,
+                height=q_it.height,
+                dimensions=q_it.dimensions,
+                formula_type=q_it.formula_type,
+                quantity=q_it.quantity,
+                chargeable_quantity=q_it.chargeable_quantity,
+                unit=q_it.unit,
+                rate=q_it.rate,
+                discount=q_it.discount,
+                discount_type=q_it.discount_type,
+                gst_percentage=q_it.gst_percentage,
+                sgst_rate=q_it.sgst_rate,
+                cgst_rate=q_it.cgst_rate,
+                igst_rate=q_it.igst_rate,
+                amount=q_it.amount,
+                gst_amount=q_it.gst_amount,
+                total=q_it.total,
+            )
+        )
+
+    if quotation.status != QuotationStatus.ACCEPTED:
+        quotation.status = QuotationStatus.ACCEPTED
+
+    db.session.add(
+        AccQuotationInvoiceLink(
+            acc_organization_id=acc_org.id,
+            crm_organization_id=crm_org_id,
+            quotation_id=quotation.id,
+            invoice_id=invoice.id,
+            converted_by_acc_user_id=acc_user.id,
+            notes=notes or f"Converted from {quotation.quotation_number}",
+        )
+    )
+    db.session.add(
+        ActivityLog(
+            action="quotation_converted_to_invoice",
+            entity_type="invoice",
+            entity_id=invoice.id,
+            entity_name=invoice.invoice_number,
+            description=f"Converted {quotation.quotation_number} to Invoice {invoice.invoice_number}",
+            actor_id=int(actor_employee_id),
+            organization_id=crm_org_id,
+        )
+    )
+    return invoice
+
+
+def get_history_logs_for_quotation(quotation: Quotation, crm_org_id: int) -> list[dict]:
+    """Return combined CRM ActivityLog + AccAuditLog history for a quotation."""
+    crm_logs = (
+        ActivityLog.query.filter(
+            ActivityLog.organization_id == int(crm_org_id),
+            ActivityLog.entity_type == "quotation",
+            ActivityLog.entity_id == quotation.id,
+        )
+        .order_by(ActivityLog.created_at.desc())
+        .limit(25)
+        .all()
+    )
+    acc_logs = (
+        AccAuditLog.query.filter(
+            AccAuditLog.entity_type == "quotation",
+            AccAuditLog.entity_id == str(quotation.id),
+        )
+        .order_by(AccAuditLog.created_at.desc())
+        .limit(25)
+        .all()
+    )
+    entries = []
+    for row in crm_logs:
+        entries.append(
+            {
+                "source": "CRM",
+                "action": row.action,
+                "summary": row.description or row.action,
+                "created_at": row.created_at,
+            }
+        )
+    for row in acc_logs:
+        entries.append(
+            {
+                "source": "Accounts",
+                "action": row.event_type,
+                "summary": row.summary,
+                "created_at": row.created_at,
+            }
+        )
+    entries.sort(key=lambda e: e["created_at"] or datetime.datetime.min, reverse=True)
+    return entries
