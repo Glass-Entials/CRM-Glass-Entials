@@ -1,4 +1,4 @@
-/* Progressive confirmation, mobile sidebar drawer, and Business Health privacy mask (CSP script-src 'self'). */
+/* Progressive confirmation, mobile sidebar drawer, accordion navigation, and privacy mask (CSP script-src 'self'). */
 document.addEventListener("DOMContentLoaded", function () {
     document.addEventListener("submit", function (event) {
         var form = event.target;
@@ -46,6 +46,19 @@ document.addEventListener("DOMContentLoaded", function () {
             setSidebarOpen(false);
         });
     }
+
+    /* Accordion Sidebar Navigation */
+    document.querySelectorAll("[data-nav-toggle]").forEach(function (trigger) {
+        trigger.addEventListener("click", function () {
+            var group = trigger.closest("[data-nav-group]");
+            if (!group) {
+                return;
+            }
+            var willOpen = !group.classList.contains("is-open");
+            group.classList.toggle("is-open", willOpen);
+            trigger.setAttribute("aria-expanded", willOpen ? "true" : "false");
+        });
+    });
 
     var privacyBtn = document.querySelector("[data-privacy-toggle]");
     if (privacyBtn) {

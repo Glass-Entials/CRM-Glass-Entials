@@ -6,7 +6,7 @@
     <title>{% block title %}GlassEntials Accounts{% endblock %}</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/logo2.png') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/accounts_portal.css') }}?v={{ acc_asset_v('css/accounts_portal.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/accounts_finance.css') }}?v={{ acc_asset_v('css/accounts_finance.css') }}">
@@ -45,77 +45,121 @@
                 </div>
             </div>
 
+            {% set ep = request.endpoint or '' %}
+            {% set bp = request.blueprint or '' %}
+            {% set sales_active = ep.startswith('acc_finance.quotation') or ('quotation' in ep) or ('invoice' in ep) %}
+            {% set pay_active = ep in ('acc_finance.due_payments', 'acc_finance.received_payments', 'acc_finance.payment_history', 'acc_finance.view_payment', 'acc_finance.add_payment', 'acc_finance.edit_payment') %}
+            {% set gst_active = ep in ('acc_finance.gst_reports', 'acc_finance.tax_summary') %}
+            {% set settings_active = ep in ('acc_finance.finance_settings', 'acc_org.settings') %}
+            {% set orgs_active = ep in ('acc_org.select_workspace', 'acc_org.create_business', 'acc_auth.account_status', 'acc_org.onboarding') or bp == 'acc_activation' %}
+
             <nav class="ws-side-nav" aria-label="Primary Navigation">
                 {% if acc_active_org %}
-                    <div class="ws-side-group">Overview</div>
-                    <a class="ws-side-link {% if request.blueprint == 'acc_dash' %}ws-side-link--active{% endif %}" href="{{ url_for('acc_dash.home') }}">
-                        <span>Dashboard</span>
+                    <a class="ws-nav-item {% if bp == 'acc_dash' %}ws-nav-item--active{% endif %}" href="{{ url_for('acc_dash.home') }}">
+                        <span class="ws-nav-left">
+                            <svg class="ws-nav-icon" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M10 2a8 8 0 108 8h-8V2z"/><path d="M11.5 2.15A8.02 8.02 0 0117.85 8.5H11.5V2.15z"/></svg>
+                            <span class="ws-nav-label">Dashboard</span>
+                        </span>
                     </a>
 
-                    <div class="ws-side-group">Sales &amp; Billing</div>
-                    <a class="ws-side-link {% if request.endpoint and request.endpoint.startswith('acc_finance.quotation') or request.endpoint in ('acc_finance.add_quotation', 'acc_finance.edit_quotation', 'acc_finance.view_quotation') %}ws-side-link--active{% endif %}" href="{{ url_for('acc_finance.quotation_list') }}">
-                        <span>Quotations</span>
-                    </a>
-                    <a class="ws-side-link {% if request.endpoint and 'invoice' in request.endpoint %}ws-side-link--active{% endif %}" href="{{ url_for('acc_finance.invoice_list') }}">
-                        <span>Invoices</span>
+                    <div class="ws-nav-group {% if sales_active %}is-open{% endif %}" data-nav-group>
+                        <button class="ws-nav-item ws-nav-trigger {% if sales_active %}ws-nav-item--parent-active{% endif %}" type="button" data-nav-toggle aria-expanded="{{ 'true' if sales_active else 'false' }}">
+                            <span class="ws-nav-left">
+                                <svg class="ws-nav-icon" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M4 3a1 1 0 00-1 1v13l2.2-1.4L7.4 17l2.6-1.4L12.6 17l2.2-1.4L17 17V4a1 1 0 00-1-1H4zm6 3.5a.75.75 0 01.75.75v.55c1.1.2 1.85.94 1.85 1.95h-1.4c0-.46-.4-.8-.85-.8-.55 0-.9.26-.9.68 0 .41.32.63 1.18.88 1.28.37 2 .95 2 2.02 0 1.04-.75 1.8-1.88 2v.57a.75.75 0 01-1.5 0v-.56c-1.18-.2-1.98-.97-2.05-2.04h1.42c.06.54.48.88 1.03.88.62 0 1-.3 1-.73 0-.45-.32-.69-1.18-.94-1.25-.36-2-.94-2-1.97 0-.99.74-1.74 1.8-1.95V7.25A.75.75 0 0110 6.5z"/></svg>
+                                <span class="ws-nav-label">Sales &amp; Invoices</span>
+                            </span>
+                            <svg class="ws-nav-chevron" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4.22 6.22a.75.75 0 011.06 0L8 8.94l2.72-2.72a.75.75 0 111.06 1.06l-3.25 3.25a.75.75 0 01-1.06 0L4.22 7.28a.75.75 0 010-1.06z"/></svg>
+                        </button>
+                        <div class="ws-nav-sub">
+                            <a class="ws-nav-sublink {% if ep.startswith('acc_finance.quotation') or ('quotation' in ep) %}is-active{% endif %}" href="{{ url_for('acc_finance.quotation_list') }}">Quotations</a>
+                            <a class="ws-nav-sublink {% if 'invoice' in ep %}is-active{% endif %}" href="{{ url_for('acc_finance.invoice_list') }}">Invoices</a>
+                        </div>
+                    </div>
+
+                    <div class="ws-nav-group {% if pay_active %}is-open{% endif %}" data-nav-group>
+                        <button class="ws-nav-item ws-nav-trigger {% if pay_active %}ws-nav-item--parent-active{% endif %}" type="button" data-nav-toggle aria-expanded="{{ 'true' if pay_active else 'false' }}">
+                            <span class="ws-nav-left">
+                                <svg class="ws-nav-icon" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M10 2L2 6v1.5h16V6L10 2zM3.5 9v5.5H5.5V9H3.5zm3.75 0v5.5h2V9h-2zm3.5 0v5.5h2V9h-2zm3.75 0v5.5h2V9h-2zM2 16v1.5h16V16H2z"/></svg>
+                                <span class="ws-nav-label">Banking &amp; Payments</span>
+                            </span>
+                            <svg class="ws-nav-chevron" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4.22 6.22a.75.75 0 011.06 0L8 8.94l2.72-2.72a.75.75 0 111.06 1.06l-3.25 3.25a.75.75 0 01-1.06 0L4.22 7.28a.75.75 0 010-1.06z"/></svg>
+                        </button>
+                        <div class="ws-nav-sub">
+                            <a class="ws-nav-sublink {% if ep == 'acc_finance.due_payments' %}is-active{% endif %}" href="{{ url_for('acc_finance.due_payments') }}">Due Payments</a>
+                            <a class="ws-nav-sublink {% if ep == 'acc_finance.received_payments' %}is-active{% endif %}" href="{{ url_for('acc_finance.received_payments') }}">Received Payments</a>
+                            <a class="ws-nav-sublink {% if ep in ('acc_finance.payment_history', 'acc_finance.view_payment', 'acc_finance.add_payment', 'acc_finance.edit_payment') %}is-active{% endif %}" href="{{ url_for('acc_finance.payment_history') }}">Payment History</a>
+                        </div>
+                    </div>
+
+                    <a class="ws-nav-item {% if 'expense' in ep %}ws-nav-item--active{% endif %}" href="{{ url_for('acc_finance.expenses_list') }}">
+                        <span class="ws-nav-left">
+                            <svg class="ws-nav-icon" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M4.5 2.5A1.5 1.5 0 003 4v13.5l2.5-1.5 2.5 1.5 2-1.5 2 1.5 2.5-1.5 2.5 1.5V4a1.5 1.5 0 00-1.5-1.5h-11zM6 6.5h8v1.5H6V6.5zm0 3.25h8v1.5H6v-1.5zM6 13h5v1.5H6V13z"/></svg>
+                            <span class="ws-nav-label">Expenses</span>
+                        </span>
                     </a>
 
-                    <div class="ws-side-group">Collections</div>
-                    <a class="ws-side-link {% if request.endpoint == 'acc_finance.due_payments' %}ws-side-link--active{% endif %}" href="{{ url_for('acc_finance.due_payments') }}">
-                        <span>Due Payments</span>
-                    </a>
-                    <a class="ws-side-link {% if request.endpoint == 'acc_finance.received_payments' %}ws-side-link--active{% endif %}" href="{{ url_for('acc_finance.received_payments') }}">
-                        <span>Received Payments</span>
-                    </a>
-                    <a class="ws-side-link {% if request.endpoint == 'acc_finance.payment_history' or request.endpoint in ('acc_finance.view_payment', 'acc_finance.add_payment', 'acc_finance.edit_payment') %}ws-side-link--active{% endif %}" href="{{ url_for('acc_finance.payment_history') }}">
-                        <span>Payment History</span>
+                    <div class="ws-nav-group {% if gst_active %}is-open{% endif %}" data-nav-group>
+                        <button class="ws-nav-item ws-nav-trigger {% if gst_active %}ws-nav-item--parent-active{% endif %}" type="button" data-nav-toggle aria-expanded="{{ 'true' if gst_active else 'false' }}">
+                            <span class="ws-nav-left">
+                                <svg class="ws-nav-icon" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M3 3.5A1.5 1.5 0 014.5 2h11A1.5 1.5 0 0117 3.5v9A1.5 1.5 0 0115.5 14H11v2h2.5v1.5h-7V16H9v-2H4.5A1.5 1.5 0 013 12.5v-9zm3 3v3h3V8H7.5v-.5h1.5V6.5H6zm4.5 0V8h1v1.5h-1v1h1.75v-4H10.5zm3 0v4H15V9h.75V7.75H15v-.25h.75V6.5H13.5z"/></svg>
+                                <span class="ws-nav-label">GST Reports</span>
+                            </span>
+                            <svg class="ws-nav-chevron" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4.22 6.22a.75.75 0 011.06 0L8 8.94l2.72-2.72a.75.75 0 111.06 1.06l-3.25 3.25a.75.75 0 01-1.06 0L4.22 7.28a.75.75 0 010-1.06z"/></svg>
+                        </button>
+                        <div class="ws-nav-sub">
+                            <a class="ws-nav-sublink {% if ep == 'acc_finance.gst_reports' %}is-active{% endif %}" href="{{ url_for('acc_finance.gst_reports') }}">GST Reports (GSTR-1 &amp; 3B)</a>
+                            <a class="ws-nav-sublink {% if ep == 'acc_finance.tax_summary' %}is-active{% endif %}" href="{{ url_for('acc_finance.tax_summary') }}">Tax Summaries</a>
+                        </div>
+                    </div>
+
+                    <a class="ws-nav-item {% if ep == 'acc_finance.financial_reports' %}ws-nav-item--active{% endif %}" href="{{ url_for('acc_finance.financial_reports') }}">
+                        <span class="ws-nav-left">
+                            <svg class="ws-nav-icon" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M3 14.5h2.5v3H3v-3zm5.75-5h2.5v8h-2.5v-8zM14.5 4H17v13.5h-2.5V4z"/></svg>
+                            <span class="ws-nav-label">Financial Reports</span>
+                        </span>
                     </a>
 
-                    <div class="ws-side-group">Expenses</div>
-                    <a class="ws-side-link {% if request.endpoint and 'expense' in request.endpoint %}ws-side-link--active{% endif %}" href="{{ url_for('acc_finance.expenses_list') }}">
-                        <span>Expenses</span>
-                    </a>
-
-                    <div class="ws-side-group">GST &amp; Reports</div>
-                    <a class="ws-side-link {% if request.endpoint == 'acc_finance.gst_reports' %}ws-side-link--active{% endif %}" href="{{ url_for('acc_finance.gst_reports') }}">
-                        <span>GST Reports (GSTR-1 &amp; 3B)</span>
-                    </a>
-                    <a class="ws-side-link {% if request.endpoint == 'acc_finance.tax_summary' %}ws-side-link--active{% endif %}" href="{{ url_for('acc_finance.tax_summary') }}">
-                        <span>Tax Summaries</span>
-                    </a>
-                    <a class="ws-side-link {% if request.endpoint == 'acc_finance.financial_reports' %}ws-side-link--active{% endif %}" href="{{ url_for('acc_finance.financial_reports') }}">
-                        <span>Financial Reports</span>
-                    </a>
-
-                    <div class="ws-side-group">Governance</div>
                     {% if acc_has_perm('members.view') %}
-                        <a class="ws-side-link {% if request.blueprint == 'acc_member' %}ws-side-link--active{% endif %}" href="{{ url_for('acc_member.team_list') }}">
-                            <span>Manage Team</span>
-                        </a>
+                    <a class="ws-nav-item {% if bp == 'acc_member' %}ws-nav-item--active{% endif %}" href="{{ url_for('acc_member.team_list') }}">
+                        <span class="ws-nav-left">
+                            <svg class="ws-nav-icon" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M7 9a3 3 0 100-6 3 3 0 000 6zm6.5 0a2.5 2.5 0 100-5 2.5 2.5 0 000 5zM2 15.5C2 13 4.5 11.5 7 11.5s5 1.5 5 4V17H2v-1.5zm11-3.5c2 0 5 1 5 3.5V17h-4.5v-1.5c0-1.18-.4-2.2-1.1-2.95.18-.03.39-.05.6-.05z"/></svg>
+                            <span class="ws-nav-label">Manage Team</span>
+                        </span>
+                    </a>
                     {% endif %}
+
                     {% if acc_has_perm('org.settings.manage') %}
-                        <a class="ws-side-link {% if request.endpoint == 'acc_finance.finance_settings' %}ws-side-link--active{% endif %}" href="{{ url_for('acc_finance.finance_settings') }}">
-                            <span>Finance &amp; Tax Settings</span>
-                        </a>
-                        <a class="ws-side-link {% if request.endpoint == 'acc_org.settings' %}ws-side-link--active{% endif %}" href="{{ url_for('acc_org.settings') }}">
-                            <span>Organization Settings</span>
-                        </a>
+                    <div class="ws-nav-group {% if settings_active %}is-open{% endif %}" data-nav-group>
+                        <button class="ws-nav-item ws-nav-trigger {% if settings_active %}ws-nav-item--parent-active{% endif %}" type="button" data-nav-toggle aria-expanded="{{ 'true' if settings_active else 'false' }}">
+                            <span class="ws-nav-left">
+                                <svg class="ws-nav-icon" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M11.49 3.17c-.38-1.56-2.6-1.56-2.98 0a1.53 1.53 0 01-2.29.95c-1.37-.79-2.94.78-2.15 2.15.46.79-.05 1.8-.95 2.02-1.56.38-1.56 2.6 0 2.98.9.22 1.41 1.23.95 2.02-.79 1.37.78 2.94 2.15 2.15.79-.46 1.8.05 2.02.95.38 1.56 2.6 1.56 2.98 0 .22-.9 1.23-1.41 2.02-.95 1.37.79 2.94-.78 2.15-2.15-.46-.79.05-1.8.95-2.02 1.56-.38 1.56-2.6 0-2.98-.9-.22-1.41-1.23-.95-2.02.79-1.37-.78-2.94-2.15-2.15-.79.46-1.8-.05-2.02-.95zM10 13a3 3 0 100-6 3 3 0 000 6z" clip-rule="evenodd"/></svg>
+                                <span class="ws-nav-label">Business Settings</span>
+                            </span>
+                            <svg class="ws-nav-chevron" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4.22 6.22a.75.75 0 011.06 0L8 8.94l2.72-2.72a.75.75 0 111.06 1.06l-3.25 3.25a.75.75 0 01-1.06 0L4.22 7.28a.75.75 0 010-1.06z"/></svg>
+                        </button>
+                        <div class="ws-nav-sub">
+                            <a class="ws-nav-sublink {% if ep == 'acc_finance.finance_settings' %}is-active{% endif %}" href="{{ url_for('acc_finance.finance_settings') }}">Finance &amp; Tax Settings</a>
+                            <a class="ws-nav-sublink {% if ep == 'acc_org.settings' %}is-active{% endif %}" href="{{ url_for('acc_org.settings') }}">Organization Settings</a>
+                        </div>
+                    </div>
                     {% endif %}
                 {% endif %}
 
-                <div class="ws-side-group">Organizations &amp; Account</div>
-                <a class="ws-side-link {% if request.endpoint == 'acc_org.select_workspace' %}ws-side-link--active{% endif %}" href="{{ url_for('acc_org.select_workspace') }}">
-                    <span>Organizations</span>
-                </a>
-                <a class="ws-side-link {% if request.endpoint == 'acc_org.create_business' %}ws-side-link--active{% endif %}" href="{{ url_for('acc_org.create_business') }}">
-                    <span>Create Organization</span>
-                </a>
-                <a class="ws-side-link {% if request.blueprint == 'acc_activation' %}ws-side-link--active{% endif %}" href="{{ url_for('acc_activation.request_page') }}">
-                    <span>CRM Activation</span>
-                </a>
-                <a class="ws-side-link {% if request.endpoint == 'acc_auth.account_status' %}ws-side-link--active{% endif %}" href="{{ url_for('acc_auth.account_status') }}">
-                    <span>Profile &amp; Security</span>
-                </a>
+                <div class="ws-nav-group {% if orgs_active %}is-open{% endif %}" data-nav-group>
+                    <button class="ws-nav-item ws-nav-trigger {% if orgs_active %}ws-nav-item--parent-active{% endif %}" type="button" data-nav-toggle aria-expanded="{{ 'true' if orgs_active else 'false' }}">
+                        <span class="ws-nav-left">
+                            <svg class="ws-nav-icon" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M3 4a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1H4a1 1 0 01-1-1V4zm8 0a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1h-4a1 1 0 01-1-1V4zM3 12a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1H4a1 1 0 01-1-1v-4zm8 0a1 1 0 011-1h4a1 1 0 011 1v4a1 1 0 01-1 1h-4a1 1 0 01-1-1v-4z"/></svg>
+                            <span class="ws-nav-label">Workspaces &amp; Profile</span>
+                        </span>
+                        <svg class="ws-nav-chevron" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4.22 6.22a.75.75 0 011.06 0L8 8.94l2.72-2.72a.75.75 0 111.06 1.06l-3.25 3.25a.75.75 0 01-1.06 0L4.22 7.28a.75.75 0 010-1.06z"/></svg>
+                    </button>
+                    <div class="ws-nav-sub">
+                        <a class="ws-nav-sublink {% if ep == 'acc_org.select_workspace' %}is-active{% endif %}" href="{{ url_for('acc_org.select_workspace') }}">Organizations</a>
+                        <a class="ws-nav-sublink {% if ep == 'acc_org.create_business' %}is-active{% endif %}" href="{{ url_for('acc_org.create_business') }}">Create Organization</a>
+                        <a class="ws-nav-sublink {% if bp == 'acc_activation' %}is-active{% endif %}" href="{{ url_for('acc_activation.request_page') }}">CRM Activation</a>
+                        <a class="ws-nav-sublink {% if ep == 'acc_auth.account_status' %}is-active{% endif %}" href="{{ url_for('acc_auth.account_status') }}">Profile &amp; Security</a>
+                    </div>
+                </div>
             </nav>
         </aside>
 
