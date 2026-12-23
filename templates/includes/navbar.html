@@ -51,15 +51,6 @@
             </div>
         </div>
 
-        {% if active_org and active_org.has_crm_access %}
-        <form action="{{ url_for('org.launch_accounts_sso') }}" method="POST" style="display:inline; margin:0; padding:0;">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <button type="submit" style="background:none; border:none; padding: 8px 12px; cursor:pointer; font-family:inherit; font-size:0.95rem; font-weight:600; color:var(--primary-color);">
-                Accounts Portal ↗
-            </button>
-        </form>
-        {% endif %}
-
         <a href="{{ url_for('products.products_list') }}" {% if request.blueprint=='products' %}class="active" {% endif
             %}>Products</a>
 
