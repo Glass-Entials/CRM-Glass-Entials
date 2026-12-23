@@ -889,6 +889,60 @@ class AccountsFinanceMigrationTests(unittest.TestCase):
         self.assertEqual(evil_resp.status_code, 302)
         self.assertTrue(evil_resp.location.endswith("/dashboard"))
 
+    def test_06_browser_html_refresh_when_unauthenticated_or_expired_redirects_to_login(self):
+        # Browser HTML GET without session -> 302 to /auth/login?next=...
+        anon_client = self.app.test_client()
+        browser_res = anon_client.get(
+            "/quotations/new?lead_id=1",
+            headers={"Accept": "text/html,application/xhtml+xml"},
+            follow_redirects=False,
+        )
+        self.assertEqual(browser_res.status_code, 302)
+        parsed = urlparse(browser_res.location)
+        self.assertEqual(parsed.path, "/auth/login")
+        qs = parse_qs(parsed.query)
+        self.assertEqual(qs.get("next"), ["/quotations/new?lead_id=1"])
+
+        # Following redirect renders the Sign In page cleanly
+        login_page = anon_client.get(
+            "/dashboard",
+            headers={"Accept": "text/html"},
+            follow_redirects=True,
+        )
+        self.assertEqual(login_page.status_code, 200)
+        self.assertIn("Sign in to Accounts", login_page.get_data(as_text=True))
+
+        # Stale / revoked session token_version on browser HTML GET also redirects to login
+        stale_client = self._acc_client(self.acc_u_owner, self.acc_org1)
+        with self.app.app_context():
+            u = db.session.get(AccUser, self.acc_u_owner.id)
+            u.token_version = int(u.token_version or 1) + 1
+            db.session.commit()
+        stale_res = stale_client.get(
+            "/invoices",
+            headers={"Accept": "text/html"},
+            follow_redirects=False,
+        )
+        self.assertEqual(stale_res.status_code, 302)
+        self.assertTrue(urlparse(stale_res.location).path.endswith("/auth/login"))
+
+        # API / XHR / non-HTML requests still receive HTTP 401 JSON
+        json_res = anon_client.get(
+            "/quotations/",
+            headers={"Accept": "application/json"},
+            follow_redirects=False,
+        )
+        self.assertEqual(json_res.status_code, 401)
+        self.assertEqual(json_res.get_json().get("error"), "unauthenticated")
+
+        post_res = anon_client.post(
+            "/quotations/new",
+            headers={"Accept": "text/html"},
+            follow_redirects=False,
+        )
+        self.assertEqual(post_res.status_code, 401)
+        self.assertEqual(post_res.get_json().get("error"), "unauthenticated")
+
 
 if __name__ == "__main__":
     unittest.main()

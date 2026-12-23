@@ -14,7 +14,7 @@ from __future__ import annotations
 from functools import wraps
 from typing import Optional
 
-from flask import current_app, g, jsonify, redirect, request, session, url_for
+from flask import current_app, flash, g, jsonify, redirect, request, session, url_for
 from flask_login import current_user, logout_user
 
 from accounts.security.audit import record_auth_security_event, record_rbac_denied
@@ -39,6 +39,39 @@ def _error_response(code: str, message: str, status_code: int, **extra):
     payload = {"error": code, "message": message}
     payload.update(extra)
     return jsonify(payload), status_code
+
+
+def _wants_html_login_redirect() -> bool:
+    """Return True for interactive browser GET/HEAD navigation expecting HTML."""
+    if request.method not in ("GET", "HEAD"):
+        return False
+    path_lower = (request.path or "").lower()
+    if request.is_json or "/api/" in path_lower:
+        return False
+    if (request.headers.get("X-Requested-With") or "").lower() == "xmlhttprequest":
+        return False
+    accept = (request.headers.get("Accept") or "").lower()
+    if "text/html" not in accept:
+        return False
+    return "acc_auth.login" in current_app.view_functions
+
+
+def _unauthenticated_response(code: str, message: str, **extra):
+    """Redirect browser HTML GET/HEAD requests to Sign In; return 401 JSON otherwise."""
+    if _wants_html_login_redirect():
+        next_target = (
+            request.full_path.rstrip("?")
+            if request.query_string
+            else request.path
+        )
+        flash(
+            "Your session expired. Please sign in again."
+            if code == "session_invalid"
+            else "Please sign in to continue.",
+            "info",
+        )
+        return redirect(url_for("acc_auth.login", next=next_target))
+    return _error_response(code, message, 401, **extra)
 
 
 def _resolve_redirect_destination(endpoint_name: str, config_key: str, default_path: str) -> str:
@@ -85,7 +118,7 @@ def _load_verified_active_acc_user() -> tuple[Optional[AccUser], Optional[tuple]
                         standalone=True,
                     )
                     return None, _error_response("account_inactive", "Account is deactivated.", 403)
-        return None, _error_response("unauthenticated", "Authentication required.", 401)
+        return None, _unauthenticated_response("unauthenticated", "Authentication required.")
 
     fresh_user = (
         db.session.query(AccUser)
@@ -96,7 +129,7 @@ def _load_verified_active_acc_user() -> tuple[Optional[AccUser], Optional[tuple]
     if fresh_user is None:
         clear_accounts_session_state()
         logout_user()
-        return None, _error_response("unauthenticated", "Account no longer exists.", 401)
+        return None, _unauthenticated_response("unauthenticated", "Account no longer exists.")
 
     if not bool(fresh_user.is_active):
         user_id = fresh_user.id
@@ -138,10 +171,9 @@ def _load_verified_active_acc_user() -> tuple[Optional[AccUser], Optional[tuple]
             meta={"reason": ver_reason, "token_version": user_tv},
             standalone=True,
         )
-        return None, _error_response(
+        return None, _unauthenticated_response(
             "session_invalid",
             "Session expired or revoked. Please sign in again.",
-            401,
             reason=ver_reason,
         )
 
