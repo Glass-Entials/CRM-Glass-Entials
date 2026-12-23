@@ -184,31 +184,300 @@
         });
     }
 
-    /* ── Expense Category Travel Toggle & On-Behalf-Of Employee Toggle ── */
+    /* ── Expenses List: Interactive KPI Filter, Auto-Filter, Live Search & 3-Dot Menu ── */
+    var expFilterForm = document.getElementById("exp-filter-form");
+    var expStatusSelect = document.getElementById("exp_st");
+    var expMemberSelect = document.getElementById("exp_member");
+    var expSearchInput = document.getElementById("exp_q");
+
+    document.querySelectorAll("[data-exp-status-card]").forEach(function (cardBtn) {
+        cardBtn.addEventListener("click", function () {
+            if (!expFilterForm || !expStatusSelect) return;
+            expStatusSelect.value = cardBtn.getAttribute("data-exp-status-card") || "";
+            expFilterForm.submit();
+        });
+    });
+
+    if (expFilterForm) {
+        expFilterForm.querySelectorAll(".fin-auto-submit").forEach(function (sel) {
+            sel.addEventListener("change", function () {
+                expFilterForm.submit();
+            });
+        });
+    }
+
+    document.querySelectorAll("[data-exp-member-filter]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+            if (!expFilterForm || !expMemberSelect) return;
+            expMemberSelect.value = btn.getAttribute("data-exp-member-filter") || "";
+            expFilterForm.submit();
+        });
+    });
+
+    if (expSearchInput) {
+        expSearchInput.addEventListener("input", function () {
+            var q = (expSearchInput.value || "").trim().toLowerCase();
+            var rows = document.querySelectorAll("tr.exp-row");
+            if (!rows.length) return;
+            rows.forEach(function (row) {
+                var hay = (row.getAttribute("data-exp-search") || row.textContent || "").toLowerCase();
+                row.style.display = (!q || hay.indexOf(q) !== -1) ? "" : "none";
+            });
+        });
+    }
+
+    function closeAllExpMenus() {
+        document.querySelectorAll(".exp-dropdown.is-open").forEach(function (menu) {
+            menu.classList.remove("is-open", "is-up");
+        });
+    }
+
+    document.querySelectorAll("[data-exp-menu-btn]").forEach(function (btn) {
+        btn.addEventListener("click", function (event) {
+            event.stopPropagation();
+            var cell = btn.closest(".exp-actions-cell");
+            var menu = cell ? cell.querySelector(".exp-dropdown") : null;
+            if (!menu) return;
+            var wasOpen = menu.classList.contains("is-open");
+            closeAllExpMenus();
+            if (!wasOpen) {
+                var rect = btn.getBoundingClientRect();
+                if (window.innerHeight - rect.bottom < 220) {
+                    menu.classList.add("is-up");
+                }
+                menu.classList.add("is-open");
+            }
+        });
+    });
+
+    document.addEventListener("click", function (event) {
+        if (!event.target.closest || !event.target.closest(".exp-actions-cell")) {
+            closeAllExpMenus();
+        }
+    });
+
+    document.addEventListener("keydown", function (event) {
+        if (event.key === "Escape") {
+            closeAllExpMenus();
+        }
+    });
+
+    /* ── Expense Form: Category Travel Builder, Drag-Drop Uploader & On-Behalf-Of ── */
     var expCatSelect = document.getElementById("fin-exp-category");
+    var expDescWrap = document.getElementById("fin-exp-desc-wrap");
+    var expDescField = document.getElementById("exp_desc");
+    var expAmountField = document.getElementById("exp_amount");
     var travelBox = document.getElementById("fin-travel-box");
     var travelAddBtn = document.getElementById("fin-add-travel-row");
     var travelBody = document.getElementById("fin-travel-tbody");
+    var travelTotalEl = document.getElementById("fin-travel-total");
     var expForm = document.getElementById("fin-expense-form");
+
+    var TRAVEL_MODES = [
+        "Bus", "Local Auto", "Metro", "Cab / Taxi",
+        "Train", "Flight", "Own Vehicle", "E-Rickshaw", "Other"
+    ];
+
+    function updateTravelNumbersAndTotal() {
+        if (!travelBody) return;
+        var total = 0;
+        var rows = travelBody.querySelectorAll("tr");
+        rows.forEach(function (tr, idx) {
+            if (tr.cells[0]) tr.cells[0].textContent = String(idx + 1);
+            var fareEl = tr.querySelector(".travel-fare");
+            total += num(fareEl && fareEl.value, 0);
+        });
+        if (travelTotalEl) travelTotalEl.textContent = fmtMoney(total);
+        if (expCatSelect && expCatSelect.value === "Travel" && expAmountField) {
+            expAmountField.value = total.toFixed(2);
+        }
+    }
+
+    function addTravelLegRow(destination, fare, mode) {
+        if (!travelBody) return;
+        var tr = document.createElement("tr");
+        var tdIdx = document.createElement("td");
+        tdIdx.className = "ws-muted";
+
+        var tdDest = document.createElement("td");
+        var inpDest = document.createElement("input");
+        inpDest.type = "text";
+        inpDest.className = "fin-input travel-dest";
+        inpDest.placeholder = "e.g. Office to Client Site";
+        inpDest.value = destination || "";
+        tdDest.appendChild(inpDest);
+
+        var tdFare = document.createElement("td");
+        var inpFare = document.createElement("input");
+        inpFare.type = "number";
+        inpFare.step = "0.01";
+        inpFare.min = "0";
+        inpFare.className = "fin-input travel-fare";
+        inpFare.placeholder = "0.00";
+        if (fare !== undefined && fare !== null && fare !== "") {
+            inpFare.value = String(fare);
+        }
+        inpFare.addEventListener("input", updateTravelNumbersAndTotal);
+        tdFare.appendChild(inpFare);
+
+        var tdMode = document.createElement("td");
+        var selMode = document.createElement("select");
+        selMode.className = "fin-select travel-mode";
+        var curMode = mode || "Cab / Taxi";
+        if (TRAVEL_MODES.indexOf(curMode) === -1 && curMode) {
+            TRAVEL_MODES.push(curMode);
+        }
+        TRAVEL_MODES.forEach(function (m) {
+            var opt = document.createElement("option");
+            opt.value = m;
+            opt.textContent = m;
+            if (m === curMode) opt.selected = true;
+            selMode.appendChild(opt);
+        });
+        tdMode.appendChild(selMode);
+
+        var tdAct = document.createElement("td");
+        var delBtn = document.createElement("button");
+        delBtn.type = "button";
+        delBtn.className = "ws-btn ws-btn--sm ws-btn--danger";
+        delBtn.textContent = "Remove";
+        delBtn.addEventListener("click", function () {
+            tr.remove();
+            updateTravelNumbersAndTotal();
+        });
+        tdAct.appendChild(delBtn);
+
+        tr.appendChild(tdIdx);
+        tr.appendChild(tdDest);
+        tr.appendChild(tdFare);
+        tr.appendChild(tdMode);
+        tr.appendChild(tdAct);
+        travelBody.appendChild(tr);
+        updateTravelNumbersAndTotal();
+    }
+
+    if (travelBody && travelBody.getAttribute("data-travel-init")) {
+        try {
+            var initRows = JSON.parse(travelBody.getAttribute("data-travel-init") || "[]");
+            if (Array.isArray(initRows) && initRows.length) {
+                travelBody.innerHTML = "";
+                initRows.forEach(function (item) {
+                    addTravelLegRow(item.destination || "", item.fare || "", item.mode || "Cab / Taxi");
+                });
+            }
+        } catch (_err) {
+            /* ignore invalid initial json */
+        }
+    }
 
     function updateExpenseTravelUI() {
         if (!expCatSelect || !travelBox) return;
-        travelBox.style.display = expCatSelect.value === "Travel" ? "block" : "none";
+        var isTravel = expCatSelect.value === "Travel";
+        travelBox.style.display = isTravel ? "block" : "none";
+        if (expDescWrap) expDescWrap.style.display = isTravel ? "none" : "block";
+        if (isTravel && travelBody && travelBody.querySelectorAll("tr").length === 0) {
+            addTravelLegRow("", "", "Cab / Taxi");
+        }
+        if (isTravel) updateTravelNumbersAndTotal();
     }
+
     if (expCatSelect) {
         expCatSelect.addEventListener("change", updateExpenseTravelUI);
         updateExpenseTravelUI();
     }
-    if (travelAddBtn && travelBody) {
+    if (travelAddBtn) {
         travelAddBtn.addEventListener("click", function () {
-            var tr = document.createElement("tr");
-            tr.innerHTML =
-                '<td><input type="text" class="fin-input travel-dest" placeholder="Destination"></td>' +
-                '<td><select class="fin-select travel-mode"><option value="Cab">Cab</option><option value="Auto">Auto</option><option value="Train">Train</option><option value="Bus">Bus</option><option value="Fuel">Fuel</option><option value="Flight">Flight</option></select></td>' +
-                '<td><input type="number" step="0.01" class="fin-input travel-fare" placeholder="0.00"></td>';
-            travelBody.appendChild(tr);
+            addTravelLegRow("", "", "Cab / Taxi");
         });
     }
+
+    /* Multi-file Drag & Drop Uploader with Live Previews */
+    var expDropzone = document.getElementById("fin-exp-dropzone");
+    var expReceiptsInput = document.getElementById("exp_receipts");
+    var expPreviewGrid = document.getElementById("fin-exp-preview-grid");
+    var expFileCountEl = document.getElementById("fin-exp-file-count");
+    var selectedExpFiles = [];
+
+    function syncExpFilesToInput() {
+        if (!expReceiptsInput || typeof DataTransfer === "undefined") return;
+        var dt = new DataTransfer();
+        selectedExpFiles.forEach(function (f) { dt.items.add(f); });
+        expReceiptsInput.files = dt.files;
+    }
+
+    function renderExpPreviews() {
+        if (!expPreviewGrid || !expFileCountEl) return;
+        expPreviewGrid.innerHTML = "";
+        if (!selectedExpFiles.length) {
+            expFileCountEl.style.display = "none";
+            return;
+        }
+        selectedExpFiles.forEach(function (file, idx) {
+            var card = document.createElement("div");
+            card.className = "exp-thumb";
+
+            if (file.type === "application/pdf") {
+                var badge = document.createElement("div");
+                badge.className = "exp-thumb-name";
+                badge.textContent = "PDF · " + file.name;
+                card.appendChild(badge);
+            } else {
+                var img = document.createElement("img");
+                img.src = URL.createObjectURL(file);
+                img.alt = file.name;
+                card.appendChild(img);
+            }
+
+            var rm = document.createElement("button");
+            rm.type = "button";
+            rm.className = "exp-thumb-remove";
+            rm.setAttribute("aria-label", "Remove file " + file.name);
+            rm.textContent = "×";
+            rm.addEventListener("click", function (ev) {
+                ev.preventDefault();
+                ev.stopPropagation();
+                selectedExpFiles.splice(idx, 1);
+                syncExpFilesToInput();
+                renderExpPreviews();
+            });
+            card.appendChild(rm);
+            expPreviewGrid.appendChild(card);
+        });
+        expFileCountEl.style.display = "block";
+        expFileCountEl.textContent = selectedExpFiles.length + (selectedExpFiles.length === 1 ? " file selected" : " files selected");
+    }
+
+    function appendExpFiles(fileList) {
+        Array.from(fileList || []).forEach(function (f) {
+            var exists = selectedExpFiles.some(function (x) {
+                return x.name === f.name && x.size === f.size;
+            });
+            if (!exists) selectedExpFiles.push(f);
+        });
+        syncExpFilesToInput();
+        renderExpPreviews();
+    }
+
+    if (expDropzone && expReceiptsInput) {
+        expDropzone.addEventListener("dragover", function (ev) {
+            ev.preventDefault();
+            expDropzone.classList.add("is-dragover");
+        });
+        expDropzone.addEventListener("dragleave", function () {
+            expDropzone.classList.remove("is-dragover");
+        });
+        expDropzone.addEventListener("drop", function (ev) {
+            ev.preventDefault();
+            expDropzone.classList.remove("is-dragover");
+            if (ev.dataTransfer && ev.dataTransfer.files) {
+                appendExpFiles(ev.dataTransfer.files);
+            }
+        });
+        expReceiptsInput.addEventListener("change", function () {
+            appendExpFiles(expReceiptsInput.files);
+        });
+    }
+
     if (expForm) {
         expForm.addEventListener("submit", function () {
             var tdInput = document.getElementById("fin-travel-data");
@@ -217,12 +486,13 @@
                 travelBody.querySelectorAll("tr").forEach(function (tr) {
                     var d = (tr.querySelector(".travel-dest") || {}).value || "";
                     var f = num((tr.querySelector(".travel-fare") || {}).value, 0);
-                    var m = (tr.querySelector(".travel-mode") || {}).value || "Cab";
+                    var m = (tr.querySelector(".travel-mode") || {}).value || "Cab / Taxi";
                     if (d.trim() || f > 0) {
                         rows.push({ destination: d.trim(), fare: f, mode: m });
                     }
                 });
-                if (rows.length > 0) tdInput.value = JSON.stringify(rows);
+                tdInput.value = JSON.stringify(rows);
+                if (expDescField) expDescField.disabled = true;
             }
         });
     }

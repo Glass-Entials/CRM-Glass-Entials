@@ -251,6 +251,7 @@ def add_expense():
         can_add_for_others=is_priv,
         current_emp=own_emp,
         categories=[e.value for e in ExpenseCategory],
+        travel_rows=[],
         today_date=datetime.date.today().isoformat(),
         mode="create",
     )
@@ -283,11 +284,14 @@ def view_expense(expense_id: int):
         except (json.JSONDecodeError, ValueError):
             travel_rows = None
 
+    receipt_files = [f.strip() for f in (expense.receipt_path or "").split(",") if f.strip()]
+
     return render_template(
         "finance/expense_view.html",
         org=acc_org,
         expense=expense,
         travel_rows=travel_rows,
+        receipt_files=receipt_files,
         is_privileged=is_priv,
     )
 
@@ -317,11 +321,19 @@ def edit_expense(expense_id: int):
         if date_str:
             expense.date = datetime.datetime.strptime(date_str, "%Y-%m-%d")
         cat_map = {e.value: e for e in ExpenseCategory}
-        expense.category = cat_map.get(request.form.get("category"), ExpenseCategory.OTHER)
+        category_val = request.form.get("category") or "Other"
+        expense.category = cat_map.get(category_val, ExpenseCategory.OTHER)
         expense.project_id = tenant_record_id(
             Project, request.form.get("project_id"), crm_org_id, is_deleted=False
         )
-        expense.description = request.form.get("description", "")
+        travel_raw = (request.form.get("travel_data") or "").strip()
+        if category_val == "Travel" and travel_raw:
+            try:
+                expense.description = json.dumps(json.loads(travel_raw))
+            except (json.JSONDecodeError, ValueError):
+                expense.description = travel_raw
+        else:
+            expense.description = request.form.get("description", "")
 
         if "receipts" in request.files:
             new_receipts = save_expense_receipts(request.files.getlist("receipts"))
@@ -344,6 +356,15 @@ def edit_expense(expense_id: int):
         flash("Expense updated.", "success")
         return redirect(url_for("acc_finance.view_expense", expense_id=expense.id))
 
+    travel_rows = []
+    if expense.category == ExpenseCategory.TRAVEL and expense.description:
+        try:
+            parsed = json.loads(expense.description)
+            if isinstance(parsed, list):
+                travel_rows = parsed
+        except (json.JSONDecodeError, ValueError):
+            travel_rows = []
+
     projects = Project.query.filter_by(organization_id=crm_org_id, is_deleted=False).order_by(Project.name.asc()).all()
     return render_template(
         "finance/expense_form.html",
@@ -354,6 +375,7 @@ def edit_expense(expense_id: int):
         can_add_for_others=False,
         current_emp=own_emp,
         categories=[e.value for e in ExpenseCategory],
+        travel_rows=travel_rows,
         today_date=expense.date.strftime("%Y-%m-%d") if expense.date else datetime.date.today().isoformat(),
         mode="edit",
     )
