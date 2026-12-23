@@ -98,22 +98,24 @@ body {
     align-items: center;
     justify-content: space-between;
     gap: 0.5rem;
-    padding: 0.85rem 1rem;
+    padding: 0.72rem 1rem;
     border-bottom: 1px solid var(--lc-border);
+    overflow: hidden;
 }
 
 .ws-brand {
     display: inline-flex;
     align-items: center;
-    gap: 0.5rem;
+    gap: 0.55rem;
     text-decoration: none;
     color: var(--lc-heading);
 }
 
 .ws-brand-logo {
-    height: 28px;
+    height: 84px;
     width: auto;
-    max-width: 132px;
+    max-width: 146px;
+    margin: -24px 0;
     object-fit: contain;
     display: block;
 }

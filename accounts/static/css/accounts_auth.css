@@ -78,12 +78,14 @@ body {
     gap: 0.6rem;
     margin-bottom: 1.15rem;
     text-decoration: none;
+    overflow: hidden;
 }
 
 .acc-brand-logo {
-    height: 44px;
+    height: 92px;
     width: auto;
-    max-width: 180px;
+    max-width: 210px;
+    margin: -24px 0;
     object-fit: contain;
     display: block;
 }
