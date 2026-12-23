@@ -4,14 +4,15 @@
 {% block breadcrumbs %}
 <nav class="ws-breadcrumbs" aria-label="Breadcrumb">
     <a href="{{ url_for('acc_dash.home') }}">Dashboard</a>
-    <span>/</span>
+    <span class="ws-breadcrumb-sep">&rsaquo;</span>
     <span>Payment History</span>
 </nav>
 {% endblock %}
 
 {% block content %}
-<div class="fin-header-bar">
+<section class="lc-canvas-head">
     <div>
+        <div class="ws-welcome-hello">Collections</div>
         <h1 class="ws-heading">Payment History &amp; Reconciliation Ledger</h1>
         <p class="ws-sub">Complete timeline of customer payments and invoice allocations across {{ org.name }}.</p>
     </div>
@@ -22,7 +23,7 @@
             <a class="ws-btn ws-btn--primary" href="{{ url_for('acc_finance.add_payment') }}">Record Payment</a>
         {% endif %}
     </div>
-</div>
+</section>
 
 <form method="get" action="{{ url_for('acc_finance.payment_history') }}" class="fin-filter-bar">
     <div class="fin-filter-field fin-filter-field--grow">

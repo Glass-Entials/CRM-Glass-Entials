@@ -10,12 +10,15 @@
 {% endblock %}
 
 {% block content %}
-<div class="ws-page-header">
+<section class="lc-canvas-head">
     <div>
+        <div class="ws-welcome-hello">Governance</div>
         <h1 class="ws-heading">Organization Settings &amp; Governance</h1>
-        <p class="ws-sub">
-            {{ org.name }} &middot; Code: <code>{{ org.acc_code }}</code> &middot; Origin: {{ org.origin.value.replace('_', ' ') | title }}
-        </p>
+        <div class="ws-meta-pills">
+            <span class="ws-id-chip">{{ org.acc_code }}</span>
+            <span class="ws-badge ws-badge--info">{{ org.origin | origin_label }}</span>
+            <span class="ws-badge ws-badge--{{ org.status | status_tone }}">{{ org.status.value.replace('_', ' ') | title }}</span>
+        </div>
     </div>
     <div class="ws-actions">
         {% if acc_has_perm('members.view') %}
@@ -23,7 +26,7 @@
         {% endif %}
         <a class="ws-btn" href="{{ url_for('acc_dash.home') }}">Back to Dashboard</a>
     </div>
-</div>
+</section>
 
 <div class="ws-grid-4">
     <div class="ws-kpi">

@@ -4,25 +4,25 @@
 {% block breadcrumbs %}
 <nav class="ws-breadcrumbs" aria-label="Breadcrumb">
     <a href="{{ url_for('acc_dash.home') }}">Dashboard</a>
-    <span>/</span>
+    <span class="ws-breadcrumb-sep">&rsaquo;</span>
     <a href="{{ url_for('acc_finance.expenses_list') }}">Expense History</a>
-    <span>/</span>
+    <span class="ws-breadcrumb-sep">&rsaquo;</span>
     <span>{{ expense.title }}</span>
 </nav>
 {% endblock %}
 
 {% block content %}
-<div class="fin-header-bar">
+<section class="lc-canvas-head">
     <div>
+        <div class="ws-welcome-hello">Expense Record</div>
         <h1 class="ws-heading">{{ expense.title }} &middot; {{ expense.amount | inr }}</h1>
-        <p class="ws-sub">
-            {{ expense.category.value if expense.category else 'Other' }}
-            &middot; {{ expense.date | std_date }}
-            &middot; Employee: <strong>{{ expense.employee.name if expense.employee else '—' }}</strong>
-            &middot;
+        <div class="ws-meta-pills">
             {% set est = expense.status.value if expense.status else 'Pending' %}
             <span class="ws-badge ws-badge--{{ est | status_tone }}">{{ est }}</span>
-        </p>
+            <span class="ws-badge ws-badge--muted">{{ expense.category.value if expense.category else 'Other' }}</span>
+            <span class="ws-badge ws-badge--muted">{{ expense.date | std_date }}</span>
+            <span class="ws-badge ws-badge--muted">{{ expense.employee.name if expense.employee else '—' }}</span>
+        </div>
     </div>
     <div class="fin-inline-actions">
         <a class="ws-btn" href="{{ url_for('acc_finance.expenses_list') }}">Back to Expense History</a>
@@ -36,7 +36,7 @@
             </form>
         {% endif %}
     </div>
-</div>
+</section>
 
 {% if acc_has_perm('vouchers.post') %}
 <section class="ws-card">

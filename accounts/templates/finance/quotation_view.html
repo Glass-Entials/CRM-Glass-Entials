@@ -4,21 +4,22 @@
 {% block breadcrumbs %}
 <nav class="ws-breadcrumbs no-print" aria-label="Breadcrumb">
     <a href="{{ url_for('acc_dash.home') }}">Dashboard</a>
-    <span>/</span>
+    <span class="ws-breadcrumb-sep">&rsaquo;</span>
     <a href="{{ url_for('acc_finance.quotation_list') }}">Quotations</a>
-    <span>/</span>
+    <span class="ws-breadcrumb-sep">&rsaquo;</span>
     <span>{{ quotation.quotation_number }}</span>
 </nav>
 {% endblock %}
 
 {% block content %}
-<div class="fin-header-bar no-print">
+<section class="lc-canvas-head no-print">
     <div>
-        <h1 class="ws-heading">{{ quotation.doc_type_display }} &middot; {{ quotation.quotation_number }}</h1>
-        <p class="ws-sub">
-            {{ quotation.quotation_title or 'Quotation' }} &middot; Status:
+        <div class="ws-welcome-hello">{{ quotation.doc_type_display }}</div>
+        <h1 class="ws-heading">{{ quotation.quotation_number }} &middot; {{ quotation.quotation_title or 'Quotation' }}</h1>
+        <div class="ws-meta-pills">
             <span class="ws-badge ws-badge--{{ quotation.status | status_tone }}">{{ quotation.status.value }}</span>
-        </p>
+            <span class="ws-badge ws-badge--muted">{{ quotation.issue_date | std_date }}</span>
+        </div>
     </div>
     <div class="fin-inline-actions">
         <a class="ws-btn" href="{{ url_for('acc_finance.quotation_list') }}">Back to Quotations</a>
@@ -40,7 +41,7 @@
             </form>
         {% endif %}
     </div>
-</div>
+</section>
 
 {% if acc_has_perm('vouchers.post') %}
 <section class="ws-card no-print">

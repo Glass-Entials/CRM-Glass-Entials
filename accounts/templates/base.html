@@ -6,10 +6,10 @@
     <title>{% block title %}GlassEntials Accounts{% endblock %}</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/logo2.png') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/accounts_portal.css') }}">
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/accounts_finance.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/accounts_portal.css') }}?v={{ acc_asset_v('css/accounts_portal.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/accounts_finance.css') }}?v={{ acc_asset_v('css/accounts_finance.css') }}">
 </head>
 <body>
     <div class="ws-app">
@@ -29,7 +29,7 @@
                     <span class="ws-avatar" aria-hidden="true">
                         {{ (acc_active_org.name[0] | upper) if acc_active_org else (acc_user.full_name[0] | upper if acc_user else 'G') }}
                     </span>
-                    <div>
+                    <div class="ws-org-summary">
                         <div class="ws-org-name">
                             {{ acc_active_org.name if acc_active_org else 'Workspace Hub' }}
                         </div>
@@ -47,12 +47,12 @@
 
             <nav class="ws-side-nav" aria-label="Primary Navigation">
                 {% if acc_active_org %}
-                    <div class="ws-side-group">Workspace</div>
+                    <div class="ws-side-group">Overview</div>
                     <a class="ws-side-link {% if request.blueprint == 'acc_dash' %}ws-side-link--active{% endif %}" href="{{ url_for('acc_dash.home') }}">
                         <span>Dashboard</span>
                     </a>
 
-                    <div class="ws-side-group">Sales</div>
+                    <div class="ws-side-group">Sales &amp; Billing</div>
                     <a class="ws-side-link {% if request.endpoint and request.endpoint.startswith('acc_finance.quotation') or request.endpoint in ('acc_finance.add_quotation', 'acc_finance.edit_quotation', 'acc_finance.view_quotation') %}ws-side-link--active{% endif %}" href="{{ url_for('acc_finance.quotation_list') }}">
                         <span>Quotations</span>
                     </a>
@@ -60,7 +60,7 @@
                         <span>Invoices</span>
                     </a>
 
-                    <div class="ws-side-group">Payments</div>
+                    <div class="ws-side-group">Collections</div>
                     <a class="ws-side-link {% if request.endpoint == 'acc_finance.due_payments' %}ws-side-link--active{% endif %}" href="{{ url_for('acc_finance.due_payments') }}">
                         <span>Due Payments</span>
                     </a>
@@ -76,18 +76,18 @@
                         <span>Expenses</span>
                     </a>
 
-                    <div class="ws-side-group">GST &amp; Tax</div>
+                    <div class="ws-side-group">GST &amp; Reports</div>
                     <a class="ws-side-link {% if request.endpoint == 'acc_finance.gst_reports' %}ws-side-link--active{% endif %}" href="{{ url_for('acc_finance.gst_reports') }}">
                         <span>GST Reports (GSTR-1 &amp; 3B)</span>
                     </a>
                     <a class="ws-side-link {% if request.endpoint == 'acc_finance.tax_summary' %}ws-side-link--active{% endif %}" href="{{ url_for('acc_finance.tax_summary') }}">
                         <span>Tax Summaries</span>
                     </a>
-
-                    <div class="ws-side-group">Reports &amp; Settings</div>
                     <a class="ws-side-link {% if request.endpoint == 'acc_finance.financial_reports' %}ws-side-link--active{% endif %}" href="{{ url_for('acc_finance.financial_reports') }}">
                         <span>Financial Reports</span>
                     </a>
+
+                    <div class="ws-side-group">Governance</div>
                     {% if acc_has_perm('members.view') %}
                         <a class="ws-side-link {% if request.blueprint == 'acc_member' %}ws-side-link--active{% endif %}" href="{{ url_for('acc_member.team_list') }}">
                             <span>Manage Team</span>
@@ -103,25 +103,20 @@
                     {% endif %}
                 {% endif %}
 
-                <div class="ws-side-group">Organizations &amp; Profile</div>
+                <div class="ws-side-group">Organizations &amp; Account</div>
                 <a class="ws-side-link {% if request.endpoint == 'acc_org.select_workspace' %}ws-side-link--active{% endif %}" href="{{ url_for('acc_org.select_workspace') }}">
-                    <span>Businesses</span>
+                    <span>Organizations</span>
                 </a>
                 <a class="ws-side-link {% if request.endpoint == 'acc_org.create_business' %}ws-side-link--active{% endif %}" href="{{ url_for('acc_org.create_business') }}">
-                    <span>+ Create Business</span>
+                    <span>Create Organization</span>
                 </a>
                 <a class="ws-side-link {% if request.blueprint == 'acc_activation' %}ws-side-link--active{% endif %}" href="{{ url_for('acc_activation.request_page') }}">
-                    <span>Link CRM Org</span>
+                    <span>CRM Activation</span>
                 </a>
                 <a class="ws-side-link {% if request.endpoint == 'acc_auth.account_status' %}ws-side-link--active{% endif %}" href="{{ url_for('acc_auth.account_status') }}">
                     <span>Profile &amp; Security</span>
                 </a>
             </nav>
-
-            <div class="ws-side-footer">
-                <a class="ws-btn ws-btn--sm ws-btn--primary" href="{{ url_for('acc_org.create_business') }}">+ New Business</a>
-                <a class="ws-btn ws-btn--sm" href="{{ url_for('acc_org.select_workspace') }}">Switch Business</a>
-            </div>
         </aside>
 
         <div class="ws-main-col">
@@ -131,9 +126,9 @@
                         <button class="ws-mobile-toggle" type="button" data-sidebar-toggle aria-label="Open navigation menu">&#9776;</button>
                         {% if acc_active_org %}
                             <span class="ws-id-chip">{{ acc_active_org.acc_code }}</span>
-                            <span class="ws-muted">{{ acc_active_org.origin.value.replace('_', ' ') | title }}</span>
+                            <span class="ws-badge ws-badge--info">{{ acc_active_org.origin | origin_label }}</span>
                         {% else %}
-                            <span class="ws-id-chip">ACCOUNTS PORTAL</span>
+                            <span class="ws-id-chip">Accounts Portal</span>
                         {% endif %}
                     </div>
 
@@ -141,7 +136,7 @@
                         {% if acc_switcher_items and acc_switcher_items | length > 1 %}
                             <form class="ws-switcher-form" method="post" action="{{ url_for('acc_org.switch_workspace') }}">
                                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                                <select class="ws-select-compact" name="target_org_id" aria-label="Switch active business">
+                                <select class="ws-select-compact" name="target_org_id" aria-label="Switch active organization">
                                     {% for mem, org_item in acc_switcher_items %}
                                         <option value="{{ org_item.id }}" {% if acc_active_org and acc_active_org.id == org_item.id %}selected{% endif %}>
                                             {{ org_item.name }} ({{ mem.role | role_label }})
@@ -151,16 +146,18 @@
                                 <button class="ws-btn ws-btn--sm" type="submit">Switch</button>
                             </form>
                         {% elif acc_active_org %}
-                            <span class="ws-badge">{{ acc_active_org.name }}</span>
+                            <a class="ws-topbar-org" href="{{ url_for('acc_org.select_workspace') }}">{{ acc_active_org.name }}</a>
                         {% endif %}
 
-                        <a class="ws-btn ws-btn--sm ws-btn--primary" href="{{ url_for('acc_org.create_business') }}">+ New Business</a>
                         {% if acc_user %}
-                            <a class="ws-btn ws-btn--sm" href="{{ url_for('acc_auth.account_status') }}">{{ acc_user.full_name }}</a>
+                            <a class="ws-topbar-user" href="{{ url_for('acc_auth.account_status') }}">
+                                <span class="ws-avatar ws-avatar--xs" aria-hidden="true">{{ acc_user.full_name[0] | upper }}</span>
+                                <span>{{ acc_user.full_name }}</span>
+                            </a>
                         {% endif %}
                         <form method="post" action="{{ url_for('acc_auth.logout') }}">
                             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                            <button class="ws-btn ws-btn--sm" type="submit">Sign Out</button>
+                            <button class="ws-btn ws-btn--sm ws-btn--ghost-neutral" type="submit">Sign Out</button>
                         </form>
                     </div>
                 </div>
@@ -186,7 +183,7 @@
             </main>
         </div>
     </div>
-    <script src="{{ url_for('static', filename='js/accounts_portal.js') }}" defer></script>
-    <script src="{{ url_for('static', filename='js/accounts_finance.js') }}" defer></script>
+    <script src="{{ url_for('static', filename='js/accounts_portal.js') }}?v={{ acc_asset_v('js/accounts_portal.js') }}" defer></script>
+    <script src="{{ url_for('static', filename='js/accounts_finance.js') }}?v={{ acc_asset_v('js/accounts_finance.js') }}" defer></script>
 </body>
 </html>

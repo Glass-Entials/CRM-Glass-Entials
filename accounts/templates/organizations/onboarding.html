@@ -8,13 +8,14 @@
 {% endblock %}
 
 {% block content %}
-<div class="ws-page-header">
+<section class="lc-canvas-head">
     <div>
+        <div class="ws-welcome-hello">Onboarding</div>
         <h1 class="ws-heading">Welcome, {{ user.full_name }}</h1>
         <p class="ws-sub">Set up a standalone accounting organization or accept a pending invitation.</p>
     </div>
     <a class="ws-btn ws-btn--primary" href="{{ url_for('acc_org.create_business') }}">Create Standalone Business</a>
-</div>
+</section>
 
 {% if pending_invites %}
 <section class="ws-card">

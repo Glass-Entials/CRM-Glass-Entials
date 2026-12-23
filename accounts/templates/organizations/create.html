@@ -10,13 +10,14 @@
 {% endblock %}
 
 {% block content %}
-<div class="ws-page-header">
+<section class="lc-canvas-head">
     <div>
+        <div class="ws-welcome-hello">Workspaces</div>
         <h1 class="ws-heading">Create Standalone Organization</h1>
         <p class="ws-sub">Configure an independent Accounts business. Zero changes are written to CRM.</p>
     </div>
     <a class="ws-btn" href="{{ url_for('acc_org.select_workspace') }}">Back to Organizations</a>
-</div>
+</section>
 
 <section class="ws-card">
     <form method="post" action="{{ url_for('acc_org.create_business') }}" novalidate>

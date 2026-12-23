@@ -4,21 +4,22 @@
 {% block breadcrumbs %}
 <nav class="ws-breadcrumbs" aria-label="Breadcrumb">
     <a href="{{ url_for('acc_dash.home') }}">Dashboard</a>
-    <span>/</span>
+    <span class="ws-breadcrumb-sep">&rsaquo;</span>
     <a href="{{ url_for('acc_finance.due_payments') }}">Payments</a>
-    <span>/</span>
+    <span class="ws-breadcrumb-sep">&rsaquo;</span>
     <span>{{ 'Edit ' ~ payment.payment_number if payment else 'Record Payment' }}</span>
 </nav>
 {% endblock %}
 
 {% block content %}
-<div class="fin-header-bar">
+<section class="lc-canvas-head">
     <div>
+        <div class="ws-welcome-hello">Collections</div>
         <h1 class="ws-heading">{{ 'Edit Payment ' ~ payment.payment_number if payment else 'Record Payment' }}</h1>
         <p class="ws-sub">Record due schedules, received payments (NEFT/RTGS/IMPS/UPI/Cheque/Cash), partial payments &amp; advances.</p>
     </div>
     <a class="ws-btn" href="{{ url_for('acc_finance.due_payments') }}">Back to Payments</a>
-</div>
+</section>
 
 <form method="post" enctype="multipart/form-data"
       action="{{ url_for('acc_finance.edit_payment', payment_id=payment.id) if payment else url_for('acc_finance.add_payment') }}">

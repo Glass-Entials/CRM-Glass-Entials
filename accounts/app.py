@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import os
+from pathlib import Path
+
 from flask import Flask, g, jsonify, redirect, url_for
 from flask_login import current_user
 from flask_talisman import Talisman
@@ -180,12 +183,23 @@ def create_app(test_config: dict | None = None) -> Flask:
                 return False
             return has_permission(active_member.role, perm_key)
 
+        def _acc_asset_v(filename: str) -> str:
+            static_root = app.static_folder or ""
+            if static_root:
+                target = Path(static_root) / filename
+                try:
+                    return str(int(os.stat(target).st_mtime))
+                except OSError:
+                    pass
+            return "1"
+
         return {
             "acc_user": user,
             "acc_active_org": active_org,
             "acc_active_member": active_member,
             "acc_switcher_items": switcher_items,
             "acc_has_perm": _acc_has_perm,
+            "acc_asset_v": _acc_asset_v,
         }
 
     def _format_indian_number(value, decimals: int = 2) -> str:
@@ -255,6 +269,16 @@ def create_app(test_config: dict | None = None) -> Flask:
             return value.strftime("%d %b %Y, %H:%M")
         except Exception:
             return str(value)
+
+    @app.template_filter("origin_label")
+    def _filter_origin_label(value) -> str:
+        raw = getattr(value, "value", value)
+        key = str(raw or "").strip().lower()
+        if key == "crm_linked":
+            return "CRM Linked"
+        if key == "accounts_only":
+            return "Standalone"
+        return str(raw or "").replace("_", " ").title() or "Workspace"
 
     @app.template_filter("role_label")
     def _filter_role_label(value) -> str:

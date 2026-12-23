@@ -10,8 +10,9 @@
 {% endblock %}
 
 {% block content %}
-<div class="fin-header-bar">
+<section class="lc-canvas-head">
     <div>
+        <div class="ws-welcome-hello">GST &amp; Statutory Compliance</div>
         <h1 class="ws-heading">GST Compliance &middot; {{ report.period_label }}</h1>
         <p class="ws-sub">GSTR-1 outward invoice returns, HSN summaries, and GSTR-3B tax liability summary.</p>
     </div>
@@ -34,7 +35,7 @@
             <button class="ws-btn" type="submit">Export GSTR-3B CSV</button>
         </form>
     </div>
-</div>
+</section>
 
 <form method="get" action="{{ url_for('acc_finance.gst_reports') }}" class="fin-filter-bar">
     <div class="fin-filter-field">

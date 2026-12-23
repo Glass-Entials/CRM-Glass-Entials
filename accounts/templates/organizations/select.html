@@ -8,8 +8,9 @@
 {% endblock %}
 
 {% block content %}
-<div class="ws-page-header">
+<section class="lc-canvas-head">
     <div>
+        <div class="ws-welcome-hello">Workspaces</div>
         <h1 class="ws-heading">Your Organizations</h1>
         <p class="ws-sub">Select an organization to switch your isolated session context without leaving Accounts.</p>
     </div>
@@ -17,7 +18,7 @@
         <a class="ws-btn" href="{{ url_for('acc_activation.request_page') }}">Request CRM Activation</a>
         <a class="ws-btn ws-btn--primary" href="{{ url_for('acc_org.create_business') }}">Create Standalone Organization</a>
     </div>
-</div>
+</section>
 
 {% if pending_invites %}
 <section class="ws-card">

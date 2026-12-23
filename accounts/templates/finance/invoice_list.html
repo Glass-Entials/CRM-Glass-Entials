@@ -4,14 +4,15 @@
 {% block breadcrumbs %}
 <nav class="ws-breadcrumbs" aria-label="Breadcrumb">
     <a href="{{ url_for('acc_dash.home') }}">Dashboard</a>
-    <span>/</span>
+    <span class="ws-breadcrumb-sep">&rsaquo;</span>
     <span>Invoices</span>
 </nav>
 {% endblock %}
 
 {% block content %}
-<div class="fin-header-bar">
+<section class="lc-canvas-head">
     <div>
+        <div class="ws-welcome-hello">Sales &amp; Billing</div>
         <h1 class="ws-heading">Tax Invoices &amp; Receivables</h1>
         <p class="ws-sub">GST-compliant invoices, collections, balances, and quotation conversions for {{ org.name }}.</p>
     </div>
@@ -21,7 +22,7 @@
             <a class="ws-btn ws-btn--primary" href="{{ url_for('acc_finance.add_invoice') }}">Create New Invoice</a>
         {% endif %}
     </div>
-</div>
+</section>
 
 <div class="fin-kpi-grid">
     <div class="fin-kpi"><div class="fin-kpi-label">Invoice Count</div><div class="fin-kpi-val">{{ kpis.count }}</div></div>

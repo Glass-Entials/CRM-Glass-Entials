@@ -4,14 +4,15 @@
 {% block breadcrumbs %}
 <nav class="ws-breadcrumbs" aria-label="Breadcrumb">
     <a href="{{ url_for('acc_dash.home') }}">Dashboard</a>
-    <span>/</span>
+    <span class="ws-breadcrumb-sep">&rsaquo;</span>
     <span>Due Payments</span>
 </nav>
 {% endblock %}
 
 {% block content %}
-<div class="fin-header-bar">
+<section class="lc-canvas-head">
     <div>
+        <div class="ws-welcome-hello">Collections</div>
         <h1 class="ws-heading">Payment Due Schedules</h1>
         <p class="ws-sub">Track pending customer collections, mark receipts (NEFT/RTGS/IMPS/UPI/Cheque/Cash), and reconcile invoices.</p>
     </div>
@@ -21,7 +22,7 @@
             <a class="ws-btn ws-btn--primary" href="{{ url_for('acc_finance.add_payment') }}">Record Payment</a>
         {% endif %}
     </div>
-</div>
+</section>
 
 <div class="fin-kpi-grid">
     <div class="fin-kpi fin-kpi--warn"><div class="fin-kpi-label">Total Payment Due</div><div class="fin-kpi-val">{{ total_due_amount | inr }}</div></div>

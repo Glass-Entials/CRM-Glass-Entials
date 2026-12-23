@@ -4,14 +4,15 @@
 {% block breadcrumbs %}
 <nav class="ws-breadcrumbs" aria-label="Breadcrumb">
     <a href="{{ url_for('acc_dash.home') }}">Dashboard</a>
-    <span>/</span>
+    <span class="ws-breadcrumb-sep">&rsaquo;</span>
     <span>Received Payments</span>
 </nav>
 {% endblock %}
 
 {% block content %}
-<div class="fin-header-bar">
+<section class="lc-canvas-head">
     <div>
+        <div class="ws-welcome-hello">Collections</div>
         <h1 class="ws-heading">Payment Received Ledger</h1>
         <p class="ws-sub">Settled collections, transfer references (NEFT/RTGS/IMPS/UPI/Cheque/Cash), receipts &amp; unallocated advances.</p>
     </div>
@@ -22,7 +23,7 @@
             <a class="ws-btn ws-btn--primary" href="{{ url_for('acc_finance.add_payment') }}">Record Payment</a>
         {% endif %}
     </div>
-</div>
+</section>
 
 <div class="fin-kpi-grid">
     <div class="fin-kpi fin-kpi--success"><div class="fin-kpi-label">Collected Today</div><div class="fin-kpi-val">{{ today_total | inr }}</div></div>

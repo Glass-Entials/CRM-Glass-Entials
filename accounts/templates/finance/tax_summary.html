@@ -4,16 +4,17 @@
 {% block breadcrumbs %}
 <nav class="ws-breadcrumbs" aria-label="Breadcrumb">
     <a href="{{ url_for('acc_dash.home') }}">Dashboard</a>
-    <span>/</span>
+    <span class="ws-breadcrumb-sep">&rsaquo;</span>
     <a href="{{ url_for('acc_finance.gst_reports') }}">GST Reports</a>
-    <span>/</span>
+    <span class="ws-breadcrumb-sep">&rsaquo;</span>
     <span>Tax Summaries</span>
 </nav>
 {% endblock %}
 
 {% block content %}
-<div class="fin-header-bar">
+<section class="lc-canvas-head">
     <div>
+        <div class="ws-welcome-hello">GST &amp; Statutory Compliance</div>
         <h1 class="ws-heading">Tax Summaries &middot; {{ report.period_label }}</h1>
         <p class="ws-sub">Outward CGST / SGST / IGST breakup, document count, and approved business expenditure summary.</p>
     </div>
@@ -21,7 +22,7 @@
         <a class="ws-btn" href="{{ url_for('acc_finance.gst_reports', report_type=report_type, year=selected_year, month=selected_month, fy_year=selected_fy) }}">Full GSTR-1 &amp; 3B</a>
         <a class="ws-btn ws-btn--primary" href="{{ url_for('acc_finance.financial_reports', report_type=report_type, year=selected_year, month=selected_month, fy_year=selected_fy) }}">Financial Reports</a>
     </div>
-</div>
+</section>
 
 {% set g3b = report.gstr3b %}
 <div class="fin-kpi-grid">

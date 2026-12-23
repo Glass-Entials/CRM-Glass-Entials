@@ -4,21 +4,22 @@
 {% block breadcrumbs %}
 <nav class="ws-breadcrumbs" aria-label="Breadcrumb">
     <a href="{{ url_for('acc_dash.home') }}">Dashboard</a>
-    <span>/</span>
+    <span class="ws-breadcrumb-sep">&rsaquo;</span>
     <a href="{{ url_for('acc_finance.expenses_list') }}">Expense History</a>
-    <span>/</span>
+    <span class="ws-breadcrumb-sep">&rsaquo;</span>
     <span>{{ 'Edit Expense' if mode == 'edit' else 'Record Expense' }}</span>
 </nav>
 {% endblock %}
 
 {% block content %}
-<div class="fin-header-bar">
+<section class="lc-canvas-head">
     <div>
+        <div class="ws-welcome-hello">Expenses</div>
         <h1 class="ws-heading">{{ 'Edit Expense' if mode == 'edit' else 'Record Expense' }}</h1>
         <p class="ws-sub">Submit employee expenses, travel breakdown, and private receipts for approval.</p>
     </div>
     <a class="ws-btn" href="{{ url_for('acc_finance.expenses_list') }}">Back to Expense History</a>
-</div>
+</section>
 
 <form id="fin-expense-form" method="post" enctype="multipart/form-data"
       action="{{ url_for('acc_finance.edit_expense', expense_id=expense.id) if mode == 'edit' else url_for('acc_finance.add_expense') }}">

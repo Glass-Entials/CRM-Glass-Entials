@@ -4,14 +4,15 @@
 {% block breadcrumbs %}
 <nav class="ws-breadcrumbs" aria-label="Breadcrumb">
     <a href="{{ url_for('acc_dash.home') }}">Dashboard</a>
-    <span>/</span>
+    <span class="ws-breadcrumb-sep">&rsaquo;</span>
     <span>Finance &amp; Tax Settings</span>
 </nav>
 {% endblock %}
 
 {% block content %}
-<div class="fin-header-bar">
+<section class="lc-canvas-head">
     <div>
+        <div class="ws-welcome-hello">Configuration</div>
         <h1 class="ws-heading">Finance &amp; Tax Settings</h1>
         <p class="ws-sub">Preserves existing sequential numbering counters, bank profile, GST defaults, custom fields, and Annexure terms.</p>
     </div>
@@ -19,7 +20,7 @@
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <button class="ws-btn" type="submit">Seed Default Custom Fields &amp; Terms</button>
     </form>
-</div>
+</section>
 
 <div class="fin-grid-2">
     <section class="ws-card">

@@ -4,21 +4,22 @@
 {% block breadcrumbs %}
 <nav class="ws-breadcrumbs" aria-label="Breadcrumb">
     <a href="{{ url_for('acc_dash.home') }}">Dashboard</a>
-    <span>/</span>
+    <span class="ws-breadcrumb-sep">&rsaquo;</span>
     <a href="{{ url_for('acc_finance.invoice_list') }}">Invoices</a>
-    <span>/</span>
+    <span class="ws-breadcrumb-sep">&rsaquo;</span>
     <span>{{ 'Edit ' ~ invoice.invoice_number if mode == 'edit' else 'Create New Invoice' }}</span>
 </nav>
 {% endblock %}
 
 {% block content %}
-<div class="fin-header-bar">
+<section class="lc-canvas-head">
     <div>
+        <div class="ws-welcome-hello">Sales &amp; Billing</div>
         <h1 class="ws-heading">{{ 'Edit Invoice ' ~ invoice.invoice_number if mode == 'edit' else 'Create New Invoice' }}</h1>
         <p class="ws-sub">Invoice number: <strong>{{ next_number }}</strong> (atomic sequence preserved).</p>
     </div>
     <a class="ws-btn" href="{{ url_for('acc_finance.invoice_list') }}">Back to Invoices</a>
-</div>
+</section>
 
 <form id="acc-fin-doc-form" method="post"
       action="{{ url_for('acc_finance.edit_invoice', invoice_id=invoice.id) if mode == 'edit' else url_for('acc_finance.add_invoice') }}">

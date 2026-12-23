@@ -4,21 +4,22 @@
 {% block breadcrumbs %}
 <nav class="ws-breadcrumbs" aria-label="Breadcrumb">
     <a href="{{ url_for('acc_dash.home') }}">Dashboard</a>
-    <span>/</span>
+    <span class="ws-breadcrumb-sep">&rsaquo;</span>
     <a href="{{ url_for('acc_finance.quotation_list') }}">Quotations</a>
-    <span>/</span>
+    <span class="ws-breadcrumb-sep">&rsaquo;</span>
     <span>{{ 'Edit ' ~ quotation.quotation_number if mode == 'edit' else 'Create New Quotation' }}</span>
 </nav>
 {% endblock %}
 
 {% block content %}
-<div class="fin-header-bar">
+<section class="lc-canvas-head">
     <div>
+        <div class="ws-welcome-hello">Sales &amp; Billing</div>
         <h1 class="ws-heading">{{ 'Edit Quotation ' ~ quotation.quotation_number if mode == 'edit' else 'Create New Quotation' }}</h1>
         <p class="ws-sub">Configure customer, products, dimensions, GST calculations, terms, and attachments.</p>
     </div>
     <a class="ws-btn" href="{{ url_for('acc_finance.quotation_list') }}">Back to Quotations</a>
-</div>
+</section>
 
 <form id="acc-fin-doc-form" method="post" enctype="multipart/form-data"
       action="{{ url_for('acc_finance.edit_quotation', quotation_id=quotation.id) if mode == 'edit' else url_for('acc_finance.add_quotation') }}">

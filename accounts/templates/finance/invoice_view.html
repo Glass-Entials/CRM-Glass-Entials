@@ -4,22 +4,23 @@
 {% block breadcrumbs %}
 <nav class="ws-breadcrumbs no-print" aria-label="Breadcrumb">
     <a href="{{ url_for('acc_dash.home') }}">Dashboard</a>
-    <span>/</span>
+    <span class="ws-breadcrumb-sep">&rsaquo;</span>
     <a href="{{ url_for('acc_finance.invoice_list') }}">Invoices</a>
-    <span>/</span>
+    <span class="ws-breadcrumb-sep">&rsaquo;</span>
     <span>{{ invoice.invoice_number }}</span>
 </nav>
 {% endblock %}
 
 {% block content %}
-<div class="fin-header-bar no-print">
+<section class="lc-canvas-head no-print">
     <div>
-        <h1 class="ws-heading">{{ invoice.invoice_title or 'Tax Invoice' }} &middot; {{ invoice.invoice_number }}</h1>
-        <p class="ws-sub">
+        <div class="ws-welcome-hello">{{ invoice.invoice_title or 'Tax Invoice' }}</div>
+        <h1 class="ws-heading">{{ invoice.invoice_number }}</h1>
+        <div class="ws-meta-pills">
             <span class="ws-badge ws-badge--{{ invoice.status | status_tone }}">{{ invoice.status.value }}</span>
-            &middot; Payment Received: <strong>{{ paid_amount | inr }}</strong>
-            &middot; Balance Due: <strong>{{ balance_due | inr }}</strong>
-        </p>
+            <span class="ws-badge ws-badge--success ws-num">Received: {{ paid_amount | inr }}</span>
+            <span class="ws-badge ws-badge--warn ws-num">Balance Due: {{ balance_due | inr }}</span>
+        </div>
     </div>
     <div class="fin-inline-actions">
         <a class="ws-btn" href="{{ url_for('acc_finance.invoice_list') }}">Back to Invoices</a>
@@ -32,7 +33,7 @@
             <a class="ws-btn ws-btn--primary" href="{{ url_for('acc_finance.add_payment', invoice_id=invoice.id) }}">Record Payment</a>
         {% endif %}
     </div>
-</div>
+</section>
 
 {% if source_quotation %}
 <div class="ws-alert no-print">

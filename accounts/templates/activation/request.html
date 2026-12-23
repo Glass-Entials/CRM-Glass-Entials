@@ -10,13 +10,14 @@
 {% endblock %}
 
 {% block content %}
-<div class="ws-page-header">
+<section class="lc-canvas-head">
     <div>
+        <div class="ws-welcome-hello">CRM Integration</div>
         <h1 class="ws-heading">Request CRM Organization Access</h1>
         <p class="ws-sub">Submit an activation request using your CRM organization's exact code. Access requires CRM Owner/Admin approval.</p>
     </div>
     <a class="ws-btn" href="{{ url_for('acc_org.onboarding') }}">Back to Onboarding</a>
-</div>
+</section>
 
 <section class="ws-card">
     <h2 class="ws-card-title">Submit Activation Request (Path B)</h2>

@@ -4,26 +4,26 @@
 {% block breadcrumbs %}
 <nav class="ws-breadcrumbs" aria-label="Breadcrumb">
     <a href="{{ url_for('acc_dash.home') }}">Dashboard</a>
-    <span>/</span>
+    <span class="ws-breadcrumb-sep">&rsaquo;</span>
     <a href="{{ url_for('acc_finance.payment_history') }}">Payments</a>
-    <span>/</span>
+    <span class="ws-breadcrumb-sep">&rsaquo;</span>
     <span>{{ payment.payment_number }}</span>
 </nav>
 {% endblock %}
 
 {% block content %}
-<div class="fin-header-bar">
+<section class="lc-canvas-head">
     <div>
-        <h1 class="ws-heading">Payment {{ payment.payment_number }} &middot; {{ payment.amount | inr }}</h1>
-        <p class="ws-sub">
-            Customer: <strong>{{ payment.company_name or payment.customer_name }}</strong>
-            &middot;
+        <div class="ws-welcome-hello">Collection Receipt</div>
+        <h1 class="ws-heading">{{ payment.payment_number }} &middot; {{ payment.amount | inr }}</h1>
+        <div class="ws-meta-pills">
             {% set pst = 'Paid' if payment.status.value == 'Received' else payment.status.value %}
             <span class="ws-badge ws-badge--{{ pst | status_tone }}">{{ payment.status.value }}</span>
+            <span class="ws-badge ws-badge--muted">{{ payment.company_name or payment.customer_name }}</span>
             {% if payment.status.value == 'Received' %}
-                &middot; Unallocated Balance: <strong>{{ unallocated_balance | inr }}</strong>
+                <span class="ws-badge ws-badge--info ws-num">Unallocated: {{ unallocated_balance | inr }}</span>
             {% endif %}
-        </p>
+        </div>
     </div>
     <div class="fin-inline-actions">
         <a class="ws-btn" href="{{ url_for('acc_finance.payment_history') }}">Back to Payment History</a>
@@ -32,7 +32,7 @@
             <a class="ws-btn" href="{{ url_for('acc_finance.edit_payment', payment_id=payment.id) }}">Edit</a>
         {% endif %}
     </div>
-</div>
+</section>
 
 {% if payment.status.value == 'Pending' and acc_has_perm('vouchers.post') %}
 <section class="ws-card">
