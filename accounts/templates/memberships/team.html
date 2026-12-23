@@ -1,11 +1,19 @@
 {% extends "base.html" %}
 {% block title %}Team &amp; Invitations | {{ org.name }}{% endblock %}
 
+{% block breadcrumbs %}
+<nav class="ws-breadcrumbs" aria-label="Breadcrumb">
+    <a href="{{ url_for('acc_dash.home') }}">Dashboard</a>
+    <span class="ws-breadcrumb-sep">&rsaquo;</span>
+    <span>Team &amp; Invitations</span>
+</nav>
+{% endblock %}
+
 {% block content %}
 <div class="ws-page-header">
     <div>
         <h1 class="ws-heading">Team &amp; Access Control</h1>
-        <p class="ws-sub">Manage workspace members, roles, suspensions, and invitation lifecycle for {{ org.name }}.</p>
+        <p class="ws-sub">Manage organization members, roles, suspensions, and invitation lifecycle for {{ org.name }}.</p>
     </div>
     <div class="ws-actions">
         {% if actor_role == 'owner' %}
@@ -13,7 +21,7 @@
         {% endif %}
         <form method="post" action="{{ url_for('acc_member.leave') }}" data-confirm-message="Leave {{ org.name }}? Your historical records will remain preserved.">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <button class="ws-btn ws-btn--danger" type="submit">Leave Business</button>
+            <button class="ws-btn ws-btn--danger" type="submit">Leave Organization</button>
         </form>
     </div>
 </div>
@@ -21,19 +29,19 @@
 <div class="ws-grid-4">
     <div class="ws-kpi">
         <div class="ws-kpi-label">Active / Suspended</div>
-        <div class="ws-kpi-val">{{ current_members | length }} <span class="ws-muted">({{ active_owner_count }} Owner)</span></div>
+        <div class="ws-kpi-val ws-num">{{ current_members | length }} <span class="ws-muted">({{ active_owner_count }} Owner)</span></div>
     </div>
     <div class="ws-kpi">
-        <div class="ws-kpi-label">Pending Invites</div>
-        <div class="ws-kpi-val">{{ pending_invites | length }}</div>
+        <div class="ws-kpi-label">Pending Invitations</div>
+        <div class="ws-kpi-val ws-num">{{ pending_invites | length }}</div>
     </div>
     <div class="ws-kpi">
-        <div class="ws-kpi-label">Accepted Invites</div>
-        <div class="ws-kpi-val">{{ accepted_invites | length }}</div>
+        <div class="ws-kpi-label">Accepted Invitations</div>
+        <div class="ws-kpi-val ws-num">{{ accepted_invites | length }}</div>
     </div>
     <div class="ws-kpi">
         <div class="ws-kpi-label">Expired / Revoked</div>
-        <div class="ws-kpi-val">{{ (expired_invites | length) + (revoked_invites | length) }}</div>
+        <div class="ws-kpi-val ws-num">{{ (expired_invites | length) + (revoked_invites | length) }}</div>
     </div>
 </div>
 
@@ -52,7 +60,7 @@
                 <label class="ws-label" for="invite_role">Role</label>
                 <select class="ws-select" id="invite_role" name="role">
                     {% for r in invitable_roles %}
-                        <option value="{{ r }}">{{ r.replace('_', ' ') | title }}</option>
+                        <option value="{{ r }}">{{ r | role_label }}</option>
                     {% endfor %}
                 </select>
             </div>
@@ -84,17 +92,13 @@
                 <tr>
                     <td>
                         <strong>{{ u.full_name }}</strong>
-                        {% if is_self %}<span class="ws-badge">You</span>{% endif %}
+                        {% if is_self %}<span class="ws-badge ws-badge--info">You</span>{% endif %}
                         {% if u.crm_user_id %}<span class="ws-badge ws-badge--success">CRM Linked</span>{% endif %}
                     </td>
                     <td>{{ u.email }}</td>
-                    <td><span class="ws-badge">{{ m.role.value.replace('_', ' ') | title }}</span></td>
+                    <td><span class="ws-badge ws-badge--info">{{ m.role | role_label }}</span></td>
                     <td>
-                        {% if m.status.value == 'active' %}
-                            <span class="ws-badge ws-badge--success">Active</span>
-                        {% else %}
-                            <span class="ws-badge ws-badge--warn">Suspended</span>
-                        {% endif %}
+                        <span class="ws-badge ws-badge--{{ m.status | status_tone }}">{{ m.status.value | title }}</span>
                     </td>
                     <td>
                         {% if can_manage %}
@@ -104,7 +108,7 @@
                                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                 <select class="ws-select-compact" name="role" aria-label="New role for {{ u.email }}">
                                     {% for r in editable_roles %}
-                                        <option value="{{ r }}" {% if m.role.value == r %}selected{% endif %}>{{ r.replace('_', ' ') | title }}</option>
+                                        <option value="{{ r }}" {% if m.role.value == r %}selected{% endif %}>{{ r | role_label }}</option>
                                     {% endfor %}
                                 </select>
                                 <button class="ws-btn ws-btn--sm" type="submit">Update Role</button>
@@ -169,7 +173,7 @@
                 {% for inv in pending_invites %}
                 <tr>
                     <td>{{ inv.email }}</td>
-                    <td><span class="ws-badge">{{ inv.role.value.replace('_', ' ') | title }}</span></td>
+                    <td><span class="ws-badge ws-badge--info">{{ inv.role | role_label }}</span></td>
                     <td>{{ inv.invitation_purpose.value.replace('_', ' ') | title }}</td>
                     <td>
                         {% if inv.delivery_status == 'failed' %}
@@ -180,7 +184,7 @@
                             <span class="ws-badge ws-badge--warn">{{ (inv.delivery_status or 'pending') | title }}</span>
                         {% endif %}
                     </td>
-                    <td>{{ inv.expires_at.strftime('%d %b %Y, %H:%M UTC') }}</td>
+                    <td>{{ inv.expires_at | std_datetime }}</td>
                     <td>
                         {% if acc_has_perm('members.invite') and (actor_role == 'owner' or inv.role.value != 'owner') %}
                         <div class="ws-actions">
@@ -221,10 +225,10 @@
                 {% for inv in accepted_invites %}
                 <tr>
                     <td>{{ inv.email }}</td>
-                    <td><span class="ws-badge">{{ inv.role.value.replace('_', ' ') | title }}</span></td>
+                    <td><span class="ws-badge ws-badge--info">{{ inv.role | role_label }}</span></td>
                     <td>{{ inv.invitation_purpose.value.replace('_', ' ') | title }}</td>
                     <td><span class="ws-badge ws-badge--success">Accepted</span></td>
-                    <td>{{ inv.accepted_at.strftime('%d %b %Y, %H:%M UTC') if inv.accepted_at else '' }}</td>
+                    <td>{{ inv.accepted_at | std_datetime if inv.accepted_at else '—' }}</td>
                 </tr>
                 {% endfor %}
             </tbody>
@@ -251,7 +255,7 @@
                 {% for inv in expired_invites %}
                 <tr>
                     <td>{{ inv.email }}</td>
-                    <td><span class="ws-badge">{{ inv.role.value.replace('_', ' ') | title }}</span></td>
+                    <td><span class="ws-badge ws-badge--info">{{ inv.role | role_label }}</span></td>
                     <td>
                         {% if inv.delivery_status == 'failed' %}
                             <span class="ws-badge ws-badge--danger">Delivery Failed</span>
@@ -259,7 +263,7 @@
                             <span class="ws-badge ws-badge--warn">Expired</span>
                         {% endif %}
                     </td>
-                    <td>{{ inv.expires_at.strftime('%d %b %Y, %H:%M UTC') }}</td>
+                    <td>{{ inv.expires_at | std_datetime }}</td>
                     <td>
                         {% if acc_has_perm('members.invite') and (actor_role == 'owner' or inv.role.value != 'owner') %}
                         <form method="post" action="{{ url_for('acc_member.reissue_invite', invite_id=inv.id) }}">
@@ -294,10 +298,10 @@
                 {% for inv in revoked_invites %}
                 <tr>
                     <td>{{ inv.email }}</td>
-                    <td><span class="ws-badge">{{ inv.role.value.replace('_', ' ') | title }}</span></td>
+                    <td><span class="ws-badge ws-badge--info">{{ inv.role | role_label }}</span></td>
                     <td>{{ inv.invitation_purpose.value.replace('_', ' ') | title }}</td>
                     <td><span class="ws-badge ws-badge--muted">Revoked</span></td>
-                    <td>{{ inv.revoked_at.strftime('%d %b %Y, %H:%M UTC') if inv.revoked_at else '' }}</td>
+                    <td>{{ inv.revoked_at | std_datetime if inv.revoked_at else '—' }}</td>
                 </tr>
                 {% endfor %}
             </tbody>
@@ -330,9 +334,9 @@
                 {% for m, u in historical_members %}
                 <tr>
                     <td>{{ u.full_name }} ({{ u.email }})</td>
-                    <td>{{ m.role.value.replace('_', ' ') | title }}</td>
-                    <td>{{ m.removed_at.strftime('%d %b %Y, %H:%M UTC') if m.removed_at else '' }}</td>
-                    <td>{{ m.removal_reason or '' }}</td>
+                    <td>{{ m.role | role_label }}</td>
+                    <td>{{ m.removed_at | std_datetime if m.removed_at else '—' }}</td>
+                    <td>{{ m.removal_reason or '—' }}</td>
                 </tr>
                 {% endfor %}
             </tbody>

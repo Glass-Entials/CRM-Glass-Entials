@@ -18,18 +18,18 @@
             <div class="ws-welcome-hello">Hello {{ user.full_name }}</div>
             <h1 class="ws-welcome-title">Welcome to {{ org.name }}!</h1>
             <p class="ws-sub">
-                Code: <span class="ws-id-chip">{{ org.acc_code }}</span>
-                &middot; Role: <strong>{{ role_name.replace('_', ' ') | title }}</strong>
+                Workspace Code: <span class="ws-id-chip">{{ org.acc_code }}</span>
+                &middot; Role: <strong>{{ role_name | role_label }}</strong>
                 &middot; Mode: {{ org.origin.value.replace('_', ' ') | title }}
             </p>
         </div>
     </div>
     <div class="ws-actions">
         {% if acc_has_perm('vouchers.create') %}
-            <a class="ws-btn ws-btn--primary" href="{{ url_for('acc_finance.add_quotation') }}">+ Quotation</a>
-            <a class="ws-btn ws-btn--primary" href="{{ url_for('acc_finance.add_invoice') }}">+ Invoice</a>
-            <a class="ws-btn" href="{{ url_for('acc_finance.add_payment') }}">+ Payment</a>
-            <a class="ws-btn" href="{{ url_for('acc_finance.add_expense') }}">+ Expense</a>
+            <a class="ws-btn ws-btn--primary" href="{{ url_for('acc_finance.add_quotation') }}">Create New Quotation</a>
+            <a class="ws-btn ws-btn--primary" href="{{ url_for('acc_finance.add_invoice') }}">Create New Invoice</a>
+            <a class="ws-btn" href="{{ url_for('acc_finance.add_payment') }}">Record Payment</a>
+            <a class="ws-btn" href="{{ url_for('acc_finance.add_expense') }}">Record Expense</a>
         {% endif %}
         <a class="ws-btn" href="{{ url_for('acc_finance.gst_reports') }}">GST Reports</a>
         {% if acc_has_perm('org.settings.manage') %}
@@ -41,9 +41,13 @@
 
 {% if crm_lifecycle and crm_lifecycle.get('crm_paused') %}
 <div class="ws-alert ws-alert--warning" role="alert">
-    CRM synchronization is paused because the linked CRM organization is currently <strong>{{ crm_lifecycle.get('crm_status') }}</strong> (policy: <code>{{ crm_lifecycle.get('policy') }}</code>). Statutory Accounts records remain preserved.
+    CRM synchronization is paused because the linked CRM organization is currently <strong>{{ crm_lifecycle.get('crm_status') | title }}</strong>. Statutory Accounts records remain preserved.
 </div>
 {% endif %}
+
+{% set curr = workspace.base_currency if workspace else 'INR' %}
+{% set curr_sym = '₹' if curr|upper == 'INR' else curr %}
+{% set is_crm = (org.origin.value == 'crm_linked') %}
 
 <section id="business-health">
     <div class="ws-section-head">
@@ -55,7 +59,7 @@
         </div>
         <div class="ws-section-controls">
             <span class="ws-badge">
-                {{ workspace.base_currency if workspace else 'INR' }} &middot; {{ workspace.accounting_method.value | title if workspace else 'Accrual' }}
+                {{ curr }} &middot; {{ workspace.accounting_method.value | title if workspace else 'Accrual' }}
             </span>
             <span class="ws-badge ws-badge--muted">
                 FY Starts Month {{ workspace.fiscal_year_start_month if workspace else 4 }}
@@ -63,15 +67,13 @@
         </div>
     </div>
 
-    {% set curr = workspace.base_currency if workspace else 'INR' %}
-    {% set is_crm = (org.origin.value == 'crm_linked') %}
     <div class="ws-health-grid">
         <div class="ws-health-card ws-health-card--success">
             <div>
                 <div class="ws-health-lbl">Payments Collected</div>
-                <div class="ws-health-val ws-sensitive" data-mask-prefix="{{ curr }}">{{ curr }} {{ '{:,.2f}'.format(health.payment_received_total) }}</div>
+                <div class="ws-health-val ws-sensitive" data-mask-prefix="{{ curr_sym }}">{{ health.payment_received_total | money(curr) }}</div>
                 <div class="ws-health-sub">
-                    {% if is_crm %}{{ health.paid_invoice_count }} paid CRM invoices{% else %}Ready with Phase 8 ledgers{% endif %}
+                    {% if is_crm %}{{ health.paid_invoice_count }} paid invoices{% else %}Ready for ledger entries{% endif %}
                 </div>
             </div>
         </div>
@@ -79,12 +81,12 @@
         <div class="ws-health-card">
             <div>
                 <div class="ws-health-lbl">Spends &amp; Expenses</div>
-                <div class="ws-health-val ws-sensitive" data-mask-prefix="{{ curr }}">{{ curr }} {{ '{:,.2f}'.format(health.expenses_total) }}</div>
+                <div class="ws-health-val ws-sensitive" data-mask-prefix="{{ curr_sym }}">{{ health.expenses_total | money(curr) }}</div>
                 <div class="ws-health-sub">{{ health.expense_count }} recorded expense entries</div>
             </div>
             <div class="ws-health-cta">
                 <a class="ws-btn ws-btn--sm ws-btn--outline-primary" href="{{ url_for('acc_finance.expenses_list') }}">
-                    Open Expenses
+                    Open Expense History
                 </a>
             </div>
         </div>
@@ -92,7 +94,7 @@
         <div class="ws-health-card ws-health-card--primary">
             <div>
                 <div class="ws-health-lbl">Active Orders Value</div>
-                <div class="ws-health-val ws-sensitive" data-mask-prefix="{{ curr }}">{{ curr }} {{ '{:,.2f}'.format(health.orders_total) }}</div>
+                <div class="ws-health-val ws-sensitive" data-mask-prefix="{{ curr_sym }}">{{ health.orders_total | money(curr) }}</div>
                 <div class="ws-health-sub">
                     {% if is_crm %}{{ health.order_count }} CRM orders{% else %}Link CRM org to sync orders{% endif %}
                 </div>
@@ -123,23 +125,23 @@
         <div class="ws-health-card ws-health-card--primary">
             <div>
                 <div class="ws-health-lbl">Invoiced Value</div>
-                <div class="ws-health-val ws-sensitive" data-mask-prefix="{{ curr }}">{{ curr }} {{ '{:,.2f}'.format(health.invoiced_total) }}</div>
+                <div class="ws-health-val ws-sensitive" data-mask-prefix="{{ curr_sym }}">{{ health.invoiced_total | money(curr) }}</div>
                 <div class="ws-health-sub">Across {{ health.invoice_count }} total invoices</div>
             </div>
         </div>
 
         <div class="ws-health-card">
             <div>
-                <div class="ws-health-lbl">Invoices Count</div>
+                <div class="ws-health-lbl">Invoice Count</div>
                 <div class="ws-health-val ws-sensitive">{{ health.invoice_count }}</div>
-                <div class="ws-health-sub">{{ 'Read-only CRM billing snapshot' if is_crm else 'Voucher posting in Phase 8' }}</div>
+                <div class="ws-health-sub">{{ 'Active billing ledger' if is_crm else 'Link CRM org to manage invoices' }}</div>
             </div>
         </div>
 
         <div class="ws-health-card ws-health-card--warn">
             <div>
                 <div class="ws-health-lbl">Unpaid / Overdue Invoices</div>
-                <div class="ws-health-val ws-sensitive" data-mask-prefix="{{ curr }}">{{ curr }} {{ '{:,.2f}'.format(health.unpaid_overdue_receivables) }}</div>
+                <div class="ws-health-val ws-sensitive" data-mask-prefix="{{ curr_sym }}">{{ health.unpaid_overdue_receivables | money(curr) }}</div>
                 <div class="ws-health-sub"><span class="ws-badge ws-badge--muted">As of today</span></div>
             </div>
         </div>
@@ -147,8 +149,8 @@
         <div class="ws-health-card">
             <div>
                 <div class="ws-health-lbl">Pending Collections</div>
-                <div class="ws-health-val ws-sensitive" data-mask-prefix="{{ curr }}">{{ curr }} {{ '{:,.2f}'.format(health.payment_pending_total) }}</div>
-                <div class="ws-health-sub">Open scheduled CRM payments</div>
+                <div class="ws-health-val ws-sensitive" data-mask-prefix="{{ curr_sym }}">{{ health.payment_pending_total | money(curr) }}</div>
+                <div class="ws-health-sub">Open scheduled collections</div>
             </div>
         </div>
 
@@ -160,7 +162,7 @@
             </div>
             {% if acc_has_perm('members.view') %}
             <div class="ws-health-cta">
-                <a class="ws-btn ws-btn--sm ws-btn--outline-primary" href="{{ url_for('acc_member.team_list') }}">Invite / Manage</a>
+                <a class="ws-btn ws-btn--sm ws-btn--outline-primary" href="{{ url_for('acc_member.team_list') }}">Manage Team</a>
             </div>
             {% endif %}
         </div>
@@ -169,7 +171,7 @@
 
 <section id="recent-sales">
     <div class="ws-section-head">
-        <h2 class="ws-section-title">Getting Started &amp; Workspace Activity</h2>
+        <h2 class="ws-section-title">Getting Started &amp; Recent Financial Activity</h2>
     </div>
 
     <div class="ws-grid-3">
@@ -183,39 +185,39 @@
                         <div>
                             <div class="ws-mini-title"><a class="acc-link" href="{{ url_for('acc_finance.view_invoice', invoice_id=inv.id) }}">{{ inv.invoice_number }}</a></div>
                             <div class="ws-mini-meta">
-                                {{ inv.issue_date.strftime('%d %b %Y') if inv.issue_date else 'Issued' }} &middot; {{ inv.status }}
+                                {{ inv.issue_date | std_date }} &middot; {{ inv.status }}
                             </div>
                         </div>
-                        <span class="ws-badge ws-sensitive" data-mask-prefix="{{ curr }}">{{ curr }} {{ '{:,.2f}'.format(inv.total_amount) }}</span>
+                        <span class="ws-badge ws-badge--{{ inv.status | status_tone }} ws-num ws-sensitive" data-mask-prefix="{{ curr_sym }}">{{ inv.total_amount | money(curr) }}</span>
                     </div>
                     {% endfor %}
                 </div>
-                <div class="ws-actions" style="margin-top: 0.75rem;">
+                <div class="ws-actions mt-3">
                     <a class="ws-btn ws-btn--sm ws-btn--primary" href="{{ url_for('acc_finance.invoice_list') }}">All Invoices</a>
                     <a class="ws-btn ws-btn--sm" href="{{ url_for('acc_finance.quotation_list') }}">All Quotations</a>
                 </div>
             {% elif is_crm %}
-                <div class="ws-empty">No invoices recorded yet for this organization. <a href="{{ url_for('acc_finance.add_invoice') }}">Create Invoice</a></div>
+                <div class="ws-empty">No invoices recorded yet for this organization. <a class="acc-link" href="{{ url_for('acc_finance.add_invoice') }}">Create New Invoice</a></div>
             {% else %}
                 <div class="ws-empty">
-                    Standalone business mode (<code>accounts_only</code>). Link a CRM organization from
-                    <a href="{{ url_for('acc_activation.request_page') }}">CRM Activation</a> to access CRM-linked Finance records.
+                    Standalone business mode. Link a CRM organization from
+                    <a class="acc-link" href="{{ url_for('acc_activation.request_page') }}">CRM Activation</a> to access CRM-linked Finance records.
                 </div>
             {% endif %}
         </section>
 
         <section class="ws-card">
             <h3 class="ws-card-title">Orders &amp; Business Profile</h3>
-            <p class="ws-card-desc">Statutory identity and recent CRM order activity.</p>
+            <p class="ws-card-desc">Statutory identity and recent order activity.</p>
             {% if recent_orders %}
                 <div class="ws-mini-list">
                     {% for ord_item in recent_orders %}
                     <div class="ws-mini-item">
                         <div>
                             <div class="ws-mini-title">{{ ord_item.order_number }}</div>
-                            <div class="ws-mini-meta">{{ ord_item.status }}</div>
+                            <div class="ws-mini-meta">{{ ord_item.status | replace('_', ' ') | title }}</div>
                         </div>
-                        <span class="ws-badge ws-sensitive" data-mask-prefix="{{ curr }}">{{ curr }} {{ '{:,.2f}'.format(ord_item.total_amount) }}</span>
+                        <span class="ws-badge ws-num ws-sensitive" data-mask-prefix="{{ curr_sym }}">{{ ord_item.total_amount | money(curr) }}</span>
                     </div>
                     {% endfor %}
                 </div>
@@ -233,17 +235,17 @@
                         <div class="ws-mini-title">Workspace Status</div>
                         <div class="ws-mini-meta">{{ org.address or 'Registered address not configured' }}</div>
                     </div>
-                    <span class="ws-badge ws-badge--success">{{ org.status.value | title }}</span>
+                    <span class="ws-badge ws-badge--{{ org.status | status_tone }}">{{ org.status.value.replace('_', ' ') | title }}</span>
                 </div>
             </div>
             {% if acc_has_perm('org.settings.manage') %}
-                <a class="ws-btn ws-btn--sm" href="{{ url_for('acc_org.settings') }}">Update Business Profile</a>
+                <a class="ws-btn ws-btn--sm" href="{{ url_for('acc_org.settings') }}">Update Organization Profile</a>
             {% endif %}
         </section>
 
         <section class="ws-card">
             <h3 class="ws-card-title">Team &amp; Governance</h3>
-            <p class="ws-card-desc">Your session is scoped strictly to <strong>{{ org.name }}</strong>. Manage access or switch workspaces without mutating CRM state.</p>
+            <p class="ws-card-desc">Your session is scoped strictly to <strong>{{ org.name }}</strong>. Manage access or switch workspaces without affecting CRM records.</p>
             <div class="ws-mini-list">
                 <div class="ws-mini-item">
                     <div>
@@ -257,12 +259,12 @@
                         <div class="ws-mini-title">Your Role</div>
                         <div class="ws-mini-meta">{{ user.email }}</div>
                     </div>
-                    <span class="ws-badge ws-badge--success">{{ role_name.replace('_', ' ') | title }}</span>
+                    <span class="ws-badge ws-badge--success">{{ role_name | role_label }}</span>
                 </div>
             </div>
             <div class="ws-actions">
                 {% if acc_has_perm('members.view') %}
-                    <a class="ws-btn ws-btn--primary ws-btn--sm" href="{{ url_for('acc_member.team_list') }}">Team &amp; Invitations</a>
+                    <a class="ws-btn ws-btn--primary ws-btn--sm" href="{{ url_for('acc_member.team_list') }}">Manage Team</a>
                 {% endif %}
                 {% if role_name == 'owner' %}
                     <a class="ws-btn ws-btn--sm" href="{{ url_for('acc_org.settings') }}#owner-governance">Owner Governance</a>

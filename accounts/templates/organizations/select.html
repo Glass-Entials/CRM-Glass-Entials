@@ -1,15 +1,21 @@
 {% extends "base.html" %}
-{% block title %}Select Business | GlassEntials Accounts{% endblock %}
+{% block title %}Select Organization | GlassEntials Accounts{% endblock %}
+
+{% block breadcrumbs %}
+<nav class="ws-breadcrumbs" aria-label="Breadcrumb">
+    <span>Organizations</span>
+</nav>
+{% endblock %}
 
 {% block content %}
 <div class="ws-page-header">
     <div>
-        <h1 class="ws-heading">Your Business Workspaces</h1>
-        <p class="ws-sub">Select a workspace to switch your isolated session context without leaving Accounts.</p>
+        <h1 class="ws-heading">Your Organizations</h1>
+        <p class="ws-sub">Select an organization to switch your isolated session context without leaving Accounts.</p>
     </div>
     <div class="ws-actions">
         <a class="ws-btn" href="{{ url_for('acc_activation.request_page') }}">Request CRM Activation</a>
-        <a class="ws-btn ws-btn--primary" href="{{ url_for('acc_org.create_business') }}">+ Create Standalone Business</a>
+        <a class="ws-btn ws-btn--primary" href="{{ url_for('acc_org.create_business') }}">Create Standalone Organization</a>
     </div>
 </div>
 
@@ -30,8 +36,8 @@
                 {% for inv, inv_org in pending_invites %}
                 <tr>
                     <td><strong>{{ inv_org.name }}</strong></td>
-                    <td><span class="ws-badge">{{ inv.role.value.replace('_', ' ') | title }}</span></td>
-                    <td>{{ inv.expires_at.strftime('%d %b %Y, %H:%M UTC') }}</td>
+                    <td><span class="ws-badge ws-badge--info">{{ inv.role | role_label }}</span></td>
+                    <td>{{ inv.expires_at | std_datetime }}</td>
                     <td>
                         <form method="post" action="{{ url_for('acc_member.accept_invite_direct', invite_id=inv.id) }}">
                             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -70,8 +76,8 @@
                             <span class="ws-badge ws-badge--success">Active Session</span>
                         {% endif %}
                     </td>
-                    <td>{{ org_item.acc_code }}</td>
-                    <td><span class="ws-badge">{{ mem.role.value.replace('_', ' ') | title }}</span></td>
+                    <td><code>{{ org_item.acc_code }}</code></td>
+                    <td><span class="ws-badge ws-badge--info">{{ mem.role | role_label }}</span></td>
                     <td>
                         {% if mem.status.value == 'active' %}
                             <span class="ws-badge ws-badge--success">Active</span>
@@ -146,7 +152,7 @@
                             <span class="ws-badge ws-badge--warn">{{ info.delivery_status | title }}</span>
                         {% endif %}
                     </td>
-                    <td>{{ info.expires_at.strftime('%d %b %Y, %H:%M UTC') }}</td>
+                    <td>{{ info.expires_at | std_datetime }}</td>
                     <td>
                         <form method="post" action="{{ url_for('acc_org.recover_owner_invite', org_id=org_item.id) }}">
                             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

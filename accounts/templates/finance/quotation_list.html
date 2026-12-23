@@ -1,6 +1,14 @@
 {% extends "base.html" %}
 {% block title %}Quotations | {{ org.name }}{% endblock %}
 
+{% block breadcrumbs %}
+<nav class="ws-breadcrumbs" aria-label="Breadcrumb">
+    <a href="{{ url_for('acc_dash.home') }}">Dashboard</a>
+    <span>/</span>
+    <span>Quotations</span>
+</nav>
+{% endblock %}
+
 {% block content %}
 <div class="fin-header-bar">
     <div>
@@ -9,10 +17,10 @@
     </div>
     <div class="ws-actions">
         {% if acc_has_perm('org.settings.manage') %}
-            <a class="ws-btn" href="{{ url_for('acc_finance.finance_settings') }}">Quotation Settings</a>
+            <a class="ws-btn" href="{{ url_for('acc_finance.finance_settings') }}">Finance &amp; Tax Settings</a>
         {% endif %}
         {% if acc_has_perm('vouchers.create') %}
-            <a class="ws-btn ws-btn--primary" href="{{ url_for('acc_finance.add_quotation') }}">+ Create Quotation</a>
+            <a class="ws-btn ws-btn--primary" href="{{ url_for('acc_finance.add_quotation') }}">Create New Quotation</a>
         {% endif %}
     </div>
 </div>
@@ -23,7 +31,7 @@
         <div class="fin-kpi-val">{{ stats.total }}</div>
     </div>
     <div class="fin-kpi fin-kpi--warn">
-        <div class="fin-kpi-label">Drafts</div>
+        <div class="fin-kpi-label">Draft</div>
         <div class="fin-kpi-val">{{ stats.draft }}</div>
     </div>
     <div class="fin-kpi fin-kpi--blue">
@@ -76,8 +84,8 @@
                     <th>Type &amp; Title</th>
                     <th>Customer / Lead</th>
                     <th>Issue Date</th>
-                    <th>GST</th>
-                    <th>Total Amount</th>
+                    <th class="text-right">GST Amount</th>
+                    <th class="text-right">Total Value</th>
                     <th>Status</th>
                     <th>Actions</th>
                 </tr>
@@ -90,7 +98,7 @@
                             <strong>{{ q.quotation_number }}</strong>
                         </a>
                         {% if q.id in converted_invoice_map %}
-                            <div><a class="fin-badge-pill fin-badge-pill--info" href="{{ url_for('acc_finance.view_invoice', invoice_id=converted_invoice_map[q.id]) }}">Invoice Linked</a></div>
+                            <div class="mt-2"><a class="ws-badge ws-badge--info" href="{{ url_for('acc_finance.view_invoice', invoice_id=converted_invoice_map[q.id]) }}">Invoice Linked</a></div>
                         {% endif %}
                     </td>
                     <td>
@@ -108,14 +116,12 @@
                             <span class="ws-muted">Unassigned</span>
                         {% endif %}
                     </td>
-                    <td>{{ q.issue_date.strftime('%d %b %Y') if q.issue_date else '—' }}</td>
-                    <td>₹{{ '{:,.2f}'.format(q.gst_amount or 0) }}</td>
-                    <td><strong>₹{{ '{:,.2f}'.format(q.total_amount or 0) }}</strong></td>
+                    <td>{{ q.issue_date | std_date }}</td>
+                    <td class="text-right ws-num">{{ q.gst_amount | inr }}</td>
+                    <td class="text-right ws-num"><strong>{{ q.total_amount | inr }}</strong></td>
                     <td>
                         {% set st = q.status.value if q.status else 'Draft' %}
-                        <span class="fin-badge-pill {% if st == 'Accepted' %}fin-badge-pill--success{% elif st == 'Sent' %}fin-badge-pill--info{% elif st == 'Rejected' %}fin-badge-pill--danger{% else %}fin-badge-pill--warn{% endif %}">
-                            {{ st }}
-                        </span>
+                        <span class="ws-badge ws-badge--{{ st | status_tone }}">{{ st }}</span>
                     </td>
                     <td>
                         <div class="fin-inline-actions">
@@ -135,7 +141,7 @@
         <div class="ws-empty">
             No quotations match the selected criteria.
             {% if acc_has_perm('vouchers.create') %}
-                <a class="acc-link" href="{{ url_for('acc_finance.add_quotation') }}">Create the first quotation</a>.
+                <a class="acc-link" href="{{ url_for('acc_finance.add_quotation') }}">Create New Quotation</a>.
             {% endif %}
         </div>
     {% endif %}

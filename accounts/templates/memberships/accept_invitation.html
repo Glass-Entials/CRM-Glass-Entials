@@ -6,7 +6,7 @@
     <h1 class="acc-heading">Workspace Invitation</h1>
     {% if org and invitation %}
         <p class="acc-subtitle">
-            Join <strong>{{ org.name }}</strong> ({{ org.acc_code }}) as <strong>{{ invitation.role.value.replace('_', ' ') | title }}</strong>.
+            Join <strong>{{ org.name }}</strong> ({{ org.acc_code }}) as <strong>{{ invitation.role | role_label }}</strong>.
         </p>
     {% endif %}
 </div>

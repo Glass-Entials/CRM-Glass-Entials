@@ -188,6 +188,96 @@ def create_app(test_config: dict | None = None) -> Flask:
             "acc_has_perm": _acc_has_perm,
         }
 
+    def _format_indian_number(value, decimals: int = 2) -> str:
+        if isinstance(value, str):
+            value = value.replace(",", "").strip()
+        if isinstance(value, str):
+            value = value.replace(",", "").strip()
+        try:
+            num = float(value or 0.0)
+        except (TypeError, ValueError):
+            num = 0.0
+        neg = num < 0
+        num = abs(num)
+        formatted = f"{num:.{decimals}f}"
+        if "." in formatted:
+            int_part, dec_part = formatted.split(".", 1)
+            dec_suffix = f".{dec_part}"
+        else:
+            int_part, dec_suffix = formatted, ""
+        if len(int_part) > 3:
+            last3 = int_part[-3:]
+            rest = int_part[:-3]
+            groups = []
+            while len(rest) > 2:
+                groups.insert(0, rest[-2:])
+                rest = rest[:-2]
+            if rest:
+                groups.insert(0, rest)
+            int_part = ",".join(groups) + "," + last3
+        return f"{'-' if neg else ''}{int_part}{dec_suffix}"
+
+    @app.template_filter("inr")
+    def _filter_inr(value, with_symbol: bool = True) -> str:
+        formatted = _format_indian_number(value, 2)
+        if not with_symbol:
+            return formatted
+        return f"-₹{formatted[1:]}" if formatted.startswith("-") else f"₹{formatted}"
+
+    @app.template_filter("money")
+    def _filter_money(value, currency: str = "INR") -> str:
+        cur = str(currency or "INR").strip().upper()
+        if cur in ("INR", "₹", "RS", "RS."):
+            return _filter_inr(value, with_symbol=True)
+        if isinstance(value, str):
+            value = value.replace(",", "").strip()
+        try:
+            num = float(value or 0.0)
+        except (TypeError, ValueError):
+            num = 0.0
+        neg = num < 0
+        return f"{'-' if neg else ''}{cur} {abs(num):,.2f}"
+
+    @app.template_filter("std_date")
+    def _filter_std_date(value) -> str:
+        if not value:
+            return "—"
+        try:
+            return value.strftime("%d %b %Y")
+        except Exception:
+            return str(value)
+
+    @app.template_filter("std_datetime")
+    def _filter_std_datetime(value) -> str:
+        if not value:
+            return "—"
+        try:
+            return value.strftime("%d %b %Y, %H:%M")
+        except Exception:
+            return str(value)
+
+    @app.template_filter("role_label")
+    def _filter_role_label(value) -> str:
+        raw = getattr(value, "value", value)
+        txt = str(raw or "").strip().replace("_", " ")
+        if txt.lower() == "admin":
+            return "Administrator"
+        return txt.title() if txt else "Member"
+
+    @app.template_filter("status_tone")
+    def _filter_status_tone(value) -> str:
+        raw = getattr(value, "value", value)
+        key = str(raw or "").strip().lower().replace("_", " ")
+        if key in ("paid", "accepted", "approved", "active", "completed", "won"):
+            return "success"
+        if key in ("partially paid", "sent", "in progress", "approved active"):
+            return "info"
+        if key in ("pending", "draft", "unpaid", "pending owner", "pending review"):
+            return "warn"
+        if key in ("overdue", "rejected", "cancelled", "suspended", "expired", "failed"):
+            return "danger"
+        return "muted"
+
     install_crm_read_guard(app)
     install_audit_immutability_guards()
     _register_core_routes(app)

@@ -1,6 +1,14 @@
 {% extends "base.html" %}
 {% block title %}Request CRM Workspace Activation | GlassEntials Accounts{% endblock %}
 
+{% block breadcrumbs %}
+<nav class="ws-breadcrumbs" aria-label="Breadcrumb">
+    <a href="{{ url_for('acc_org.onboarding') }}">Onboarding</a>
+    <span class="ws-breadcrumb-sep">&rsaquo;</span>
+    <span>CRM Activation Request</span>
+</nav>
+{% endblock %}
+
 {% block content %}
 <div class="ws-page-header">
     <div>
@@ -66,7 +74,7 @@
                             <div class="ws-muted">Note: {{ req.review_note }}</div>
                         {% endif %}
                     </td>
-                    <td><span class="ws-badge">{{ req.requested_role.replace('_', ' ') | title }}</span></td>
+                    <td><span class="ws-badge ws-badge--info">{{ req.requested_role | role_label }}</span></td>
                     <td>
                         {% if req.status == 'approved' and req.fulfilled_at %}
                             <span class="ws-badge ws-badge--success">Approved &amp; Active</span>
@@ -77,14 +85,14 @@
                         {% elif req.status in ('rejected', 'expired') %}
                             <span class="ws-badge ws-badge--danger">{{ req.status | title }}</span>
                         {% else %}
-                            <span class="ws-badge">{{ req.status | title }}</span>
+                            <span class="ws-badge ws-badge--muted">{{ req.status | title }}</span>
                         {% endif %}
                     </td>
                     <td>
                         {% if req.reviewed_at %}
-                            {{ req.reviewed_at.strftime('%d %b %Y, %H:%M UTC') }}
+                            {{ req.reviewed_at | std_datetime }}
                         {% else %}
-                            Expires {{ req.expires_at.strftime('%d %b %Y, %H:%M UTC') }}
+                            Expires {{ req.expires_at | std_datetime }}
                         {% endif %}
                     </td>
                     <td>

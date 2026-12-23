@@ -1,10 +1,18 @@
 {% extends "base.html" %}
-{% block title %}GST Reports (GSTR-1 &amp; GSTR-3B) | {{ org.name }}{% endblock %}
+{% block title %}GST Compliance (GSTR-1 &amp; GSTR-3B) | {{ org.name }}{% endblock %}
+
+{% block breadcrumbs %}
+<nav class="ws-breadcrumbs" aria-label="Breadcrumb">
+    <a href="{{ url_for('acc_dash.home') }}">Dashboard</a>
+    <span class="ws-breadcrumb-sep">&rsaquo;</span>
+    <span>GST Compliance</span>
+</nav>
+{% endblock %}
 
 {% block content %}
 <div class="fin-header-bar">
     <div>
-        <h1 class="ws-heading">GST Compliance Reports &middot; {{ report.period_label }}</h1>
+        <h1 class="ws-heading">GST Compliance &middot; {{ report.period_label }}</h1>
         <p class="ws-sub">GSTR-1 outward invoice returns, HSN summaries, and GSTR-3B tax liability summary.</p>
     </div>
     <div class="fin-inline-actions">
@@ -38,16 +46,16 @@
     </div>
     <div id="fin-period-monthly" class="fin-inline-actions">
         <div class="fin-filter-field">
-            <label class="fin-label">Month</label>
-            <select class="fin-select" name="month">
+            <label class="fin-label" for="fin-gst-month">Month</label>
+            <select class="fin-select" id="fin-gst-month" name="month">
                 {% for m_num, m_name in months %}
                     <option value="{{ m_num }}" {% if selected_month == m_num %}selected{% endif %}>{{ m_name }}</option>
                 {% endfor %}
             </select>
         </div>
         <div class="fin-filter-field">
-            <label class="fin-label">Year</label>
-            <select class="fin-select" name="year">
+            <label class="fin-label" for="fin-gst-year">Year</label>
+            <select class="fin-select" id="fin-gst-year" name="year">
                 {% for y in years %}
                     <option value="{{ y }}" {% if selected_year == y %}selected{% endif %}>{{ y }}</option>
                 {% endfor %}
@@ -56,8 +64,8 @@
     </div>
     <div id="fin-period-fy" class="fin-inline-actions fin-hidden">
         <div class="fin-filter-field">
-            <label class="fin-label">Financial Year</label>
-            <select class="fin-select" name="fy_year">
+            <label class="fin-label" for="fin-gst-fy">Financial Year</label>
+            <select class="fin-select" id="fin-gst-fy" name="fy_year">
                 {% for fy_val, fy_lbl in fy_years %}
                     <option value="{{ fy_val }}" {% if selected_fy == fy_val %}selected{% endif %}>{{ fy_lbl }}</option>
                 {% endfor %}
@@ -68,56 +76,79 @@
 </form>
 
 <div class="fin-kpi-grid">
-    <div class="fin-kpi"><div class="fin-kpi-label">Valid Invoices</div><div class="fin-kpi-val">{{ report.summary.total_invoices }}</div></div>
-    <div class="fin-kpi fin-kpi--blue"><div class="fin-kpi-label">Taxable Value</div><div class="fin-kpi-val">₹{{ report.summary.total_taxable }}</div></div>
-    <div class="fin-kpi fin-kpi--gold"><div class="fin-kpi-label">Total Outward GST</div><div class="fin-kpi-val">₹{{ report.summary.total_gst }}</div></div>
-    <div class="fin-kpi fin-kpi--success"><div class="fin-kpi-label">Total Invoice Value</div><div class="fin-kpi-val">₹{{ report.summary.total_invoice_value }}</div></div>
-    <div class="fin-kpi fin-kpi--danger"><div class="fin-kpi-label">Cancelled</div><div class="fin-kpi-val">{{ report.summary.cancelled_count }}</div></div>
+    <div class="fin-kpi"><div class="fin-kpi-label">Valid Invoices</div><div class="fin-kpi-val ws-num">{{ report.summary.total_invoices }}</div></div>
+    <div class="fin-kpi fin-kpi--blue"><div class="fin-kpi-label">Taxable Value</div><div class="fin-kpi-val ws-num">{{ report.summary.total_taxable | inr }}</div></div>
+    <div class="fin-kpi fin-kpi--gold"><div class="fin-kpi-label">Total Outward GST</div><div class="fin-kpi-val ws-num">{{ report.summary.total_gst | inr }}</div></div>
+    <div class="fin-kpi fin-kpi--success"><div class="fin-kpi-label">Total Invoice Value</div><div class="fin-kpi-val ws-num">{{ report.summary.total_invoice_value | inr }}</div></div>
+    <div class="fin-kpi fin-kpi--danger"><div class="fin-kpi-label">Cancelled Invoices</div><div class="fin-kpi-val ws-num">{{ report.summary.cancelled_count }}</div></div>
 </div>
 
-<section class="ws-card" style="margin-bottom: 1rem;">
+<section class="ws-card mb-3">
     <h2 class="ws-card-title">GSTR-3B Summary (Outward Supplies &amp; Tax Breakup)</h2>
     {% set g3b = report.gstr3b %}
     <div class="ws-table-wrap">
         <table class="ws-table">
-            <thead><tr><th>Section</th><th>Particulars</th><th>Taxable Value</th><th>IGST</th><th>CGST</th><th>SGST</th><th>Total Tax</th></tr></thead>
+            <thead>
+                <tr>
+                    <th>Section</th>
+                    <th>Particulars</th>
+                    <th class="text-right">Taxable Value</th>
+                    <th class="text-right">IGST</th>
+                    <th class="text-right">CGST</th>
+                    <th class="text-right">SGST</th>
+                    <th class="text-right">Total Tax</th>
+                </tr>
+            </thead>
             <tbody>
                 <tr>
                     <td><code>3.1(a)</code></td>
                     <td>Outward Taxable Supplies ({{ g3b.invoice_count }} invoices)</td>
-                    <td>₹{{ '{:,.2f}'.format(g3b.outward_taxable) }}</td>
-                    <td>₹{{ '{:,.2f}'.format(g3b.outward_igst) }}</td>
-                    <td>₹{{ '{:,.2f}'.format(g3b.outward_cgst) }}</td>
-                    <td>₹{{ '{:,.2f}'.format(g3b.outward_sgst) }}</td>
-                    <td><strong>₹{{ '{:,.2f}'.format(g3b.total_outward_tax) }}</strong></td>
+                    <td class="text-right ws-num">{{ g3b.outward_taxable | inr }}</td>
+                    <td class="text-right ws-num">{{ g3b.outward_igst | inr }}</td>
+                    <td class="text-right ws-num">{{ g3b.outward_cgst | inr }}</td>
+                    <td class="text-right ws-num">{{ g3b.outward_sgst | inr }}</td>
+                    <td class="text-right ws-num"><strong>{{ g3b.total_outward_tax | inr }}</strong></td>
                 </tr>
                 <tr>
                     <td><code>3.1(c)</code></td>
                     <td>Nil Rated / Exempted Outward Supplies</td>
-                    <td>₹{{ '{:,.2f}'.format(g3b.nil_exempt_taxable) }}</td>
-                    <td>—</td><td>—</td><td>—</td><td>₹0.00</td>
+                    <td class="text-right ws-num">{{ g3b.nil_exempt_taxable | inr }}</td>
+                    <td class="text-right ws-muted">&mdash;</td>
+                    <td class="text-right ws-muted">&mdash;</td>
+                    <td class="text-right ws-muted">&mdash;</td>
+                    <td class="text-right ws-num">{{ 0 | inr }}</td>
                 </tr>
             </tbody>
         </table>
     </div>
 </section>
 
-<section class="ws-card" style="margin-bottom: 1rem;">
+<section class="ws-card mb-3">
     <h2 class="ws-card-title">GSTR-1 B2B Invoices ({{ report.b2b | length }})</h2>
     {% if report.b2b %}
     <div class="ws-table-wrap">
         <table class="ws-table">
-            <thead><tr><th>GSTIN</th><th>Receiver</th><th>Invoice #</th><th>Date</th><th>Rate %</th><th>Taxable Value</th><th>Invoice Value</th></tr></thead>
+            <thead>
+                <tr>
+                    <th>GSTIN</th>
+                    <th>Receiver</th>
+                    <th>Invoice #</th>
+                    <th>Date</th>
+                    <th class="text-right">Rate %</th>
+                    <th class="text-right">Taxable Value</th>
+                    <th class="text-right">Invoice Value</th>
+                </tr>
+            </thead>
             <tbody>
                 {% for row in report.b2b %}
                 <tr>
                     <td><code>{{ row['GSTIN/UIN of Recipient'] }}</code></td>
                     <td>{{ row['Receiver Name'] }}</td>
-                    <td>{{ row['Invoice Number'] }}</td>
+                    <td class="ws-num">{{ row['Invoice Number'] }}</td>
                     <td>{{ row['Invoice date'] }}</td>
-                    <td>{{ row['Rate'] }}%</td>
-                    <td>₹{{ row['Taxable Value'] }}</td>
-                    <td>₹{{ row['Invoice Value'] }}</td>
+                    <td class="text-right ws-num">{{ row['Rate'] }}%</td>
+                    <td class="text-right ws-num">{{ row['Taxable Value'] | inr }}</td>
+                    <td class="text-right ws-num">{{ row['Invoice Value'] | inr }}</td>
                 </tr>
                 {% endfor %}
             </tbody>
@@ -132,16 +163,30 @@
     <section class="ws-card">
         <h3 class="ws-card-title">B2CS Summary ({{ report.b2cs | length }})</h3>
         {% if report.b2cs %}
-            <table class="ws-table">
-                <thead><tr><th>Type</th><th>POS</th><th>Rate</th><th>Taxable</th></tr></thead>
-                <tbody>
-                    {% for r in report.b2cs %}
-                    <tr><td>{{ r['Type'] }}</td><td>{{ r['Place Of Supply'] or '—' }}</td><td>{{ r['Rate'] }}%</td><td>₹{{ r['Taxable Value'] }}</td></tr>
-                    {% endfor %}
-                </tbody>
-            </table>
+            <div class="ws-table-wrap">
+                <table class="ws-table">
+                    <thead>
+                        <tr>
+                            <th>Type</th>
+                            <th>POS</th>
+                            <th class="text-right">Rate</th>
+                            <th class="text-right">Taxable Value</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for r in report.b2cs %}
+                        <tr>
+                            <td>{{ r['Type'] }}</td>
+                            <td>{{ r['Place Of Supply'] or '—' }}</td>
+                            <td class="text-right ws-num">{{ r['Rate'] }}%</td>
+                            <td class="text-right ws-num">{{ r['Taxable Value'] | inr }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
         {% else %}
-            <p class="ws-muted">No B2CS entries.</p>
+            <div class="ws-empty">No B2CS entries for the selected period.</div>
         {% endif %}
     </section>
 
@@ -149,22 +194,32 @@
         <h3 class="ws-card-title">HSN Summary ({{ (report.hsn_b2b | length) + (report.hsn_b2c | length) }})</h3>
         {% set all_hsn = report.hsn_b2b + report.hsn_b2c %}
         {% if all_hsn %}
-            <table class="ws-table">
-                <thead><tr><th>HSN</th><th>Qty</th><th>Taxable</th><th>IGST</th><th>CGST+SGST</th></tr></thead>
-                <tbody>
-                    {% for h in all_hsn %}
-                    <tr>
-                        <td><code>{{ h['HSN'] or 'N/A' }}</code></td>
-                        <td>{{ h['Total Quantity'] }}</td>
-                        <td>₹{{ h['Taxable Value'] }}</td>
-                        <td>₹{{ h['Integrated Tax Amount'] }}</td>
-                        <td>₹{{ h['Central Tax Amount'] }} / ₹{{ h['State/UT Tax Amount'] }}</td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
+            <div class="ws-table-wrap">
+                <table class="ws-table">
+                    <thead>
+                        <tr>
+                            <th>HSN</th>
+                            <th class="text-right">Qty</th>
+                            <th class="text-right">Taxable Value</th>
+                            <th class="text-right">IGST</th>
+                            <th class="text-right">CGST / SGST</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for h in all_hsn %}
+                        <tr>
+                            <td><code>{{ h['HSN'] or 'N/A' }}</code></td>
+                            <td class="text-right ws-num">{{ h['Total Quantity'] }}</td>
+                            <td class="text-right ws-num">{{ h['Taxable Value'] | inr }}</td>
+                            <td class="text-right ws-num">{{ h['Integrated Tax Amount'] | inr }}</td>
+                            <td class="text-right ws-num">{{ h['Central Tax Amount'] | inr }} / {{ h['State/UT Tax Amount'] | inr }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
         {% else %}
-            <p class="ws-muted">No HSN line items in this period.</p>
+            <div class="ws-empty">No HSN line items in this period.</div>
         {% endif %}
     </section>
 </div>

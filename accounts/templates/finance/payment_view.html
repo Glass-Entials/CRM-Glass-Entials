@@ -1,20 +1,32 @@
 {% extends "base.html" %}
 {% block title %}{{ payment.payment_number }} | {{ org.name }}{% endblock %}
 
+{% block breadcrumbs %}
+<nav class="ws-breadcrumbs" aria-label="Breadcrumb">
+    <a href="{{ url_for('acc_dash.home') }}">Dashboard</a>
+    <span>/</span>
+    <a href="{{ url_for('acc_finance.payment_history') }}">Payments</a>
+    <span>/</span>
+    <span>{{ payment.payment_number }}</span>
+</nav>
+{% endblock %}
+
 {% block content %}
 <div class="fin-header-bar">
     <div>
-        <h1 class="ws-heading">Payment {{ payment.payment_number }} &middot; ₹{{ '{:,.2f}'.format(payment.amount or 0) }}</h1>
+        <h1 class="ws-heading">Payment {{ payment.payment_number }} &middot; {{ payment.amount | inr }}</h1>
         <p class="ws-sub">
             Customer: <strong>{{ payment.company_name or payment.customer_name }}</strong>
-            &middot; Status: <strong>{{ payment.status.value }}</strong>
+            &middot;
+            {% set pst = 'Paid' if payment.status.value == 'Received' else payment.status.value %}
+            <span class="ws-badge ws-badge--{{ pst | status_tone }}">{{ payment.status.value }}</span>
             {% if payment.status.value == 'Received' %}
-                &middot; Unallocated Balance: <strong>₹{{ '{:,.2f}'.format(unallocated_balance) }}</strong>
+                &middot; Unallocated Balance: <strong>{{ unallocated_balance | inr }}</strong>
             {% endif %}
         </p>
     </div>
     <div class="fin-inline-actions">
-        <a class="ws-btn" href="{{ url_for('acc_finance.payment_history') }}">&larr; History</a>
+        <a class="ws-btn" href="{{ url_for('acc_finance.payment_history') }}">Back to Payment History</a>
         <a class="ws-btn" href="{{ url_for('acc_finance.payment_receipt', payment_id=payment.id) }}" target="_blank">Payment Receipt</a>
         {% if acc_has_perm('vouchers.edit_draft') %}
             <a class="ws-btn" href="{{ url_for('acc_finance.edit_payment', payment_id=payment.id) }}">Edit</a>
@@ -23,32 +35,32 @@
 </div>
 
 {% if payment.status.value == 'Pending' and acc_has_perm('vouchers.post') %}
-<section class="ws-card" style="margin-bottom: 1rem;">
+<section class="ws-card">
     <h2 class="ws-card-title">Mark Payment as Received</h2>
     <form method="post" action="{{ url_for('acc_finance.mark_payment_received_route', payment_id=payment.id) }}" class="fin-grid-3">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <div>
-            <label class="fin-label">Mode *</label>
-            <select class="fin-select" name="payment_mode" required>
+            <label class="fin-label" for="mr_mode">Mode *</label>
+            <select class="fin-select" id="mr_mode" name="payment_mode" required>
                 {% for pm in payment_modes %}
                     <option value="{{ pm }}">{{ pm }}</option>
                 {% endfor %}
             </select>
         </div>
-        <div><label class="fin-label">Amount Received (₹)</label><input class="fin-input" type="number" step="0.01" name="amount_received" value="{{ payment.amount }}"></div>
-        <div><label class="fin-label">Reference / UTR / Cheque No.</label><input class="fin-input" name="transaction_reference"></div>
-        <div><label class="fin-label">Received Date</label><input class="fin-input" type="date" name="received_date" value="{{ today }}"></div>
+        <div><label class="fin-label" for="mr_amt">Amount Received (₹)</label><input class="fin-input" id="mr_amt" type="number" step="0.01" name="amount_received" value="{{ payment.amount }}"></div>
+        <div><label class="fin-label" for="mr_ref">Reference / UTR / Cheque No.</label><input class="fin-input" id="mr_ref" name="transaction_reference"></div>
+        <div><label class="fin-label" for="mr_date">Received Date</label><input class="fin-input" id="mr_date" type="date" name="received_date" value="{{ today }}"></div>
         <div>
-            <label class="fin-label">Settle Against Invoice</label>
-            <select class="fin-select" name="invoice_id">
+            <label class="fin-label" for="mr_inv">Settle Against Invoice</label>
+            <select class="fin-select" id="mr_inv" name="invoice_id">
                 <option value="">-- Unallocated Advance --</option>
                 {% for inv in open_invoices %}
-                    <option value="{{ inv.id }}" {% if payment.invoice_id == inv.id %}selected{% endif %}>{{ inv.invoice_number }} (₹{{ '{:,.2f}'.format(inv.total_amount or 0) }})</option>
+                    <option value="{{ inv.id }}" {% if payment.invoice_id == inv.id %}selected{% endif %}>{{ inv.invoice_number }} ({{ inv.total_amount | inr }})</option>
                 {% endfor %}
             </select>
         </div>
-        <div class="fin-inline-actions" style="align-self:end;">
-            <label style="font-size:0.82rem;"><input type="checkbox" name="is_advance" value="1"> Advance</label>
+        <div class="fin-inline-actions">
+            <label class="fin-checkbox-label"><input type="checkbox" name="is_advance" value="1"> Advance</label>
             <button class="ws-btn ws-btn--primary" type="submit">Confirm Receipt</button>
         </div>
     </form>
@@ -56,31 +68,31 @@
 {% endif %}
 
 {% if payment.status.value == 'Received' and unallocated_balance > 0 and acc_has_perm('vouchers.post') %}
-<section class="ws-card" style="margin-bottom: 1rem;">
-    <h2 class="ws-card-title">Allocate to Invoice (Remaining Unallocated: ₹{{ '{:,.2f}'.format(unallocated_balance) }})</h2>
+<section class="ws-card">
+    <h2 class="ws-card-title">Allocate to Invoice (Remaining Unallocated: {{ unallocated_balance | inr }})</h2>
     <form method="post" action="{{ url_for('acc_finance.allocate_payment_route', payment_id=payment.id) }}" class="fin-grid-3">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <div>
-            <label class="fin-label">Target Invoice *</label>
-            <select class="fin-select" name="invoice_id" required>
+            <label class="fin-label" for="al_inv">Target Invoice *</label>
+            <select class="fin-select" id="al_inv" name="invoice_id" required>
                 <option value="">-- Choose Invoice --</option>
                 {% for inv in open_invoices %}
-                    <option value="{{ inv.id }}">{{ inv.invoice_number }} ({{ inv.status.value }} · ₹{{ '{:,.2f}'.format(inv.total_amount or 0) }})</option>
+                    <option value="{{ inv.id }}">{{ inv.invoice_number }} ({{ inv.status.value }} &middot; {{ inv.total_amount | inr }})</option>
                 {% endfor %}
             </select>
         </div>
-        <div><label class="fin-label">Allocate Amount (₹) *</label><input class="fin-input" type="number" step="0.01" name="allocated_amount" value="{{ unallocated_balance }}" required></div>
+        <div><label class="fin-label" for="al_amt">Allocate Amount (₹) *</label><input class="fin-input" id="al_amt" type="number" step="0.01" name="allocated_amount" value="{{ unallocated_balance }}" required></div>
         <div>
-            <label class="fin-label">Sync OMS Order (Optional)</label>
-            <select class="fin-select" name="order_id">
+            <label class="fin-label" for="al_ord">Sync OMS Order (Optional)</label>
+            <select class="fin-select" id="al_ord" name="order_id">
                 <option value="">-- None --</option>
                 {% for ord in orders %}
                     <option value="{{ ord.id }}">{{ ord.master_order_number }}</option>
                 {% endfor %}
             </select>
         </div>
-        <div><label class="fin-label">Notes</label><input class="fin-input" name="notes" placeholder="Partial / final settlement"></div>
-        <div style="align-self:end;"><button class="ws-btn ws-btn--primary" type="submit">Allocate Payment</button></div>
+        <div><label class="fin-label" for="al_notes">Notes</label><input class="fin-input" id="al_notes" name="notes" placeholder="Partial / final settlement"></div>
+        <div class="fin-inline-actions"><button class="ws-btn ws-btn--primary" type="submit">Allocate Payment</button></div>
     </form>
 </section>
 {% endif %}
@@ -88,29 +100,31 @@
 <div class="fin-grid-2">
     <section class="ws-card">
         <h3 class="ws-card-title">Payment Summary &amp; Allocations</h3>
-        <p><strong>Mode:</strong> {{ payment_method }} &middot; <strong>Ref:</strong> {{ payment.transaction_reference or '—' }}</p>
-        <p><strong>Due Date:</strong> {{ payment.due_date.strftime('%d %b %Y') if payment.due_date else '—' }} &middot; <strong>Received Date:</strong> {{ payment.received_date.strftime('%d %b %Y') if payment.received_date else 'Pending' }}</p>
+        <p><strong>Mode:</strong> {{ payment_method }} &middot; <strong>Reference:</strong> {{ payment.transaction_reference or '—' }}</p>
+        <p><strong>Due Date:</strong> {{ payment.due_date | std_date }} &middot; <strong>Received Date:</strong> {{ payment.received_date | std_date if payment.received_date else 'Pending' }}</p>
         {% if payment.notes %}<p><strong>Notes:</strong> {{ payment.notes }}</p>{% endif %}
 
         {% if allocations %}
-            <table class="ws-table" style="margin-top:0.75rem;">
-                <thead><tr><th>Invoice</th><th>Mode</th><th>Amount</th><th>Type</th></tr></thead>
-                <tbody>
-                    {% for al in allocations %}
-                    {% set inv = inv_map.get(al.invoice_id) %}
-                    <tr>
-                        <td>{% if inv %}<a class="acc-link" href="{{ url_for('acc_finance.view_invoice', invoice_id=inv.id) }}">{{ inv.invoice_number }}</a>{% else %}Advance{% endif %}</td>
-                        <td>{{ al.payment_method or '—' }}</td>
-                        <td><strong>₹{{ '{:,.2f}'.format(al.allocated_amount or 0) }}</strong></td>
-                        <td>{{ 'Advance' if al.is_advance else 'Settlement' }}</td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
+            <div class="ws-table-wrap mt-3">
+                <table class="ws-table">
+                    <thead><tr><th>Invoice No.</th><th>Mode</th><th class="text-right">Amount</th><th>Type</th></tr></thead>
+                    <tbody>
+                        {% for al in allocations %}
+                        {% set inv = inv_map.get(al.invoice_id) %}
+                        <tr>
+                            <td>{% if inv %}<a class="acc-link" href="{{ url_for('acc_finance.view_invoice', invoice_id=inv.id) }}">{{ inv.invoice_number }}</a>{% else %}Advance{% endif %}</td>
+                            <td>{{ al.payment_method or '—' }}</td>
+                            <td class="text-right ws-num"><strong>{{ al.allocated_amount | inr }}</strong></td>
+                            <td>{{ 'Advance' if al.is_advance else 'Settlement' }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
         {% endif %}
 
         {% if payment.documents %}
-            <h4 style="margin-top:1rem;">Documents</h4>
+            <h4 class="ws-card-title mt-4">Supporting Documents</h4>
             <div class="fin-inline-actions">
                 {% for d in payment.documents %}
                     <a class="ws-btn ws-btn--sm" href="{{ url_for('acc_finance.download_payment_document', doc_id=d.id) }}">{{ d.original_name }}</a>
@@ -122,19 +136,19 @@
     <section class="ws-card">
         <h3 class="ws-card-title">Remarks &amp; Collection Log</h3>
         {% if acc_has_perm('vouchers.create') %}
-        <form method="post" action="{{ url_for('acc_finance.add_payment_remark_route', payment_id=payment.id) }}" class="fin-inline-actions" style="margin-bottom:0.75rem;">
+        <form method="post" action="{{ url_for('acc_finance.add_payment_remark_route', payment_id=payment.id) }}" class="fin-inline-actions mb-3">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input class="fin-input" name="remark" placeholder="Add follow-up or reconciliation note..." required>
             <button class="ws-btn ws-btn--sm ws-btn--primary" type="submit">Add Note</button>
         </form>
         {% endif %}
         {% for rem in payment.remarks %}
-            <div style="border-bottom:1px solid #e2e8f0; padding:0.45rem 0;">
+            <div class="fin-remark-item">
                 <div>{{ rem.remark }}</div>
-                <div class="ws-muted">{{ rem.created_at.strftime('%d %b %Y %H:%M') if rem.created_at else '' }}</div>
+                <div class="ws-muted">{{ rem.created_at | std_datetime }}</div>
             </div>
         {% else %}
-            <p class="ws-muted">No remarks logged yet.</p>
+            <div class="ws-empty">No remarks logged yet.</div>
         {% endfor %}
     </section>
 </div>

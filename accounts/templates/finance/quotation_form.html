@@ -1,10 +1,20 @@
 {% extends "base.html" %}
-{% block title %}{{ 'Edit ' ~ quotation.quotation_number if mode == 'edit' else 'Create Quotation' }} | {{ org.name }}{% endblock %}
+{% block title %}{{ 'Edit ' ~ quotation.quotation_number if mode == 'edit' else 'Create New Quotation' }} | {{ org.name }}{% endblock %}
+
+{% block breadcrumbs %}
+<nav class="ws-breadcrumbs" aria-label="Breadcrumb">
+    <a href="{{ url_for('acc_dash.home') }}">Dashboard</a>
+    <span>/</span>
+    <a href="{{ url_for('acc_finance.quotation_list') }}">Quotations</a>
+    <span>/</span>
+    <span>{{ 'Edit ' ~ quotation.quotation_number if mode == 'edit' else 'Create New Quotation' }}</span>
+</nav>
+{% endblock %}
 
 {% block content %}
 <div class="fin-header-bar">
     <div>
-        <h1 class="ws-heading">{{ 'Edit Quotation ' ~ quotation.quotation_number if mode == 'edit' else 'Create Quotation' }}</h1>
+        <h1 class="ws-heading">{{ 'Edit Quotation ' ~ quotation.quotation_number if mode == 'edit' else 'Create New Quotation' }}</h1>
         <p class="ws-sub">Configure customer, products, dimensions, GST calculations, terms, and attachments.</p>
     </div>
     <a class="ws-btn" href="{{ url_for('acc_finance.quotation_list') }}">Back to Quotations</a>
@@ -17,11 +27,11 @@
         <input type="hidden" name="auto_preview_number" value="{{ next_number }}">
     {% endif %}
 
-    <section class="ws-card" style="margin-bottom: 1rem;">
+    <section class="ws-card">
         <h2 class="ws-card-title">Quotation Header &amp; Party Details</h2>
         <div class="fin-grid-3">
             <div>
-                <label class="fin-label" for="quotation_number">Quotation Number</label>
+                <label class="fin-label" for="quotation_number">Quotation Number *</label>
                 <input class="fin-input" id="quotation_number" name="quotation_number"
                        value="{{ quotation.quotation_number if quotation else next_number }}" required>
             </div>
@@ -93,11 +103,11 @@
         </div>
     </section>
 
-    <section class="ws-card" style="margin-bottom: 1rem;">
-        <div class="fin-header-bar" style="margin-bottom: 0.75rem;">
-            <h2 class="ws-card-title" style="margin: 0;">Line Items &amp; GST</h2>
+    <section class="ws-card">
+        <div class="fin-section-head">
+            <h2 class="ws-card-title">Line Items &amp; GST</h2>
             <div class="fin-inline-actions">
-                <label class="fin-inline-actions" style="font-weight: 600;">
+                <label class="fin-checkbox-label">
                     <input type="checkbox" id="fin-is-igst" name="is_igst" value="1" {% if quotation and quotation.is_igst %}checked{% endif %}>
                     Inter-state Supply (IGST instead of CGST + SGST)
                 </label>
@@ -118,9 +128,9 @@
                         <th>Chg. Qty</th>
                         <th>Unit</th>
                         <th>Rate</th>
-                        <th>Disc</th>
+                        <th>Discount</th>
                         <th>GST %</th>
-                        <th>Line Total</th>
+                        <th class="text-right">Line Total</th>
                         <th></th>
                     </tr>
                 </thead>
@@ -143,7 +153,7 @@
                             </select>
                         </td>
                         <td>
-                            <input class="fin-input" name="item_name[]" placeholder="Item name" value="{{ it.item_name if it else '' }}" required style="margin-bottom:4px;">
+                            <input class="fin-input mb-2" name="item_name[]" placeholder="Item name" value="{{ it.item_name if it else '' }}" required>
                             <input class="fin-input" name="description[]" placeholder="Description / specs" value="{{ it.description if it else '' }}">
                             <input type="hidden" name="group_name[]" value="{{ it.group_name if (it and it.group_name) else '' }}">
                         </td>
@@ -152,11 +162,11 @@
                             <select class="fin-select fin-formula" name="formula_type[]">
                                 {% set fm = it.formula_type if (it and it.formula_type) else 'standard' %}
                                 <option value="standard" {% if fm == 'standard' %}selected{% endif %}>Standard</option>
-                                <option value="area_sqft" {% if fm == 'area_sqft' %}selected{% endif %}>W×H Area</option>
+                                <option value="area_sqft" {% if fm == 'area_sqft' %}selected{% endif %}>W&times;H Area</option>
                             </select>
                         </td>
                         <td>
-                            <input class="fin-input fin-num-input fin-width" type="number" step="0.01" name="width[]" value="{{ it.width if it else 0 }}" placeholder="W" style="margin-bottom:4px;">
+                            <input class="fin-input fin-num-input fin-width mb-2" type="number" step="0.01" name="width[]" value="{{ it.width if it else 0 }}" placeholder="W">
                             <input class="fin-input fin-num-input fin-height" type="number" step="0.01" name="height[]" value="{{ it.height if it else 0 }}" placeholder="H">
                         </td>
                         <td><input class="fin-input fin-num-input fin-qty" type="number" step="0.01" name="quantity[]" value="{{ it.quantity if it else 1 }}"></td>
@@ -171,7 +181,7 @@
                         </td>
                         <td><input class="fin-input fin-num-input fin-rate" type="number" step="0.01" name="rate[]" value="{{ it.rate if it else 0 }}"></td>
                         <td>
-                            <input class="fin-input fin-num-input fin-disc" type="number" step="0.01" name="discount[]" value="{{ it.discount if it else 0 }}" style="margin-bottom:4px;">
+                            <input class="fin-input fin-num-input fin-disc mb-2" type="number" step="0.01" name="discount[]" value="{{ it.discount if it else 0 }}">
                             <select class="fin-select fin-disc-type" name="discount_type[]">
                                 {% set dt_it = it.discount_type if (it and it.discount_type) else 'flat' %}
                                 <option value="flat" {% if dt_it == 'flat' %}selected{% endif %}>₹</option>
@@ -179,8 +189,8 @@
                             </select>
                         </td>
                         <td><input class="fin-input fin-num-input fin-gst" type="number" step="0.01" name="gst_rate[]" value="{{ it.gst_percentage if (it and it.gst_percentage is not none) else (settings.default_gst_rate or 18) }}"></td>
-                        <td class="fin-row-total"><strong>₹{{ '{:,.2f}'.format(it.total or 0) if it else '0.00' }}</strong></td>
-                        <td><button type="button" class="ws-btn ws-btn--danger ws-btn--sm fin-remove-row">&times;</button></td>
+                        <td class="fin-row-total text-right ws-num"><strong>{{ (it.total or 0) | inr if it else '₹0.00' }}</strong></td>
+                        <td><button type="button" class="ws-btn ws-btn--danger ws-btn--sm fin-remove-row" aria-label="Remove row">&times;</button></td>
                     </tr>
                     {% endfor %}
                 </tbody>
@@ -204,7 +214,7 @@
                     </select>
                 </td>
                 <td>
-                    <input class="fin-input" name="item_name[]" placeholder="Item name" required style="margin-bottom:4px;">
+                    <input class="fin-input mb-2" name="item_name[]" placeholder="Item name" required>
                     <input class="fin-input" name="description[]" placeholder="Description / specs">
                     <input type="hidden" name="group_name[]" value="">
                 </td>
@@ -212,11 +222,11 @@
                 <td>
                     <select class="fin-select fin-formula" name="formula_type[]">
                         <option value="standard">Standard</option>
-                        <option value="area_sqft">W×H Area</option>
+                        <option value="area_sqft">W&times;H Area</option>
                     </select>
                 </td>
                 <td>
-                    <input class="fin-input fin-num-input fin-width" type="number" step="0.01" name="width[]" value="0" style="margin-bottom:4px;">
+                    <input class="fin-input fin-num-input fin-width mb-2" type="number" step="0.01" name="width[]" value="0">
                     <input class="fin-input fin-num-input fin-height" type="number" step="0.01" name="height[]" value="0">
                 </td>
                 <td><input class="fin-input fin-num-input fin-qty" type="number" step="0.01" name="quantity[]" value="1"></td>
@@ -235,25 +245,25 @@
                 </td>
                 <td><input class="fin-input fin-num-input fin-rate" type="number" step="0.01" name="rate[]" value="0"></td>
                 <td>
-                    <input class="fin-input fin-num-input fin-disc" type="number" step="0.01" name="discount[]" value="0" style="margin-bottom:4px;">
+                    <input class="fin-input fin-num-input fin-disc mb-2" type="number" step="0.01" name="discount[]" value="0">
                     <select class="fin-select fin-disc-type" name="discount_type[]">
                         <option value="flat">₹</option>
                         <option value="percent">%</option>
                     </select>
                 </td>
                 <td><input class="fin-input fin-num-input fin-gst" type="number" step="0.01" name="gst_rate[]" value="{{ settings.default_gst_rate or 18 }}"></td>
-                <td class="fin-row-total"><strong>₹0.00</strong></td>
-                <td><button type="button" class="ws-btn ws-btn--danger ws-btn--sm fin-remove-row">&times;</button></td>
+                <td class="fin-row-total text-right ws-num"><strong>₹0.00</strong></td>
+                <td><button type="button" class="ws-btn ws-btn--danger ws-btn--sm fin-remove-row" aria-label="Remove row">&times;</button></td>
             </tr>
         </template>
 
-        <div class="fin-grid-2" style="margin-top: 1.2rem;">
+        <div class="fin-grid-2 mt-4">
             <div class="fin-grid-2">
                 <div>
                     <label class="fin-label" for="fin-total-discount">Overall Discount</label>
                     <div class="fin-inline-actions">
                         <input class="fin-input" id="fin-total-discount" name="total_discount" type="number" step="0.01" value="{{ quotation.total_discount if quotation else 0 }}">
-                        <select class="fin-select" id="fin-total-discount-type" name="total_discount_type" style="width:90px;">
+                        <select class="fin-select fin-num-input" id="fin-total-discount-type" name="total_discount_type">
                             {% set td_t = quotation.total_discount_type if quotation else 'flat' %}
                             <option value="flat" {% if td_t == 'flat' %}selected{% endif %}>₹ Flat</option>
                             <option value="percent" {% if td_t == 'percent' %}selected{% endif %}>% Pct</option>
@@ -263,7 +273,7 @@
                 <div>
                     <label class="fin-label" for="fin-additional-charges">Additional Charges (Freight / Packing)</label>
                     <input class="fin-input" id="fin-additional-charges" name="additional_charges" type="number" step="0.01" value="{{ quotation.additional_charges if quotation else 0 }}">
-                    <label style="font-size:0.78rem; margin-top:4px; display:block;">
+                    <label class="fin-checkbox-label mt-2">
                         <input type="checkbox" id="fin-additional-taxable" name="additional_charges_taxable" value="1" {% if quotation and quotation.additional_charges_taxable %}checked{% endif %}>
                         Apply GST to additional charges
                     </label>
@@ -279,16 +289,16 @@
             </div>
 
             <div class="fin-totals-box">
-                <div class="fin-totals-row"><span>Subtotal (Taxable)</span><strong id="fin-disp-subtotal">₹{{ '{:,.2f}'.format(quotation.subtotal or 0) if quotation else '0.00' }}</strong></div>
-                <div class="fin-totals-row"><span>CGST</span><span id="fin-disp-cgst">₹{{ '{:,.2f}'.format(quotation.cgst or 0) if quotation else '0.00' }}</span></div>
-                <div class="fin-totals-row"><span>SGST</span><span id="fin-disp-sgst">₹{{ '{:,.2f}'.format(quotation.sgst or 0) if quotation else '0.00' }}</span></div>
-                <div class="fin-totals-row"><span>IGST</span><span id="fin-disp-igst">₹{{ '{:,.2f}'.format(quotation.igst or 0) if quotation else '0.00' }}</span></div>
-                <div class="fin-totals-row fin-totals-row--grand"><span>Grand Total</span><span id="fin-disp-grand-total">₹{{ '{:,.2f}'.format(quotation.total_amount or 0) if quotation else '0.00' }}</span></div>
+                <div class="fin-totals-row"><span>Subtotal (Taxable)</span><strong id="fin-disp-subtotal">{{ (quotation.subtotal or 0) | inr if quotation else '₹0.00' }}</strong></div>
+                <div class="fin-totals-row"><span>CGST</span><span id="fin-disp-cgst">{{ (quotation.cgst or 0) | inr if quotation else '₹0.00' }}</span></div>
+                <div class="fin-totals-row"><span>SGST</span><span id="fin-disp-sgst">{{ (quotation.sgst or 0) | inr if quotation else '₹0.00' }}</span></div>
+                <div class="fin-totals-row"><span>IGST</span><span id="fin-disp-igst">{{ (quotation.igst or 0) | inr if quotation else '₹0.00' }}</span></div>
+                <div class="fin-totals-row fin-totals-row--grand"><span>Total Value</span><span id="fin-disp-grand-total">{{ (quotation.total_amount or 0) | inr if quotation else '₹0.00' }}</span></div>
             </div>
         </div>
     </section>
 
-    <section class="ws-card" style="margin-bottom: 1rem;">
+    <section class="ws-card">
         <h2 class="ws-card-title">Terms, Notes, Custom Fields &amp; Attachments</h2>
         <div class="fin-grid-2">
             <div>
@@ -318,16 +328,16 @@
         </div>
 
         {% if term_groups %}
-        <div style="margin-top: 1rem;">
-            <div class="fin-label" style="margin-bottom: 0.4rem;">Annexure Terms Clauses</div>
+        <div class="mt-4">
+            <div class="fin-label mb-2">Annexure Terms Clauses</div>
             <div class="fin-grid-2">
                 {% for grp in term_groups %}
                 <div>
                     <strong>{{ grp.name }}</strong>
                     {% for term in grp.terms %}
-                        <label style="display:block; font-size:0.82rem; margin-top:4px;">
+                        <label class="fin-checkbox-label mt-2">
                             <input type="checkbox" name="term_ids[]" value="{{ term.id }}" {% if term.id in attached_term_ids %}checked{% endif %}>
-                            <strong>{{ term.term_title }}:</strong> {{ term.term_body }}
+                            <span><strong>{{ term.term_title }}:</strong> {{ term.term_body }}</span>
                         </label>
                     {% endfor %}
                 </div>
@@ -343,7 +353,7 @@
                 {% set _ = cf_vals.update({cfv.field_id: cfv.value}) %}
             {% endfor %}
         {% endif %}
-        <div class="fin-grid-3" style="margin-top: 1rem;">
+        <div class="fin-grid-3 mt-4">
             {% for cf in custom_fields %}
             <div>
                 <input type="hidden" name="custom_field_id[]" value="{{ cf.id }}">
@@ -356,7 +366,7 @@
     </section>
 
     <div class="ws-actions">
-        <button class="ws-btn ws-btn--primary" type="submit">{{ 'Update Quotation' if mode == 'edit' else 'Save Quotation' }}</button>
+        <button class="ws-btn ws-btn--primary" type="submit">{{ 'Update Quotation' if mode == 'edit' else 'Create New Quotation' }}</button>
         <a class="ws-btn" href="{{ url_for('acc_finance.quotation_list') }}">Cancel</a>
     </div>
 </form>

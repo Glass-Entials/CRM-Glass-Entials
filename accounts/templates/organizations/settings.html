@@ -1,10 +1,18 @@
 {% extends "base.html" %}
-{% block title %}Business Settings | {{ org.name }}{% endblock %}
+{% block title %}Organization Settings | {{ org.name }}{% endblock %}
+
+{% block breadcrumbs %}
+<nav class="ws-breadcrumbs" aria-label="Breadcrumb">
+    <a href="{{ url_for('acc_dash.home') }}">Dashboard</a>
+    <span class="ws-breadcrumb-sep">&rsaquo;</span>
+    <span>Organization Settings</span>
+</nav>
+{% endblock %}
 
 {% block content %}
 <div class="ws-page-header">
     <div>
-        <h1 class="ws-heading">Business Settings &amp; Governance</h1>
+        <h1 class="ws-heading">Organization Settings &amp; Governance</h1>
         <p class="ws-sub">
             {{ org.name }} &middot; Code: <code>{{ org.acc_code }}</code> &middot; Origin: {{ org.origin.value.replace('_', ' ') | title }}
         </p>
@@ -19,22 +27,22 @@
 
 <div class="ws-grid-4">
     <div class="ws-kpi">
-        <div class="ws-kpi-label">Workspace Status</div>
+        <div class="ws-kpi-label">Organization Status</div>
         <div class="ws-kpi-val">
-            <span class="ws-badge ws-badge--success">{{ org.status.value.replace('_', ' ') | title }}</span>
+            <span class="ws-badge ws-badge--{{ org.status | status_tone }}">{{ org.status.value.replace('_', ' ') | title }}</span>
         </div>
     </div>
     <div class="ws-kpi">
         <div class="ws-kpi-label">Active Owners</div>
-        <div class="ws-kpi-val">{{ settings_ctx.active_owner_count }}</div>
+        <div class="ws-kpi-val ws-num">{{ settings_ctx.active_owner_count }}</div>
     </div>
     <div class="ws-kpi">
         <div class="ws-kpi-label">Active Team Members</div>
-        <div class="ws-kpi-val">{{ settings_ctx.active_member_count }}</div>
+        <div class="ws-kpi-val ws-num">{{ settings_ctx.active_member_count }}</div>
     </div>
     <div class="ws-kpi">
         <div class="ws-kpi-label">Pending Invitations</div>
-        <div class="ws-kpi-val">{{ settings_ctx.pending_invite_count }}</div>
+        <div class="ws-kpi-val ws-num">{{ settings_ctx.pending_invite_count }}</div>
     </div>
 </div>
 
@@ -134,7 +142,7 @@
                     <select class="ws-select" id="target_member_id" name="target_member_id" required>
                         <option value="">Select active team member...</option>
                         {% for cm, cu in settings_ctx.transfer_candidates %}
-                            <option value="{{ cm.id }}">{{ cu.full_name }} ({{ cu.email }}) - {{ cm.role.value.replace('_', ' ') | title }}</option>
+                            <option value="{{ cm.id }}">{{ cu.full_name }} ({{ cu.email }}) - {{ cm.role | role_label }}</option>
                         {% endfor %}
                     </select>
                 </div>
@@ -166,7 +174,7 @@
         {% endif %}
     {% else %}
         <div class="ws-empty">
-            You are signed in as <strong>{{ actor_role.replace('_', ' ') | title }}</strong>. Ownership transfer and organization archival are restricted exclusively to an active Owner.
+            You are signed in as <strong>{{ actor_role | role_label }}</strong>. Ownership transfer and organization archival are restricted exclusively to an active Owner.
         </div>
     {% endif %}
 </section>

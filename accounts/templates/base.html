@@ -6,7 +6,7 @@
     <title>{% block title %}GlassEntials Accounts{% endblock %}</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/logo2.png') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/accounts_portal.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/accounts_finance.css') }}">
@@ -36,9 +36,9 @@
                         <div class="ws-org-meta">
                             {% if acc_active_org %}
                                 <span class="ws-id-chip">{{ acc_active_org.acc_code }}</span>
-                                <span class="ws-badge ws-badge--success">{{ acc_active_org.status.value | title }}</span>
+                                <span class="ws-badge ws-badge--{{ acc_active_org.status | status_tone }}">{{ acc_active_org.status.value.replace('_', ' ') | title }}</span>
                             {% else %}
-                                <span class="ws-id-chip">NO ACTIVE ORG</span>
+                                <span class="ws-id-chip">No Active Workspace</span>
                             {% endif %}
                         </div>
                     </div>
@@ -144,7 +144,7 @@
                                 <select class="ws-select-compact" name="target_org_id" aria-label="Switch active business">
                                     {% for mem, org_item in acc_switcher_items %}
                                         <option value="{{ org_item.id }}" {% if acc_active_org and acc_active_org.id == org_item.id %}selected{% endif %}>
-                                            {{ org_item.name }} ({{ mem.role.value.replace('_', ' ') | title }})
+                                            {{ org_item.name }} ({{ mem.role | role_label }})
                                         </option>
                                     {% endfor %}
                                 </select>
@@ -169,6 +169,7 @@
             {% block top_banner %}{% endblock %}
 
             <main class="ws-shell">
+                {% block breadcrumbs %}{% endblock %}
                 {% with messages = get_flashed_messages(with_categories=true) %}
                     {% if messages %}
                         {% for category, msg in messages %}

@@ -1,13 +1,22 @@
 {% extends "base.html" %}
-{% block title %}{{ module_name }} | GlassEntials Accounts{% endblock %}
+{% block title %}{{ module_name }} | {{ org.name }}{% endblock %}
+
+{% block breadcrumbs %}
+<nav class="ws-breadcrumbs" aria-label="Breadcrumb">
+    <a href="{{ url_for('acc_dash.home') }}">Dashboard</a>
+    <span>/</span>
+    <span>{{ module_name }}</span>
+</nav>
+{% endblock %}
+
 {% block content %}
 <section class="ws-card">
     <h1 class="ws-heading">{{ module_name }} requires a CRM-Linked Business</h1>
-    <p class="ws-sub">
+    <p class="ws-sub mt-2">
         <strong>{{ org.name }}</strong> is currently configured as a standalone workspace (<code>accounts_only</code>).
         Link an active GlassEntials CRM organization to access shared Quotations, Invoices, Payments, Expenses, and GST Reports.
     </p>
-    <div class="ws-actions" style="margin-top: 1rem;">
+    <div class="ws-actions mt-4">
         <a class="ws-btn ws-btn--primary" href="{{ url_for('acc_activation.request_page') }}">Request CRM Activation</a>
         <a class="ws-btn" href="{{ url_for('acc_org.select_workspace') }}">Switch Business</a>
         <a class="ws-btn" href="{{ url_for('acc_dash.home') }}">Back to Dashboard</a>

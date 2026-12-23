@@ -1,22 +1,30 @@
 {% extends "base.html" %}
 {% block title %}Due Payments | {{ org.name }}{% endblock %}
 
+{% block breadcrumbs %}
+<nav class="ws-breadcrumbs" aria-label="Breadcrumb">
+    <a href="{{ url_for('acc_dash.home') }}">Dashboard</a>
+    <span>/</span>
+    <span>Due Payments</span>
+</nav>
+{% endblock %}
+
 {% block content %}
 <div class="fin-header-bar">
     <div>
-        <h1 class="ws-heading">Due &amp; Scheduled Payments</h1>
+        <h1 class="ws-heading">Payment Due Schedules</h1>
         <p class="ws-sub">Track pending customer collections, mark receipts (NEFT/RTGS/IMPS/UPI/Cheque/Cash), and reconcile invoices.</p>
     </div>
     <div class="ws-actions">
-        <a class="ws-btn" href="{{ url_for('acc_finance.received_payments') }}">Received Payments</a>
+        <a class="ws-btn" href="{{ url_for('acc_finance.received_payments') }}">Payment Received</a>
         {% if acc_has_perm('vouchers.create') %}
-            <a class="ws-btn ws-btn--primary" href="{{ url_for('acc_finance.add_payment') }}">+ Add Payment</a>
+            <a class="ws-btn ws-btn--primary" href="{{ url_for('acc_finance.add_payment') }}">Record Payment</a>
         {% endif %}
     </div>
 </div>
 
 <div class="fin-kpi-grid">
-    <div class="fin-kpi fin-kpi--warn"><div class="fin-kpi-label">Total Due Amount</div><div class="fin-kpi-val">₹{{ '{:,.2f}'.format(total_due_amount) }}</div></div>
+    <div class="fin-kpi fin-kpi--warn"><div class="fin-kpi-label">Total Payment Due</div><div class="fin-kpi-val">{{ total_due_amount | inr }}</div></div>
     <div class="fin-kpi"><div class="fin-kpi-label">Pending Items</div><div class="fin-kpi-val">{{ total_due_count }}</div></div>
     <div class="fin-kpi fin-kpi--blue"><div class="fin-kpi-label">Assigned Collectors</div><div class="fin-kpi-val">{{ assigned_count }}</div></div>
     <div class="fin-kpi fin-kpi--danger"><div class="fin-kpi-label">Overdue</div><div class="fin-kpi-val">{{ overdue_count }}</div></div>
@@ -24,21 +32,22 @@
 
 <form method="get" action="{{ url_for('acc_finance.due_payments') }}" class="fin-filter-bar">
     <div class="fin-filter-field fin-filter-field--grow">
-        <label class="fin-label">Search</label>
-        <input class="fin-input" name="search" value="{{ filters.search }}" placeholder="Customer, company, mobile, PAY-...">
+        <label class="fin-label" for="due_search">Search</label>
+        <input class="fin-input" id="due_search" name="search" value="{{ filters.search }}" placeholder="Customer, company, mobile, PAY-...">
     </div>
     <div class="fin-filter-field">
-        <label class="fin-label">Assigned Collector</label>
-        <select class="fin-select" name="employee_id">
-            <option value="">All</option>
+        <label class="fin-label" for="due_emp">Assigned Collector</label>
+        <select class="fin-select" id="due_emp" name="employee_id">
+            <option value="">All Collectors</option>
             {% for emp in employees %}
                 <option value="{{ emp.id }}" {% if filters.employee_id == (emp.id | string) %}selected{% endif %}>{{ emp.name }}</option>
             {% endfor %}
         </select>
     </div>
-    <div class="fin-filter-field"><label class="fin-label">From</label><input class="fin-input" type="date" name="date_from" value="{{ filters.date_from }}"></div>
-    <div class="fin-filter-field"><label class="fin-label">To</label><input class="fin-input" type="date" name="date_to" value="{{ filters.date_to }}"></div>
-    <button class="ws-btn ws-btn--primary" type="submit">Filter</button>
+    <div class="fin-filter-field"><label class="fin-label" for="due_from">From</label><input class="fin-input" id="due_from" type="date" name="date_from" value="{{ filters.date_from }}"></div>
+    <div class="fin-filter-field"><label class="fin-label" for="due_to">To</label><input class="fin-input" id="due_to" type="date" name="date_to" value="{{ filters.date_to }}"></div>
+    <button class="ws-btn ws-btn--primary" type="submit">Apply Filters</button>
+    <a class="ws-btn" href="{{ url_for('acc_finance.due_payments') }}">Reset</a>
 </form>
 
 <section class="ws-card">
@@ -47,10 +56,10 @@
         <table class="ws-table">
             <thead>
                 <tr>
-                    <th>Payment #</th>
+                    <th>Payment No.</th>
                     <th>Customer</th>
                     <th>Due Date</th>
-                    <th>Amount</th>
+                    <th class="text-right">Amount</th>
                     <th>Priority</th>
                     <th>Actions</th>
                 </tr>
@@ -60,9 +69,12 @@
                 <tr>
                     <td><a class="acc-link" href="{{ url_for('acc_finance.view_payment', payment_id=pay.id) }}"><strong>{{ pay.payment_number }}</strong></a></td>
                     <td><strong>{{ pay.company_name or pay.customer_name }}</strong><div class="ws-muted">{{ pay.mobile }}</div></td>
-                    <td>{{ pay.due_date.strftime('%d %b %Y') if pay.due_date else '—' }}</td>
-                    <td><strong>₹{{ '{:,.2f}'.format(pay.amount or 0) }}</strong></td>
-                    <td>{{ pay.priority.value if pay.priority else 'Medium' }}</td>
+                    <td>{{ pay.due_date | std_date }}</td>
+                    <td class="text-right ws-num"><strong>{{ pay.amount | inr }}</strong></td>
+                    <td>
+                        {% set pr_val = pay.priority.value if pay.priority else 'Medium' %}
+                        <span class="ws-badge ws-badge--{% if pr_val == 'High' %}danger{% elif pr_val == 'Medium' %}warn{% else %}muted{% endif %}">{{ pr_val }}</span>
+                    </td>
                     <td>
                         <div class="fin-inline-actions">
                             <a class="ws-btn ws-btn--sm" href="{{ url_for('acc_finance.view_payment', payment_id=pay.id) }}">View / Settle</a>
@@ -77,7 +89,7 @@
         </table>
     </div>
     {% else %}
-        <div class="ws-empty">No pending due payments.</div>
+        <div class="ws-empty">No pending due payments found.</div>
     {% endif %}
 </section>
 {% endblock %}

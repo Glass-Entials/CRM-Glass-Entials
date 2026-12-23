@@ -110,11 +110,11 @@ body {
 .acc-heading {
     margin: 0;
     font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
-    font-size: 1.38rem;
-    font-weight: 800;
+    font-size: 22px;
+    font-weight: 700;
     color: var(--lc-text);
     letter-spacing: -0.015em;
-    line-height: 1.25;
+    line-height: 1.28;
 }
 
 .acc-brand-serif {
@@ -123,9 +123,9 @@ body {
 
 .acc-subtitle {
     margin: 0.35rem 0 0;
-    font-size: 0.83rem;
+    font-size: 13px;
     color: var(--lc-muted);
-    font-weight: 500;
+    font-weight: 400;
 }
 
 .acc-alert {

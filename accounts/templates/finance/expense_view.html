@@ -1,24 +1,36 @@
 {% extends "base.html" %}
 {% block title %}Expense #{{ expense.id }} | {{ org.name }}{% endblock %}
 
+{% block breadcrumbs %}
+<nav class="ws-breadcrumbs" aria-label="Breadcrumb">
+    <a href="{{ url_for('acc_dash.home') }}">Dashboard</a>
+    <span>/</span>
+    <a href="{{ url_for('acc_finance.expenses_list') }}">Expense History</a>
+    <span>/</span>
+    <span>{{ expense.title }}</span>
+</nav>
+{% endblock %}
+
 {% block content %}
 <div class="fin-header-bar">
     <div>
-        <h1 class="ws-heading">{{ expense.title }} &middot; ₹{{ '{:,.2f}'.format(expense.amount or 0) }}</h1>
+        <h1 class="ws-heading">{{ expense.title }} &middot; {{ expense.amount | inr }}</h1>
         <p class="ws-sub">
             {{ expense.category.value if expense.category else 'Other' }}
-            &middot; {{ expense.date.strftime('%d %b %Y') if expense.date else '—' }}
+            &middot; {{ expense.date | std_date }}
             &middot; Employee: <strong>{{ expense.employee.name if expense.employee else '—' }}</strong>
-            &middot; Status: <strong>{{ expense.status.value if expense.status else 'Pending' }}</strong>
+            &middot;
+            {% set est = expense.status.value if expense.status else 'Pending' %}
+            <span class="ws-badge ws-badge--{{ est | status_tone }}">{{ est }}</span>
         </p>
     </div>
     <div class="fin-inline-actions">
-        <a class="ws-btn" href="{{ url_for('acc_finance.expenses_list') }}">&larr; Expenses</a>
+        <a class="ws-btn" href="{{ url_for('acc_finance.expenses_list') }}">Back to Expense History</a>
         {% if acc_has_perm('vouchers.edit_draft') %}
             <a class="ws-btn" href="{{ url_for('acc_finance.edit_expense', expense_id=expense.id) }}">Edit</a>
         {% endif %}
         {% if acc_has_perm('vouchers.reverse') %}
-            <form method="post" action="{{ url_for('acc_finance.delete_expense', expense_id=expense.id) }}">
+            <form method="post" action="{{ url_for('acc_finance.delete_expense', expense_id=expense.id) }}" data-confirm-message="Delete expense record '{{ expense.title }}'?">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <button class="ws-btn ws-btn--danger" type="submit">Delete</button>
             </form>
@@ -27,7 +39,7 @@
 </div>
 
 {% if acc_has_perm('vouchers.post') %}
-<section class="ws-card" style="margin-bottom: 1rem;">
+<section class="ws-card">
     <h2 class="ws-card-title">Approval &amp; Reimbursement Workflow</h2>
     <div class="fin-inline-actions">
         {% for st in ['Pending', 'Approved', 'Paid', 'Rejected'] %}
@@ -48,14 +60,16 @@
         <h3 class="ws-card-title">Expense Details</h3>
         <p><strong>Project:</strong> {{ expense.project.name if expense.project else '—' }}</p>
         {% if travel_rows %}
-            <table class="ws-table">
-                <thead><tr><th>Destination</th><th>Mode</th><th>Fare</th></tr></thead>
-                <tbody>
-                    {% for tr in travel_rows %}
-                    <tr><td>{{ tr.destination or '—' }}</td><td>{{ tr.mode or '—' }}</td><td>₹{{ '{:,.2f}'.format(tr.fare or 0) }}</td></tr>
-                    {% endfor %}
-                </tbody>
-            </table>
+            <div class="ws-table-wrap">
+                <table class="fin-items-table">
+                    <thead><tr><th>Destination</th><th>Mode</th><th class="text-right">Fare</th></tr></thead>
+                    <tbody>
+                        {% for tr in travel_rows %}
+                        <tr><td>{{ tr.destination or '—' }}</td><td>{{ tr.mode or '—' }}</td><td class="text-right ws-num">{{ tr.fare | inr }}</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
         {% else %}
             <p>{{ expense.description or 'No additional notes.' }}</p>
         {% endif %}
@@ -64,17 +78,17 @@
     <section class="ws-card">
         <h3 class="ws-card-title">Private Receipts</h3>
         {% if expense.receipt_path %}
+            <div class="fin-inline-actions">
             {% for fname in expense.receipt_path.split(',') %}
                 {% if fname.strip() %}
-                <div style="margin-bottom:0.5rem;">
-                    <a class="ws-btn ws-btn--sm" href="{{ url_for('acc_finance.view_expense_receipt', expense_id=expense.id, filename=fname.strip()) }}" target="_blank">
-                        Open Receipt: {{ fname.strip() }}
-                    </a>
-                </div>
+                <a class="ws-btn ws-btn--sm" href="{{ url_for('acc_finance.view_expense_receipt', expense_id=expense.id, filename=fname.strip()) }}" target="_blank">
+                    View Receipt: {{ fname.strip() }}
+                </a>
                 {% endif %}
             {% endfor %}
+            </div>
         {% else %}
-            <p class="ws-muted">No receipts attached.</p>
+            <div class="ws-empty">No receipts attached.</div>
         {% endif %}
     </section>
 </div>

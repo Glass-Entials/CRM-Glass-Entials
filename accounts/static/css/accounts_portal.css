@@ -1,4 +1,6 @@
-/* GlassEntials Accounts Portal — Lead Dashboard Theme (`Lead.html` lc-*) + Refrens App Shell Concept */
+/* GlassEntials Accounts Portal — Centralized Design System
+ * Tokens, Typography Hierarchy (Inter), Components & Responsive Layouts
+ */
 
 *,
 *::before,
@@ -7,6 +9,7 @@
 }
 
 :root {
+    /* Core Palette */
     --lc-bg: #f8fafc;
     --lc-surface: #ffffff;
     --lc-surface-alt: #f1f5f9;
@@ -15,22 +18,41 @@
     --lc-text: #0f172a;
     --lc-subtle: #475569;
     --lc-muted: #64748b;
+
+    /* Brand Primary */
     --lc-primary: #1d4ed8;
     --lc-primary-hover: #1e40af;
     --lc-primary-soft: #eff6ff;
     --lc-primary-border: #bfdbfe;
-    --lc-danger: #b91c1c;
-    --lc-danger-bg: #fef2f2;
-    --lc-danger-border: #fecaca;
+
+    /* Semantic Status Colors */
     --lc-success: #15803d;
     --lc-success-bg: #f0fdf4;
     --lc-success-border: #bbf7d0;
+    --lc-info: #1e40af;
     --lc-info-bg: #eff6ff;
     --lc-info-border: #bfdbfe;
-    --lc-info: #1e40af;
+    --lc-warn: #92400e;
     --lc-warn-bg: #fffbeb;
     --lc-warn-border: #fde68a;
-    --lc-warn: #92400e;
+    --lc-danger: #b91c1c;
+    --lc-danger-bg: #fef2f2;
+    --lc-danger-border: #fecaca;
+
+    /* Typography Hierarchy */
+    --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    --text-page-title: 22px;
+    --text-section-title: 17px;
+    --text-card-title: 14px;
+    --text-body: 13.5px;
+    --text-label: 12px;
+    --text-badge: 12px;
+
+    /* Shape & Elevation */
+    --radius-sm: 8px;
+    --radius-md: 12px;
+    --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.04);
+    --shadow-md: 0 6px 20px rgba(15, 23, 42, 0.06);
 }
 
 html,
@@ -39,13 +61,13 @@ body {
     padding: 0;
     background: var(--lc-bg);
     color: var(--lc-text);
-    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-    font-size: 14px;
+    font-family: var(--font-sans);
+    font-size: var(--text-body);
     line-height: 1.5;
     -webkit-font-smoothing: antialiased;
 }
 
-/* ── Two-Column App Shell (Refrens Structure + Lead Canvas Theme) ── */
+/* ── Application Shell (Sidebar + Main Column) ── */
 .ws-app {
     display: flex;
     min-height: 100vh;
@@ -84,9 +106,9 @@ body {
 }
 
 .ws-brand-logo {
-    height: 36px;
+    height: 34px;
     width: auto;
-    max-width: 148px;
+    max-width: 145px;
     object-fit: contain;
     display: block;
 }
@@ -94,12 +116,11 @@ body {
 .ws-brand-pill {
     display: inline-flex;
     align-items: center;
-    padding: 2px 7px;
+    padding: 2px 8px;
     border-radius: 6px;
-    font-size: 0.65rem;
-    font-weight: 800;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.03em;
     background: var(--lc-primary-soft);
     color: var(--lc-primary);
     border: 1px solid var(--lc-primary-border);
@@ -116,17 +137,17 @@ body {
 .ws-org-card-top {
     display: flex;
     align-items: center;
-    gap: 0.62rem;
+    gap: 0.65rem;
 }
 
 .ws-avatar {
     width: 34px;
     height: 34px;
-    border-radius: 9px;
+    border-radius: var(--radius-sm);
     background: var(--lc-text);
     color: #ffffff;
-    font-weight: 800;
-    font-size: 0.85rem;
+    font-weight: 700;
+    font-size: 13px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -134,17 +155,17 @@ body {
 }
 
 .ws-avatar--lg {
-    width: 46px;
-    height: 46px;
+    width: 44px;
+    height: 44px;
     border-radius: 50%;
     background: var(--lc-primary);
-    font-size: 1.05rem;
+    font-size: 16px;
     box-shadow: 0 2px 8px rgba(29, 78, 216, 0.22);
 }
 
 .ws-org-name {
-    font-size: 0.83rem;
-    font-weight: 700;
+    font-size: 13px;
+    font-weight: 600;
     color: var(--lc-text);
     line-height: 1.25;
     word-break: break-word;
@@ -161,10 +182,10 @@ body {
 .ws-id-chip {
     display: inline-block;
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-    font-size: 0.68rem;
-    font-weight: 700;
+    font-size: 11px;
+    font-weight: 600;
     color: var(--lc-subtle);
-    background: #ffffff;
+    background: var(--lc-surface);
     border: 1px solid var(--lc-border);
     border-radius: 5px;
     padding: 1px 6px;
@@ -174,17 +195,16 @@ body {
     padding: 0.5rem 0.75rem 1.25rem;
     display: flex;
     flex-direction: column;
-    gap: 0.2rem;
+    gap: 0.18rem;
     flex: 1;
 }
 
 .ws-side-group {
-    font-size: 0.67rem;
-    font-weight: 800;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
     color: var(--lc-muted);
-    padding: 0.72rem 0.6rem 0.28rem;
+    padding: 0.78rem 0.65rem 0.25rem;
 }
 
 .ws-side-link {
@@ -193,13 +213,13 @@ body {
     justify-content: space-between;
     gap: 0.5rem;
     padding: 0.52rem 0.72rem;
-    border-radius: 9px;
-    border: 1.5px solid transparent;
+    border-radius: var(--radius-sm);
+    border: 1px solid transparent;
     text-decoration: none;
     color: var(--lc-subtle);
-    font-size: 0.81rem;
-    font-weight: 600;
-    transition: all 0.14s ease;
+    font-size: 13px;
+    font-weight: 500;
+    transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
 }
 
 .ws-side-link:hover {
@@ -212,16 +232,7 @@ body {
     background: var(--lc-primary-soft);
     color: var(--lc-primary);
     border-color: var(--lc-primary-border);
-}
-
-.ws-side-tag {
-    font-size: 0.64rem;
-    font-weight: 700;
-    padding: 1px 6px;
-    border-radius: 5px;
-    background: var(--lc-surface-alt);
-    color: var(--lc-muted);
-    border: 1px solid var(--lc-border);
+    font-weight: 600;
 }
 
 .ws-side-footer {
@@ -232,7 +243,7 @@ body {
     gap: 0.45rem;
 }
 
-/* ── Main Column & Sticky Top Bar ── */
+/* ── Main Column & Sticky Header ── */
 .ws-main-col {
     flex: 1;
     min-width: 0;
@@ -251,7 +262,7 @@ body {
 .ws-topbar-inner {
     max-width: 1440px;
     margin: 0 auto;
-    padding: 0.62rem 1.75rem;
+    padding: 0.65rem 1.75rem;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -271,13 +282,13 @@ body {
     justify-content: center;
     width: 34px;
     height: 34px;
-    border-radius: 8px;
+    border-radius: var(--radius-sm);
     border: 1px solid var(--lc-border-strong);
-    background: #ffffff;
+    background: var(--lc-surface);
     color: var(--lc-text);
     cursor: pointer;
-    font-size: 1rem;
-    font-weight: 700;
+    font-size: 16px;
+    font-weight: 600;
 }
 
 .ws-switcher-bar {
@@ -294,30 +305,30 @@ body {
 }
 
 .ws-select-compact {
-    padding: 0.36rem 0.62rem;
-    border-radius: 8px;
+    height: 32px;
+    padding: 0 0.62rem;
+    border-radius: var(--radius-sm);
     border: 1px solid var(--lc-border-strong);
-    background: #ffffff;
+    background: var(--lc-surface);
     color: var(--lc-text);
     font-family: inherit;
-    font-size: 0.79rem;
-    font-weight: 600;
+    font-size: 12.5px;
+    font-weight: 500;
 }
 
 .ws-shell {
     max-width: 1440px;
     width: 100%;
     margin: 0 auto;
-    padding: 1.45rem 1.75rem 3.5rem;
+    padding: 1.5rem 1.75rem 3.5rem;
 }
 
-/* ── Contextual Top Banner Strip (Refrens Concept + Lead Alert Colors) ── */
 .ws-banner-strip {
     background: var(--lc-warn-bg);
     border-bottom: 1px solid var(--lc-warn-border);
     color: var(--lc-warn);
-    padding: 0.56rem 1.75rem;
-    font-size: 0.81rem;
+    padding: 0.58rem 1.75rem;
+    font-size: 12.5px;
     font-weight: 600;
     display: flex;
     align-items: center;
@@ -328,7 +339,7 @@ body {
 
 .ws-banner-link {
     color: var(--lc-primary);
-    font-weight: 700;
+    font-weight: 600;
     text-decoration: none;
 }
 
@@ -336,14 +347,36 @@ body {
     text-decoration: underline;
 }
 
-/* ── Welcome Hero & Section Headers ── */
+/* ── Breadcrumbs ── */
+.ws-breadcrumbs {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--lc-muted);
+    margin-bottom: 0.55rem;
+}
+
+.ws-breadcrumbs a {
+    color: var(--lc-subtle);
+    text-decoration: none;
+}
+
+.ws-breadcrumbs a:hover {
+    color: var(--lc-primary);
+    text-decoration: underline;
+}
+
+/* ── Typography Hierarchy & Page Headers ── */
 .ws-welcome-bar {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 1rem;
     flex-wrap: wrap;
-    margin-bottom: 1.35rem;
+    margin-bottom: 1.4rem;
 }
 
 .ws-welcome-user {
@@ -353,18 +386,27 @@ body {
 }
 
 .ws-welcome-hello {
-    font-size: 0.79rem;
-    font-weight: 600;
+    font-size: var(--text-label);
+    font-weight: 500;
     color: var(--lc-muted);
 }
 
-.ws-welcome-title {
-    margin: 1px 0 0;
-    font-size: 1.36rem;
-    font-weight: 800;
+.ws-welcome-title,
+.ws-heading {
+    margin: 0;
+    font-size: var(--text-page-title);
+    font-weight: 700;
     color: var(--lc-text);
     letter-spacing: -0.015em;
-    line-height: 1.22;
+    line-height: 1.28;
+}
+
+.ws-sub {
+    margin: 0.25rem 0 0;
+    color: var(--lc-muted);
+    font-size: 12.5px;
+    font-weight: 400;
+    line-height: 1.45;
 }
 
 .ws-section-head {
@@ -373,139 +415,124 @@ body {
     justify-content: space-between;
     gap: 0.75rem;
     flex-wrap: wrap;
-    margin: 1.2rem 0 0.8rem;
+    margin: 1.35rem 0 0.85rem;
 }
 
 .ws-section-title-group {
     display: flex;
     align-items: center;
-    gap: 0.6rem;
+    gap: 0.65rem;
     flex-wrap: wrap;
 }
 
 .ws-section-title {
     margin: 0;
-    font-size: 1rem;
-    font-weight: 800;
+    font-size: var(--text-section-title);
+    font-weight: 600;
     color: var(--lc-text);
     letter-spacing: -0.01em;
+    line-height: 1.3;
 }
 
 .ws-section-controls {
     display: flex;
     align-items: center;
-    gap: 0.48rem;
+    gap: 0.5rem;
     flex-wrap: wrap;
 }
 
-/* ── Lead Dashboard Header & Cards ── */
 .ws-page-header {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     justify-content: space-between;
     gap: 1rem;
     flex-wrap: wrap;
-    margin-bottom: 1.15rem;
+    margin-bottom: 1.25rem;
 }
 
-.ws-heading {
-    margin: 0;
-    font-size: 1.3rem;
-    font-weight: 800;
-    color: var(--lc-text);
-    letter-spacing: -0.015em;
-    line-height: 1.2;
-}
-
-.ws-sub {
-    margin: 3px 0 0;
-    color: var(--lc-muted);
-    font-size: 0.8rem;
-    font-weight: 500;
-}
-
+/* ── Standardized Cards & Containers ── */
 .ws-card {
     background: var(--lc-surface);
     border: 1px solid var(--lc-border);
-    border-radius: 12px;
-    padding: 1.2rem 1.35rem;
-    margin-bottom: 1.1rem;
-    box-shadow: 0 1px 4px rgba(15, 23, 42, 0.025);
+    border-radius: var(--radius-md);
+    padding: 1.25rem 1.35rem;
+    margin-bottom: 1.15rem;
+    box-shadow: var(--shadow-sm);
 }
 
 .ws-card-title {
-    margin: 0 0 0.32rem;
-    font-size: 0.98rem;
-    font-weight: 700;
+    margin: 0 0 0.35rem;
+    font-size: var(--text-card-title);
+    font-weight: 600;
     color: var(--lc-text);
+    line-height: 1.35;
 }
 
 .ws-card-desc {
     margin: 0 0 0.95rem;
-    font-size: 0.81rem;
+    font-size: 12.5px;
     color: var(--lc-muted);
+    line-height: 1.45;
 }
 
-/* ── Refrens 5-Column Business Health KPI Grid in Lead Theme ── */
+.ws-card--danger {
+    border-color: var(--lc-danger-border);
+    background: #fffafa;
+}
+
+/* ── Unified Business Health & Financial KPI Cards ── */
 .ws-health-grid {
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
-    gap: 0.82rem;
-    margin-bottom: 1.35rem;
+    gap: 0.85rem;
+    margin-bottom: 1.4rem;
 }
 
 .ws-health-card {
     background: var(--lc-surface);
     border: 1px solid var(--lc-border);
-    border-bottom: 3px solid var(--lc-border);
-    border-radius: 12px;
-    padding: 0.95rem 1rem 0.88rem;
-    box-shadow: 0 1px 4px rgba(15, 23, 42, 0.025);
+    border-bottom: 2px solid var(--lc-border);
+    border-radius: var(--radius-md);
+    padding: 1rem 1.05rem;
+    box-shadow: var(--shadow-sm);
     display: flex;
     flex-direction: column;
     justify-content: space-between;
-    min-height: 126px;
+    min-height: 124px;
     transition: border-color 0.14s ease, box-shadow 0.14s ease, transform 0.14s ease;
 }
 
 .ws-health-card:hover {
-    border-color: #93c5fd;
+    border-color: var(--lc-primary-border);
     border-bottom-color: var(--lc-primary);
-    box-shadow: 0 6px 18px rgba(15, 23, 42, 0.06);
+    box-shadow: var(--shadow-md);
     transform: translateY(-1px);
 }
 
-.ws-health-card--success {
-    border-bottom-color: #86efac;
-}
-
-.ws-health-card--primary {
-    border-bottom-color: #93c5fd;
-}
-
-.ws-health-card--warn {
-    border-bottom-color: #fde68a;
-}
+.ws-health-card--success { border-bottom-color: var(--lc-success); }
+.ws-health-card--primary { border-bottom-color: var(--lc-primary); }
+.ws-health-card--warn { border-bottom-color: #d97706; }
+.ws-health-card--danger { border-bottom-color: var(--lc-danger); }
 
 .ws-health-lbl {
-    font-size: 0.74rem;
-    font-weight: 600;
+    font-size: var(--text-label);
+    font-weight: 500;
     color: var(--lc-muted);
-    margin-bottom: 0.4rem;
+    margin-bottom: 0.38rem;
 }
 
 .ws-health-val {
-    font-size: 1.24rem;
-    font-weight: 800;
+    font-size: 18px;
+    font-weight: 700;
     color: var(--lc-text);
     font-variant-numeric: tabular-nums;
-    line-height: 1.2;
+    line-height: 1.25;
 }
 
 .ws-health-sub {
     margin-top: 0.38rem;
-    font-size: 0.74rem;
-    font-weight: 500;
+    font-size: 11.5px;
+    font-weight: 400;
     color: var(--lc-muted);
 }
 
@@ -530,70 +557,83 @@ body {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 0.85rem;
-    margin-bottom: 1rem;
+    margin-bottom: 1.15rem;
 }
 
 .ws-kpi {
-    padding: 0.95rem 1.15rem;
+    padding: 0.95rem 1.1rem;
     background: var(--lc-surface);
     border: 1px solid var(--lc-border);
-    border-radius: 12px;
-    box-shadow: 0 1px 4px rgba(15, 23, 42, 0.025);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-sm);
 }
 
 .ws-kpi-label {
-    font-size: 0.73rem;
-    font-weight: 600;
+    font-size: var(--text-label);
+    font-weight: 500;
     color: var(--lc-muted);
-    margin-bottom: 0.35rem;
+    margin-bottom: 0.3rem;
 }
 
 .ws-kpi-val {
-    font-size: 1.22rem;
-    font-weight: 800;
+    font-size: 18px;
+    font-weight: 700;
     color: var(--lc-text);
     font-variant-numeric: tabular-nums;
 }
 
-/* ── Lead Dashboard Buttons ── */
+/* ── Standardized Buttons ── */
 .ws-btn {
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 0.4rem;
-    padding: 0.5rem 0.92rem;
-    border-radius: 9px;
+    height: 36px;
+    padding: 0 0.9rem;
+    border-radius: var(--radius-sm);
     border: 1px solid var(--lc-border-strong);
-    background: #ffffff;
+    background: var(--lc-surface);
     color: var(--lc-text);
     font-family: inherit;
-    font-size: 0.8rem;
+    font-size: 12.5px;
     font-weight: 600;
     text-decoration: none;
     cursor: pointer;
     white-space: nowrap;
-    transition: all 0.14s ease;
+    transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
 }
 
 .ws-btn:hover {
-    background: var(--lc-bg);
+    background: var(--lc-surface-alt);
     border-color: #94a3b8;
+}
+
+.ws-btn:focus-visible {
+    outline: 2px solid var(--lc-primary);
+    outline-offset: 2px;
+}
+
+.ws-btn:disabled,
+.ws-btn[disabled] {
+    opacity: 0.55;
+    cursor: not-allowed;
+    pointer-events: none;
 }
 
 .ws-btn--primary {
     background: var(--lc-primary);
     border-color: var(--lc-primary);
     color: #ffffff;
-    box-shadow: 0 2px 8px rgba(29, 78, 216, 0.22);
 }
 
 .ws-btn--primary:hover {
     background: var(--lc-primary-hover);
     border-color: var(--lc-primary-hover);
+    color: #ffffff;
 }
 
 .ws-btn--outline-primary {
-    background: #ffffff;
+    background: var(--lc-surface);
     border-color: var(--lc-primary-border);
     color: var(--lc-primary);
     width: 100%;
@@ -615,22 +655,52 @@ body {
     border-color: #fca5a5;
 }
 
-.ws-btn--sm {
-    padding: 0.35rem 0.72rem;
-    font-size: 0.75rem;
+.ws-btn--ghost {
+    border-color: transparent;
+    background: transparent;
+    color: var(--lc-primary);
 }
 
-/* ── Lead Dashboard Badges & Alerts ── */
+.ws-btn--ghost:hover {
+    background: var(--lc-primary-soft);
+    border-color: transparent;
+}
+
+.ws-btn--sm {
+    height: 30px;
+    padding: 0 0.68rem;
+    font-size: 12px;
+}
+
+.acc-link {
+    color: var(--lc-primary);
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.acc-link:hover {
+    text-decoration: underline;
+}
+
+/* ── Semantic Status Badges & Alerts ── */
 .ws-badge {
     display: inline-flex;
     align-items: center;
-    padding: 2px 8px;
+    padding: 3px 9px;
     border-radius: 6px;
-    font-size: 0.71rem;
-    font-weight: 700;
+    font-size: var(--text-badge);
+    font-weight: 600;
+    line-height: 1.2;
+    white-space: nowrap;
     background: var(--lc-primary-soft);
     color: var(--lc-primary);
     border: 1px solid var(--lc-info-border);
+}
+
+.ws-badge--info {
+    background: var(--lc-info-bg);
+    color: var(--lc-info);
+    border-color: var(--lc-info-border);
 }
 
 .ws-badge--success {
@@ -658,11 +728,11 @@ body {
 }
 
 .ws-alert {
-    padding: 0.72rem 0.95rem;
-    border-radius: 9px;
+    padding: 0.78rem 1rem;
+    border-radius: var(--radius-sm);
     margin-bottom: 1rem;
-    font-size: 0.83rem;
-    font-weight: 600;
+    font-size: 13px;
+    font-weight: 500;
     border: 1px solid var(--lc-info-border);
     background: var(--lc-info-bg);
     color: var(--lc-info);
@@ -687,7 +757,7 @@ body {
     color: var(--lc-warn);
 }
 
-/* ── Forms & Tables ── */
+/* ── Forms & Input Controls ── */
 .ws-form-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -700,28 +770,41 @@ body {
 
 .ws-label {
     display: block;
-    font-size: 0.79rem;
+    font-size: var(--text-label);
     font-weight: 600;
-    color: var(--lc-text);
-    margin-bottom: 0.34rem;
+    color: var(--lc-subtle);
+    margin-bottom: 0.3rem;
 }
 
 .ws-input,
 .ws-select,
 .ws-textarea {
     width: 100%;
-    padding: 0.56rem 0.78rem;
-    border-radius: 9px;
+    padding: 0.48rem 0.75rem;
+    border-radius: var(--radius-sm);
     border: 1px solid var(--lc-border-strong);
-    background: #ffffff;
+    background: var(--lc-surface);
     color: var(--lc-text);
     font-family: inherit;
-    font-size: 0.86rem;
+    font-size: var(--text-body);
     transition: border-color 0.14s ease, box-shadow 0.14s ease;
 }
 
+.ws-input,
+.ws-select {
+    height: 38px;
+}
+
 .ws-textarea {
+    min-height: 76px;
     resize: vertical;
+}
+
+.ws-input:disabled,
+.ws-select:disabled {
+    background: var(--lc-surface-alt);
+    color: var(--lc-muted);
+    cursor: not-allowed;
 }
 
 .ws-input:focus,
@@ -733,36 +816,51 @@ body {
     box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.14);
 }
 
+/* ── Data Tables ── */
 .ws-table-wrap {
     overflow-x: auto;
+    width: 100%;
 }
 
 .ws-table {
     width: 100%;
     border-collapse: collapse;
-    font-size: 0.84rem;
+    font-size: var(--text-body);
 }
 
 .ws-table th,
 .ws-table td {
-    padding: 0.72rem 0.78rem;
+    padding: 0.72rem 0.8rem;
     border-bottom: 1px solid var(--lc-border);
     text-align: left;
     vertical-align: middle;
 }
 
 .ws-table th {
-    font-size: 0.71rem;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-    color: var(--lc-muted);
+    font-size: var(--text-label);
+    color: var(--lc-subtle);
     background: var(--lc-bg);
-    font-weight: 700;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.ws-table tbody tr:hover {
+    background: #f8fafc;
+}
+
+.ws-table th.text-right,
+.ws-table td.text-right {
+    text-align: right;
+}
+
+.ws-num {
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
 }
 
 .ws-mini-list {
     display: grid;
-    gap: 0.65rem;
+    gap: 0.62rem;
     margin-bottom: 0.95rem;
 }
 
@@ -771,20 +869,20 @@ body {
     align-items: center;
     justify-content: space-between;
     gap: 0.65rem;
-    padding: 0.62rem 0.75rem;
-    border-radius: 9px;
+    padding: 0.65rem 0.78rem;
+    border-radius: var(--radius-sm);
     border: 1px solid var(--lc-border);
     background: var(--lc-bg);
 }
 
 .ws-mini-title {
-    font-size: 0.82rem;
-    font-weight: 700;
+    font-size: 13px;
+    font-weight: 600;
     color: var(--lc-text);
 }
 
 .ws-mini-meta {
-    font-size: 0.74rem;
+    font-size: 12px;
     color: var(--lc-muted);
 }
 
@@ -798,36 +896,40 @@ body {
 .ws-inline-form {
     display: inline-flex;
     align-items: center;
-    gap: 0.38rem;
+    gap: 0.4rem;
 }
 
 .ws-muted {
     color: var(--lc-muted);
-    font-size: 0.82rem;
-}
-
-.ws-card--danger {
-    border-color: var(--lc-danger-border);
-    background: #fffafa;
+    font-size: 12px;
 }
 
 .ws-check-row {
     display: flex;
     align-items: flex-start;
     gap: 0.55rem;
-    font-size: 0.84rem;
+    font-size: 13px;
     color: var(--lc-text);
     margin: 0.78rem 0;
 }
 
 .ws-empty {
-    padding: 0.95rem 1.05rem;
-    border-radius: 9px;
+    padding: 1.15rem 1.2rem;
+    border-radius: var(--radius-sm);
     border: 1px dashed var(--lc-border-strong);
     background: var(--lc-bg);
     color: var(--lc-muted);
-    font-size: 0.83rem;
+    font-size: 13px;
 }
+
+/* ── Spacing & Utility Classes ── */
+.mt-2 { margin-top: 0.5rem; }
+.mt-3 { margin-top: 0.85rem; }
+.mt-4 { margin-top: 1.2rem; }
+.mb-2 { margin-bottom: 0.5rem; }
+.mb-3 { margin-bottom: 0.85rem; }
+.mb-4 { margin-bottom: 1.2rem; }
+.text-right { text-align: right; }
 
 .ws-sidebar-backdrop {
     display: none;

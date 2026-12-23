@@ -1,14 +1,27 @@
 {% extends "base.html" %}
 {% block title %}{{ quotation.quotation_number }} | {{ org.name }}{% endblock %}
 
+{% block breadcrumbs %}
+<nav class="ws-breadcrumbs no-print" aria-label="Breadcrumb">
+    <a href="{{ url_for('acc_dash.home') }}">Dashboard</a>
+    <span>/</span>
+    <a href="{{ url_for('acc_finance.quotation_list') }}">Quotations</a>
+    <span>/</span>
+    <span>{{ quotation.quotation_number }}</span>
+</nav>
+{% endblock %}
+
 {% block content %}
 <div class="fin-header-bar no-print">
     <div>
         <h1 class="ws-heading">{{ quotation.doc_type_display }} &middot; {{ quotation.quotation_number }}</h1>
-        <p class="ws-sub">{{ quotation.quotation_title or 'Quotation' }} &middot; Status: <strong>{{ quotation.status.value }}</strong></p>
+        <p class="ws-sub">
+            {{ quotation.quotation_title or 'Quotation' }} &middot; Status:
+            <span class="ws-badge ws-badge--{{ quotation.status | status_tone }}">{{ quotation.status.value }}</span>
+        </p>
     </div>
     <div class="fin-inline-actions">
-        <a class="ws-btn" href="{{ url_for('acc_finance.quotation_list') }}">&larr; Quotations</a>
+        <a class="ws-btn" href="{{ url_for('acc_finance.quotation_list') }}">Back to Quotations</a>
         <a class="ws-btn" href="{{ url_for('acc_finance.quotation_pdf', quotation_id=quotation.id) }}" target="_blank">Download PDF</a>
         <button class="ws-btn" type="button" data-print-trigger>Print</button>
         {% if acc_has_perm('vouchers.edit_draft') %}
@@ -30,12 +43,12 @@
 </div>
 
 {% if acc_has_perm('vouchers.post') %}
-<section class="ws-card no-print" style="margin-bottom: 1rem;">
+<section class="ws-card no-print">
     <div class="fin-grid-2">
         <form method="post" action="{{ url_for('acc_finance.update_quotation_status', quotation_id=quotation.id) }}" class="fin-inline-actions">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <span class="fin-label">Update Lifecycle Status:</span>
-            <select class="fin-select" name="status" style="width:170px;">
+            <select class="fin-select fin-select-sm" name="status">
                 {% for s in ['Draft', 'Sent', 'Accepted', 'Rejected'] %}
                     <option value="{{ s }}" {% if quotation.status.value == s %}selected{% endif %}>{{ s }}</option>
                 {% endfor %}
@@ -46,7 +59,7 @@
         <div>
             {% if linked_invoice %}
                 <div class="fin-inline-actions">
-                    <span class="fin-badge-pill fin-badge-pill--success">Converted to Invoice</span>
+                    <span class="ws-badge ws-badge--success">Converted to Invoice</span>
                     <a class="ws-btn ws-btn--sm ws-btn--primary" href="{{ url_for('acc_finance.view_invoice', invoice_id=linked_invoice.id) }}">
                         Open {{ linked_invoice.invoice_number }} &rarr;
                     </a>
@@ -55,14 +68,14 @@
                 <form method="post" action="{{ url_for('acc_finance.convert_to_invoice', quotation_id=quotation.id) }}" class="fin-inline-actions">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     {% if not quotation.customer_id %}
-                        <select class="fin-select" name="customer_id" style="width:220px;" required>
+                        <select class="fin-select fin-select-md" name="customer_id" required>
                             <option value="">Select Customer for Invoice...</option>
                             {% for c in customers %}
                                 <option value="{{ c.id }}">{{ c.name }}{% if c.company %} ({{ c.company }}){% endif %}</option>
                             {% endfor %}
                         </select>
                     {% endif %}
-                    <button class="ws-btn ws-btn--sm ws-btn--primary" type="submit">Convert Quotation to Invoice</button>
+                    <button class="ws-btn ws-btn--sm ws-btn--primary" type="submit">Convert to Invoice</button>
                 </form>
             {% endif %}
         </div>
@@ -77,27 +90,27 @@
     <div class="fin-doc-body">
         <div class="fin-header-bar">
             <div>
-                <h2 style="margin:0;">{{ quotation.quotation_title or quotation.doc_type_display }}</h2>
+                <h2 class="fin-doc-title">{{ quotation.quotation_title or quotation.doc_type_display }}</h2>
                 <div class="ws-muted">No: <strong>{{ quotation.quotation_number }}</strong></div>
             </div>
-            <div style="text-align:right;">
-                <div>Issue Date: <strong>{{ quotation.issue_date.strftime('%d %b %Y') if quotation.issue_date else '—' }}</strong></div>
+            <div class="text-right">
+                <div>Issue Date: <strong>{{ quotation.issue_date | std_date }}</strong></div>
                 {% if quotation.due_date %}
-                    <div>Valid Until: <strong>{{ quotation.due_date.strftime('%d %b %Y') }}</strong></div>
+                    <div>Valid Until: <strong>{{ quotation.due_date | std_date }}</strong></div>
                 {% endif %}
             </div>
         </div>
 
-        <div class="fin-grid-2" style="margin-bottom:1.25rem;">
+        <div class="fin-grid-2 mb-4">
             <div>
-                <div class="fin-label">FROM</div>
+                <div class="fin-label">From</div>
                 <strong>{{ settings.company_name or org.name }}</strong>
                 <div>{{ settings.company_address or org.address or '' }}</div>
                 {% if settings.company_gstin or org.gstin %}<div>GSTIN: {{ settings.company_gstin or org.gstin }}</div>{% endif %}
                 {% if settings.company_email %}<div>{{ settings.company_email }}</div>{% endif %}
             </div>
             <div>
-                <div class="fin-label">PREPARED FOR</div>
+                <div class="fin-label">Prepared For</div>
                 {% if quotation.customer %}
                     <strong>{{ quotation.customer.company or quotation.customer.name }}</strong>
                     <div>{{ quotation.customer.name }} &middot; {{ quotation.customer.phone_number }}</div>
@@ -107,7 +120,7 @@
                     <strong>{{ quotation.lead.company or quotation.lead.name }}</strong>
                     <div>{{ quotation.lead.name }} &middot; {{ quotation.lead.phone_number }}</div>
                 {% else %}
-                    <div class="ws-muted">Walk-in / General Quote</div>
+                    <div class="ws-muted">Walk-in / General Quotation</div>
                 {% endif %}
             </div>
         </div>
@@ -120,10 +133,10 @@
                         <th>Description</th>
                         <th>HSN/SAC</th>
                         <th>Qty</th>
-                        <th>Rate</th>
-                        <th>Disc</th>
-                        <th>GST</th>
-                        <th>Amount</th>
+                        <th class="text-right">Rate</th>
+                        <th class="text-right">Discount</th>
+                        <th class="text-right">GST</th>
+                        <th class="text-right">Line Total</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -133,21 +146,21 @@
                         <td>
                             <strong>{{ item.item_name }}</strong>
                             {% if item.description %}<div class="ws-muted">{{ item.description }}</div>{% endif %}
-                            {% if item.width and item.height %}<div class="ws-muted">Dimensions: {{ item.width }} × {{ item.height }} ({{ item.unit }})</div>{% endif %}
+                            {% if item.width and item.height %}<div class="ws-muted">Dimensions: {{ item.width }} &times; {{ item.height }} ({{ item.unit }})</div>{% endif %}
                         </td>
                         <td>{{ item.hsn_sac or '—' }}</td>
-                        <td>{{ item.chargeable_quantity or item.quantity }} {{ item.unit }}</td>
-                        <td>₹{{ '{:,.2f}'.format(item.rate or 0) }}</td>
-                        <td>{{ item.discount or 0 }} {{ '%' if item.discount_type == 'percent' else '₹' }}</td>
-                        <td>{{ item.gst_percentage or 0 }}%</td>
-                        <td><strong>₹{{ '{:,.2f}'.format(item.total or 0) }}</strong></td>
+                        <td class="ws-num">{{ item.chargeable_quantity or item.quantity }} {{ item.unit }}</td>
+                        <td class="text-right ws-num">{{ item.rate | inr }}</td>
+                        <td class="text-right ws-num">{% if item.discount_type == 'percent' %}{{ item.discount or 0 }}%{% else %}{{ item.discount | inr }}{% endif %}</td>
+                        <td class="text-right ws-num">{{ item.gst_percentage or 0 }}%</td>
+                        <td class="text-right ws-num"><strong>{{ item.total | inr }}</strong></td>
                     </tr>
                     {% endfor %}
                 </tbody>
             </table>
         </div>
 
-        <div class="fin-grid-2" style="margin-top:1.25rem;">
+        <div class="fin-grid-2 mt-4">
             <div>
                 {% if quotation.total_in_words %}
                     <div class="fin-label">Amount in Words</div>
@@ -172,23 +185,23 @@
             </div>
 
             <div class="fin-totals-box">
-                <div class="fin-totals-row"><span>Subtotal</span><span>₹{{ '{:,.2f}'.format(quotation.subtotal or 0) }}</span></div>
-                <div class="fin-totals-row"><span>Discount</span><span>- ₹{{ '{:,.2f}'.format(quotation.total_discount or 0) }}</span></div>
-                <div class="fin-totals-row"><span>Additional Charges</span><span>₹{{ '{:,.2f}'.format(quotation.additional_charges or 0) }}</span></div>
+                <div class="fin-totals-row"><span>Subtotal</span><span>{{ quotation.subtotal | inr }}</span></div>
+                <div class="fin-totals-row"><span>Discount</span><span>- {{ quotation.total_discount | inr }}</span></div>
+                <div class="fin-totals-row"><span>Additional Charges</span><span>{{ quotation.additional_charges | inr }}</span></div>
                 {% if quotation.is_igst %}
-                    <div class="fin-totals-row"><span>IGST</span><span>₹{{ '{:,.2f}'.format(quotation.igst or 0) }}</span></div>
+                    <div class="fin-totals-row"><span>IGST</span><span>{{ quotation.igst | inr }}</span></div>
                 {% else %}
-                    <div class="fin-totals-row"><span>CGST</span><span>₹{{ '{:,.2f}'.format(quotation.cgst or 0) }}</span></div>
-                    <div class="fin-totals-row"><span>SGST</span><span>₹{{ '{:,.2f}'.format(quotation.sgst or 0) }}</span></div>
+                    <div class="fin-totals-row"><span>CGST</span><span>{{ quotation.cgst | inr }}</span></div>
+                    <div class="fin-totals-row"><span>SGST</span><span>{{ quotation.sgst | inr }}</span></div>
                 {% endif %}
-                <div class="fin-totals-row fin-totals-row--grand"><span>Total</span><span>₹{{ '{:,.2f}'.format(quotation.total_amount or 0) }}</span></div>
+                <div class="fin-totals-row fin-totals-row--grand"><span>Total Value</span><span>{{ quotation.total_amount | inr }}</span></div>
             </div>
         </div>
     </div>
 </div>
 
 {% if quotation.attachments %}
-<section class="ws-card no-print" style="margin-top: 1rem;">
+<section class="ws-card no-print mt-4">
     <h3 class="ws-card-title">Attachments</h3>
     <div class="fin-inline-actions">
         {% for att in quotation.attachments %}
@@ -199,7 +212,7 @@
 {% endif %}
 
 {% if history_logs %}
-<section class="ws-card no-print" style="margin-top: 1rem;">
+<section class="ws-card no-print mt-4">
     <h3 class="ws-card-title">Quotation History &amp; Audit Trail</h3>
     <div class="ws-table-wrap">
         <table class="ws-table">
@@ -207,7 +220,7 @@
             <tbody>
                 {% for log in history_logs %}
                 <tr>
-                    <td>{{ log.created_at.strftime('%d %b %Y %H:%M') if log.created_at else '—' }}</td>
+                    <td class="ws-num">{{ log.created_at | std_datetime }}</td>
                     <td><span class="ws-badge">{{ log.source }}</span></td>
                     <td><code>{{ log.action }}</code></td>
                     <td>{{ log.summary }}</td>
@@ -220,7 +233,7 @@
 {% endif %}
 
 {% if acc_has_perm('vouchers.reverse') %}
-<form class="no-print" style="margin-top: 1rem;" method="post" action="{{ url_for('acc_finance.delete_quotation', quotation_id=quotation.id) }}" data-confirm-message="Soft-delete quotation {{ quotation.quotation_number }}?">
+<form class="no-print mt-4" method="post" action="{{ url_for('acc_finance.delete_quotation', quotation_id=quotation.id) }}" data-confirm-message="Delete quotation {{ quotation.quotation_number }}? This action will archive the draft.">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <button class="ws-btn ws-btn--danger ws-btn--sm" type="submit">Delete Quotation</button>
 </form>

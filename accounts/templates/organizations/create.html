@@ -1,13 +1,21 @@
 {% extends "base.html" %}
-{% block title %}Create Standalone Business | GlassEntials Accounts{% endblock %}
+{% block title %}Create Standalone Organization | GlassEntials Accounts{% endblock %}
+
+{% block breadcrumbs %}
+<nav class="ws-breadcrumbs" aria-label="Breadcrumb">
+    <a href="{{ url_for('acc_org.select_workspace') }}">Organizations</a>
+    <span class="ws-breadcrumb-sep">&rsaquo;</span>
+    <span>Create Organization</span>
+</nav>
+{% endblock %}
 
 {% block content %}
 <div class="ws-page-header">
     <div>
-        <h1 class="ws-heading">Create a standalone business</h1>
-        <p class="ws-sub">Configure an independent Accounts business (`accounts_only`). Zero changes are written to CRM.</p>
+        <h1 class="ws-heading">Create Standalone Organization</h1>
+        <p class="ws-sub">Configure an independent Accounts business. Zero changes are written to CRM.</p>
     </div>
-    <a class="ws-btn" href="{{ url_for('acc_org.select_workspace') }}">Back to Businesses</a>
+    <a class="ws-btn" href="{{ url_for('acc_org.select_workspace') }}">Back to Organizations</a>
 </div>
 
 <section class="ws-card">

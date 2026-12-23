@@ -1,11 +1,26 @@
 {% extends "base.html" %}
 {% block title %}Receipt {{ payment.payment_number }} | {{ org.name }}{% endblock %}
 
+{% block breadcrumbs %}
+<nav class="ws-breadcrumbs no-print" aria-label="Breadcrumb">
+    <a href="{{ url_for('acc_dash.home') }}">Dashboard</a>
+    <span>/</span>
+    <a href="{{ url_for('acc_finance.payment_history') }}">Payments</a>
+    <span>/</span>
+    <a href="{{ url_for('acc_finance.view_payment', payment_id=payment.id) }}">{{ payment.payment_number }}</a>
+    <span>/</span>
+    <span>Receipt</span>
+</nav>
+{% endblock %}
+
 {% block content %}
 <div class="fin-header-bar no-print">
-    <h1 class="ws-heading">Payment Receipt &middot; {{ payment.payment_number }}</h1>
+    <div>
+        <h1 class="ws-heading">Payment Receipt &middot; {{ payment.payment_number }}</h1>
+        <p class="ws-sub">Official printable collection receipt for {{ payment.company_name or payment.customer_name }}.</p>
+    </div>
     <div class="fin-inline-actions">
-        <a class="ws-btn" href="{{ url_for('acc_finance.view_payment', payment_id=payment.id) }}">&larr; Back</a>
+        <a class="ws-btn" href="{{ url_for('acc_finance.view_payment', payment_id=payment.id) }}">Back to Payment</a>
         <button class="ws-btn ws-btn--primary" type="button" data-print-trigger>Print / Save PDF</button>
     </div>
 </div>
@@ -17,48 +32,50 @@
     <div class="fin-doc-body">
         <div class="fin-header-bar">
             <div>
-                <h2 style="margin:0;">OFFICIAL PAYMENT RECEIPT</h2>
+                <h2 class="fin-doc-title">Official Payment Receipt</h2>
                 <div>Receipt No: <strong>{{ payment.payment_number }}</strong></div>
             </div>
-            <div style="text-align:right;">
-                <div>Date: <strong>{{ (payment.received_date or payment.due_date).strftime('%d %B %Y') if (payment.received_date or payment.due_date) else '—' }}</strong></div>
+            <div class="text-right">
+                <div>Date: <strong>{{ (payment.received_date or payment.due_date) | std_date }}</strong></div>
                 <div>Status: <strong>{{ payment.status.value }}</strong></div>
             </div>
         </div>
-        <div class="fin-grid-2" style="margin:1rem 0;">
+        <div class="fin-grid-2 mt-4 mb-4">
             <div>
-                <div class="fin-label">RECEIVED BY</div>
+                <div class="fin-label">Received By</div>
                 <strong>{{ settings.company_name or org.name }}</strong>
                 <div>{{ settings.company_address or org.address or '' }}</div>
                 {% if settings.company_gstin or org.gstin %}<div>GSTIN: {{ settings.company_gstin or org.gstin }}</div>{% endif %}
             </div>
             <div>
-                <div class="fin-label">RECEIVED FROM</div>
+                <div class="fin-label">Received From</div>
                 <strong>{{ payment.company_name or payment.customer_name }}</strong>
                 <div>{{ payment.customer_name }} &middot; {{ payment.mobile }}</div>
                 {% if payment.email %}<div>{{ payment.email }}</div>{% endif %}
             </div>
         </div>
-        <div class="fin-totals-box" style="max-width:100%; margin:1rem 0;">
+        <div class="fin-totals-box fin-totals-box--wide">
             <div class="fin-totals-row"><span>Payment Mode</span><strong>{{ payment_method }}</strong></div>
             <div class="fin-totals-row"><span>Transaction / UTR / Cheque Ref</span><strong>{{ payment.transaction_reference or '—' }}</strong></div>
-            <div class="fin-totals-row fin-totals-row--grand"><span>Amount Received</span><span>₹{{ '{:,.2f}'.format(payment.amount or 0) }}</span></div>
+            <div class="fin-totals-row fin-totals-row--grand"><span>Payment Received</span><span>{{ payment.amount | inr }}</span></div>
         </div>
         {% if allocations %}
-            <h4>Applied Against Invoices</h4>
-            <table class="fin-items-table">
-                <thead><tr><th>Invoice #</th><th>Type</th><th>Allocated Amount</th></tr></thead>
-                <tbody>
-                    {% for al in allocations %}
-                    {% set inv = inv_map.get(al.invoice_id) %}
-                    <tr>
-                        <td>{{ inv.invoice_number if inv else 'Advance Credit' }}</td>
-                        <td>{{ 'Advance' if al.is_advance else 'Invoice Settlement' }}</td>
-                        <td><strong>₹{{ '{:,.2f}'.format(al.allocated_amount or 0) }}</strong></td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
+            <h3 class="ws-card-title mt-4">Applied Against Invoices</h3>
+            <div class="ws-table-wrap">
+                <table class="fin-items-table">
+                    <thead><tr><th>Invoice No.</th><th>Type</th><th class="text-right">Allocated Amount</th></tr></thead>
+                    <tbody>
+                        {% for al in allocations %}
+                        {% set inv = inv_map.get(al.invoice_id) %}
+                        <tr>
+                            <td>{{ inv.invoice_number if inv else 'Advance Credit' }}</td>
+                            <td>{{ 'Advance' if al.is_advance else 'Invoice Settlement' }}</td>
+                            <td class="text-right ws-num"><strong>{{ al.allocated_amount | inr }}</strong></td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
         {% endif %}
     </div>
 </div>

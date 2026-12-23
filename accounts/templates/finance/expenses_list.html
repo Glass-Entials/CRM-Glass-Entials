@@ -1,36 +1,44 @@
 {% extends "base.html" %}
 {% block title %}Expenses | {{ org.name }}{% endblock %}
 
+{% block breadcrumbs %}
+<nav class="ws-breadcrumbs" aria-label="Breadcrumb">
+    <a href="{{ url_for('acc_dash.home') }}">Dashboard</a>
+    <span>/</span>
+    <span>Expense History</span>
+</nav>
+{% endblock %}
+
 {% block content %}
 <div class="fin-header-bar">
     <div>
-        <h1 class="ws-heading">Expenses &amp; Reimbursements</h1>
+        <h1 class="ws-heading">Expense History &amp; Reimbursements</h1>
         <p class="ws-sub">Track team expenses, private receipts, approvals, and reimbursements for {{ org.name }}.</p>
     </div>
     <div class="ws-actions">
         <a class="ws-btn" href="{{ url_for('acc_finance.export_expenses_csv', status=selected_status, category=selected_category, member=selected_member, month=selected_month, q=search_query) }}">Export CSV</a>
         {% if acc_has_perm('vouchers.create') %}
-            <a class="ws-btn ws-btn--primary" href="{{ url_for('acc_finance.add_expense') }}">+ Record Expense</a>
+            <a class="ws-btn ws-btn--primary" href="{{ url_for('acc_finance.add_expense') }}">Record Expense</a>
         {% endif %}
     </div>
 </div>
 
 <div class="fin-kpi-grid">
-    <div class="fin-kpi"><div class="fin-kpi-label">Filtered Total</div><div class="fin-kpi-val">₹{{ '{:,.2f}'.format(summary.total_amount) }}</div><div class="fin-kpi-sub">{{ summary.count }} entries</div></div>
-    <div class="fin-kpi fin-kpi--warn"><div class="fin-kpi-label">Pending Approval</div><div class="fin-kpi-val">₹{{ '{:,.2f}'.format(summary.pending_amount) }}</div></div>
-    <div class="fin-kpi fin-kpi--blue"><div class="fin-kpi-label">Approved</div><div class="fin-kpi-val">₹{{ '{:,.2f}'.format(summary.approved_amount) }}</div></div>
-    <div class="fin-kpi fin-kpi--success"><div class="fin-kpi-label">Reimbursed / Paid</div><div class="fin-kpi-val">₹{{ '{:,.2f}'.format(summary.paid_amount) }}</div></div>
+    <div class="fin-kpi"><div class="fin-kpi-label">Filtered Total</div><div class="fin-kpi-val">{{ summary.total_amount | inr }}</div><div class="fin-kpi-sub">{{ summary.count }} entries</div></div>
+    <div class="fin-kpi fin-kpi--warn"><div class="fin-kpi-label">Pending Approval</div><div class="fin-kpi-val">{{ summary.pending_amount | inr }}</div></div>
+    <div class="fin-kpi fin-kpi--blue"><div class="fin-kpi-label">Approved</div><div class="fin-kpi-val">{{ summary.approved_amount | inr }}</div></div>
+    <div class="fin-kpi fin-kpi--success"><div class="fin-kpi-label">Paid / Reimbursed</div><div class="fin-kpi-val">{{ summary.paid_amount | inr }}</div></div>
 </div>
 
 <form method="get" action="{{ url_for('acc_finance.expenses_list') }}" class="fin-filter-bar">
     <div class="fin-filter-field fin-filter-field--grow">
-        <label class="fin-label">Search</label>
-        <input class="fin-input" name="q" value="{{ search_query }}" placeholder="Title, employee, project...">
+        <label class="fin-label" for="exp_q">Search</label>
+        <input class="fin-input" id="exp_q" name="q" value="{{ search_query }}" placeholder="Title, employee, project...">
     </div>
     {% if is_privileged %}
     <div class="fin-filter-field">
-        <label class="fin-label">Employee</label>
-        <select class="fin-select" name="member">
+        <label class="fin-label" for="exp_member">Employee</label>
+        <select class="fin-select" id="exp_member" name="member">
             <option value="">All Employees</option>
             {% for tm in team_members %}
                 <option value="{{ tm.id }}" {% if selected_member == tm.id %}selected{% endif %}>{{ tm.name }} ({{ tm.count }})</option>
@@ -39,8 +47,8 @@
     </div>
     {% endif %}
     <div class="fin-filter-field">
-        <label class="fin-label">Month</label>
-        <select class="fin-select" name="month">
+        <label class="fin-label" for="exp_month">Month</label>
+        <select class="fin-select" id="exp_month" name="month">
             <option value="">All Months</option>
             {% for mo in month_options %}
                 <option value="{{ mo.value }}" {% if selected_month == mo.value %}selected{% endif %}>{{ mo.label }}</option>
@@ -48,24 +56,24 @@
         </select>
     </div>
     <div class="fin-filter-field">
-        <label class="fin-label">Category</label>
-        <select class="fin-select" name="category">
-            <option value="">All</option>
+        <label class="fin-label" for="exp_cat">Category</label>
+        <select class="fin-select" id="exp_cat" name="category">
+            <option value="">All Categories</option>
             {% for cat in categories %}
                 <option value="{{ cat }}" {% if selected_category == cat %}selected{% endif %}>{{ cat }}</option>
             {% endfor %}
         </select>
     </div>
     <div class="fin-filter-field">
-        <label class="fin-label">Status</label>
-        <select class="fin-select" name="status">
-            <option value="">All</option>
+        <label class="fin-label" for="exp_st">Status</label>
+        <select class="fin-select" id="exp_st" name="status">
+            <option value="">All Statuses</option>
             {% for st in statuses %}
                 <option value="{{ st }}" {% if selected_status == st %}selected{% endif %}>{{ st }}</option>
             {% endfor %}
         </select>
     </div>
-    <button class="ws-btn ws-btn--primary" type="submit">Apply</button>
+    <button class="ws-btn ws-btn--primary" type="submit">Apply Filters</button>
     <a class="ws-btn" href="{{ url_for('acc_finance.expenses_list') }}">Reset</a>
 </form>
 
@@ -74,21 +82,21 @@
     <div class="ws-table-wrap">
         <table class="ws-table">
             <thead>
-                <tr><th>Date</th><th>Title &amp; Category</th><th>Employee</th><th>Amount</th><th>Status</th><th>Actions</th></tr>
+                <tr><th>Date</th><th>Title &amp; Category</th><th>Employee</th><th class="text-right">Amount</th><th>Status</th><th>Actions</th></tr>
             </thead>
             <tbody>
                 {% for exp in expenses %}
                 <tr>
-                    <td>{{ exp.date.strftime('%d %b %Y') if exp.date else '—' }}</td>
+                    <td>{{ exp.date | std_date }}</td>
                     <td>
                         <a class="acc-link" href="{{ url_for('acc_finance.view_expense', expense_id=exp.id) }}"><strong>{{ exp.title }}</strong></a>
                         <div class="ws-muted">{{ exp.category.value if exp.category else 'Other' }}</div>
                     </td>
                     <td>{{ exp.employee.name if exp.employee else '—' }}</td>
-                    <td><strong>₹{{ '{:,.2f}'.format(exp.amount or 0) }}</strong></td>
+                    <td class="text-right ws-num"><strong>{{ exp.amount | inr }}</strong></td>
                     <td>
                         {% set est = exp.status.value if exp.status else 'Pending' %}
-                        <span class="fin-badge-pill {% if est == 'Paid' %}fin-badge-pill--success{% elif est == 'Approved' %}fin-badge-pill--info{% elif est == 'Rejected' %}fin-badge-pill--danger{% else %}fin-badge-pill--warn{% endif %}">{{ est }}</span>
+                        <span class="ws-badge ws-badge--{{ est | status_tone }}">{{ est }}</span>
                     </td>
                     <td>
                         <div class="fin-inline-actions">
@@ -104,7 +112,7 @@
                                 <form method="post" action="{{ url_for('acc_finance.update_expense_status', expense_id=exp.id) }}">
                                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                     <input type="hidden" name="status" value="Paid">
-                                    <button class="ws-btn ws-btn--sm ws-btn--primary" type="submit">Mark Reimbursed</button>
+                                    <button class="ws-btn ws-btn--sm ws-btn--primary" type="submit">Mark Paid</button>
                                 </form>
                             {% endif %}
                         </div>
@@ -115,7 +123,7 @@
         </table>
     </div>
     {% else %}
-        <div class="ws-empty">No expenses match your filters.</div>
+        <div class="ws-empty">No expense records match your filters.</div>
     {% endif %}
 </section>
 {% endblock %}

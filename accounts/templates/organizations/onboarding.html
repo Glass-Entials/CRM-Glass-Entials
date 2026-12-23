@@ -1,11 +1,17 @@
 {% extends "base.html" %}
 {% block title %}Onboarding | GlassEntials Accounts{% endblock %}
 
+{% block breadcrumbs %}
+<nav class="ws-breadcrumbs" aria-label="Breadcrumb">
+    <span>Onboarding</span>
+</nav>
+{% endblock %}
+
 {% block content %}
 <div class="ws-page-header">
     <div>
         <h1 class="ws-heading">Welcome, {{ user.full_name }}</h1>
-        <p class="ws-sub">Set up a standalone accounting business or accept an organization invitation.</p>
+        <p class="ws-sub">Set up a standalone accounting organization or accept a pending invitation.</p>
     </div>
     <a class="ws-btn ws-btn--primary" href="{{ url_for('acc_org.create_business') }}">Create Standalone Business</a>
 </div>
@@ -31,8 +37,8 @@
                         <strong>{{ inv_org.name }}</strong>
                         <div class="ws-muted">{{ inv_org.acc_code }}</div>
                     </td>
-                    <td><span class="ws-badge">{{ inv.role.value.replace('_', ' ') | title }}</span></td>
-                    <td>{{ inv.expires_at.strftime('%d %b %Y, %H:%M UTC') }}</td>
+                    <td><span class="ws-badge ws-badge--info">{{ inv.role | role_label }}</span></td>
+                    <td>{{ inv.expires_at | std_datetime }}</td>
                     <td>
                         <form method="post" action="{{ url_for('acc_member.accept_invite_direct', invite_id=inv.id) }}">
                             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

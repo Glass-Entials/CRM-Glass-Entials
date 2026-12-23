@@ -1,10 +1,18 @@
 {% extends "base.html" %}
 {% block title %}Finance &amp; Tax Settings | {{ org.name }}{% endblock %}
 
+{% block breadcrumbs %}
+<nav class="ws-breadcrumbs" aria-label="Breadcrumb">
+    <a href="{{ url_for('acc_dash.home') }}">Dashboard</a>
+    <span>/</span>
+    <span>Finance &amp; Tax Settings</span>
+</nav>
+{% endblock %}
+
 {% block content %}
 <div class="fin-header-bar">
     <div>
-        <h1 class="ws-heading">Finance, Quotation &amp; Invoice Settings</h1>
+        <h1 class="ws-heading">Finance &amp; Tax Settings</h1>
         <p class="ws-sub">Preserves existing sequential numbering counters, bank profile, GST defaults, custom fields, and Annexure terms.</p>
     </div>
     <form method="post" action="{{ url_for('acc_finance.seed_finance_defaults') }}">
@@ -19,93 +27,97 @@
         <form method="post" enctype="multipart/form-data" action="{{ url_for('acc_finance.finance_settings') }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="section" value="company">
-            <div class="fin-filter-field" style="margin-bottom:0.65rem;"><label class="fin-label">Company Name</label><input class="fin-input" name="company_name" value="{{ settings.company_name or org.name }}"></div>
-            <div class="fin-filter-field" style="margin-bottom:0.65rem;"><label class="fin-label">GSTIN</label><input class="fin-input" name="company_gstin" value="{{ settings.company_gstin or org.gstin or '' }}"></div>
-            <div class="fin-filter-field" style="margin-bottom:0.65rem;"><label class="fin-label">PAN</label><input class="fin-input" name="company_pan" value="{{ settings.company_pan or org.pan or '' }}"></div>
-            <div class="fin-filter-field" style="margin-bottom:0.65rem;"><label class="fin-label">State</label><input class="fin-input" name="company_state" value="{{ settings.company_state or org.state_name or '' }}"></div>
-            <div class="fin-filter-field" style="margin-bottom:0.65rem;"><label class="fin-label">Email</label><input class="fin-input" name="company_email" value="{{ settings.company_email or '' }}"></div>
-            <div class="fin-filter-field" style="margin-bottom:0.65rem;"><label class="fin-label">Phone</label><input class="fin-input" name="company_phone" value="{{ settings.company_phone or '' }}"></div>
-            <div class="fin-filter-field" style="margin-bottom:0.65rem;"><label class="fin-label">Address</label><textarea class="fin-textarea" name="company_address" rows="2">{{ settings.company_address or org.address or '' }}</textarea></div>
-            <div class="fin-filter-field" style="margin-bottom:0.75rem;"><label class="fin-label">Company Logo</label><input class="fin-input" type="file" name="company_logo" accept="image/*"></div>
+            <div class="fin-field-group"><label class="fin-label" for="fs_cname">Company Name</label><input class="fin-input" id="fs_cname" name="company_name" value="{{ settings.company_name or org.name }}"></div>
+            <div class="fin-field-group"><label class="fin-label" for="fs_gstin">GSTIN</label><input class="fin-input" id="fs_gstin" name="company_gstin" value="{{ settings.company_gstin or org.gstin or '' }}"></div>
+            <div class="fin-field-group"><label class="fin-label" for="fs_pan">PAN</label><input class="fin-input" id="fs_pan" name="company_pan" value="{{ settings.company_pan or org.pan or '' }}"></div>
+            <div class="fin-field-group"><label class="fin-label" for="fs_state">State</label><input class="fin-input" id="fs_state" name="company_state" value="{{ settings.company_state or org.state_name or '' }}"></div>
+            <div class="fin-field-group"><label class="fin-label" for="fs_email">Email</label><input class="fin-input" id="fs_email" name="company_email" value="{{ settings.company_email or '' }}"></div>
+            <div class="fin-field-group"><label class="fin-label" for="fs_phone">Phone</label><input class="fin-input" id="fs_phone" name="company_phone" value="{{ settings.company_phone or '' }}"></div>
+            <div class="fin-field-group"><label class="fin-label" for="fs_addr">Address</label><textarea class="fin-textarea" id="fs_addr" name="company_address" rows="2">{{ settings.company_address or org.address or '' }}</textarea></div>
+            <div class="fin-field-group"><label class="fin-label" for="fs_logo">Company Logo</label><input class="fin-input" id="fs_logo" type="file" name="company_logo" accept="image/*"></div>
             <button class="ws-btn ws-btn--primary" type="submit">Save Company Profile</button>
         </form>
     </section>
 
     <section class="ws-card">
         <h2 class="ws-card-title">Numbering, GST Defaults &amp; Bank Details</h2>
-        <form method="post" action="{{ url_for('acc_finance.finance_settings') }}" style="margin-bottom:1.25rem;">
+        <form method="post" action="{{ url_for('acc_finance.finance_settings') }}" class="mb-4">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="section" value="numbering">
             <div class="fin-grid-3">
-                <div><label class="fin-label">Quotation Prefix</label><input class="fin-input" name="number_prefix" value="{{ settings.number_prefix or 'GL' }}"></div>
-                <div><label class="fin-label">Quotation Seq (Read-Only)</label><input class="fin-input" value="{{ settings.number_counter or 1 }}" disabled></div>
-                <div><label class="fin-label">Invoice Seq (Read-Only)</label><input class="fin-input" value="{{ settings.invoice_counter or 0 }}" disabled></div>
+                <div><label class="fin-label" for="fs_prefix">Quotation Prefix</label><input class="fin-input" id="fs_prefix" name="number_prefix" value="{{ settings.number_prefix or 'GL' }}"></div>
+                <div><label class="fin-label" for="fs_qseq">Quotation Seq (Read-Only)</label><input class="fin-input" id="fs_qseq" value="{{ settings.number_counter or 1 }}" disabled></div>
+                <div><label class="fin-label" for="fs_iseq">Invoice Seq (Read-Only)</label><input class="fin-input" id="fs_iseq" value="{{ settings.invoice_counter or 0 }}" disabled></div>
             </div>
-            <button class="ws-btn ws-btn--sm" style="margin-top:0.6rem;" type="submit">Save Prefix</button>
+            <button class="ws-btn ws-btn--sm mt-2" type="submit">Save Prefix</button>
         </form>
 
-        <form method="post" action="{{ url_for('acc_finance.finance_settings') }}" style="margin-bottom:1.25rem;">
+        <form method="post" action="{{ url_for('acc_finance.finance_settings') }}" class="mb-4">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="section" value="defaults">
             <div class="fin-grid-2">
-                <div><label class="fin-label">Validity Days</label><input class="fin-input" type="number" name="validity_days" value="{{ settings.validity_days or 30 }}"></div>
-                <div><label class="fin-label">Default GST %</label><input class="fin-input" type="number" step="0.1" name="default_gst_rate" value="{{ settings.default_gst_rate or 18 }}"></div>
+                <div><label class="fin-label" for="fs_val">Validity Days</label><input class="fin-input" id="fs_val" type="number" name="validity_days" value="{{ settings.validity_days or 30 }}"></div>
+                <div><label class="fin-label" for="fs_gst">Default GST %</label><input class="fin-input" id="fs_gst" type="number" step="0.1" name="default_gst_rate" value="{{ settings.default_gst_rate or 18 }}"></div>
             </div>
-            <div style="margin-top:0.5rem;"><label class="fin-label">Default Payment Terms</label><input class="fin-input" name="default_payment_terms" value="{{ settings.default_payment_terms or '' }}"></div>
-            <div style="margin-top:0.5rem;"><label class="fin-label">Default Delivery Terms</label><input class="fin-input" name="default_delivery_terms" value="{{ settings.default_delivery_terms or '' }}"></div>
-            <button class="ws-btn ws-btn--sm" style="margin-top:0.6rem;" type="submit">Save Defaults</button>
+            <div class="mt-2"><label class="fin-label" for="fs_pt">Default Payment Terms</label><input class="fin-input" id="fs_pt" name="default_payment_terms" value="{{ settings.default_payment_terms or '' }}"></div>
+            <div class="mt-2"><label class="fin-label" for="fs_dt">Default Delivery Terms</label><input class="fin-input" id="fs_dt" name="default_delivery_terms" value="{{ settings.default_delivery_terms or '' }}"></div>
+            <button class="ws-btn ws-btn--sm mt-2" type="submit">Save Defaults</button>
         </form>
 
         <form method="post" action="{{ url_for('acc_finance.finance_settings') }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="section" value="bank">
             <div class="fin-grid-2">
-                <div><label class="fin-label">Bank Name</label><input class="fin-input" name="bank_name" value="{{ settings.bank_name or '' }}"></div>
-                <div><label class="fin-label">Account No</label><input class="fin-input" name="bank_account_no" value="{{ settings.bank_account_no or '' }}"></div>
-                <div><label class="fin-label">IFSC</label><input class="fin-input" name="bank_ifsc" value="{{ settings.bank_ifsc or '' }}"></div>
-                <div><label class="fin-label">Beneficiary Name</label><input class="fin-input" name="beneficiary_name" value="{{ settings.beneficiary_name or '' }}"></div>
+                <div><label class="fin-label" for="fs_bn">Bank Name</label><input class="fin-input" id="fs_bn" name="bank_name" value="{{ settings.bank_name or '' }}"></div>
+                <div><label class="fin-label" for="fs_ba">Account No.</label><input class="fin-input" id="fs_ba" name="bank_account_no" value="{{ settings.bank_account_no or '' }}"></div>
+                <div><label class="fin-label" for="fs_bi">IFSC</label><input class="fin-input" id="fs_bi" name="bank_ifsc" value="{{ settings.bank_ifsc or '' }}"></div>
+                <div><label class="fin-label" for="fs_ben">Beneficiary Name</label><input class="fin-input" id="fs_ben" name="beneficiary_name" value="{{ settings.beneficiary_name or '' }}"></div>
             </div>
-            <button class="ws-btn ws-btn--primary ws-btn--sm" style="margin-top:0.6rem;" type="submit">Save Bank Details</button>
+            <button class="ws-btn ws-btn--primary ws-btn--sm mt-3" type="submit">Save Bank Details</button>
         </form>
     </section>
 </div>
 
-<div class="fin-grid-2" style="margin-top: 1rem;">
+<div class="fin-grid-2 mt-4">
     <section class="ws-card">
         <h2 class="ws-card-title">Quotation Custom Fields ({{ custom_fields | length }})</h2>
-        <form method="post" action="{{ url_for('acc_finance.create_custom_field') }}" class="fin-inline-actions" style="margin-bottom:0.75rem;">
+        <form method="post" action="{{ url_for('acc_finance.create_custom_field') }}" class="fin-inline-actions mb-3">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <input class="fin-input" name="label" placeholder="Field Label (e.g. Site Supervisor)" required style="width:210px;">
+            <input class="fin-input fin-input-md" name="label" placeholder="Field Label (e.g. Site Supervisor)" required>
             <button class="ws-btn ws-btn--sm ws-btn--primary" type="submit">+ Add Field</button>
         </form>
+        <div class="ws-actions">
         {% for cf in custom_fields %}
             <span class="ws-badge">{{ cf.label }} ({{ cf.field_key }})</span>
+        {% else %}
+            <span class="ws-muted">No custom fields defined yet.</span>
         {% endfor %}
+        </div>
     </section>
 
     <section class="ws-card">
         <h2 class="ws-card-title">Terms &amp; Conditions Groups</h2>
-        <form method="post" action="{{ url_for('acc_finance.create_term_group') }}" class="fin-inline-actions" style="margin-bottom:0.75rem;">
+        <form method="post" action="{{ url_for('acc_finance.create_term_group') }}" class="fin-inline-actions mb-3">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <input class="fin-input" name="name" placeholder="New Group Name" required style="width:200px;">
+            <input class="fin-input fin-input-md" name="name" placeholder="New Group Name" required>
             <button class="ws-btn ws-btn--sm ws-btn--primary" type="submit">+ Group</button>
         </form>
         {% for grp in term_groups %}
-        <div style="border-top:1px solid #e2e8f0; padding-top:0.65rem; margin-top:0.65rem;">
+        <div class="fin-term-group">
             <strong>{{ grp.name }}</strong>
-            <form method="post" action="{{ url_for('acc_finance.create_term') }}" class="fin-inline-actions" style="margin:0.4rem 0;">
+            <form method="post" action="{{ url_for('acc_finance.create_term') }}" class="fin-inline-actions mt-2 mb-2">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <input type="hidden" name="group_id" value="{{ grp.id }}">
-                <input class="fin-input" name="term_title" placeholder="Clause Title" required style="width:140px;">
-                <input class="fin-input" name="term_body" placeholder="Clause Body" required style="width:220px;">
+                <input class="fin-input fin-input-sm" name="term_title" placeholder="Clause Title" required>
+                <input class="fin-input fin-input-md" name="term_body" placeholder="Clause Body" required>
                 <button class="ws-btn ws-btn--sm" type="submit">+ Add Clause</button>
             </form>
             {% for term in grp.terms %}
-            <div class="fin-inline-actions" style="font-size:0.82rem; margin-bottom:4px;">
-                <span><strong>{{ term.term_title }}:</strong> {{ term.term_body }}</span>
+            <div class="fin-inline-actions mb-2">
+                <span class="ws-muted"><strong>{{ term.term_title }}:</strong> {{ term.term_body }}</span>
                 <form method="post" action="{{ url_for('acc_finance.delete_term', term_id=term.id) }}">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                    <button class="ws-btn ws-btn--danger ws-btn--sm" type="submit">&times;</button>
+                    <button class="ws-btn ws-btn--danger ws-btn--sm" type="submit" aria-label="Delete term">&times;</button>
                 </form>
             </div>
             {% endfor %}
