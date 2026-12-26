@@ -366,20 +366,64 @@ class CRMReaderRepository:
                 OrganizationMember.user_id == int(crm_user_id),
             )
         ).first()
-        if not row:
+        if row:
+            return CRMOrgMemberStateDTO(
+                member_id=int(row.member_id),
+                organization_id=int(row.organization_id),
+                user_id=int(row.user_id),
+                username=str(row.username or ""),
+                email=str(row.email or ""),
+                phone_number=row.phone_number,
+                user_role=_enum_str(row.user_role),
+                user_is_active=bool(row.user_is_active),
+                member_role=_enum_str(row.member_role),
+                member_status=str(row.member_status or "").strip().lower(),
+                employee_deleted=bool(getattr(row, "employee_deleted", False)),
+            )
+
+        # Fallback: OAuth / legacy CRM users attached directly via User.organization_id (or Employee.organization_id) without OrganizationMember row
+        org_id_int = int(crm_organization_id)
+        uid_int = int(crm_user_id)
+        fallback_stmt = select(
+            User.id.label("user_id"),
+            User.organization_id,
+            User.username,
+            User.email,
+            User.phone_number,
+            User.role.label("user_role"),
+            User.is_active.label("user_is_active"),
+            *(
+                [func.coalesce(Employee.is_deleted, False).label("employee_deleted")]
+                if has_emp_table
+                else []
+            ),
+        )
+        if has_emp_table:
+            fallback_stmt = fallback_stmt.outerjoin(Employee, Employee.user_id == User.id).where(
+                User.id == uid_int,
+                (User.organization_id == org_id_int) | (Employee.organization_id == org_id_int),
+            )
+        else:
+            fallback_stmt = fallback_stmt.where(
+                User.id == uid_int,
+                User.organization_id == org_id_int,
+            )
+        fallback_row = db.session.execute(fallback_stmt).first()
+        if not fallback_row:
             return None
+        role_val = _enum_str(fallback_row.user_role).lower()
         return CRMOrgMemberStateDTO(
-            member_id=int(row.member_id),
-            organization_id=int(row.organization_id),
-            user_id=int(row.user_id),
-            username=str(row.username or ""),
-            email=str(row.email or ""),
-            phone_number=row.phone_number,
-            user_role=_enum_str(row.user_role),
-            user_is_active=bool(row.user_is_active),
-            member_role=_enum_str(row.member_role),
-            member_status=str(row.member_status or "").strip().lower(),
-            employee_deleted=bool(getattr(row, "employee_deleted", False)),
+            member_id=0,
+            organization_id=org_id_int,
+            user_id=int(fallback_row.user_id),
+            username=str(fallback_row.username or ""),
+            email=str(fallback_row.email or ""),
+            phone_number=fallback_row.phone_number,
+            user_role=role_val,
+            user_is_active=bool(fallback_row.user_is_active),
+            member_role="admin" if role_val == "admin" else "member",
+            member_status="active" if bool(fallback_row.user_is_active) else "pending",
+            employee_deleted=bool(getattr(fallback_row, "employee_deleted", False)),
         )
 
     @staticmethod
@@ -389,6 +433,7 @@ class CRMReaderRepository:
         """Return live CRM membership + user activation states for all members of an org."""
         if not crm_organization_id or crm_organization_id <= 0:
             return []
+        org_id_int = int(crm_organization_id)
         has_emp_table = "employee" in sa_inspect(db.engine).get_table_names()
         stmt = (
             select(
@@ -413,25 +458,73 @@ class CRMReaderRepository:
         if has_emp_table:
             stmt = stmt.outerjoin(Employee, Employee.user_id == User.id)
         rows = db.session.execute(
-            stmt.where(OrganizationMember.organization_id == int(crm_organization_id))
+            stmt.where(OrganizationMember.organization_id == org_id_int)
             .order_by(OrganizationMember.id.asc())
         ).all()
-        return [
-            CRMOrgMemberStateDTO(
-                member_id=int(row.member_id),
-                organization_id=int(row.organization_id),
-                user_id=int(row.user_id),
-                username=str(row.username or ""),
-                email=str(row.email or ""),
-                phone_number=row.phone_number,
-                user_role=_enum_str(row.user_role),
-                user_is_active=bool(row.user_is_active),
-                member_role=_enum_str(row.member_role),
-                member_status=str(row.member_status or "").strip().lower(),
-                employee_deleted=bool(getattr(row, "employee_deleted", False)),
+
+        results: list[CRMOrgMemberStateDTO] = []
+        seen_user_ids: set[int] = set()
+        for row in rows:
+            uid = int(row.user_id)
+            seen_user_ids.add(uid)
+            results.append(
+                CRMOrgMemberStateDTO(
+                    member_id=int(row.member_id),
+                    organization_id=int(row.organization_id),
+                    user_id=uid,
+                    username=str(row.username or ""),
+                    email=str(row.email or ""),
+                    phone_number=row.phone_number,
+                    user_role=_enum_str(row.user_role),
+                    user_is_active=bool(row.user_is_active),
+                    member_role=_enum_str(row.member_role),
+                    member_status=str(row.member_status or "").strip().lower(),
+                    employee_deleted=bool(getattr(row, "employee_deleted", False)),
+                )
             )
-            for row in rows
-        ]
+
+        # Include OAuth/legacy CRM users directly assigned to org without an explicit OrganizationMember row
+        fallback_stmt = select(
+            User.id.label("user_id"),
+            User.username,
+            User.email,
+            User.phone_number,
+            User.role.label("user_role"),
+            User.is_active.label("user_is_active"),
+            *(
+                [func.coalesce(Employee.is_deleted, False).label("employee_deleted")]
+                if has_emp_table
+                else []
+            ),
+        )
+        if has_emp_table:
+            fallback_stmt = fallback_stmt.outerjoin(Employee, Employee.user_id == User.id).where(
+                (User.organization_id == org_id_int) | (Employee.organization_id == org_id_int)
+            )
+        else:
+            fallback_stmt = fallback_stmt.where(User.organization_id == org_id_int)
+        for fb in db.session.execute(fallback_stmt.order_by(User.id.asc())).all():
+            uid = int(fb.user_id)
+            if uid in seen_user_ids:
+                continue
+            seen_user_ids.add(uid)
+            role_val = _enum_str(fb.user_role).lower()
+            results.append(
+                CRMOrgMemberStateDTO(
+                    member_id=0,
+                    organization_id=org_id_int,
+                    user_id=uid,
+                    username=str(fb.username or ""),
+                    email=str(fb.email or ""),
+                    phone_number=fb.phone_number,
+                    user_role=role_val,
+                    user_is_active=bool(fb.user_is_active),
+                    member_role="admin" if role_val == "admin" else "member",
+                    member_status="active" if bool(fb.user_is_active) else "pending",
+                    employee_deleted=bool(getattr(fb, "employee_deleted", False)),
+                )
+            )
+        return results
 
     @staticmethod
     def list_org_user_candidates(
@@ -570,13 +663,24 @@ class CRMReaderRepository:
         """Return active CRM organization IDs for a CRM user (read-only)."""
         if not crm_user_id or crm_user_id <= 0:
             return []
-        rows = db.session.execute(
-            select(OrganizationMember.organization_id).where(
-                OrganizationMember.user_id == int(crm_user_id),
-                OrganizationMember.status == "active",
+        uid_int = int(crm_user_id)
+        org_rows = db.session.execute(
+            select(OrganizationMember.organization_id, OrganizationMember.status).where(
+                OrganizationMember.user_id == uid_int,
             )
         ).all()
-        return [int(row[0]) for row in rows]
+        all_member_org_ids = {int(r[0]) for r in org_rows}
+        active_org_ids = [
+            int(r[0]) for r in org_rows if str(r[1] or "").strip().lower() == "active"
+        ]
+        u_row = db.session.execute(
+            select(User.organization_id, User.is_active).where(User.id == uid_int)
+        ).first()
+        if u_row and u_row[0] is not None and bool(u_row[1]):
+            fallback_oid = int(u_row[0])
+            if fallback_oid not in all_member_org_ids:
+                active_org_ids.append(fallback_oid)
+        return active_org_ids
 
     @staticmethod
     def list_customers(crm_organization_id: int | None, limit: int = 100) -> list[CRMCustomerDTO]:
