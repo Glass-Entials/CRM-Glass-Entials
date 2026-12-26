@@ -1,35 +1,55 @@
-name: Billing-disabled PR checks
+name: CRM CI
 
 on:
   pull_request:
     branches: [main]
   push:
-    branches: [fix/production-crm-with-billing-disabled]
+    branches: [main]
 
 permissions:
   contents: read
 
+concurrency:
+  group: crm-ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  billing-disabled-tests:
+  test:
+    name: Python checks
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
       SECRET_KEY: ci-only-secret-key-not-for-production
       FLASK_ENV: testing
       DATABASE_URL: sqlite:///ci.db
       USE_AWS_SECRETS: "false"
+      ACCOUNTS_ENV: testing
+      ACCOUNTS_SECRET_KEY: ci-only-accounts-secret
+      ACCOUNTS_OTP_HMAC_SECRET: ci-only-otp-secret
+      CRM_ACCOUNTS_HANDOFF_SECRET: ci-only-handoff-secret
+      ACCOUNTS_DATABASE_URL: sqlite:///accounts-ci.db
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.13"
+          python-version: "3.11.9"
           cache: pip
           cache-dependency-path: requirements.txt
-      - name: Install project dependencies
+
+      - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
+
+      - name: Compile Python modules
+        run: |
+          python -m compileall -q app.py accounts routes services utils
+
       - name: Run billing-disabled regression tests
         run: python -m unittest discover -s tests -p "test_billing_disabled_mode.py" -v
+
+      - name: Run Accounts application factory tests
+        run: python -m unittest accounts.tests.test_app_factory -v
