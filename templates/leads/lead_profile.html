@@ -575,7 +575,7 @@
                 <div style="min-width:0;">
                     <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap;">
                         <span class="lc-id-chip">{{ wf.lead_code if wf else ('#' ~ lead.id) }}</span>
-                        <span class="wf-tag {{ 'is-done' if (wf and wf.is_converted_customer) else ('is-err' if (wf and wf.customer_decision == 'LOST') else 'is-active') }}">
+                        <span class="wf-tag {{ 'is-done' if (wf and (wf.is_converted_customer or wf.customer_decision == 'WON')) else ('is-err' if ((wf and wf.customer_decision == 'LOST') or lead.status_display == 'Closed') else ('is-warn' if ((wf and wf.customer_decision == 'HOLD') or lead.status_display == 'Inactive') else 'is-active')) }}">
                             {{ lead.status_display or 'New' }}
                         </span>
                         {% if lead.gst_number %}
@@ -877,10 +877,64 @@
                                 </div>
                             </div>
                         </div>
+                        {% if wf.quotation_notes %}
+                        <div style="font-size:0.79rem; color:#334155; white-space:pre-wrap; line-height:1.45;">
+                            <strong>Additional Notes:</strong> {{ wf.quotation_notes }}
+                        </div>
+                        {% endif %}
+                        {% if wf.active_quote %}
+                        <div style="display:flex; align-items:center; justify-content:space-between; gap:0.65rem; flex-wrap:wrap; background:#ffffff; border:1px solid #e2e8f0; border-radius:9px; padding:0.55rem 0.75rem;">
+                            <div style="font-size:0.79rem; font-weight:700; color:#0f172a;">
+                                🧾 {{ wf.active_quote.number }} <span style="font-weight:500; color:#64748b;">({{ wf.active_quote.status }})</span>
+                            </div>
+                            <div style="display:flex; align-items:center; gap:0.4rem; flex-wrap:wrap;">
+                                <a href="{{ url_for('org.launch_accounts_sso', next_path='/quotations/' ~ wf.active_quote.id) }}" target="_blank" rel="noopener" class="lc-btn" style="padding:0.26rem 0.62rem; font-size:0.73rem;">👁 Preview</a>
+                                <a href="{{ url_for('org.launch_accounts_sso', next_path='/quotations/' ~ wf.active_quote.id ~ '/pdf') }}" class="lc-btn" style="padding:0.26rem 0.62rem; font-size:0.73rem;">↓ Download</a>
+                            </div>
+                        </div>
+                        {% endif %}
                         {% if wf.docs['QUOTATION_PDF'] %}
-                        <div class="lp-doc-list">
+                        <div style="display:flex; flex-direction:column; gap:0.45rem; margin-top:0.2rem;">
                             {% for d in wf.docs['QUOTATION_PDF'] %}
-                            <a href="{{ url_for('documents.download_document', doc_id=d.id) }}" class="lp-doc-chip">📄 {{ d.name }} ({{ d.file_size_kb }} KB)</a>
+                            <div style="display:flex; align-items:center; justify-content:space-between; gap:0.65rem; flex-wrap:wrap; background:#ffffff; border:1px solid #e2e8f0; border-radius:9px; padding:0.55rem 0.75rem;">
+                                <div style="min-width:0; flex:1;">
+                                    <div style="font-size:0.8rem; font-weight:700; color:#0f172a; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="{{ d.name }}">
+                                        📄 {{ d.name }}
+                                    </div>
+                                    <div style="font-size:0.71rem; color:#64748b; margin-top:1px;">
+                                        {{ d.file_type or 'FILE' }} · {{ d.file_size_kb }} KB · {{ d.uploaded_at }}
+                                    </div>
+                                </div>
+                                <div style="display:flex; align-items:center; gap:0.4rem; flex-wrap:wrap;">
+                                    <button type="button"
+                                            class="lc-btn"
+                                            style="padding:0.26rem 0.62rem; font-size:0.73rem;"
+                                            data-view-url="{{ url_for('documents.view_document', doc_id=d.id, filename=d.name) }}"
+                                            data-download-url="{{ url_for('documents.download_document', doc_id=d.id) }}"
+                                            data-doc-name="{{ d.name }}"
+                                            data-file-type="{{ d.file_type }}"
+                                            onclick="openDocPreviewModal(this)">
+                                        👁 Preview
+                                    </button>
+                                    <a href="{{ url_for('documents.download_document', doc_id=d.id) }}"
+                                       class="lc-btn"
+                                       style="padding:0.26rem 0.62rem; font-size:0.73rem;">
+                                        ↓ Download
+                                    </a>
+                                    <form action="{{ url_for('documents.delete_document', doc_id=d.id) }}"
+                                          method="POST"
+                                          onsubmit="openConfirmModal(event, this, 'Delete this quotation file?')"
+                                          style="display:inline; margin:0;">
+                                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                                        <input type="hidden" name="next" value="{{ url_for('leads.view_lead', lead_id=lead.id) }}"/>
+                                        <button type="submit"
+                                                class="lc-btn lc-btn-danger"
+                                                style="padding:0.26rem 0.6rem; font-size:0.73rem;">
+                                            🗑 Delete
+                                        </button>
+                                    </form>
+                                </div>
+                            </div>
                             {% endfor %}
                         </div>
                         {% endif %}
@@ -959,7 +1013,10 @@
                         </div>
                         <div style="padding-bottom:1.15rem; flex:1; min-width:0;">
                             <p style="margin:0; font-size:0.88rem; color:#0f172a; line-height:1.5;">{{ log.message }}</p>
-                            <span style="font-size:0.75rem; color:#64748b; display:block; margin-top:3px;">{{ log.created_at | ist('%d %b %Y, %I:%M %p') }}</span>
+                            <div style="display:flex; align-items:center; gap:0.5rem; flex-wrap:wrap; margin-top:4px;">
+                                <span style="font-size:0.75rem; color:#64748b;">{{ log.created_at | ist('%d %b %Y, %I:%M %p') }}</span>
+                                <span class="wf-tag is-muted">By {{ log.actor.name if log.actor else 'System' }}</span>
+                            </div>
                         </div>
                     </div>
                     {% endfor %}
@@ -1374,9 +1431,20 @@
                                 <td>{{ doc.uploader.name if doc.uploader else 'System' }}</td>
                                 <td>{{ doc.uploaded_at.strftime('%d %b, %Y') if doc.uploaded_at else '—' }}</td>
                                 <td style="text-align:right; white-space:nowrap;">
+                                    <button type="button"
+                                            class="lc-btn"
+                                            style="padding:0.28rem 0.65rem; font-size:0.74rem;"
+                                            data-view-url="{{ url_for('documents.view_document', doc_id=doc.id, filename=doc.original_name) }}"
+                                            data-download-url="{{ url_for('documents.download_document', doc_id=doc.id) }}"
+                                            data-doc-name="{{ doc.original_name }}"
+                                            data-file-type="{{ (doc.file_type or '')|upper }}"
+                                            onclick="openDocPreviewModal(this)">
+                                        👁 Preview
+                                    </button>
                                     <a href="{{ url_for('documents.download_document', doc_id=doc.id) }}" class="lc-btn" style="padding:0.28rem 0.65rem; font-size:0.74rem;">↓ Download</a>
                                     <form action="{{ url_for('documents.delete_document', doc_id=doc.id) }}" method="POST" onsubmit="openConfirmModal(event, this, 'Delete this document?')" style="display:inline;">
                                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                                        <input type="hidden" name="next" value="{{ url_for('leads.view_lead', lead_id=lead.id) }}"/>
                                         <button type="submit" class="lc-btn lc-btn-danger" style="padding:0.28rem 0.6rem; font-size:0.74rem;">Delete</button>
                                     </form>
                                 </td>
@@ -1478,6 +1546,28 @@
         </div>
     </div>
 
+    <!-- Shared Document / Quotation Preview Modal -->
+    <div id="docPreviewModal" class="lc-modal-overlay" onclick="if(event.target===this) closeDocPreviewModal()">
+        <div class="lc-modal-box" style="max-width:900px; width:94vw; padding:1rem 1.15rem;">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:0.75rem; margin-bottom:0.8rem; flex-wrap:wrap;">
+                <h3 id="docPreviewTitle" style="margin:0; font-size:1rem; font-weight:800; color:#0f172a; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:520px;">Document Preview</h3>
+                <div style="display:flex; align-items:center; gap:0.45rem;">
+                    <a id="docPreviewNewTab" href="#" target="_blank" rel="noopener" class="lc-btn" style="padding:0.32rem 0.7rem; font-size:0.76rem;">Open in New Tab ↗</a>
+                    <a id="docPreviewDownload" href="#" class="lc-btn lc-btn-primary" style="padding:0.32rem 0.75rem; font-size:0.76rem;">↓ Download</a>
+                    <button type="button" onclick="closeDocPreviewModal()" style="border:none; background:none; font-size:1.35rem; cursor:pointer; color:#64748b; line-height:1; padding:0 4px;">&times;</button>
+                </div>
+            </div>
+            <div id="docPreviewStage" style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; overflow:hidden; min-height:420px; display:flex; align-items:center; justify-content:center;">
+                <iframe id="docPreviewFrame" src="about:blank" style="width:100%; height:70vh; border:none; display:none; background:#ffffff;" title="Document Preview"></iframe>
+                <img id="docPreviewImg" src="" alt="Preview" style="max-width:100%; max-height:70vh; object-fit:contain; display:none;">
+                <div id="docPreviewFallback" style="display:none; text-align:center; padding:2rem; color:#475569; font-size:0.86rem;">
+                    <div style="font-weight:700; margin-bottom:0.45rem;">Inline preview is unavailable for this file type.</div>
+                    <div>Use <strong>Download</strong> or <strong>Open in New Tab</strong> above to view it.</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- Shared Confirm Modal -->
     <div id="confirmModal" class="lc-modal-overlay" onclick="if(event.target===this) closeConfirmModal()">
         <div class="lc-modal-box" style="max-width:410px; text-align:center;">
@@ -1544,6 +1634,61 @@
 
         function closeMarkDone() {
             const modal = document.getElementById('markDoneModal');
+            if (modal) modal.style.display = 'none';
+        }
+
+        function openDocPreviewModal(triggerEl) {
+            if (!triggerEl) return;
+            const ds = triggerEl.dataset || {};
+            const viewUrl = ds.viewUrl || '';
+            const downloadUrl = ds.downloadUrl || '#';
+            const docName = ds.docName || 'Document Preview';
+            const fileType = (ds.fileType || '').trim().toUpperCase();
+
+            const modal = document.getElementById('docPreviewModal');
+            const titleEl = document.getElementById('docPreviewTitle');
+            const newTabEl = document.getElementById('docPreviewNewTab');
+            const dlEl = document.getElementById('docPreviewDownload');
+            const frameEl = document.getElementById('docPreviewFrame');
+            const imgEl = document.getElementById('docPreviewImg');
+            const fallbackEl = document.getElementById('docPreviewFallback');
+            if (!modal || !viewUrl) return;
+
+            if (titleEl) titleEl.textContent = docName;
+            if (newTabEl) newTabEl.href = viewUrl;
+            if (dlEl) dlEl.href = downloadUrl;
+
+            const ext = docName.includes('.') ? docName.split('.').pop().toUpperCase() : fileType;
+            const imgExts = ['PNG', 'JPG', 'JPEG', 'GIF', 'WEBP', 'AVIF'];
+            const inlineExts = ['PDF', 'TXT', 'CSV'];
+
+            if (frameEl) { frameEl.style.display = 'none'; frameEl.src = 'about:blank'; }
+            if (imgEl) { imgEl.style.display = 'none'; imgEl.removeAttribute('src'); }
+            if (fallbackEl) fallbackEl.style.display = 'none';
+
+            if (imgExts.includes(fileType) || imgExts.includes(ext)) {
+                if (imgEl) {
+                    imgEl.src = viewUrl;
+                    imgEl.style.display = 'block';
+                }
+            } else if (inlineExts.includes(fileType) || inlineExts.includes(ext)) {
+                if (frameEl) {
+                    frameEl.src = viewUrl;
+                    frameEl.style.display = 'block';
+                }
+            } else if (fallbackEl) {
+                fallbackEl.style.display = 'block';
+            }
+
+            modal.style.display = 'flex';
+        }
+
+        function closeDocPreviewModal() {
+            const modal = document.getElementById('docPreviewModal');
+            const frameEl = document.getElementById('docPreviewFrame');
+            const imgEl = document.getElementById('docPreviewImg');
+            if (frameEl) { frameEl.src = 'about:blank'; frameEl.style.display = 'none'; }
+            if (imgEl) { imgEl.removeAttribute('src'); imgEl.style.display = 'none'; }
             if (modal) modal.style.display = 'none';
         }
 

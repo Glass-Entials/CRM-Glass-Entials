@@ -277,7 +277,7 @@ class LeadWorkflowService:
             quotation_created == "YES"
             or bool(active_quote)
             or bool(docs_by_cat["QUOTATION_PDF"])
-            or bool(wf and wf.external_quotation_ref)
+            or bool(wf and (wf.external_quotation_ref or wf.quotation_notes))
         )
         show_decision_box = (quotation_status == "SENT_TO_CUSTOMER") or customer_decision in ("WON", "HOLD", "LOST")
         show_conversion_box = customer_decision == "WON" or is_converted_customer
@@ -440,6 +440,7 @@ class LeadWorkflowService:
             } if active_quote else None,
             "external_quotation_ref": (wf.external_quotation_ref if wf else "") or "",
             "external_quotation_amount": wf.external_quotation_amount if wf else None,
+            "quotation_notes": (wf.quotation_notes if wf else "") or "",
             "linked_quotes": [
                 {
                     "id": q.id,
@@ -830,6 +831,7 @@ class LeadWorkflowService:
         external_amount: Optional[float],
         files: List[Any],
         actor_id: Optional[int],
+        quotation_notes: Optional[str] = None,
     ) -> LeadWorkflow:
         wf = cls.get_or_create_workflow(org_id, lead.id, actor_id=actor_id)
         wf.size_verified = True
@@ -851,6 +853,8 @@ class LeadWorkflowService:
             wf.external_quotation_ref = external_ref.strip()
         if external_amount is not None:
             wf.external_quotation_amount = float(external_amount)
+        if quotation_notes is not None:
+            wf.quotation_notes = quotation_notes.strip() or None
         cls._save_uploaded_files(
             files, lead.id, org_id, actor_id, "QUOTATION_PDF", "[QUOTATION]"
         )

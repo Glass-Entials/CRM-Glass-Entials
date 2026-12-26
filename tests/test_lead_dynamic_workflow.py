@@ -401,6 +401,90 @@ class LeadDynamicWorkflowTestCase(unittest.TestCase):
         self.assertTrue(q_sent["success"])
         self.assertIn('id="box-decision"', q_sent["html"])
 
+        # Lead profile Automatic Activity Log renders actor name ("By Kiran Desai") for completed workflow tasks
+        profile_res = client.get(f"/view-lead/{lead_blank.id}")
+        self.assertEqual(profile_res.status_code, 200)
+        profile_html = profile_res.get_data(as_text=True)
+        self.assertIn("Automatic Activity Log", profile_html)
+        self.assertIn("Lead requirements updated.", profile_html)
+        self.assertIn("By Kiran Desai", profile_html)
+
+    def test_04_lead_profile_quotation_preview_download_delete_actions(self):
+        client = self._login(self.u1_id)
+        lead_q = Lead(
+            name="Quotation Doc Lead",
+            phone_number="9866778899",
+            organization_id=self.org1_id,
+            created_by=self.emp1_id,
+        )
+        db.session.add(lead_q)
+        db.session.commit()
+
+        client.post(f"/leads/{lead_q.id}/workflow/requirements", data={"requirement_summary": "Toughened glass"})
+        client.post(f"/leads/{lead_q.id}/workflow/sizes-available", data={"sizes_available": "YES"})
+        client.post(f"/leads/{lead_q.id}/workflow/sizes-verify", data={"size_notes": "150 SqFt"})
+
+        up_res = client.post(
+            f"/leads/{lead_q.id}/workflow/quotation-save",
+            data={
+                "external_quotation_ref": "QTN-PRE-01",
+                "external_quotation_amount": "88000",
+                "quotation_notes": "Includes 12mm toughened glass & hardware fitting",
+                "quotation_files": (io.BytesIO(b"%PDF-1.4 quote sample"), "proposal_qtn.pdf"),
+            },
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(up_res.status_code, 302)
+
+        q_doc = CRMDocument.query.filter_by(
+            lead_id=lead_q.id,
+            organization_id=self.org1_id,
+            workflow_category="QUOTATION_PDF",
+        ).first()
+        self.assertIsNotNone(q_doc)
+
+        profile_html = client.get(f"/view-lead/{lead_q.id}").get_data(as_text=True)
+        self.assertIn("proposal_qtn.pdf", profile_html)
+        self.assertIn("Includes 12mm toughened glass &amp; hardware fitting", profile_html)
+        self.assertIn(f"/view-document/{q_doc.id}/proposal_qtn.pdf", profile_html)
+        self.assertIn(f"/download-document/{q_doc.id}", profile_html)
+        self.assertIn(f"/delete-document/{q_doc.id}", profile_html)
+        self.assertIn("Preview", profile_html)
+        self.assertIn("Download", profile_html)
+        self.assertIn("Delete", profile_html)
+
+        # Lead Workflow Quotation section also renders Preview, Download, and Delete options (not nested inside save form)
+        wf_html = client.get(f"/leads/{lead_q.id}/workflow").get_data(as_text=True)
+        self.assertIn("proposal_qtn.pdf", wf_html)
+        self.assertIn('name="quotation_notes"', wf_html)
+        self.assertIn("Includes 12mm toughened glass &amp; hardware fitting", wf_html)
+        self.assertIn(f"/view-document/{q_doc.id}/proposal_qtn.pdf", wf_html)
+        self.assertIn(f"/download-document/{q_doc.id}", wf_html)
+        self.assertIn(f"/delete-document/{q_doc.id}", wf_html)
+        self.assertIn("openWfDocPreviewModal(this)", wf_html)
+        self.assertNotIn(f"/documents/download/{q_doc.id}", wf_html)
+
+        # Preview inline and Download attachment both work
+        view_res = client.get(f"/view-document/{q_doc.id}/proposal_qtn.pdf")
+        self.assertEqual(view_res.status_code, 200)
+        self.assertIn("inline", view_res.headers.get("Content-Disposition", ""))
+        view_res.close()
+
+        dl_res = client.get(f"/download-document/{q_doc.id}")
+        self.assertEqual(dl_res.status_code, 200)
+        self.assertIn("attachment", dl_res.headers.get("Content-Disposition", ""))
+        dl_res.close()
+
+        # Delete removes CRMDocument and logs deletion in activity log
+        del_res = client.post(
+            f"/delete-document/{q_doc.id}",
+            data={"next": f"/view-lead/{lead_q.id}"},
+            follow_redirects=False,
+        )
+        self.assertEqual(del_res.status_code, 302)
+        self.assertTrue(del_res.location.endswith(f"/view-lead/{lead_q.id}"))
+        self.assertIsNone(db.session.get(CRMDocument, q_doc.id))
+
 
 if __name__ == "__main__":
     unittest.main()

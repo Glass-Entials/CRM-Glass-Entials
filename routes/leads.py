@@ -13,7 +13,9 @@ from flask import (
     jsonify,
 )
 from flask_login import login_required, current_user
+from sqlalchemy.orm import joinedload
 from utils.india_cities import canonicalize_city_name
+from utils.timezone import format_ist
 from model import (
     db,
     Lead,
@@ -59,6 +61,74 @@ STAGE_DEFINITIONS = [
     {"key": "ORDER_CONFIRMED", "label": "Order Confirmed", "icon": "check", "tone": "emerald"},
     {"key": "CLOSED_INACTIVE", "label": "Closed / Hold", "icon": "archive", "tone": "gray"},
 ]
+
+
+VALID_LEAD_PRIORITIES = ("LOW", "MEDIUM", "HIGH", "URGENT")
+
+
+def _resolve_lead_priority(lead, card_value: float = 0.0, is_overdue: bool = False, has_order: bool = False, has_pending_fu: bool = False):
+    """Return `(priority_label, is_manual)` honoring explicit Lead.priority override."""
+    manual_priority = (getattr(lead, "priority", None) or "").strip().upper()
+    if manual_priority in VALID_LEAD_PRIORITIES:
+        return manual_priority, True
+    if is_overdue:
+        return "URGENT", False
+    if card_value >= 100000 or lead.status == LeadStatus.PROSPECT or has_order:
+        return "HIGH", False
+    if lead.status == LeadStatus.ACTIVE or has_pending_fu:
+        return "MEDIUM", False
+    return "LOW", False
+
+
+def _compute_auto_lead_priority(lead, org_id: int) -> str:
+    """Recompute automatic priority for a single lead when resetting manual override."""
+    now_utc = datetime.utcnow()
+    has_overdue = (
+        LeadFollowUp.query.filter_by(lead_id=lead.id, organization_id=org_id, is_done=False)
+        .filter(LeadFollowUp.follow_up_date.isnot(None), LeadFollowUp.follow_up_date < now_utc)
+        .first()
+        is not None
+    )
+    has_pending_fu = has_overdue or (
+        LeadFollowUp.query.filter_by(lead_id=lead.id, organization_id=org_id, is_done=False)
+        .first()
+        is not None
+    )
+    conv_cust = Customer.query.filter_by(lead_id=lead.id, organization_id=org_id, is_deleted=False).first()
+    has_order = False
+    card_value = 0.0
+    if conv_cust:
+        latest_order = (
+            OrderMaster.query.filter_by(customer_id=conv_cust.id, organization_id=org_id)
+            .order_by(OrderMaster.id.desc())
+            .first()
+        )
+        if latest_order:
+            has_order = True
+            card_value = float(latest_order.net_order_amount or 0)
+    if card_value == 0.0:
+        q_row = (
+            Quotation.query.filter(
+                Quotation.organization_id == org_id,
+                Quotation.is_deleted.isnot(True),
+                db.or_(
+                    Quotation.lead_id == lead.id,
+                    Quotation.customer_id == conv_cust.id if conv_cust else db.false(),
+                ),
+            )
+            .order_by(Quotation.id.desc())
+            .first()
+        )
+        if q_row:
+            card_value = float(q_row.total_amount or 0)
+    priority, _ = _resolve_lead_priority(
+        lead,
+        card_value=card_value,
+        is_overdue=has_overdue,
+        has_order=has_order,
+        has_pending_fu=has_pending_fu,
+    )
+    return priority
 
 
 def _build_lead_canvas_data(org_id: int, all_leads: list) -> dict:
@@ -229,9 +299,17 @@ def _build_lead_canvas_data(org_id: int, all_leads: list) -> dict:
             stage_label = "Converted to Customer"
             sub_status = "Customer Created · Ready for Order"
             ref_label = latest_quote.quotation_number if latest_quote else (wf_row.external_quotation_ref if (wf_row and wf_row.external_quotation_ref) else conv_cust.name if conv_cust else "Customer")
+        elif wf_row and wf_row.customer_decision == "WON":
+            stage_key = "ORDER_CONFIRMED"
+            stage_label = "Won Lead"
+            sub_status = "Won · Ready to Convert"
+            ref_label = latest_quote.quotation_number if latest_quote else (wf_row.external_quotation_ref or "Won")
         elif lead.status in (LeadStatus.CLOSED, LeadStatus.INACTIVE) or (wf_row and wf_row.customer_decision in ("LOST", "HOLD")):
             stage_key = "CLOSED_INACTIVE"
-            stage_label = "Hold — Follow-up Later" if (wf_row and wf_row.customer_decision == "HOLD") else "Closed / Lost"
+            is_hold_lead = (wf_row and wf_row.customer_decision == "HOLD") or (
+                lead.status == LeadStatus.INACTIVE and not (wf_row and wf_row.customer_decision == "LOST")
+            )
+            stage_label = "Hold — Follow-up Later" if is_hold_lead else "Closed / Lost"
             sub_status = (wf_row.customer_decision.title() if (wf_row and wf_row.customer_decision in ("LOST", "HOLD")) else lead.status.value)
             ref_label = latest_quote.quotation_number if latest_quote else "Archived"
         elif (latest_quote and latest_quote.status in (QuotationStatus.SENT, QuotationStatus.ACCEPTED)) or (wf_row and wf_row.quotation_status == "SENT_TO_CUSTOMER"):
@@ -313,15 +391,14 @@ def _build_lead_canvas_data(org_id: int, all_leads: list) -> dict:
                 "order_date": latest_order.order_date.strftime("%d %b %Y") if latest_order.order_date else "—",
             })
 
-        # Priority badge
-        if is_overdue:
-            priority = "URGENT"
-        elif card_value >= 100000 or lead.status == LeadStatus.PROSPECT or latest_order:
-            priority = "HIGH"
-        elif lead.status == LeadStatus.ACTIVE or pending_fus:
-            priority = "MEDIUM"
-        else:
-            priority = "LOW"
+        # Priority badge (manual override or automatic fallback)
+        priority, priority_is_manual = _resolve_lead_priority(
+            lead,
+            card_value=card_value,
+            is_overdue=is_overdue,
+            has_order=bool(latest_order),
+            has_pending_fu=bool(pending_fus),
+        )
 
         # Next action & date
         next_fu = overdue_fus[0] if overdue_fus else (upcoming_fus[0] if upcoming_fus else None)
@@ -343,6 +420,17 @@ def _build_lead_canvas_data(org_id: int, all_leads: list) -> dict:
             or (lead.business_type if lead.business_type else None)
             or (f"{lead.source.value} Inquiry" if lead.source else "General Glass Scope")
         )
+        if (wf_row and wf_row.customer_decision == "LOST") or (
+            lead.status == LeadStatus.CLOSED and not (wf_row and wf_row.customer_decision == "HOLD")
+        ):
+            outcome_tone = "lost"
+        elif (wf_row and wf_row.customer_decision == "HOLD") or lead.status == LeadStatus.INACTIVE:
+            outcome_tone = "hold"
+        elif stage_key == "ORDER_CONFIRMED" or (wf_row and wf_row.customer_decision == "WON") or lead.status == LeadStatus.CONVERTED_TO_CUSTOMER:
+            outcome_tone = "won"
+        else:
+            outcome_tone = ""
+
         location_line = ", ".join([p for p in (lead.company, lead.city) if p]) or (lead.address or "Location not specified")
 
         cards.append({
@@ -358,14 +446,19 @@ def _build_lead_canvas_data(org_id: int, all_leads: list) -> dict:
             "raw_status": lead.status_display,
             "stage_key": stage_key,
             "stage_label": stage_label,
+            "outcome_tone": outcome_tone,
             "sub_status": sub_status,
             "priority": priority,
+            "priority_is_manual": priority_is_manual,
             "is_overdue": is_overdue,
             "overdue_count": len(overdue_fus),
             "pending_fu_count": len(pending_fus),
             "value": card_value,
             "owner_id": lead.assigned_to or "",
             "owner_name": lead.assignee.name if lead.assignee else "Unassigned",
+            "created_by_name": lead.creator.name if lead.creator else "System",
+            "created_at_str": format_ist(lead.created_at, "%d %b %Y") if lead.created_at else "—",
+            "created_at_full": format_ist(lead.created_at, "%d %b %Y, %I:%M %p") if lead.created_at else "—",
             "spec_label": spec_label,
             "ref_label": ref_label,
             "order_id": latest_order.id if latest_order else None,
@@ -416,7 +509,11 @@ def leads_list():
     if assigned_to and str(assigned_to).isdigit():
         query = query.filter_by(assigned_to=int(assigned_to))
 
-    all_leads = query.order_by(Lead.created_at.desc(), Lead.id.desc()).all()
+    all_leads = (
+        query.options(joinedload(Lead.creator), joinedload(Lead.assignee))
+        .order_by(Lead.created_at.desc(), Lead.id.desc())
+        .all()
+    )
     all_employees = Employee.query.filter_by(
         organization_id=org_id, is_deleted=False
     ).order_by(Employee.name.asc()).all()
@@ -480,8 +577,9 @@ def view_lead(lead_id):
         .all()
     )
     system_logs = (
-        LeadSystemLog.query.filter_by(lead_id=lead_id, organization_id=current_user.organization_id)
-        .order_by(LeadSystemLog.created_at.desc())
+        LeadSystemLog.query.options(joinedload(LeadSystemLog.actor))
+        .filter_by(lead_id=lead_id, organization_id=current_user.organization_id)
+        .order_by(LeadSystemLog.created_at.desc(), LeadSystemLog.id.desc())
         .limit(100)
         .all()
     )
@@ -1444,6 +1542,62 @@ def quick_update_lead_status(lead_id):
         return jsonify({"success": False, "error": "Failed to update lead status."}), 500
 
 
+@leads_bp.route("/leads/api/<int:lead_id>/priority", methods=["POST"])
+@login_required
+def quick_update_lead_priority(lead_id):
+    """Persist manual Lead priority selection from Lead Box or Lead List."""
+    org_id = current_user.organization_id
+    lead = Lead.query.filter_by(id=lead_id, organization_id=org_id, is_deleted=False).first_or_404()
+    data = request.get_json(silent=True) or request.form
+    requested = (data.get("priority") or "").strip().upper()
+    if requested not in (*VALID_LEAD_PRIORITIES, "AUTO"):
+        return jsonify({
+            "success": False,
+            "error": "Invalid priority. Choose LOW, MEDIUM, HIGH, URGENT, or AUTO.",
+        }), 400
+
+    actor_emp = getattr(current_user, "employee", None)
+    actor_id = actor_emp.id if actor_emp else None
+    actor_name = actor_emp.name if actor_emp else "System"
+
+    lead.priority = None if requested == "AUTO" else requested
+    if actor_id:
+        lead.updated_by = actor_id
+    lead.updated_at = datetime.utcnow()
+
+    effective_priority = (
+        _compute_auto_lead_priority(lead, org_id)
+        if lead.priority is None
+        else lead.priority
+    )
+    log_msg = (
+        f"Lead priority reset to automatic ({effective_priority}) by {actor_name}."
+        if lead.priority is None
+        else f"Lead priority changed to {effective_priority} by {actor_name}."
+    )
+
+    try:
+        log_lead_event(
+            lead.id,
+            "lead_priority_changed",
+            log_msg,
+            "🏷️",
+            actor_id,
+            org_id,
+        )
+        db.session.commit()
+        return jsonify({
+            "success": True,
+            "lead_id": lead.id,
+            "priority": effective_priority,
+            "is_manual": lead.priority is not None,
+        })
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception("Error updating lead priority from canvas")
+        return jsonify({"success": False, "error": "Failed to update lead priority."}), 500
+
+
 @leads_bp.route("/lead/follow-up/<int:fu_id>/delete", methods=["POST"])
 @login_required
 def delete_follow_up(fu_id):
@@ -1985,6 +2139,7 @@ def lead_workflow_quotation_save(lead_id):
             external_amount=ext_amt,
             files=files,
             actor_id=actor_id,
+            quotation_notes=data.get("quotation_notes"),
         )
         db.session.commit()
         return _wf_response(lead, "Quotation recorded! Update status when ready to send to customer.")

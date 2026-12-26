@@ -488,6 +488,38 @@
         color: #166534;
     "></div>
 
+    <div id="wfDocPreviewModal" onclick="if(event.target===this) closeWfDocPreviewModal()" style="position:fixed; inset:0; background:rgba(15, 23, 42, 0.55); z-index:2100; display:none; align-items:center; justify-content:center; padding:1rem;">
+        <div style="background:#ffffff; border-radius:14px; border:1px solid #e2e8f0; width:94vw; max-width:900px; padding:1rem 1.15rem; box-shadow:0 24px 48px rgba(15, 23, 42, 0.2);">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:0.75rem; margin-bottom:0.8rem; flex-wrap:wrap;">
+                <h3 id="wfDocPreviewTitle" style="margin:0; font-size:1rem; font-weight:800; color:#0f172a; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:520px;">Document Preview</h3>
+                <div style="display:flex; align-items:center; gap:0.45rem;">
+                    <a id="wfDocPreviewNewTab" href="#" target="_blank" rel="noopener" class="lc-btn" style="padding:0.32rem 0.7rem; font-size:0.76rem;">Open in New Tab ↗</a>
+                    <a id="wfDocPreviewDownload" href="#" class="lc-btn lc-btn-primary" style="padding:0.32rem 0.75rem; font-size:0.76rem;">↓ Download</a>
+                    <button type="button" onclick="closeWfDocPreviewModal()" style="border:none; background:none; font-size:1.35rem; cursor:pointer; color:#64748b; line-height:1; padding:0 4px;">&times;</button>
+                </div>
+            </div>
+            <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; overflow:hidden; min-height:420px; display:flex; align-items:center; justify-content:center;">
+                <iframe id="wfDocPreviewFrame" src="about:blank" style="width:100%; height:70vh; border:none; display:none; background:#ffffff;" title="Document Preview"></iframe>
+                <img id="wfDocPreviewImg" src="" alt="Preview" style="max-width:100%; max-height:70vh; object-fit:contain; display:none;">
+                <div id="wfDocPreviewFallback" style="display:none; text-align:center; padding:2rem; color:#475569; font-size:0.86rem;">
+                    <div style="font-weight:700; margin-bottom:0.45rem;">Inline preview is unavailable for this file type.</div>
+                    <div>Use <strong>Download</strong> or <strong>Open in New Tab</strong> above to view it.</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="wfConfirmModal" onclick="if(event.target===this) closeWfConfirmModal()" style="position:fixed; inset:0; background:rgba(15, 23, 42, 0.55); z-index:2150; display:none; align-items:center; justify-content:center; padding:1rem;">
+        <div style="background:#ffffff; border-radius:14px; border:1px solid #e2e8f0; width:100%; max-width:410px; padding:1.25rem; text-align:center; box-shadow:0 24px 48px rgba(15, 23, 42, 0.2);">
+            <h3 id="wfConfirmModalTitle" style="margin:0 0 0.6rem; font-size:1.05rem; font-weight:800; color:#0f172a;">Confirm Delete</h3>
+            <p style="margin:0 0 1.15rem; font-size:0.85rem; color:#64748b;">This action cannot be undone.</p>
+            <div style="display:flex; gap:0.6rem; justify-content:center;">
+                <button type="button" class="lc-btn" onclick="closeWfConfirmModal()">Cancel</button>
+                <button type="button" class="lc-btn" style="background:#dc2626; border-color:#dc2626; color:#ffffff;" onclick="executeWfConfirmModal()">Confirm</button>
+            </div>
+        </div>
+    </div>
+
     <div id="wfDeleteLeadModal" onclick="if(event.target===this) closeWfDeleteLeadModal()" style="position:fixed; inset:0; background:rgba(15, 23, 42, 0.55); z-index:2000; display:none; align-items:center; justify-content:center; padding:1rem;">
         <div style="background:#ffffff; border-radius:14px; border:1px solid #e2e8f0; width:100%; max-width:440px; padding:1.35rem; box-shadow:0 24px 48px rgba(15, 23, 42, 0.2);">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.85rem;">
@@ -524,6 +556,86 @@
         function closeWfDeleteLeadModal() {
             const modal = document.getElementById('wfDeleteLeadModal');
             if (modal) modal.style.display = 'none';
+        }
+
+        function openWfDocPreviewModal(triggerEl) {
+            if (!triggerEl) return;
+            const ds = triggerEl.dataset || {};
+            const viewUrl = ds.viewUrl || '';
+            const downloadUrl = ds.downloadUrl || '#';
+            const docName = ds.docName || 'Document Preview';
+            const fileType = (ds.fileType || '').trim().toUpperCase();
+
+            const modal = document.getElementById('wfDocPreviewModal');
+            const titleEl = document.getElementById('wfDocPreviewTitle');
+            const newTabEl = document.getElementById('wfDocPreviewNewTab');
+            const dlEl = document.getElementById('wfDocPreviewDownload');
+            const frameEl = document.getElementById('wfDocPreviewFrame');
+            const imgEl = document.getElementById('wfDocPreviewImg');
+            const fallbackEl = document.getElementById('wfDocPreviewFallback');
+            if (!modal || !viewUrl) return;
+
+            if (titleEl) titleEl.textContent = docName;
+            if (newTabEl) newTabEl.href = viewUrl;
+            if (dlEl) dlEl.href = downloadUrl;
+
+            const ext = docName.includes('.') ? docName.split('.').pop().toUpperCase() : fileType;
+            const imgExts = ['PNG', 'JPG', 'JPEG', 'GIF', 'WEBP', 'AVIF'];
+            const inlineExts = ['PDF', 'TXT', 'CSV'];
+
+            if (frameEl) { frameEl.style.display = 'none'; frameEl.src = 'about:blank'; }
+            if (imgEl) { imgEl.style.display = 'none'; imgEl.removeAttribute('src'); }
+            if (fallbackEl) fallbackEl.style.display = 'none';
+
+            if (imgExts.includes(fileType) || imgExts.includes(ext)) {
+                if (imgEl) {
+                    imgEl.src = viewUrl;
+                    imgEl.style.display = 'block';
+                }
+            } else if (inlineExts.includes(fileType) || inlineExts.includes(ext)) {
+                if (frameEl) {
+                    frameEl.src = viewUrl;
+                    frameEl.style.display = 'block';
+                }
+            } else if (fallbackEl) {
+                fallbackEl.style.display = 'block';
+            }
+
+            modal.style.display = 'flex';
+        }
+
+        function closeWfDocPreviewModal() {
+            const modal = document.getElementById('wfDocPreviewModal');
+            const frameEl = document.getElementById('wfDocPreviewFrame');
+            const imgEl = document.getElementById('wfDocPreviewImg');
+            if (frameEl) { frameEl.src = 'about:blank'; frameEl.style.display = 'none'; }
+            if (imgEl) { imgEl.removeAttribute('src'); imgEl.style.display = 'none'; }
+            if (modal) modal.style.display = 'none';
+        }
+
+        let _wfPendingConfirmForm = null;
+        function openWfConfirmModal(evt, form, msg) {
+            if (evt) evt.preventDefault();
+            _wfPendingConfirmForm = form;
+            const titleEl = document.getElementById('wfConfirmModalTitle');
+            if (titleEl && msg) titleEl.textContent = msg;
+            const modal = document.getElementById('wfConfirmModal');
+            if (modal) modal.style.display = 'flex';
+            return false;
+        }
+
+        function closeWfConfirmModal() {
+            const modal = document.getElementById('wfConfirmModal');
+            if (modal) modal.style.display = 'none';
+            _wfPendingConfirmForm = null;
+        }
+
+        function executeWfConfirmModal() {
+            if (_wfPendingConfirmForm) {
+                const form = _wfPendingConfirmForm;
+                closeWfConfirmModal();
+                form.submit();
+            }
         }
 
         function toggleDecisionPanel(mode) {

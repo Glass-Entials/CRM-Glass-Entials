@@ -205,6 +205,11 @@ class LeadLifecycleCanvasTestCase(unittest.TestCase):
 
     def test_01_lead_canvas_renders_live_stages_kpis_cards_and_isolation(self):
         client = self._login(self.u1_id)
+        from utils.timezone import format_ist
+
+        lead_new_obj = db.session.get(Lead, self.l_new_id)
+        expected_created_date = format_ist(lead_new_obj.created_at, "%d %b %Y")
+
         for route_path in ("/leads", "/leads/canvas", "/leads/workplace"):
             resp = client.get(route_path)
             self.assertEqual(resp.status_code, 200)
@@ -222,6 +227,10 @@ class LeadLifecycleCanvasTestCase(unittest.TestCase):
                 "QTN-LC-2026-001",
                 "DLF CyberCity Boardroom",
                 "GLS-ORD-2026-00042",
+                "Created Date",
+                "Created By",
+                expected_created_date,
+                "By Pravin Sharma",
                 "OVERDUE",
                 "id=\"logFollowupModal\"",
             ):
@@ -632,6 +641,133 @@ class LeadLifecycleCanvasTestCase(unittest.TestCase):
         profile_html = client.get(f"/view-lead/{lead.id}").get_data(as_text=True)
         self.assertIn("Client asked for site sample showcase", profile_html)
         self.assertIn("Confirm glass thickness quote", profile_html)
+
+    def test_08_manual_lead_priority_update_and_persistence(self):
+        client = self._login(self.u1_id)
+        lead = Lead.query.filter_by(organization_id=self.org1_id, is_deleted=False).first()
+        self.assertIsNotNone(lead)
+        lead.priority = None
+        db.session.commit()
+
+        # 1. Canvas renders clickable priority pill buttons
+        canvas_html = client.get("/leads").get_data(as_text=True)
+        self.assertIn(f"/leads/api/{lead.id}/priority", canvas_html)
+        self.assertIn("openPriorityMenu(event, this)", canvas_html)
+
+        # 2. Manual priority updates persist across reloads and log activity
+        for target_prio in ("HIGH", "LOW", "URGENT", "MEDIUM"):
+            resp = client.post(
+                f"/leads/api/{lead.id}/priority",
+                json={"priority": target_prio},
+            )
+            self.assertEqual(resp.status_code, 200)
+            data = resp.get_json()
+            self.assertTrue(data["success"])
+            self.assertEqual(data["priority"], target_prio)
+            self.assertTrue(data["is_manual"])
+
+            db.session.expire_all()
+            refreshed = db.session.get(Lead, lead.id)
+            self.assertEqual(refreshed.priority, target_prio)
+
+        reloaded_html = client.get("/leads").get_data(as_text=True)
+        self.assertIn(f'data-lead-id="{lead.id}"', reloaded_html)
+        self.assertIn('data-priority="MEDIUM"', reloaded_html)
+        self.assertIn('data-manual="1"', reloaded_html)
+
+        profile_html = client.get(f"/view-lead/{lead.id}").get_data(as_text=True)
+        self.assertIn("Lead priority changed to MEDIUM by Pravin Sharma.", profile_html)
+
+        # 3. Reset to AUTO clears manual override and recomputes priority
+        reset_resp = client.post(
+            f"/leads/api/{lead.id}/priority",
+            json={"priority": "AUTO"},
+        )
+        self.assertEqual(reset_resp.status_code, 200)
+        reset_data = reset_resp.get_json()
+        self.assertTrue(reset_data["success"])
+        self.assertFalse(reset_data["is_manual"])
+        self.assertIn(reset_data["priority"], ("LOW", "MEDIUM", "HIGH", "URGENT"))
+        db.session.expire_all()
+        self.assertIsNone(db.session.get(Lead, lead.id).priority)
+
+        # 4. Invalid priority rejected cleanly
+        bad_resp = client.post(
+            f"/leads/api/{lead.id}/priority",
+            json={"priority": "CRITICAL"},
+        )
+        self.assertEqual(bad_resp.status_code, 400)
+        self.assertFalse(bad_resp.get_json()["success"])
+
+        # 5. Cross-tenant isolation prevents foreign org from updating priority
+        foreign_user = User.query.filter_by(username="lc_admin2").first()
+        foreign_client = self._login(foreign_user.id)
+        idor_resp = foreign_client.post(
+            f"/leads/api/{lead.id}/priority",
+            json={"priority": "HIGH"},
+        )
+        self.assertEqual(idor_resp.status_code, 404)
+
+    def test_09_won_hold_lost_outcome_colors_render_correctly(self):
+        client = self._login(self.u1_id)
+        emp1 = Employee.query.filter_by(organization_id=self.org1_id).first()
+
+        lead_won = Lead(
+            name="Outcome Won Lead",
+            phone_number="9899001101",
+            status=LeadStatus.PROSPECT,
+            organization_id=self.org1_id,
+            created_by=emp1.id,
+        )
+        lead_hold = Lead(
+            name="Outcome Hold Lead",
+            phone_number="9899001102",
+            status=LeadStatus.INACTIVE,
+            organization_id=self.org1_id,
+            created_by=emp1.id,
+        )
+        lead_lost = Lead(
+            name="Outcome Lost Lead",
+            phone_number="9899001103",
+            status=LeadStatus.CLOSED,
+            organization_id=self.org1_id,
+            created_by=emp1.id,
+        )
+        db.session.add_all([lead_won, lead_hold, lead_lost])
+        db.session.flush()
+
+        db.session.add_all([
+            LeadWorkflow(
+                organization_id=self.org1_id,
+                lead_id=lead_won.id,
+                workflow_stage="WON_PRE_ORDER",
+                customer_decision="WON",
+            ),
+            LeadWorkflow(
+                organization_id=self.org1_id,
+                lead_id=lead_hold.id,
+                workflow_stage="HOLD_FOLLOW_UP",
+                customer_decision="HOLD",
+            ),
+            LeadWorkflow(
+                organization_id=self.org1_id,
+                lead_id=lead_lost.id,
+                workflow_stage="LOST_CLOSED",
+                customer_decision="LOST",
+            ),
+        ])
+        db.session.commit()
+
+        html = client.get("/leads").get_data(as_text=True)
+        self.assertIn("Outcome Won Lead", html)
+        self.assertIn("Outcome Hold Lead", html)
+        self.assertIn("Outcome Lost Lead", html)
+        self.assertIn("outcome-won", html)
+        self.assertIn("outcome-hold", html)
+        self.assertIn("outcome-lost", html)
+        self.assertIn("Won Lead", html)
+        self.assertIn("Hold — Follow-up Later", html)
+        self.assertIn("Closed / Lost", html)
 
 
 if __name__ == "__main__":

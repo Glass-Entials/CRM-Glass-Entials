@@ -4,6 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>Lead Lifecycle &amp; Pipeline Canvas | GlassEntials CRM</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -536,18 +537,100 @@
         }
 
         .lc-prio-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            font-family: inherit;
             font-size: 0.65rem;
             font-weight: 800;
-            padding: 2px 7px;
-            border-radius: 5px;
+            padding: 3px 8px;
+            border-radius: 6px;
+            border: 1px solid transparent;
             text-transform: uppercase;
             letter-spacing: 0.04em;
+            cursor: pointer;
+            transition: transform 0.12s ease, box-shadow 0.12s ease, filter 0.12s ease;
+            flex-shrink: 0;
         }
 
-        .lc-prio-pill.p-urgent { background: #ffe4e6; color: #be123c; }
-        .lc-prio-pill.p-high { background: #fef3c7; color: #b45309; }
-        .lc-prio-pill.p-medium { background: #e0f2fe; color: #0369a1; }
-        .lc-prio-pill.p-low { background: #f1f5f9; color: #475569; }
+        .lc-prio-pill:hover {
+            filter: brightness(0.96);
+            box-shadow: 0 2px 6px rgba(15, 23, 42, 0.1);
+            transform: translateY(-1px);
+        }
+
+        .lc-prio-pill.is-saving {
+            opacity: 0.6;
+            pointer-events: none;
+        }
+
+        .lc-prio-pill.p-urgent { background: #ffe4e6; color: #be123c; border-color: #fecdd3; }
+        .lc-prio-pill.p-high { background: #fef3c7; color: #b45309; border-color: #fde68a; }
+        .lc-prio-pill.p-medium { background: #e0f2fe; color: #0369a1; border-color: #bae6fd; }
+        .lc-prio-pill.p-low { background: #f1f5f9; color: #475569; border-color: #cbd5e1; }
+
+        .lc-prio-popover {
+            position: fixed;
+            z-index: 2500;
+            display: none;
+            min-width: 152px;
+            background: #ffffff;
+            border: 1px solid #cbd5e1;
+            border-radius: 10px;
+            padding: 5px;
+            box-shadow: 0 12px 28px rgba(15, 23, 42, 0.15);
+        }
+
+        .lc-prio-popover.open {
+            display: block;
+        }
+
+        .lc-prio-opt {
+            width: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            padding: 6px 9px;
+            border: none;
+            border-radius: 7px;
+            background: transparent;
+            color: #0f172a;
+            font-family: inherit;
+            font-size: 0.74rem;
+            font-weight: 700;
+            cursor: pointer;
+            text-align: left;
+        }
+
+        .lc-prio-opt:hover {
+            background: #f1f5f9;
+        }
+
+        .lc-prio-opt.is-selected {
+            background: #eff6ff;
+            color: #1d4ed8;
+        }
+
+        .lc-prio-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            display: inline-block;
+            flex-shrink: 0;
+        }
+
+        .lc-prio-dot.p-urgent { background: #e11d48; }
+        .lc-prio-dot.p-high { background: #d97706; }
+        .lc-prio-dot.p-medium { background: #0284c7; }
+        .lc-prio-dot.p-low { background: #64748b; }
+        .lc-prio-dot.p-auto { background: #cbd5e1; }
+
+        .lc-prio-sep {
+            height: 1px;
+            background: #e2e8f0;
+            margin: 4px 2px;
+        }
 
         .lc-card-name {
             margin: 2px 0 0;
@@ -593,6 +676,52 @@
         .lc-stage-pill.st-FOLLOW_UP { background: #fae8ff; color: #a21caf; }
         .lc-stage-pill.st-ORDER_CONFIRMED { background: #dcfce7; color: #15803d; }
         .lc-stage-pill.st-CLOSED_INACTIVE { background: #f1f5f9; color: #64748b; }
+
+        /* Outcome colors: Won (Green), Hold (Yellow), Lost (Red) */
+        .lc-stage-pill.outcome-won { background: #dcfce7; color: #15803d; border: 1px solid #bbf7d0; }
+        .lc-stage-pill.outcome-hold { background: #fef9c3; color: #a16207; border: 1px solid #fde047; }
+        .lc-stage-pill.outcome-lost { background: #fee2e2; color: #b91c1c; border: 1px solid #fecaca; }
+
+        .lc-lead-card.outcome-won {
+            background: #f0fdf4;
+            border-color: #86efac;
+            border-left: 4px solid #16a34a;
+        }
+        .lc-lead-card.outcome-won:hover {
+            border-color: #4ade80;
+        }
+
+        .lc-lead-card.outcome-hold {
+            background: #fefce8;
+            border-color: #fde047;
+            border-left: 4px solid #eab308;
+        }
+        .lc-lead-card.outcome-hold:hover {
+            border-color: #facc15;
+        }
+
+        .lc-lead-card.outcome-lost {
+            background: #fef2f2;
+            border-color: #fca5a5;
+            border-left: 4px solid #dc2626;
+        }
+        .lc-lead-card.outcome-lost:hover {
+            border-color: #f87171;
+        }
+
+        .lc-lead-card.outcome-won .lc-spec-box,
+        .lc-lead-card.outcome-hold .lc-spec-box,
+        .lc-lead-card.outcome-lost .lc-spec-box {
+            background: rgba(255, 255, 255, 0.78);
+            border-color: rgba(148, 163, 184, 0.25);
+        }
+
+        .lc-table tbody tr.outcome-won td { background: #f0fdf4; }
+        .lc-table tbody tr.outcome-won:hover td { background: #dcfce7; }
+        .lc-table tbody tr.outcome-hold td { background: #fefce8; }
+        .lc-table tbody tr.outcome-hold:hover td { background: #fef9c3; }
+        .lc-table tbody tr.outcome-lost td { background: #fef2f2; }
+        .lc-table tbody tr.outcome-lost:hover td { background: #fee2e2; }
 
         .lc-sub-pill {
             font-size: 0.7rem;
@@ -967,23 +1096,35 @@
             <!-- 3-Column Lead Cards Grid -->
             <div class="lc-cards-grid" id="lcCardsGrid">
                 {% for card in canvas.cards %}
-                <article class="lc-lead-card js-lead-item"
+                <article class="lc-lead-card js-lead-item {% if card.outcome_tone %}outcome-{{ card.outcome_tone }}{% endif %}"
                     data-stage="{{ card.stage_key }}"
                     data-owner="{{ card.owner_name }}"
                     data-source="{{ card.source }}"
                     data-overdue="{{ '1' if card.is_overdue else '0' }}"
-                    data-search="{{ (card.lead_code ~ ' ' ~ card.name ~ ' ' ~ card.location_line ~ ' ' ~ card.owner_name ~ ' ' ~ card.spec_label ~ ' ' ~ card.ref_label ~ ' ' ~ card.phone ~ ' ' ~ card.email)|lower }}">
+                    data-search="{{ (card.lead_code ~ ' ' ~ card.name ~ ' ' ~ card.location_line ~ ' ' ~ card.owner_name ~ ' ' ~ card.created_by_name ~ ' ' ~ card.created_at_str ~ ' ' ~ card.spec_label ~ ' ' ~ card.ref_label ~ ' ' ~ card.phone ~ ' ' ~ card.email)|lower }}">
                     <div class="lc-card-top">
                         <div>
                             <div class="lc-lead-id">{{ card.lead_code }}</div>
                             <a href="{{ url_for('leads.view_lead', lead_id=card.id) }}" class="lc-card-name">{{ card.name }}</a>
                             <div class="lc-card-loc">📍 {{ card.location_line }}</div>
                         </div>
-                        <span class="lc-prio-pill p-{{ card.priority|lower }}">{{ card.priority }}</span>
+                        <button type="button"
+                                class="lc-prio-pill p-{{ card.priority|lower }} js-prio-btn"
+                                data-lead-id="{{ card.id }}"
+                                data-priority="{{ card.priority }}"
+                                data-manual="{{ '1' if card.priority_is_manual else '0' }}"
+                                data-url="{{ url_for('leads.quick_update_lead_priority', lead_id=card.id) }}"
+                                title="Click to change priority ({{ 'Manual' if card.priority_is_manual else 'Auto' }})"
+                                aria-haspopup="true"
+                                aria-expanded="false"
+                                onclick="openPriorityMenu(event, this)">
+                            <span class="js-prio-label">{{ card.priority }}</span>
+                            <span style="opacity:0.75; font-size:0.6rem;">▾</span>
+                        </button>
                     </div>
 
                     <div class="lc-badge-row">
-                        <span class="lc-stage-pill st-{{ card.stage_key }}">{{ card.stage_label }}</span>
+                        <span class="lc-stage-pill st-{{ card.stage_key }} {% if card.outcome_tone %}outcome-{{ card.outcome_tone }}{% endif %}">{{ card.stage_label }}</span>
                         <span class="lc-sub-pill">{{ card.sub_status }}</span>
                         {% if card.is_overdue %}
                         <span class="lc-overdue-pill">⚠ OVERDUE</span>
@@ -1006,6 +1147,14 @@
                         <div>
                             <div class="lc-spec-lbl">Order / Quote</div>
                             <div class="lc-spec-val">{{ card.ref_label }}</div>
+                        </div>
+                        <div>
+                            <div class="lc-spec-lbl">Created Date</div>
+                            <div class="lc-spec-val" title="{{ card.created_at_full }}">{{ card.created_at_str }}</div>
+                        </div>
+                        <div>
+                            <div class="lc-spec-lbl">Created By</div>
+                            <div class="lc-spec-val" title="{{ card.created_by_name }}">{{ card.created_by_name }}</div>
                         </div>
                     </div>
 
@@ -1046,19 +1195,35 @@
                             <th>Pipeline Stage</th>
                             <th>Value / Ref</th>
                             <th>Owner</th>
+                            <th>Created</th>
                             <th style="text-align:right;">Actions</th>
                         </tr>
                     </thead>
                     <tbody>
                         {% for card in canvas.cards %}
-                        <tr class="js-lead-item"
+                        <tr class="js-lead-item {% if card.outcome_tone %}outcome-{{ card.outcome_tone }}{% endif %}"
                             data-stage="{{ card.stage_key }}"
                             data-owner="{{ card.owner_name }}"
                             data-source="{{ card.source }}"
                             data-overdue="{{ '1' if card.is_overdue else '0' }}"
-                            data-search="{{ (card.lead_code ~ ' ' ~ card.name ~ ' ' ~ card.location_line ~ ' ' ~ card.owner_name ~ ' ' ~ card.spec_label ~ ' ' ~ card.ref_label ~ ' ' ~ card.phone ~ ' ' ~ card.email)|lower }}">
+                            data-search="{{ (card.lead_code ~ ' ' ~ card.name ~ ' ' ~ card.location_line ~ ' ' ~ card.owner_name ~ ' ' ~ card.created_by_name ~ ' ' ~ card.created_at_str ~ ' ' ~ card.spec_label ~ ' ' ~ card.ref_label ~ ' ' ~ card.phone ~ ' ' ~ card.email)|lower }}">
                             <td>
-                                <div class="lc-lead-id">{{ card.lead_code }}</div>
+                                <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-bottom:2px;">
+                                    <span class="lc-lead-id">{{ card.lead_code }}</span>
+                                    <button type="button"
+                                            class="lc-prio-pill p-{{ card.priority|lower }} js-prio-btn"
+                                            data-lead-id="{{ card.id }}"
+                                            data-priority="{{ card.priority }}"
+                                            data-manual="{{ '1' if card.priority_is_manual else '0' }}"
+                                            data-url="{{ url_for('leads.quick_update_lead_priority', lead_id=card.id) }}"
+                                            title="Click to change priority ({{ 'Manual' if card.priority_is_manual else 'Auto' }})"
+                                            aria-haspopup="true"
+                                            aria-expanded="false"
+                                            onclick="openPriorityMenu(event, this)">
+                                        <span class="js-prio-label">{{ card.priority }}</span>
+                                        <span style="opacity:0.75; font-size:0.6rem;">▾</span>
+                                    </button>
+                                </div>
                                 <a href="{{ url_for('leads.view_lead', lead_id=card.id) }}" style="font-weight:700; color:#0f172a; text-decoration:none;">{{ card.name }}</a>
                             </td>
                             <td>
@@ -1067,7 +1232,7 @@
                             </td>
                             <td><span class="lc-sub-pill">{{ card.source }}</span></td>
                             <td>
-                                <span class="lc-stage-pill st-{{ card.stage_key }}">{{ card.stage_label }}</span>
+                                <span class="lc-stage-pill st-{{ card.stage_key }} {% if card.outcome_tone %}outcome-{{ card.outcome_tone }}{% endif %}">{{ card.stage_label }}</span>
                                 {% if card.is_overdue %}<span class="lc-overdue-pill" style="margin-left:4px;">OVERDUE</span>{% endif %}
                             </td>
                             <td>
@@ -1075,6 +1240,10 @@
                                 <div style="font-size:0.72rem; color:#64748b;">{{ card.ref_label }}</div>
                             </td>
                             <td>{{ card.owner_name }}</td>
+                            <td>
+                                <div style="font-size:0.79rem; font-weight:600; color:#0f172a; white-space:nowrap;" title="{{ card.created_at_full }}">{{ card.created_at_str }}</div>
+                                <div style="font-size:0.72rem; color:#64748b;">By {{ card.created_by_name }}</div>
+                            </td>
                             <td style="text-align:right; white-space:nowrap;">
                                 <a href="{{ url_for('leads.lead_workflow', lead_id=card.id) }}" class="lc-mini-btn" style="background:#eff6ff; border-color:#bfdbfe; color:#1d4ed8;">Workflow</a>
                                 <a href="{{ url_for('leads.view_lead', lead_id=card.id) }}" class="lc-mini-btn">View</a>
@@ -1411,6 +1580,31 @@
         </div>
     </div>
 
+    <!-- Floating Priority Selector Popover -->
+    <div id="lcPrioPopover" class="lc-prio-popover" role="menu" aria-label="Change lead priority" onclick="event.stopPropagation()">
+        <button type="button" class="lc-prio-opt" data-opt="HIGH" onclick="submitLeadPriority('HIGH')">
+            <span style="display:flex; align-items:center; gap:7px;"><span class="lc-prio-dot p-high"></span> HIGH</span>
+            <span class="js-prio-check" style="font-size:0.72rem;"></span>
+        </button>
+        <button type="button" class="lc-prio-opt" data-opt="MEDIUM" onclick="submitLeadPriority('MEDIUM')">
+            <span style="display:flex; align-items:center; gap:7px;"><span class="lc-prio-dot p-medium"></span> MEDIUM</span>
+            <span class="js-prio-check" style="font-size:0.72rem;"></span>
+        </button>
+        <button type="button" class="lc-prio-opt" data-opt="LOW" onclick="submitLeadPriority('LOW')">
+            <span style="display:flex; align-items:center; gap:7px;"><span class="lc-prio-dot p-low"></span> LOW</span>
+            <span class="js-prio-check" style="font-size:0.72rem;"></span>
+        </button>
+        <button type="button" class="lc-prio-opt" data-opt="URGENT" onclick="submitLeadPriority('URGENT')">
+            <span style="display:flex; align-items:center; gap:7px;"><span class="lc-prio-dot p-urgent"></span> URGENT</span>
+            <span class="js-prio-check" style="font-size:0.72rem;"></span>
+        </button>
+        <div class="lc-prio-sep"></div>
+        <button type="button" class="lc-prio-opt" data-opt="AUTO" onclick="submitLeadPriority('AUTO')">
+            <span style="display:flex; align-items:center; gap:7px;"><span class="lc-prio-dot p-auto"></span> Auto Priority</span>
+            <span class="js-prio-check" style="font-size:0.72rem;"></span>
+        </button>
+    </div>
+
     <script>
         let ACTIVE_STAGE_KEY = '';
         let OVERDUE_ONLY = false;
@@ -1590,9 +1784,116 @@
             if (modal) modal.style.display = 'none';
         }
 
+        let ACTIVE_PRIO_CTX = null;
+
+        function closePriorityMenu() {
+            const pop = document.getElementById('lcPrioPopover');
+            if (pop) pop.classList.remove('open');
+            if (ACTIVE_PRIO_CTX && ACTIVE_PRIO_CTX.btn) {
+                ACTIVE_PRIO_CTX.btn.setAttribute('aria-expanded', 'false');
+            }
+            ACTIVE_PRIO_CTX = null;
+        }
+
+        function openPriorityMenu(evt, triggerBtn) {
+            if (evt) {
+                evt.preventDefault();
+                evt.stopPropagation();
+            }
+            const pop = document.getElementById('lcPrioPopover');
+            if (!pop || !triggerBtn) return;
+
+            const leadId = triggerBtn.getAttribute('data-lead-id');
+            const postUrl = triggerBtn.getAttribute('data-url');
+            const curPrio = (triggerBtn.getAttribute('data-priority') || '').toUpperCase();
+            const isManual = triggerBtn.getAttribute('data-manual') === '1';
+
+            if (ACTIVE_PRIO_CTX && ACTIVE_PRIO_CTX.btn === triggerBtn && pop.classList.contains('open')) {
+                closePriorityMenu();
+                return;
+            }
+
+            closePriorityMenu();
+            ACTIVE_PRIO_CTX = { leadId, postUrl, btn: triggerBtn };
+            triggerBtn.setAttribute('aria-expanded', 'true');
+
+            pop.querySelectorAll('.lc-prio-opt').forEach(optBtn => {
+                const opt = optBtn.getAttribute('data-opt');
+                const selected = (opt === 'AUTO') ? !isManual : (isManual && opt === curPrio);
+                optBtn.classList.toggle('is-selected', selected);
+                const chk = optBtn.querySelector('.js-prio-check');
+                if (chk) chk.textContent = selected ? '✓' : '';
+            });
+
+            pop.classList.add('open');
+            const rect = triggerBtn.getBoundingClientRect();
+            const popW = pop.offsetWidth || 156;
+            const popH = pop.offsetHeight || 190;
+            let left = Math.min(window.innerWidth - popW - 10, Math.max(10, rect.right - popW));
+            if (rect.left + popW < window.innerWidth - 10 && rect.width < 90 && rect.left < 180) {
+                left = Math.max(10, rect.left);
+            }
+            let top = rect.bottom + 6;
+            if (top + popH > window.innerHeight - 10 && rect.top - popH - 6 > 10) {
+                top = rect.top - popH - 6;
+            }
+            pop.style.left = `${left}px`;
+            pop.style.top = `${top}px`;
+        }
+
+        async function submitLeadPriority(newPriority) {
+            if (!ACTIVE_PRIO_CTX || !ACTIVE_PRIO_CTX.postUrl) return;
+            const { leadId, postUrl } = ACTIVE_PRIO_CTX;
+            closePriorityMenu();
+
+            const btns = Array.from(document.querySelectorAll(`.js-prio-btn[data-lead-id="${CSS.escape(String(leadId))}"]`));
+            btns.forEach(b => b.classList.add('is-saving'));
+
+            const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+            try {
+                const resp = await fetch(postUrl, {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Accept': 'application/json',
+                        'X-Requested-With': 'XMLHttpRequest',
+                        ...(csrfToken ? { 'X-CSRFToken': csrfToken } : {}),
+                    },
+                    body: JSON.stringify({ priority: newPriority }),
+                });
+                const payload = await resp.json().catch(() => null);
+                if (!resp.ok || !payload || !payload.success) {
+                    throw new Error((payload && payload.error) || 'Failed to update lead priority.');
+                }
+                const updatedPrio = (payload.priority || 'LOW').toUpperCase();
+                const isManual = !!payload.is_manual;
+                btns.forEach(btn => {
+                    btn.classList.remove('p-urgent', 'p-high', 'p-medium', 'p-low');
+                    btn.classList.add(`p-${updatedPrio.toLowerCase()}`);
+                    btn.setAttribute('data-priority', updatedPrio);
+                    btn.setAttribute('data-manual', isManual ? '1' : '0');
+                    btn.setAttribute('title', `Click to change priority (${isManual ? 'Manual' : 'Auto'})`);
+                    const lbl = btn.querySelector('.js-prio-label');
+                    if (lbl) lbl.textContent = updatedPrio;
+                });
+            } catch (err) {
+                alert(err && err.message ? err.message : 'Unable to update lead priority.');
+            } finally {
+                btns.forEach(b => b.classList.remove('is-saving'));
+            }
+        }
+
         window.addEventListener('click', function () {
             document.getElementById('lcExportMenu')?.classList.remove('open');
+            closePriorityMenu();
         });
+
+        window.addEventListener('keydown', function (evt) {
+            if (evt.key === 'Escape') closePriorityMenu();
+        });
+
+        window.addEventListener('scroll', closePriorityMenu, true);
 
         document.addEventListener('DOMContentLoaded', function () {
             syncFollowupFormAction();

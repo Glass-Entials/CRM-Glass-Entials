@@ -547,7 +547,7 @@
                 {% endif %}
 
                 {% if wf.quotation_created == 'YES' or wf.linked_quotes or wf.docs['QUOTATION_PDF'] %}
-                {% set has_saved_quote = (wf.active_quote is not none) or (wf.external_quotation_ref|length > 0) or (wf.external_quotation_amount is not none) or (wf.docs['QUOTATION_PDF']|length > 0) %}
+                {% set has_saved_quote = (wf.active_quote is not none) or (wf.external_quotation_ref|length > 0) or (wf.external_quotation_amount is not none) or (wf.docs['QUOTATION_PDF']|length > 0) or (wf.quotation_notes|length > 0) %}
                 <div class="wf-branch-panel" id="box-quotation-upload">
                     {% if has_saved_quote %}
                     <div class="wf-kv" style="margin-bottom:0.85rem; background:#ffffff; border-color:#cbd5e1;">
@@ -560,6 +560,11 @@
                             {% if wf.external_quotation_ref and (not wf.active_quote or wf.external_quotation_ref != wf.active_quote.number) %}Ref: {{ wf.external_quotation_ref }} · {% endif %}
                             {% if wf.external_quotation_amount is not none %}₹{{ "{:,.0f}".format(wf.external_quotation_amount) }}{% elif wf.active_quote %}₹{{ "{:,.0f}".format(wf.active_quote.amount) }}{% else %}File Attached{% endif %}
                         </div>
+                        {% if wf.quotation_notes %}
+                        <div style="margin-top:5px; font-size:0.8rem; color:#475569; white-space:pre-wrap; line-height:1.45;">
+                            <strong>Additional Notes:</strong> {{ wf.quotation_notes }}
+                        </div>
+                        {% endif %}
                     </div>
                     {% endif %}
 
@@ -595,20 +600,18 @@
                                 <label for="quotation_files">Upload Quotation PDF / Proposal</label>
                                 <input type="file" id="quotation_files" name="quotation_files" class="wf-input" multiple>
                             </div>
+                            <div class="wf-fg" style="grid-column: 1 / -1;">
+                                <label for="quotation_notes">Additional Notes</label>
+                                <textarea id="quotation_notes" name="quotation_notes" rows="2" class="wf-input"
+                                    placeholder="Terms, discount notes, delivery timeline, or special quotation remarks...">{{ wf.quotation_notes or '' }}</textarea>
+                            </div>
                         </div>
-
-                        {% if wf.docs['QUOTATION_PDF'] %}
-                        <div class="wf-doc-list">
-                            {% for d in wf.docs['QUOTATION_PDF'] %}
-                            <a href="/documents/download/{{ d.id }}" class="wf-doc-chip">📄 {{ d.name }} ({{ d.file_size_kb }} KB)</a>
-                            {% endfor %}
-                        </div>
-                        {% endif %}
 
                         <div style="display:flex; justify-content:space-between; align-items:center; gap:0.75rem; margin-top:0.85rem; flex-wrap:wrap;">
                             <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
                                 {% if wf.active_quote %}
-                                <a href="{{ url_for('org.launch_accounts_sso', next_path='/quotations/' ~ wf.active_quote.id) }}" class="lc-mini-btn lc-btn" style="padding:0.4rem 0.75rem;">Open {{ wf.active_quote.number }} in Accounts ↗</a>
+                                <a href="{{ url_for('org.launch_accounts_sso', next_path='/quotations/' ~ wf.active_quote.id) }}" target="_blank" rel="noopener" class="lc-btn" style="padding:0.4rem 0.75rem;">👁 Preview {{ wf.active_quote.number }} (Accounts ↗)</a>
+                                <a href="{{ url_for('org.launch_accounts_sso', next_path='/quotations/' ~ wf.active_quote.id ~ '/pdf') }}" class="lc-btn" style="padding:0.4rem 0.75rem;">↓ Download PDF</a>
                                 {% endif %}
                                 <a href="{{ url_for('org.launch_accounts_sso', next_path='/quotations/new?lead_id=' ~ lead.id) }}" class="lc-btn">+ New Quotation (Accounts ↗)</a>
                             </div>
@@ -617,6 +620,54 @@
                             </button>
                         </div>
                     </form>
+
+                    {% if wf.docs['QUOTATION_PDF'] %}
+                    <div style="display:flex; flex-direction:column; gap:0.45rem; margin-top:0.85rem;">
+                        <div style="font-size:0.72rem; font-weight:800; text-transform:uppercase; letter-spacing:0.04em; color:#475569;">Uploaded Quotation Files</div>
+                        {% for d in wf.docs['QUOTATION_PDF'] %}
+                        <div style="display:flex; align-items:center; justify-content:space-between; gap:0.65rem; flex-wrap:wrap; background:#ffffff; border:1px solid #cbd5e1; border-radius:9px; padding:0.55rem 0.75rem;">
+                            <div style="min-width:0; flex:1;">
+                                <div style="font-size:0.8rem; font-weight:700; color:#0f172a; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="{{ d.name }}">
+                                    📄 {{ d.name }}
+                                </div>
+                                <div style="font-size:0.71rem; color:#64748b; margin-top:1px;">
+                                    {{ d.file_type or 'FILE' }} · {{ d.file_size_kb }} KB · {{ d.uploaded_at }}
+                                </div>
+                            </div>
+                            <div style="display:flex; align-items:center; gap:0.4rem; flex-wrap:wrap;">
+                                <button type="button"
+                                        class="lc-btn"
+                                        style="padding:0.28rem 0.65rem; font-size:0.74rem;"
+                                        data-view-url="{{ url_for('documents.view_document', doc_id=d.id, filename=d.name) }}"
+                                        data-download-url="{{ url_for('documents.download_document', doc_id=d.id) }}"
+                                        data-doc-name="{{ d.name }}"
+                                        data-file-type="{{ d.file_type }}"
+                                        onclick="openWfDocPreviewModal(this)">
+                                    👁 Preview
+                                </button>
+                                <a href="{{ url_for('documents.download_document', doc_id=d.id) }}"
+                                   class="lc-btn"
+                                   style="padding:0.28rem 0.65rem; font-size:0.74rem;">
+                                    ↓ Download
+                                </a>
+                                <form action="{{ url_for('documents.delete_document', doc_id=d.id) }}"
+                                      method="POST"
+                                      data-no-ajax="1"
+                                      onsubmit="return openWfConfirmModal(event, this, 'Delete this quotation file?')"
+                                      style="display:inline; margin:0;">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
+                                    <input type="hidden" name="next" value="{{ url_for('leads.lead_workflow', lead_id=lead.id) }}#box-quotation"/>
+                                    <button type="submit"
+                                            class="lc-btn"
+                                            style="padding:0.28rem 0.62rem; font-size:0.74rem; background:#fff5f5; border-color:#fecaca; color:#b91c1c;">
+                                        🗑 Delete
+                                    </button>
+                                </form>
+                            </div>
+                        </div>
+                        {% endfor %}
+                    </div>
+                    {% endif %}
 
                     {% if wf.flags.show_quotation_status_box %}
                     <div id="box-quotation-status" style="margin-top:1rem; padding-top:0.9rem; border-top:1px solid #e2e8f0; border-radius:8px;">

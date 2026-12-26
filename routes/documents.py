@@ -257,11 +257,11 @@ def delete_document(doc_id):
     # Optional: Check permissions (e.g. uploader or admin)
 
     try:
-        # Delete from filesystem
-        file_path = os.path.join(
+        # Delete from filesystem (supports both PRIVATE_UPLOAD_FOLDER and legacy UPLOAD_FOLDER)
+        file_path = _resolve_document_file_path(doc.filename) or os.path.join(
             current_app.config["UPLOAD_FOLDER"], "crm_docs", doc.filename
         )
-        if os.path.exists(file_path):
+        if file_path and os.path.exists(file_path):
             file_size = os.path.getsize(file_path)
             os.remove(file_path)
             

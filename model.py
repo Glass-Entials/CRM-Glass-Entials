@@ -698,6 +698,7 @@ class Lead(db.Model):
         default=LeadStatus.NEW,
         index=True,
     )
+    priority = db.Column(db.String(20), nullable=True, index=True)
     notes = db.Column(db.Text, nullable=True)
     address = db.Column(db.String(255), nullable=True)
     city = db.Column(db.String(100), nullable=True)
@@ -1062,6 +1063,7 @@ class LeadWorkflow(db.Model):
     )
     external_quotation_ref = db.Column(db.String(120), nullable=True)
     external_quotation_amount = db.Column(db.Float, nullable=True)
+    quotation_notes = db.Column(db.Text, nullable=True)
     quotation_status = db.Column(db.String(40), nullable=False, default="PENDING", index=True)
     quotation_sent_at = db.Column(db.DateTime, nullable=True)
 
