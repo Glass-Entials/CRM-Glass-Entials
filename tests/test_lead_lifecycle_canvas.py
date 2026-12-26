@@ -239,6 +239,13 @@ class LeadLifecycleCanvasTestCase(unittest.TestCase):
             # Upper nav sub-tab strip removed; 4 KPI cards act as clickable tab switchers
             self.assertNotIn('class="lc-tabs-bar"', html)
             self.assertIn('id="lcActivePipelineBadge"', html)
+            self.assertIn('id="timeFilter"', html)
+            for opt_val in ("this_year", "this_month", "this_week", "last_3_days", "today", "custom"):
+                self.assertIn(f'value="{opt_val}"', html)
+            self.assertIn('id="customStartDate"', html)
+            self.assertIn('id="customEndDate"', html)
+            self.assertIn("data-created-date=", html)
+            self.assertIn("data-stage-cnt=", html)
             for tab_key in ("pipeline", "quotations", "followups", "orders"):
                 self.assertIn(f'data-lc-tab="{tab_key}"', html)
                 self.assertIn(f"switchLeadCanvasTab('{tab_key}', this)", html)
@@ -270,6 +277,14 @@ class LeadLifecycleCanvasTestCase(unittest.TestCase):
         )
         self.assertEqual(done_resp.status_code, 302)
         self.assertIn("/leads?tab=followups", done_resp.location)
+
+        # Lead with multiple follow-ups appears once in grouped Follow-ups table with Pending count & expandable details
+        fu_html = client.get("/leads?tab=followups").get_data(as_text=True)
+        fu_table_part = fu_html.split('id="lcFollowupsTable"', 1)[1].split('id="lc-pane-quotations"', 1)[0]
+        self.assertEqual(fu_table_part.count(f'data-fu-lead="{self.l_new_id}"'), 1)
+        self.assertIn("1 Pending", fu_table_part)
+        self.assertIn(f'id="lcFuDetails_{self.l_new_id}"', fu_table_part)
+        self.assertIn("Send glass brochure &amp; schedule visit", fu_table_part)
 
     def test_03_quick_status_api_updates_lead_status(self):
         client = self._login(self.u1_id)

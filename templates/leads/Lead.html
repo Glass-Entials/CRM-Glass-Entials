@@ -1012,8 +1012,8 @@
                     <span id="lcActivePipelineBadge" style="display:none; margin-left:6px; padding:1px 6px; border-radius:999px; font-size:0.65rem; font-weight:700; background:#dbeafe; color:#1d4ed8;">Filtered · Show All</span>
                 </div>
                 <div class="lc-kpi-row">
-                    <span class="lc-kpi-val">{{ canvas.kpis.active_pipeline_count }} Lead{% if canvas.kpis.active_pipeline_count != 1 %}s{% endif %}</span>
-                    <span class="lc-kpi-sub" style="color:#2563eb;">₹{{ "{:,.0f}".format(canvas.kpis.active_pipeline_value) }}</span>
+                    <span class="lc-kpi-val" id="lcActivePipelineCount">{{ canvas.kpis.active_pipeline_count }} Lead{% if canvas.kpis.active_pipeline_count != 1 %}s{% endif %}</span>
+                    <span class="lc-kpi-sub" id="lcActivePipelineVal" style="color:#2563eb;">₹{{ "{:,.0f}".format(canvas.kpis.active_pipeline_value) }}</span>
                 </div>
             </button>
             <button type="button" class="lc-kpi-card" data-lc-tab="quotations" onclick="switchLeadCanvasTab('quotations', this)">
@@ -1054,7 +1054,7 @@
                         {% for st in canvas.stages %}
                         <button type="button" class="lc-stage-box tone-{{ st.tone }}" data-stage-key="{{ st.key }}" onclick="selectCanvasStage('{{ st.key }}')">
                             <span class="lc-stage-name">{{ st.label }}</span>
-                            <span class="lc-stage-cnt">{{ st.count }}</span>
+                            <span class="lc-stage-cnt" data-stage-cnt="{{ st.key }}">{{ st.count }}</span>
                         </button>
                         {% if not loop.last %}
                         <span class="lc-stage-arrow">›</span>
@@ -1072,6 +1072,20 @@
                         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
                         <input type="text" id="leadSearch" class="lc-search-input"
                             placeholder="Search by Lead ID, Name, City, Owner, Order ID..." oninput="filterLeadCanvas()">
+                    </div>
+                    <select id="timeFilter" class="lc-select" onchange="onTimeFilterChange()">
+                        <option value="">All Time</option>
+                        <option value="this_year">This Year</option>
+                        <option value="this_month">This Month</option>
+                        <option value="this_week">This Week</option>
+                        <option value="last_3_days">Last 3 Days</option>
+                        <option value="today">Today</option>
+                        <option value="custom">Custom Date</option>
+                    </select>
+                    <div id="customDateWrap" style="display:none; align-items:center; gap:0.35rem;">
+                        <input type="date" id="customStartDate" class="lc-select" style="padding:0.42rem 0.6rem;" aria-label="Start date" onchange="filterLeadCanvas()">
+                        <span style="font-size:0.75rem; color:#64748b; font-weight:600;">to</span>
+                        <input type="date" id="customEndDate" class="lc-select" style="padding:0.42rem 0.6rem;" aria-label="End date" onchange="filterLeadCanvas()">
                     </div>
                     <select id="assigneeFilter" class="lc-select" onchange="filterLeadCanvas()">
                         <option value="">All Owners</option>
@@ -1109,6 +1123,8 @@
                     data-owner="{{ card.owner_name }}"
                     data-source="{{ card.source }}"
                     data-overdue="{{ '1' if card.is_overdue else '0' }}"
+                    data-created-date="{{ card.created_date_iso }}"
+                    data-value="{{ card.value or 0 }}"
                     data-search="{{ (card.lead_code ~ ' ' ~ card.name ~ ' ' ~ card.location_line ~ ' ' ~ card.owner_name ~ ' ' ~ card.created_by_name ~ ' ' ~ card.created_at_str ~ ' ' ~ card.spec_label ~ ' ' ~ card.ref_label ~ ' ' ~ card.phone ~ ' ' ~ card.email)|lower }}">
                     <div class="lc-card-top">
                         <div>
@@ -1214,6 +1230,8 @@
                             data-owner="{{ card.owner_name }}"
                             data-source="{{ card.source }}"
                             data-overdue="{{ '1' if card.is_overdue else '0' }}"
+                            data-created-date="{{ card.created_date_iso }}"
+                            data-value="{{ card.value or 0 }}"
                             data-search="{{ (card.lead_code ~ ' ' ~ card.name ~ ' ' ~ card.location_line ~ ' ' ~ card.owner_name ~ ' ' ~ card.created_by_name ~ ' ' ~ card.created_at_str ~ ' ' ~ card.spec_label ~ ' ' ~ card.ref_label ~ ' ' ~ card.phone ~ ' ' ~ card.email)|lower }}">
                             <td>
                                 <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-bottom:2px;">
@@ -1301,51 +1319,106 @@
                         <button type="button" class="lc-btn lc-btn-primary" onclick="openLogFollowupModal()">+ Log Follow-up</button>
                     </div>
                 </div>
-                {% if canvas.followup_escalations %}
+                {% if canvas.followup_groups %}
                 <div style="overflow-x:auto;">
-                    <table class="lc-table">
+                    <table class="lc-table" id="lcFollowupsTable">
                         <thead>
                             <tr>
                                 <th>Status</th>
-                                <th>Lead</th>
-                                <th>Method &amp; Notes</th>
-                                <th>Due / Scheduled</th>
+                                <th>Lead (Click to View All)</th>
+                                <th>Pending Follow-ups</th>
+                                <th>Next / Latest Follow-up</th>
                                 <th>Owner</th>
                                 <th style="text-align:right;">Action</th>
                             </tr>
                         </thead>
                         <tbody>
-                            {% for fu in canvas.followup_escalations %}
-                            <tr>
+                            {% for fg in canvas.followup_groups %}
+                            <tr class="lc-fu-group-row"
+                                data-fu-lead="{{ fg.lead_id }}"
+                                onclick="toggleLeadFollowupsRow(event, {{ fg.lead_id }})"
+                                style="cursor:pointer;">
                                 <td>
-                                    {% if fu.is_overdue %}
+                                    {% if fg.overdue_count > 0 %}
                                     <span class="lc-overdue-pill">⚠ OVERDUE</span>
-                                    {% elif fu.is_done %}
-                                    <span class="lc-stage-pill st-ORDER_CONFIRMED">Done</span>
-                                    {% else %}
+                                    {% elif fg.pending_count > 0 %}
                                     <span class="lc-stage-pill st-REQUIREMENT">Upcoming</span>
+                                    {% else %}
+                                    <span class="lc-stage-pill st-ORDER_CONFIRMED">Done</span>
                                     {% endif %}
                                 </td>
                                 <td>
-                                    <div class="lc-lead-id">{{ fu.lead_code }}</div>
-                                    <a href="{{ url_for('leads.view_lead', lead_id=fu.lead_id) }}" style="font-weight:700; color:#0f172a; text-decoration:none;">{{ fu.lead_name }}</a>
-                                    <div style="font-size:0.72rem; color:#64748b;">📍 {{ fu.city }}</div>
+                                    <div class="lc-lead-id">{{ fg.lead_code }}</div>
+                                    <div style="display:flex; align-items:center; gap:6px;">
+                                        <span style="font-weight:700; color:#0f172a;">{{ fg.lead_name }}</span>
+                                        <span class="js-fu-caret" id="lcFuCaret_{{ fg.lead_id }}" style="font-size:0.75rem; color:#2563eb; font-weight:800;">▸</span>
+                                    </div>
+                                    <div style="font-size:0.72rem; color:#64748b;">📍 {{ fg.city }}</div>
                                 </td>
                                 <td>
-                                    <span class="lc-sub-pill">{{ fu.method }}</span>
-                                    <div style="font-size:0.79rem; color:#334155; margin-top:4px;">{{ fu.notes }}</div>
+                                    <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                                        <span class="lc-stage-pill" style="background:{{ '#fee2e2' if fg.overdue_count > 0 else ('#fef3c7' if fg.pending_count > 0 else '#dcfce7') }}; color:{{ '#b91c1c' if fg.overdue_count > 0 else ('#92400e' if fg.pending_count > 0 else '#15803d') }};">
+                                            {{ fg.pending_count }} Pending
+                                        </span>
+                                        <span style="font-size:0.73rem; color:#64748b; font-weight:600;">({{ fg.total_count }} total)</span>
+                                    </div>
                                 </td>
-                                <td style="white-space:nowrap; font-weight:600;">{{ fu.due_str }}</td>
-                                <td>{{ fu.owner }}</td>
-                                <td style="text-align:right; white-space:nowrap;">
-                                    {% if not fu.is_done %}
-                                    <form action="{{ url_for('leads.mark_follow_up_done', fu_id=fu.id) }}" method="POST" style="display:inline;">
+                                <td>
+                                    <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                                        <span class="lc-sub-pill">{{ fg.primary_followup.method }}</span>
+                                        <span style="font-size:0.76rem; font-weight:600; color:#0f172a;">{{ fg.primary_followup.due_str }}</span>
+                                    </div>
+                                    <div style="font-size:0.78rem; color:#475569; margin-top:4px; max-width:340px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="{{ fg.primary_followup.notes }}">{{ fg.primary_followup.notes }}</div>
+                                </td>
+                                <td>{{ fg.owner }}</td>
+                                <td style="text-align:right; white-space:nowrap;" onclick="event.stopPropagation()">
+                                    {% if not fg.primary_followup.is_done %}
+                                    <form action="{{ url_for('leads.mark_follow_up_done', fu_id=fg.primary_followup.id) }}" method="POST" style="display:inline;">
                                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                         <input type="hidden" name="next" value="/leads?tab=followups">
                                         <button type="submit" class="lc-mini-btn is-gold">✓ Mark Done</button>
                                     </form>
                                     {% endif %}
-                                    <a href="{{ url_for('leads.view_lead', lead_id=fu.lead_id) }}" class="lc-mini-btn">Inspect</a>
+                                    <button type="button" class="lc-mini-btn" onclick="openLogFollowupModal({{ fg.lead_id }})">+ Follow-up</button>
+                                    <a href="{{ url_for('leads.view_lead', lead_id=fg.lead_id) }}" class="lc-mini-btn">Inspect</a>
+                                </td>
+                            </tr>
+                            <tr id="lcFuDetails_{{ fg.lead_id }}" class="lc-fu-detail-row" style="display:none; background:#f8fafc;">
+                                <td colspan="6" style="padding:0.75rem 1.25rem 1rem 2.25rem; border-top:1px dashed #cbd5e1;">
+                                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.55rem; flex-wrap:wrap; gap:0.5rem;">
+                                        <strong style="font-size:0.8rem; color:#0f172a;">All Follow-ups for {{ fg.lead_name }} ({{ fg.pending_count }} Pending · {{ fg.total_count }} Total)</strong>
+                                        <a href="{{ url_for('leads.view_lead', lead_id=fg.lead_id) }}#followups" style="font-size:0.75rem; font-weight:700; color:#1d4ed8; text-decoration:none;">Open Lead Profile Follow-ups →</a>
+                                    </div>
+                                    <div style="display:flex; flex-direction:column; gap:0.45rem;">
+                                        {% for fu in fg.followups %}
+                                        <div style="display:flex; align-items:center; justify-content:space-between; gap:0.75rem; flex-wrap:wrap; background:#ffffff; border:1px solid #e2e8f0; border-radius:9px; padding:0.55rem 0.85rem;">
+                                            <div style="min-width:0; flex:1;">
+                                                <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                                                    {% if fu.is_overdue %}
+                                                    <span class="lc-overdue-pill">⚠ OVERDUE</span>
+                                                    {% elif fu.is_done %}
+                                                    <span class="lc-stage-pill st-ORDER_CONFIRMED">Done</span>
+                                                    {% else %}
+                                                    <span class="lc-stage-pill st-REQUIREMENT">Upcoming</span>
+                                                    {% endif %}
+                                                    <span class="lc-sub-pill">{{ fu.method }}</span>
+                                                    {% if fu.outcome and fu.outcome != 'Pending' %}
+                                                    <span class="lc-sub-pill">{{ fu.outcome }}</span>
+                                                    {% endif %}
+                                                    <span style="font-size:0.76rem; font-weight:700; color:#0f172a;">📅 {{ fu.due_str }}</span>
+                                                </div>
+                                                <div style="font-size:0.8rem; color:#334155; margin-top:4px;">{{ fu.notes }}</div>
+                                            </div>
+                                            {% if not fu.is_done %}
+                                            <form action="{{ url_for('leads.mark_follow_up_done', fu_id=fu.id) }}" method="POST" style="display:inline; margin:0;">
+                                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                                <input type="hidden" name="next" value="/leads?tab=followups">
+                                                <button type="submit" class="lc-mini-btn is-gold">✓ Mark Done</button>
+                                            </form>
+                                            {% endif %}
+                                        </div>
+                                        {% endfor %}
+                                    </div>
                                 </td>
                             </tr>
                             {% endfor %}
@@ -1614,11 +1687,36 @@
     </div>
 
     <script>
+        const LEAD_TIME_BOUNDS = {{ (canvas.time_bounds | default({})) | tojson }};
         let CURRENT_CANVAS_TAB = 'pipeline';
         let ACTIVE_STAGE_KEY = '';
         let ACTIVE_ONLY = false;
         let OVERDUE_ONLY = false;
         let CANVAS_VIEW_MODE = 'cards';
+
+        function onTimeFilterChange() {
+            const tf = (document.getElementById('timeFilter')?.value || '').trim();
+            const customWrap = document.getElementById('customDateWrap');
+            if (customWrap) {
+                customWrap.style.display = (tf === 'custom') ? 'inline-flex' : 'none';
+            }
+            filterLeadCanvas();
+        }
+
+        function getActiveTimeRange() {
+            const tf = (document.getElementById('timeFilter')?.value || '').trim();
+            if (!tf) return { start: '', end: '' };
+            if (tf === 'custom') {
+                let s = (document.getElementById('customStartDate')?.value || '').trim();
+                let e = (document.getElementById('customEndDate')?.value || '').trim();
+                if (s && e && s > e) {
+                    const tmp = s; s = e; e = tmp;
+                }
+                return { start: s, end: e };
+            }
+            const b = LEAD_TIME_BOUNDS && LEAD_TIME_BOUNDS[tf];
+            return b ? { start: b.start || '', end: b.end || '' } : { start: '', end: '' };
+        }
 
         function syncActivePipelineBadge() {
             const badge = document.getElementById('lcActivePipelineBadge');
@@ -1685,26 +1783,65 @@
             const q = (document.getElementById('leadSearch')?.value || '').trim().toLowerCase();
             const owner = (document.getElementById('assigneeFilter')?.value || '').trim();
             const src = (document.getElementById('sourceFilter')?.value || '').trim();
+            const { start: timeStart, end: timeEnd } = getActiveTimeRange();
+            const hasTimeFilter = Boolean(timeStart || timeEnd);
 
             let visibleCards = 0;
+            let activePipelineCount = 0;
+            let activePipelineValue = 0;
+            const stageCounts = {};
             const cards = document.querySelectorAll('#lcCardsGrid .js-lead-item');
             const rows = document.querySelectorAll('#leadsTable tbody .js-lead-item');
 
-            const applyMatch = (el) => {
-                const stageAttr = el.getAttribute('data-stage') || '';
+            const matchesFacetedBase = (el) => {
+                const createdIso = el.getAttribute('data-created-date') || '';
                 const matchQ = !q || (el.getAttribute('data-search') || '').includes(q);
-                const matchStage = !ACTIVE_STAGE_KEY || stageAttr === ACTIVE_STAGE_KEY;
-                const matchActiveOnly = !ACTIVE_ONLY || (stageAttr !== 'ORDER_CONFIRMED' && stageAttr !== 'HOLD' && stageAttr !== 'CLOSED_LOST');
                 const matchOwner = !owner || el.getAttribute('data-owner') === owner;
                 const matchSrc = !src || el.getAttribute('data-source') === src;
                 const matchOver = !OVERDUE_ONLY || el.getAttribute('data-overdue') === '1';
-                const ok = matchQ && matchStage && matchActiveOnly && matchOwner && matchSrc && matchOver;
+                let matchTime = true;
+                if (hasTimeFilter) {
+                    if (!createdIso) {
+                        matchTime = false;
+                    } else {
+                        if (timeStart && createdIso < timeStart) matchTime = false;
+                        if (timeEnd && createdIso > timeEnd) matchTime = false;
+                    }
+                }
+                return matchQ && matchOwner && matchSrc && matchOver && matchTime;
+            };
+
+            const applyMatch = (el, collectStats) => {
+                const stageAttr = el.getAttribute('data-stage') || '';
+                const baseOk = matchesFacetedBase(el);
+                if (collectStats && baseOk) {
+                    if (stageAttr !== 'ORDER_CONFIRMED' && stageAttr !== 'HOLD' && stageAttr !== 'CLOSED_LOST') {
+                        activePipelineCount++;
+                        activePipelineValue += parseFloat(el.getAttribute('data-value') || '0') || 0;
+                    }
+                }
+                const matchActiveOnly = !ACTIVE_ONLY || (stageAttr !== 'ORDER_CONFIRMED' && stageAttr !== 'HOLD' && stageAttr !== 'CLOSED_LOST');
+                if (collectStats && baseOk && matchActiveOnly) {
+                    stageCounts[stageAttr] = (stageCounts[stageAttr] || 0) + 1;
+                }
+                const matchStage = !ACTIVE_STAGE_KEY || stageAttr === ACTIVE_STAGE_KEY;
+                const ok = baseOk && matchActiveOnly && matchStage;
                 el.style.display = ok ? '' : 'none';
                 return ok;
             };
 
-            cards.forEach(c => { if (applyMatch(c)) visibleCards++; });
-            rows.forEach(r => applyMatch(r));
+            cards.forEach(c => { if (applyMatch(c, true)) visibleCards++; });
+            rows.forEach(r => applyMatch(r, false));
+
+            document.querySelectorAll('#lcStageRail [data-stage-cnt]').forEach(cntEl => {
+                const key = cntEl.getAttribute('data-stage-cnt');
+                cntEl.textContent = String(stageCounts[key] || 0);
+            });
+
+            const apCntEl = document.getElementById('lcActivePipelineCount');
+            const apValEl = document.getElementById('lcActivePipelineVal');
+            if (apCntEl) apCntEl.textContent = `${activePipelineCount} Lead${activePipelineCount === 1 ? '' : 's'}`;
+            if (apValEl) apValEl.textContent = `₹${Math.round(activePipelineValue).toLocaleString('en-IN')}`;
 
             const cntEl = document.getElementById('lcShowingCount');
             if (cntEl) cntEl.textContent = `Showing ${visibleCards} of ${cards.length} records`;
@@ -1716,8 +1853,13 @@
         function resetLeadCanvasFilters() {
             const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
             setVal('leadSearch', '');
+            setVal('timeFilter', '');
+            setVal('customStartDate', '');
+            setVal('customEndDate', '');
             setVal('assigneeFilter', '');
             setVal('sourceFilter', '');
+            const customWrap = document.getElementById('customDateWrap');
+            if (customWrap) customWrap.style.display = 'none';
             ACTIVE_STAGE_KEY = '';
             ACTIVE_ONLY = false;
             OVERDUE_ONLY = false;
@@ -1732,6 +1874,18 @@
         function toggleLcExportMenu(e) {
             e.stopPropagation();
             document.getElementById('lcExportMenu')?.classList.toggle('open');
+        }
+
+        function toggleLeadFollowupsRow(evt, leadId) {
+            if (evt && evt.target && evt.target.closest('a, button, form, input, select')) {
+                return;
+            }
+            const detailRow = document.getElementById(`lcFuDetails_${leadId}`);
+            const caret = document.getElementById(`lcFuCaret_${leadId}`);
+            if (!detailRow) return;
+            const willOpen = (detailRow.style.display === 'none' || !detailRow.style.display);
+            detailRow.style.display = willOpen ? 'table-row' : 'none';
+            if (caret) caret.textContent = willOpen ? '▾' : '▸';
         }
 
         function syncFollowupFormAction() {

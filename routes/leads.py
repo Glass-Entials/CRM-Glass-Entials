@@ -1,6 +1,6 @@
 import os
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 from flask import (
     Blueprint,
     render_template,
@@ -15,7 +15,7 @@ from flask import (
 from flask_login import login_required, current_user
 from sqlalchemy.orm import joinedload
 from utils.india_cities import canonicalize_city_name
-from utils.timezone import format_ist
+from utils.timezone import format_ist, to_ist
 from model import (
     db,
     Lead,
@@ -230,6 +230,7 @@ def _build_lead_canvas_data(org_id: int, all_leads: list) -> dict:
     stage_counts = {s["key"]: 0 for s in STAGE_DEFINITIONS}
     cards = []
     followup_escalations = []
+    followup_groups = []
     quotation_records = []
     converted_orders_rows = []
 
@@ -262,9 +263,10 @@ def _build_lead_canvas_data(org_id: int, all_leads: list) -> dict:
         overdue_total_count += len(overdue_fus)
         total_followup_logs += len(l_fus)
 
+        lead_fu_entries = []
         for fu in l_fus:
             is_fu_overdue = bool((not fu.is_done) and fu.follow_up_date and fu.follow_up_date < now_utc)
-            followup_escalations.append({
+            fu_entry = {
                 "id": fu.id,
                 "lead_id": lead.id,
                 "lead_code": lead_code,
@@ -274,10 +276,29 @@ def _build_lead_canvas_data(org_id: int, all_leads: list) -> dict:
                 "method": fu.method.value if fu.method else "Call",
                 "outcome": fu.outcome.value if fu.outcome else "Pending",
                 "notes": fu.notes or "Scheduled follow-up",
-                "due_str": fu.follow_up_date.strftime("%d %b %Y, %I:%M %p") if fu.follow_up_date else "—",
+                "due_str": format_ist(fu.follow_up_date, "%d %b %Y, %I:%M %p") if fu.follow_up_date else "—",
                 "is_done": bool(fu.is_done),
                 "is_overdue": is_fu_overdue,
                 "sort_ts": fu.follow_up_date.isoformat() if fu.follow_up_date else "",
+            }
+            followup_escalations.append(fu_entry)
+            lead_fu_entries.append(fu_entry)
+
+        if lead_fu_entries:
+            lead_fu_entries.sort(key=lambda x: (0 if x["is_overdue"] else (1 if not x["is_done"] else 2), x["sort_ts"]))
+            primary_fu = lead_fu_entries[0]
+            followup_groups.append({
+                "lead_id": lead.id,
+                "lead_code": lead_code,
+                "lead_name": lead.name,
+                "city": lead.city or "—",
+                "owner": lead.assignee.name if lead.assignee else "Unassigned",
+                "pending_count": len(pending_fus),
+                "overdue_count": len(overdue_fus),
+                "total_count": len(lead_fu_entries),
+                "primary_followup": primary_fu,
+                "followups": lead_fu_entries,
+                "sort_ts": primary_fu["sort_ts"],
             })
 
         # Value & Scope derivation
@@ -460,6 +481,7 @@ def _build_lead_canvas_data(org_id: int, all_leads: list) -> dict:
             "created_by_name": lead.creator.name if lead.creator else "System",
             "created_at_str": format_ist(lead.created_at, "%d %b %Y") if lead.created_at else "—",
             "created_at_full": format_ist(lead.created_at, "%d %b %Y, %I:%M %p") if lead.created_at else "—",
+            "created_date_iso": format_ist(lead.created_at, "%Y-%m-%d") if lead.created_at else "",
             "spec_label": spec_label,
             "ref_label": ref_label,
             "order_id": latest_order.id if latest_order else None,
@@ -471,15 +493,26 @@ def _build_lead_canvas_data(org_id: int, all_leads: list) -> dict:
 
     # Sort follow-ups: overdue first, then upcoming, then completed
     followup_escalations.sort(key=lambda x: (0 if x["is_overdue"] else (1 if not x["is_done"] else 2), x["sort_ts"]))
+    followup_groups.sort(key=lambda x: (0 if x["overdue_count"] > 0 else (1 if x["pending_count"] > 0 else 2), x["sort_ts"]))
 
     stages_summary = [
         {**s, "count": stage_counts.get(s["key"], 0)}
         for s in STAGE_DEFINITIONS
     ]
 
+    today_ist = to_ist(now_utc).date()
+    time_bounds = {
+        "today": {"start": today_ist.isoformat(), "end": today_ist.isoformat()},
+        "last_3_days": {"start": (today_ist - timedelta(days=2)).isoformat(), "end": today_ist.isoformat()},
+        "this_week": {"start": (today_ist - timedelta(days=today_ist.weekday())).isoformat(), "end": today_ist.isoformat()},
+        "this_month": {"start": today_ist.replace(day=1).isoformat(), "end": today_ist.isoformat()},
+        "this_year": {"start": today_ist.replace(month=1, day=1).isoformat(), "end": today_ist.isoformat()},
+    }
+
     return {
         "cards": cards,
         "stages": stages_summary,
+        "time_bounds": time_bounds,
         "kpis": {
             "active_pipeline_count": active_pipeline_count,
             "active_pipeline_value": active_pipeline_value,
@@ -493,6 +526,7 @@ def _build_lead_canvas_data(org_id: int, all_leads: list) -> dict:
             "balance_due": max(0.0, converted_orders_value - collected_value),
         },
         "followup_escalations": followup_escalations,
+        "followup_groups": followup_groups,
         "quotation_records": quotation_records,
         "converted_orders_rows": converted_orders_rows,
     }
