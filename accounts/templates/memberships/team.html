@@ -94,7 +94,12 @@
                     <td>
                         <strong>{{ u.full_name }}</strong>
                         {% if is_self %}<span class="ws-badge ws-badge--info">You</span>{% endif %}
-                        {% if u.crm_user_id %}<span class="ws-badge ws-badge--success">CRM Linked</span>{% endif %}
+                        {% if u.crm_user_id %}
+                            {% set linked_crm = (crm_link_context.linked_by_crm_id.get(u.crm_user_id) if crm_link_context else None) %}
+                            <span class="ws-badge ws-badge--success"{% if linked_crm %} title="Linked to CRM user {{ linked_crm.username or linked_crm.email }} (#{{ linked_crm.user_id }})"{% endif %}>CRM Linked</span>
+                        {% elif org.origin.value == 'crm_linked' %}
+                            <span class="ws-badge ws-badge--warn">CRM Unlinked</span>
+                        {% endif %}
                     </td>
                     <td>{{ u.email }}</td>
                     <td><span class="ws-badge ws-badge--info">{{ m.role | role_label }}</span></td>
@@ -135,6 +140,26 @@
                                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                 <button class="ws-btn ws-btn--sm" type="submit">Unlink CRM</button>
                             </form>
+                            {% elif acc_has_perm('members.change_role') and not u.crm_user_id and org.origin.value == 'crm_linked' %}
+                                {% set link_options = (crm_link_context.candidates_by_email.get((u.email or '').strip().lower(), []) if crm_link_context else []) %}
+                                {% if link_options %}
+                                <form class="ws-inline-form" method="post" action="{{ url_for('acc_member.link_member_crm', member_id=m.id) }}" data-confirm-message="Link CRM identity for {{ u.email }}?">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                    {% if link_options | length == 1 %}
+                                        <input type="hidden" name="crm_user_id" value="{{ link_options[0].user_id }}">
+                                        <button class="ws-btn ws-btn--sm ws-btn--primary" type="submit" title="Link to CRM user {{ link_options[0].username or link_options[0].email }}">Link CRM</button>
+                                    {% else %}
+                                        <select class="ws-select-compact" name="crm_user_id" aria-label="CRM user for {{ u.email }}">
+                                            {% for cu in link_options %}
+                                                <option value="{{ cu.user_id }}">{{ cu.username or cu.email }}</option>
+                                            {% endfor %}
+                                        </select>
+                                        <button class="ws-btn ws-btn--sm ws-btn--primary" type="submit">Link CRM</button>
+                                    {% endif %}
+                                </form>
+                                {% else %}
+                                    <button class="ws-btn ws-btn--sm" type="button" disabled title="No matching active unlinked CRM user with email {{ u.email }} found in linked CRM organization.">Link CRM (No Match)</button>
+                                {% endif %}
                             {% endif %}
 
                             {% if acc_has_perm('members.remove') %}

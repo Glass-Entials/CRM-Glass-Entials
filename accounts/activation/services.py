@@ -2074,6 +2074,8 @@ def admin_unlink_member_crm_identity(
     if org.origin != AccOrganizationOrigin.CRM_LINKED or org.crm_organization_id is None:
         return False, "Administrative CRM unlinking is only applicable within CRM-linked organizations.", 400
 
+    org_id = int(org.id)
+    actor_user_id = int(actor_member.acc_user_id)
     clean_reason = str(reason or "admin_crm_unlink").strip()[:120] or "admin_crm_unlink"
     try:
         target = (
@@ -2100,8 +2102,8 @@ def admin_unlink_member_crm_identity(
         if not can_manage_member_target(actor_role, target_current_role=target_role, is_self=False):
             db.session.rollback()
             record_rbac_denied(
-                acc_organization_id=org.id,
-                actor_acc_user_id=actor_member.acc_user_id,
+                acc_organization_id=org_id,
+                actor_acc_user_id=actor_user_id,
                 role=actor_role,
                 required_permissions=("members.change_role",),
                 missing_permissions=("members.change_role:owner",),
@@ -2160,6 +2162,208 @@ def admin_unlink_member_crm_identity(
         standalone=True,
     )
     return True, f"Unlinked CRM identity for {target_user.full_name}.", 200
+
+
+def list_crm_link_context_for_org(org: AccOrganization) -> dict[str, dict]:
+    """Return read-only CRM user lookup maps for linking/displaying members in a CRM-linked org."""
+    if org.origin != AccOrganizationOrigin.CRM_LINKED or org.crm_organization_id is None:
+        return {"candidates_by_email": {}, "linked_by_crm_id": {}}
+    try:
+        crm_states = CRMReaderRepository.list_org_member_states(org.crm_organization_id)
+    except Exception:
+        return {"candidates_by_email": {}, "linked_by_crm_id": {}}
+
+    linked_rows = (
+        db.session.query(AccUser.crm_user_id)
+        .filter(AccUser.crm_user_id.isnot(None))
+        .all()
+    )
+    linked_crm_ids = {int(row[0]) for row in linked_rows if row[0] is not None}
+
+    candidates_by_email: dict[str, list[CRMOrgMemberStateDTO]] = {}
+    linked_by_crm_id: dict[int, CRMOrgMemberStateDTO] = {}
+    for st in crm_states:
+        crm_uid = int(st.user_id)
+        if crm_uid in linked_crm_ids:
+            linked_by_crm_id[crm_uid] = st
+            continue
+        if st.member_status != "active" or not st.user_is_active or st.employee_deleted:
+            continue
+        norm_email = normalize_email(st.email)
+        if norm_email:
+            candidates_by_email.setdefault(norm_email, []).append(st)
+
+    return {
+        "candidates_by_email": candidates_by_email,
+        "linked_by_crm_id": linked_by_crm_id,
+    }
+
+
+def admin_link_member_crm_identity(
+    *,
+    org: AccOrganization,
+    actor_member: AccOrgMember,
+    target_member_id: int,
+    crm_user_id: int | str | None,
+    reason: Optional[str] = None,
+) -> tuple[bool, str, int]:
+    """Authorized org-scoped Owner/Admin link of a verified CRM org user to an existing Accounts member."""
+    actor_role = normalize_role(actor_member.role)
+    if org.origin != AccOrganizationOrigin.CRM_LINKED or org.crm_organization_id is None:
+        return False, "Administrative CRM linking is only applicable within CRM-linked organizations.", 400
+
+    org_id = int(org.id)
+    org_name = str(org.name)
+    crm_org_id = int(org.crm_organization_id)
+    actor_user_id = int(actor_member.acc_user_id)
+
+    try:
+        parsed_crm_user_id = int(crm_user_id or 0)
+    except (TypeError, ValueError):
+        parsed_crm_user_id = 0
+    if parsed_crm_user_id <= 0:
+        return False, "Please select a valid CRM user to link.", 400
+
+    clean_reason = str(reason or "admin_crm_link").strip()[:120] or "admin_crm_link"
+    conflict_target_user_id: Optional[int] = None
+    try:
+        target = (
+            db.session.query(AccOrgMember)
+            .populate_existing()
+            .with_for_update()
+            .filter(
+                AccOrgMember.id == int(target_member_id),
+                AccOrgMember.acc_organization_id == org_id,
+                AccOrgMember.status != AccMemberStatus.REMOVED,
+            )
+            .one_or_none()
+        )
+        if target is None:
+            db.session.rollback()
+            return False, "Member not found in this organization.", 404
+
+        is_self = int(target.acc_user_id) == actor_user_id
+        if is_self:
+            db.session.rollback()
+            return False, "Use CRM SSO or Account Security to link your own CRM identity.", 400
+
+        target_role = normalize_role(target.role)
+        if not can_manage_member_target(actor_role, target_current_role=target_role, is_self=False):
+            db.session.rollback()
+            record_rbac_denied(
+                acc_organization_id=org_id,
+                actor_acc_user_id=actor_user_id,
+                role=actor_role,
+                required_permissions=("members.change_role",),
+                missing_permissions=("members.change_role:owner",),
+                reason="admin_cannot_link_owner_crm_identity",
+                standalone=True,
+            )
+            return False, "You do not have permission to link this member's CRM identity.", 403
+
+        target_user = (
+            db.session.query(AccUser)
+            .populate_existing()
+            .with_for_update()
+            .filter(AccUser.id == int(target.acc_user_id))
+            .one_or_none()
+        )
+        if target_user is None:
+            db.session.rollback()
+            return False, "Member user profile not found.", 404
+        if not bool(target_user.is_active):
+            db.session.rollback()
+            return False, "Cannot link a CRM identity to an inactive Accounts user.", 409
+        if target_user.email_verified_at is None:
+            db.session.rollback()
+            return False, "Member must verify their Accounts email before CRM linking.", 409
+        if target_user.crm_user_id is not None:
+            db.session.rollback()
+            return False, "This member already has a linked CRM identity.", 409
+
+        other_linked = (
+            db.session.query(AccUser.id)
+            .filter(AccUser.crm_user_id == parsed_crm_user_id, AccUser.id != target_user.id)
+            .first()
+        )
+        if other_linked is not None:
+            db.session.rollback()
+            return False, "This CRM identity is already linked to another Accounts profile.", 409
+
+        crm_state = CRMReaderRepository.get_org_member_state(crm_org_id, parsed_crm_user_id)
+        if (
+            crm_state is None
+            or crm_state.member_status != "active"
+            or not crm_state.user_is_active
+            or crm_state.employee_deleted
+        ):
+            db.session.rollback()
+            return False, "Selected CRM user is not an active member of the linked CRM organization.", 400
+
+        crm_email = normalize_email(crm_state.email)
+        target_email = normalize_email(target_user.email)
+        if not crm_email or not target_email or crm_email != target_email:
+            conflict_target_user_id = int(target_user.id)
+            db.session.rollback()
+        else:
+            target_user_id = int(target_user.id)
+            target_user_email = str(target_user.email)
+            target_user_name = str(target_user.full_name)
+            target_user.crm_user_id = int(crm_state.user_id)
+            target_user.updated_at = _utcnow()
+            db.session.commit()
+            invalidate_crm_user_cache(acc_user_id=target_user_id, crm_user_id=int(crm_state.user_id))
+    except (IntegrityError, OperationalError, DBAPIError) as exc:
+        if not isinstance(exc, IntegrityError) and not is_concurrent_db_conflict(exc):
+            raise
+        db.session.rollback()
+        return False, "Could not link CRM identity due to a concurrent update.", 409
+
+    if conflict_target_user_id is not None:
+        record_audit_event(
+            event_type="identity.crm_link_conflict",
+            summary=(
+                f"Blocked admin CRM link for member #{conflict_target_user_id} with CRM user "
+                f"#{parsed_crm_user_id}: email mismatch"
+            ),
+            acc_organization_id=org_id,
+            actor_acc_user_id=actor_user_id,
+            actor_crm_user_id=parsed_crm_user_id,
+            entity_type="acc_user",
+            entity_id=conflict_target_user_id,
+            meta={"target_acc_user_id": conflict_target_user_id, "crm_user_id": parsed_crm_user_id, "reason": "email_mismatch"},
+            standalone=True,
+        )
+        return False, "Selected CRM user email does not match this member's Accounts email.", 409
+
+    send_security_notice_email(
+        to_email=target_user_email,
+        full_name=target_user_name,
+        headline=f"CRM identity linked by {org_name} administrator",
+        message_text=(
+            f"An administrator of '{org_name}' linked your GlassEntials CRM user #{crm_state.user_id} "
+            "to your GlassEntials Accounts profile."
+        ),
+    )
+    record_audit_event(
+        event_type="identity.crm_admin_linked",
+        summary=(
+            f"Admin #{actor_user_id} linked CRM user #{crm_state.user_id} "
+            f"to member #{target_user_id} in '{org_name}'"
+        ),
+        acc_organization_id=org_id,
+        actor_acc_user_id=actor_user_id,
+        actor_crm_user_id=int(crm_state.user_id),
+        entity_type="acc_user",
+        entity_id=target_user_id,
+        meta={
+            "target_acc_user_id": target_user_id,
+            "crm_user_id": int(crm_state.user_id),
+            "reason": clean_reason,
+        },
+        standalone=True,
+    )
+    return True, f"Linked CRM identity for {target_user_name}.", 200
 
 
 def evaluate_crm_user_deactivation(

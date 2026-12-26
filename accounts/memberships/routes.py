@@ -51,7 +51,10 @@ def _resolve_verified_session_user() -> AccUser | None:
 
 
 def _render_team_page(org, actor_member, *, error: str | None = None, status_code: int = 200):
+    from accounts.activation.services import list_crm_link_context_for_org
+
     team_data = list_organization_team_view(org.id)
+    crm_link_context = list_crm_link_context_for_org(org)
     actor_role = normalize_role(actor_member.role)
     invitable_roles = (
         ["owner", "admin", "accountant", "finance_executive", "viewer"]
@@ -67,6 +70,7 @@ def _render_team_page(org, actor_member, *, error: str | None = None, status_cod
             actor_role=actor_role,
             invitable_roles=invitable_roles,
             editable_roles=editable_roles,
+            crm_link_context=crm_link_context,
             error=error,
             **team_data,
         ),
@@ -358,6 +362,30 @@ def remove(member_id: int):
         org=org,
         actor_member=actor_member,
         target_member_id=member_id,
+        reason=request.form.get("reason", ""),
+    )
+    if not ok:
+        flash(msg, "danger")
+        return redirect(url_for("acc_member.team_list")), status
+    flash(msg, "info")
+    return redirect(url_for("acc_member.team_list"))
+
+
+@acc_member_bp.route("/memberships/<int:member_id>/link-crm", methods=["POST"])
+@acc_login_required
+@require_active_org
+@require_acc_permissions("members.change_role")
+@limit_by_user("ACCOUNTS_RL_API_DEFAULT")
+def link_member_crm(member_id: int):
+    from accounts.activation.services import admin_link_member_crm_identity
+
+    org = g.active_acc_org
+    actor_member = g.active_acc_member
+    ok, msg, status = admin_link_member_crm_identity(
+        org=org,
+        actor_member=actor_member,
+        target_member_id=member_id,
+        crm_user_id=request.form.get("crm_user_id"),
         reason=request.form.get("reason", ""),
     )
     if not ok:

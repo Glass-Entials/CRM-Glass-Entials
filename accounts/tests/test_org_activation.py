@@ -1749,6 +1749,203 @@ class Phase5CRMOrgActivationTests(unittest.TestCase):
         with self.app.app_context():
             self.assertIsNone(db.session.get(AccUser, adm_id).crm_user_id)
 
+    def test_10_admin_link_and_unlink_crm_identity_in_team_management(self):
+        seeded = self._seed_crm_org_and_users(
+            org_name="Team Link CRM Org",
+            unique_code="LNK001",
+            admin_email="lnk-owner@example.com",
+        )
+        own_acc_id = self._seed_acc_user(
+            email="lnk-owner@example.com",
+            full_name="Link Owner",
+            crm_user_id=seeded["owner_id"],
+        )
+        tok = sign_crm_accounts_handoff(
+            secret=HANDOFF_SECRET,
+            handoff_type="path_a_activate",
+            crm_org_id=seeded["org_id"],
+            crm_user_id=seeded["owner_id"],
+        )
+        c_own = self.app.test_client()
+        self.assertEqual(c_own.get(f"/activation/handoff?token={tok}", follow_redirects=False).status_code, 302)
+
+        with self.crm_app.app_context():
+            crm_acct_user = User(
+                username="team_acct_crm",
+                password="x",
+                email="team-acct@example.com",
+                role=UserRole.EMPLOYEE,
+                is_active=True,
+                organization_id=seeded["org_id"],
+            )
+            crm_other_user = User(
+                username="team_other_crm",
+                password="x",
+                email="team-other-crm@example.com",
+                role=UserRole.EMPLOYEE,
+                is_active=True,
+                organization_id=seeded["org_id"],
+            )
+            db.session.add_all([crm_acct_user, crm_other_user])
+            db.session.flush()
+            db.session.add_all(
+                [
+                    OrganizationMember(
+                        organization_id=seeded["org_id"],
+                        user_id=crm_acct_user.id,
+                        role=OrgMemberRole.MEMBER,
+                        status="active",
+                    ),
+                    OrganizationMember(
+                        organization_id=seeded["org_id"],
+                        user_id=crm_other_user.id,
+                        role=OrgMemberRole.MEMBER,
+                        status="active",
+                    ),
+                ]
+            )
+            db.session.commit()
+            acct_crm_id = int(crm_acct_user.id)
+            other_crm_id = int(crm_other_user.id)
+
+        acct_acc_id = self._seed_acc_user(
+            email="team-acct@example.com",
+            full_name="Team Accountant",
+            crm_user_id=None,
+        )
+        nomatch_acc_id = self._seed_acc_user(
+            email="no-crm-match@example.com",
+            full_name="No CRM Match Member",
+            crm_user_id=None,
+        )
+        with self.app.app_context():
+            crm_acc_org = AccOrganization.query.filter_by(crm_organization_id=seeded["org_id"]).one()
+            crm_acc_org_id = int(crm_acc_org.id)
+            own_mem = AccOrgMember.query.filter_by(acc_organization_id=crm_acc_org_id, acc_user_id=own_acc_id).one()
+            own_mem_id = int(own_mem.id)
+            acct_mem = AccOrgMember(
+                acc_organization_id=crm_acc_org_id,
+                acc_user_id=acct_acc_id,
+                role=AccOrgRole.ACCOUNTANT,
+                status=AccMemberStatus.ACTIVE,
+                active_slot_sentinel=1,
+            )
+            nomatch_mem = AccOrgMember(
+                acc_organization_id=crm_acc_org_id,
+                acc_user_id=nomatch_acc_id,
+                role=AccOrgRole.VIEWER,
+                status=AccMemberStatus.ACTIVE,
+                active_slot_sentinel=1,
+            )
+            db.session.add_all([acct_mem, nomatch_mem])
+            db.session.commit()
+            acct_mem_id = int(acct_mem.id)
+            nomatch_mem_id = int(nomatch_mem.id)
+
+            # Seed an Accounts Admin without Admin-on-Owner rights for RBAC test
+            adm_acc_id = self._seed_acc_user(
+                email="lnk-admin@example.com",
+                full_name="Link Admin",
+                crm_user_id=None,
+            )
+            adm_mem = AccOrgMember(
+                acc_organization_id=crm_acc_org_id,
+                acc_user_id=adm_acc_id,
+                role=AccOrgRole.ADMIN,
+                status=AccMemberStatus.ACTIVE,
+                active_slot_sentinel=1,
+            )
+            db.session.add(adm_mem)
+            db.session.commit()
+
+        # 1. Team & Access Control shows CRM Unlinked, Link CRM form for matching member, and No Match disabled button
+        team_html = c_own.get("/memberships/").get_data(as_text=True)
+        self.assertIn("CRM Linked", team_html)
+        self.assertIn("CRM Unlinked", team_html)
+        self.assertIn(f"/memberships/{acct_mem_id}/link-crm", team_html)
+        self.assertIn("Link CRM (No Match)", team_html)
+
+        # 2. Non-admin Accountant cannot invoke link-crm (403)
+        c_acct = self.app.test_client()
+        self._login_acc(c_acct, "team-acct@example.com")
+        self.assertEqual(
+            c_acct.post(
+                f"/memberships/{nomatch_mem_id}/link-crm",
+                data={
+                    "csrf_token": _extract_csrf(c_acct.get("/dashboard").get_data(as_text=True)),
+                    "crm_user_id": str(other_crm_id),
+                },
+            ).status_code,
+            403,
+        )
+
+        # 3. Admin cannot link Owner (403 + audit denial)
+        c_adm = self.app.test_client()
+        self._login_acc(c_adm, "lnk-admin@example.com")
+        self.assertEqual(
+            c_adm.post(
+                f"/memberships/{own_mem_id}/link-crm",
+                data={
+                    "csrf_token": _extract_csrf(c_adm.get("/dashboard").get_data(as_text=True)),
+                    "crm_user_id": str(other_crm_id),
+                },
+            ).status_code,
+            403,
+        )
+
+        # 4. Linking an already-linked CRM user is rejected (409)
+        csrf_own = _extract_csrf(team_html)
+        dup_resp = c_own.post(
+            f"/memberships/{acct_mem_id}/link-crm",
+            data={"csrf_token": csrf_own, "crm_user_id": str(seeded["owner_id"])},
+            follow_redirects=False,
+        )
+        self.assertEqual(dup_resp.status_code, 409)
+
+        # 5. Unlinking auto-provisioned `other_crm_id`, then trying to link it to `acct_mem_id`
+        #    (mismatched email) is rejected (409) & logged as identity.crm_link_conflict
+        with self.app.app_context():
+            other_acc_u = AccUser.query.filter_by(crm_user_id=other_crm_id).one_or_none()
+            if other_acc_u is not None:
+                other_acc_u.crm_user_id = None
+                db.session.commit()
+
+        mismatch_resp = c_own.post(
+            f"/memberships/{acct_mem_id}/link-crm",
+            data={"csrf_token": csrf_own, "crm_user_id": str(other_crm_id)},
+            follow_redirects=False,
+        )
+        self.assertEqual(mismatch_resp.status_code, 409)
+        with self.app.app_context():
+            self.assertIsNone(db.session.get(AccUser, acct_acc_id).crm_user_id)
+            self.assertEqual(AccAuditLog.query.filter_by(event_type="identity.crm_link_conflict").count(), 1)
+
+        # 6. Owner links Accountant with matching active CRM user -> succeeds (302) & renders Unlink CRM!
+        ok_link = c_own.post(
+            f"/memberships/{acct_mem_id}/link-crm",
+            data={"csrf_token": csrf_own, "crm_user_id": str(acct_crm_id)},
+            follow_redirects=False,
+        )
+        self.assertEqual(ok_link.status_code, 302)
+        with self.app.app_context():
+            self.assertEqual(db.session.get(AccUser, acct_acc_id).crm_user_id, acct_crm_id)
+            self.assertEqual(AccAuditLog.query.filter_by(event_type="identity.crm_admin_linked").count(), 1)
+
+        linked_team_html = c_own.get("/memberships/").get_data(as_text=True)
+        self.assertIn(f"/memberships/{acct_mem_id}/unlink-crm", linked_team_html)
+
+        # 7. Owner unlinks Accountant -> returns to Link CRM state cleanly
+        ok_unlink = c_own.post(
+            f"/memberships/{acct_mem_id}/unlink-crm",
+            data={"csrf_token": _extract_csrf(linked_team_html)},
+            follow_redirects=False,
+        )
+        self.assertEqual(ok_unlink.status_code, 302)
+        with self.app.app_context():
+            self.assertIsNone(db.session.get(AccUser, acct_acc_id).crm_user_id)
+        reverted_team_html = c_own.get("/memberships/").get_data(as_text=True)
+        self.assertIn(f"/memberships/{acct_mem_id}/link-crm", reverted_team_html)
+
 
 if __name__ == "__main__":
     unittest.main()
