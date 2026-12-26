@@ -100,6 +100,27 @@ class CRMOrgMemberStateDTO:
 
 
 @dataclass(frozen=True)
+class CRMOrgUserCandidateDTO:
+    organization_id: int
+    user_id: int
+    username: str
+    email: str
+    employee_email: Optional[str]
+    phone_number: Optional[str]
+    employee_phone_number: Optional[str]
+    user_role: str
+    user_is_active: bool
+    member_role: str
+    member_status: str
+    employee_deleted: bool
+    has_org_member_row: bool
+
+    @property
+    def is_eligible(self) -> bool:
+        return bool(self.user_is_active) and self.member_status == "active" and not bool(self.employee_deleted)
+
+
+@dataclass(frozen=True)
 class CRMCustomerDTO:
     id: int
     organization_id: int
@@ -411,6 +432,138 @@ class CRMReaderRepository:
             )
             for row in rows
         ]
+
+    @staticmethod
+    def list_org_user_candidates(
+        crm_organization_id: int | None,
+    ) -> list[CRMOrgUserCandidateDTO]:
+        """Return all CRM users belonging to `crm_organization_id`, including OAuth/legacy users without an OrganizationMember row."""
+        if not crm_organization_id or crm_organization_id <= 0:
+            return []
+        org_id = int(crm_organization_id)
+        has_emp_table = "employee" in sa_inspect(db.engine).get_table_names()
+
+        # 1. Explicit OrganizationMember rows
+        mem_stmt = (
+            select(
+                OrganizationMember.organization_id,
+                OrganizationMember.user_id,
+                OrganizationMember.role.label("member_role"),
+                OrganizationMember.status.label("member_status"),
+                User.username,
+                User.email,
+                User.phone_number,
+                User.role.label("user_role"),
+                User.is_active.label("user_is_active"),
+                *(
+                    [
+                        Employee.email.label("employee_email"),
+                        Employee.phone_number.label("employee_phone_number"),
+                        func.coalesce(Employee.is_deleted, False).label("employee_deleted"),
+                    ]
+                    if has_emp_table
+                    else []
+                ),
+            )
+            .join(User, OrganizationMember.user_id == User.id)
+        )
+        if has_emp_table:
+            mem_stmt = mem_stmt.outerjoin(Employee, Employee.user_id == User.id)
+        mem_rows = db.session.execute(
+            mem_stmt.where(OrganizationMember.organization_id == org_id)
+            .order_by(OrganizationMember.id.asc())
+        ).all()
+
+        results: list[CRMOrgUserCandidateDTO] = []
+        seen_user_ids: set[int] = set()
+        for row in mem_rows:
+            uid = int(row.user_id)
+            seen_user_ids.add(uid)
+            results.append(
+                CRMOrgUserCandidateDTO(
+                    organization_id=int(row.organization_id),
+                    user_id=uid,
+                    username=str(row.username or ""),
+                    email=str(row.email or ""),
+                    employee_email=getattr(row, "employee_email", None),
+                    phone_number=row.phone_number,
+                    employee_phone_number=getattr(row, "employee_phone_number", None),
+                    user_role=_enum_str(row.user_role),
+                    user_is_active=bool(row.user_is_active),
+                    member_role=_enum_str(row.member_role),
+                    member_status=str(row.member_status or "").strip().lower(),
+                    employee_deleted=bool(getattr(row, "employee_deleted", False)),
+                    has_org_member_row=True,
+                )
+            )
+
+        # 2. Fallback: CRM users assigned directly via User.organization_id (or Employee.organization_id) without an OrganizationMember row
+        user_stmt = select(
+            User.id.label("user_id"),
+            User.organization_id,
+            User.username,
+            User.email,
+            User.phone_number,
+            User.role.label("user_role"),
+            User.is_active.label("user_is_active"),
+            *(
+                [
+                    Employee.email.label("employee_email"),
+                    Employee.phone_number.label("employee_phone_number"),
+                    Employee.organization_id.label("employee_org_id"),
+                    func.coalesce(Employee.is_deleted, False).label("employee_deleted"),
+                ]
+                if has_emp_table
+                else []
+            ),
+        )
+        if has_emp_table:
+            user_stmt = user_stmt.outerjoin(Employee, Employee.user_id == User.id)
+            user_stmt = user_stmt.where(
+                (User.organization_id == org_id) | (Employee.organization_id == org_id)
+            )
+        else:
+            user_stmt = user_stmt.where(User.organization_id == org_id)
+
+        direct_rows = db.session.execute(user_stmt.order_by(User.id.asc())).all()
+        for row in direct_rows:
+            uid = int(row.user_id)
+            if uid in seen_user_ids:
+                continue
+            seen_user_ids.add(uid)
+            role_val = _enum_str(row.user_role).lower()
+            mapped_member_role = "admin" if role_val == "admin" else "member"
+            results.append(
+                CRMOrgUserCandidateDTO(
+                    organization_id=org_id,
+                    user_id=uid,
+                    username=str(row.username or ""),
+                    email=str(row.email or ""),
+                    employee_email=getattr(row, "employee_email", None),
+                    phone_number=row.phone_number,
+                    employee_phone_number=getattr(row, "employee_phone_number", None),
+                    user_role=role_val,
+                    user_is_active=bool(row.user_is_active),
+                    member_role=mapped_member_role,
+                    member_status="active" if bool(row.user_is_active) else "pending",
+                    employee_deleted=bool(getattr(row, "employee_deleted", False)),
+                    has_org_member_row=False,
+                )
+            )
+        return results
+
+    @staticmethod
+    def get_org_user_candidate(
+        crm_organization_id: int | None,
+        crm_user_id: int | None,
+    ) -> Optional[CRMOrgUserCandidateDTO]:
+        if not crm_organization_id or not crm_user_id:
+            return None
+        target_uid = int(crm_user_id)
+        for cand in CRMReaderRepository.list_org_user_candidates(crm_organization_id):
+            if int(cand.user_id) == target_uid:
+                return cand
+        return None
 
     @staticmethod
     def list_active_org_ids_for_user(crm_user_id: int | None) -> list[int]:

@@ -1858,12 +1858,59 @@ class Phase5CRMOrgActivationTests(unittest.TestCase):
             db.session.add(adm_mem)
             db.session.commit()
 
-        # 1. Team & Access Control shows CRM Unlinked, Link CRM form for matching member, and No Match disabled button
+        # 1. Team & Access Control shows CRM Unlinked, Link CRM form for matching member, and Email Mismatch diagnostic
         team_html = c_own.get("/memberships/").get_data(as_text=True)
         self.assertIn("CRM Linked", team_html)
         self.assertIn("CRM Unlinked", team_html)
         self.assertIn(f"/memberships/{acct_mem_id}/link-crm", team_html)
-        self.assertIn("Link CRM (No Match)", team_html)
+        self.assertIn("Email Mismatch", team_html)
+        self.assertIn("CRM Directory Status", team_html)
+
+        # 1b. CRM user without OrganizationMember row (e.g. OAuth/legacy User.organization_id) & phone-only match
+        with self.crm_app.app_context():
+            crm_oauth_direct = User(
+                username="oauth_direct_crm",
+                password="x",
+                email="oauth-direct@example.com",
+                phone_number="9876543210",
+                role=UserRole.EMPLOYEE,
+                is_active=True,
+                organization_id=seeded["org_id"],
+            )
+            db.session.add(crm_oauth_direct)
+            db.session.commit()
+            oauth_direct_crm_id = int(crm_oauth_direct.id)
+
+        oauth_acc_id = self._seed_acc_user(
+            email="oauth-personal-diff@example.com",
+            full_name="OAuth Direct Phone Match",
+            crm_user_id=None,
+        )
+        with self.app.app_context():
+            db.session.get(AccUser, oauth_acc_id).phone_e164 = "+919876543210"
+            oauth_mem = AccOrgMember(
+                acc_organization_id=crm_acc_org_id,
+                acc_user_id=oauth_acc_id,
+                role=AccOrgRole.VIEWER,
+                status=AccMemberStatus.ACTIVE,
+                active_slot_sentinel=1,
+            )
+            db.session.add(oauth_mem)
+            db.session.commit()
+            oauth_mem_id = int(oauth_mem.id)
+
+        oauth_team_html = c_own.get("/memberships/").get_data(as_text=True)
+        self.assertIn(f"/memberships/{oauth_mem_id}/link-crm", oauth_team_html)
+        self.assertEqual(
+            c_own.post(
+                f"/memberships/{oauth_mem_id}/link-crm",
+                data={"csrf_token": _extract_csrf(oauth_team_html), "crm_user_id": str(oauth_direct_crm_id)},
+                follow_redirects=False,
+            ).status_code,
+            302,
+        )
+        with self.app.app_context():
+            self.assertEqual(db.session.get(AccUser, oauth_acc_id).crm_user_id, oauth_direct_crm_id)
 
         # 2. Non-admin Accountant cannot invoke link-crm (403)
         c_acct = self.app.test_client()
@@ -1929,7 +1976,7 @@ class Phase5CRMOrgActivationTests(unittest.TestCase):
         self.assertEqual(ok_link.status_code, 302)
         with self.app.app_context():
             self.assertEqual(db.session.get(AccUser, acct_acc_id).crm_user_id, acct_crm_id)
-            self.assertEqual(AccAuditLog.query.filter_by(event_type="identity.crm_admin_linked").count(), 1)
+            self.assertEqual(AccAuditLog.query.filter_by(event_type="identity.crm_admin_linked").count(), 2)
 
         linked_team_html = c_own.get("/memberships/").get_data(as_text=True)
         self.assertIn(f"/memberships/{acct_mem_id}/unlink-crm", linked_team_html)

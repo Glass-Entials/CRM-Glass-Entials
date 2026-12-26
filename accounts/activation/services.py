@@ -38,6 +38,7 @@ from accounts.organizations.services import (
 )
 from accounts.repositories.crm_reader import (
     CRMOrgMemberStateDTO,
+    CRMOrgUserCandidateDTO,
     CRMOrganizationDTO,
     CRMReaderRepository,
     CRMUserDTO,
@@ -2164,38 +2165,118 @@ def admin_unlink_member_crm_identity(
     return True, f"Unlinked CRM identity for {target_user.full_name}.", 200
 
 
-def list_crm_link_context_for_org(org: AccOrganization) -> dict[str, dict]:
-    """Return read-only CRM user lookup maps for linking/displaying members in a CRM-linked org."""
+def _crm_candidate_identifiers(cand: CRMOrgUserCandidateDTO) -> tuple[set[str], set[str]]:
+    emails: set[str] = set()
+    for raw_email in (cand.email, cand.employee_email):
+        norm = normalize_email(raw_email)
+        if norm:
+            emails.add(norm)
+    phones: set[str] = set()
+    for raw_phone in (cand.phone_number, cand.employee_phone_number):
+        norm_p, err = normalize_phone_e164(raw_phone)
+        if norm_p and not err:
+            phones.add(norm_p)
+    return emails, phones
+
+
+def _dedupe_candidates(items: list[CRMOrgUserCandidateDTO]) -> list[CRMOrgUserCandidateDTO]:
+    seen: set[int] = set()
+    out: list[CRMOrgUserCandidateDTO] = []
+    for item in items:
+        uid = int(item.user_id)
+        if uid not in seen:
+            seen.add(uid)
+            out.append(item)
+    return out
+
+
+def list_crm_link_context_for_org(org: AccOrganization) -> dict:
+    """Return read-only CRM user lookup maps & diagnostics for Team & Access Control."""
+    empty = {
+        "candidates_by_email": {},
+        "candidates_by_phone": {},
+        "linked_by_crm_id": {},
+        "already_linked_by_email": {},
+        "already_linked_by_phone": {},
+        "inactive_by_email": {},
+        "inactive_by_phone": {},
+        "unlinked_candidates": [],
+        "inactive_candidates": [],
+        "lookup_error": False,
+    }
     if org.origin != AccOrganizationOrigin.CRM_LINKED or org.crm_organization_id is None:
-        return {"candidates_by_email": {}, "linked_by_crm_id": {}}
+        return empty
     try:
-        crm_states = CRMReaderRepository.list_org_member_states(org.crm_organization_id)
+        crm_candidates = CRMReaderRepository.list_org_user_candidates(org.crm_organization_id)
     except Exception:
-        return {"candidates_by_email": {}, "linked_by_crm_id": {}}
+        if has_app_context():
+            current_app.logger.warning(
+                "CRM user lookup failed for AccOrganization #%s (crm_org_id=%s)",
+                org.id,
+                org.crm_organization_id,
+                exc_info=True,
+            )
+        empty["lookup_error"] = True
+        return empty
 
     linked_rows = (
-        db.session.query(AccUser.crm_user_id)
+        db.session.query(AccUser.crm_user_id, AccUser.email)
         .filter(AccUser.crm_user_id.isnot(None))
         .all()
     )
-    linked_crm_ids = {int(row[0]) for row in linked_rows if row[0] is not None}
+    linked_acc_email_by_crm_id = {
+        int(row[0]): str(row[1] or "")
+        for row in linked_rows
+        if row[0] is not None
+    }
 
-    candidates_by_email: dict[str, list[CRMOrgMemberStateDTO]] = {}
-    linked_by_crm_id: dict[int, CRMOrgMemberStateDTO] = {}
-    for st in crm_states:
+    candidates_by_email: dict[str, list[CRMOrgUserCandidateDTO]] = {}
+    candidates_by_phone: dict[str, list[CRMOrgUserCandidateDTO]] = {}
+    linked_by_crm_id: dict[int, CRMOrgUserCandidateDTO] = {}
+    already_linked_by_email: dict[str, tuple[CRMOrgUserCandidateDTO, str]] = {}
+    already_linked_by_phone: dict[str, tuple[CRMOrgUserCandidateDTO, str]] = {}
+    inactive_by_email: dict[str, CRMOrgUserCandidateDTO] = {}
+    inactive_by_phone: dict[str, CRMOrgUserCandidateDTO] = {}
+    unlinked_candidates: list[CRMOrgUserCandidateDTO] = []
+    inactive_candidates: list[CRMOrgUserCandidateDTO] = []
+
+    for st in crm_candidates:
         crm_uid = int(st.user_id)
-        if crm_uid in linked_crm_ids:
+        emails, phones = _crm_candidate_identifiers(st)
+        if crm_uid in linked_acc_email_by_crm_id:
             linked_by_crm_id[crm_uid] = st
+            other_email = linked_acc_email_by_crm_id[crm_uid]
+            for e in emails:
+                already_linked_by_email.setdefault(e, (st, other_email))
+            for p in phones:
+                already_linked_by_phone.setdefault(p, (st, other_email))
             continue
-        if st.member_status != "active" or not st.user_is_active or st.employee_deleted:
+
+        if not st.is_eligible:
+            inactive_candidates.append(st)
+            for e in emails:
+                inactive_by_email.setdefault(e, st)
+            for p in phones:
+                inactive_by_phone.setdefault(p, st)
             continue
-        norm_email = normalize_email(st.email)
-        if norm_email:
-            candidates_by_email.setdefault(norm_email, []).append(st)
+
+        unlinked_candidates.append(st)
+        for e in emails:
+            candidates_by_email.setdefault(e, []).append(st)
+        for p in phones:
+            candidates_by_phone.setdefault(p, []).append(st)
 
     return {
-        "candidates_by_email": candidates_by_email,
+        "candidates_by_email": {k: _dedupe_candidates(v) for k, v in candidates_by_email.items()},
+        "candidates_by_phone": {k: _dedupe_candidates(v) for k, v in candidates_by_phone.items()},
         "linked_by_crm_id": linked_by_crm_id,
+        "already_linked_by_email": already_linked_by_email,
+        "already_linked_by_phone": already_linked_by_phone,
+        "inactive_by_email": inactive_by_email,
+        "inactive_by_phone": inactive_by_phone,
+        "unlinked_candidates": unlinked_candidates,
+        "inactive_candidates": inactive_candidates,
+        "lookup_error": False,
     }
 
 
@@ -2290,19 +2371,17 @@ def admin_link_member_crm_identity(
             db.session.rollback()
             return False, "This CRM identity is already linked to another Accounts profile.", 409
 
-        crm_state = CRMReaderRepository.get_org_member_state(crm_org_id, parsed_crm_user_id)
-        if (
-            crm_state is None
-            or crm_state.member_status != "active"
-            or not crm_state.user_is_active
-            or crm_state.employee_deleted
-        ):
+        crm_state = CRMReaderRepository.get_org_user_candidate(crm_org_id, parsed_crm_user_id)
+        if crm_state is None or not crm_state.is_eligible:
             db.session.rollback()
             return False, "Selected CRM user is not an active member of the linked CRM organization.", 400
 
-        crm_email = normalize_email(crm_state.email)
+        crm_emails, crm_phones = _crm_candidate_identifiers(crm_state)
         target_email = normalize_email(target_user.email)
-        if not crm_email or not target_email or crm_email != target_email:
+        target_phone, _ = normalize_phone_e164(target_user.phone_e164)
+        email_matches = bool(target_email and target_email in crm_emails)
+        phone_matches = bool(target_phone and target_phone in crm_phones)
+        if not email_matches and not phone_matches:
             conflict_target_user_id = int(target_user.id)
             db.session.rollback()
         else:
