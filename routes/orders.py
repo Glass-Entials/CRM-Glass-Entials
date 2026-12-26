@@ -37,6 +37,8 @@ from model import (
     LeadStatus,
     CustomerStatus,
     Product,
+    Quotation,
+    LeadWorkflow,
     Project,
     Task,
     TaskStatus,
@@ -3180,85 +3182,56 @@ def api_workplace_payment_vendor_breakdown(vendor_id: int):
 
 
 @orders_bp.route("/<int:order_id>/payments/quick-receive", methods=["POST"])
+@orders_bp.route("/<int:order_id>/payments/collect", methods=["POST"])
 @login_required
 @require_roles("admin", "manager", "employee")
 def quick_receive_order_payment(order_id: int):
-    """Record a received customer payment and immediately allocate it to this order."""
+    """Record a received customer payment collection and link it to this order."""
     org_id = _get_org_id()
     actor_id = _get_actor_id() or 1
+    wants_json = request.is_json or (request.headers.get("X-Requested-With") == "XMLHttpRequest")
     data = request.get_json(silent=True) if request.is_json else request.form
 
     order = OrderMaster.query.filter_by(id=order_id, organization_id=org_id, is_deleted=False).first()
     if not order:
-        return jsonify({"success": False, "error": "Order not found."}), 404
+        if wants_json:
+            return jsonify({"success": False, "error": "Order not found."}), 404
+        abort(404)
+
+    def _redirect_target():
+        ret_tab = (data.get("return_tab") or "tabCommercial").strip()
+        base_url = url_for("orders.detail_order", order_id=order_id)
+        return base_url if ret_tab == "profile" else f"{base_url}#tabCommercial"
+
+    def _fail(msg: str, status: int = 400):
+        if wants_json:
+            return jsonify({"success": False, "error": msg}), status
+        flash(msg, "order_error")
+        return redirect(_redirect_target())
 
     try:
         amt = Decimal(str(data.get("amount") or "0"))
     except Exception:
-        return jsonify({"success": False, "error": "Invalid payment amount."}), 400
+        return _fail("Invalid payment amount.")
     if amt <= Decimal("0.00"):
-        return jsonify({"success": False, "error": "Payment amount must be greater than 0."}), 400
+        return _fail("Payment amount must be greater than 0.")
 
-    raw_mode = str(data.get("payment_mode") or "Bank Transfer").strip().upper()
-    mode_map = {
-        "CASH": PaymentMode.CASH,
-        "UPI": PaymentMode.UPI,
-        "BANK_TRANSFER": PaymentMode.BANK_TRANSFER,
-        "BANK TRANSFER": PaymentMode.BANK_TRANSFER,
-        "NEFT/RTGS": PaymentMode.BANK_TRANSFER,
-        "CHEQUE": PaymentMode.CHEQUE,
-        "CARD": PaymentMode.CARD,
-    }
-    pm_enum = mode_map.get(raw_mode, PaymentMode.BANK_TRANSFER)
+    payment_mode = str(data.get("payment_mode") or "Bank Transfer")
     alloc_type = str(data.get("allocation_type") or OrderPaymentAllocationType.DIRECT_PAYMENT.value).strip()
     txn_ref = (data.get("transaction_reference") or "").strip() or None
     notes = (data.get("notes") or "").strip() or None
 
-    last_pay = Payment.query.order_by(Payment.id.desc()).first()
-    seq = (last_pay.id + 1) if last_pay else 1
-    pay_num = f"PAY-{seq:05d}"
-    while Payment.query.filter_by(payment_number=pay_num).first():
-        seq += 1
-        pay_num = f"PAY-{seq:05d}"
-
-    cust_phone = (
-        (order.customer.phone_number if order.customer and getattr(order.customer, "phone_number", None) else None)
-        or (order.lead.phone_number if order.lead and getattr(order.lead, "phone_number", None) else None)
-        or "0000000000"
-    )
-    cust_email = (
-        (order.customer.email if order.customer and getattr(order.customer, "email", None) else None)
-        or (order.lead.email if order.lead and getattr(order.lead, "email", None) else None)
-    )
-    cust_company = (
-        (order.customer.company if order.customer and getattr(order.customer, "company", None) else None)
-        or (order.lead.company if order.lead and getattr(order.lead, "company", None) else None)
-    )
-
     try:
-        today_dt = datetime.utcnow().date()
-        pay_rec = Payment(
-            payment_number=pay_num,
-            customer_name=order.client_name,
-            company_name=cust_company,
-            mobile=cust_phone[:20],
-            email=cust_email,
-            amount=amt.quantize(Decimal("0.01")),
-            due_date=today_dt,
-            status=PaymentStatus.RECEIVED,
-            payment_mode=pm_enum,
+        pay_rec = OrderMasterService.create_received_payment_record(
+            org_id=org_id,
+            order=order,
+            amount=amt,
+            payment_mode=payment_mode,
             transaction_reference=txn_ref,
-            received_date=today_dt,
-            received_remarks=notes or f"Direct receipt recorded on Order {order.master_order_number}",
             notes=notes,
-            organization_id=org_id,
-            assigned_to=actor_id,
-            received_by=actor_id,
-            created_by=getattr(current_user, "id", None),
+            actor_id=actor_id,
+            user_id=getattr(current_user, "id", None),
         )
-        db.session.add(pay_rec)
-        db.session.flush()
-
         alloc = FinancialReconciliationService.allocate_customer_payment(
             org_id=org_id,
             order_id=order_id,
@@ -3269,21 +3242,24 @@ def quick_receive_order_payment(order_id: int):
             actor_id=actor_id,
         )
         db.session.commit()
-        return jsonify({
-            "success": True,
-            "payment_id": pay_rec.id,
-            "payment_number": pay_rec.payment_number,
-            "allocation_id": alloc.id,
-            "message": f"Receipt {pay_rec.payment_number} recorded and allocated.",
-            "payload": _build_workplace_order_payload(org_id, order_id),
-        })
+        if wants_json:
+            return jsonify({
+                "success": True,
+                "payment_id": pay_rec.id,
+                "payment_number": pay_rec.payment_number,
+                "allocation_id": alloc.id,
+                "message": f"Payment {pay_rec.payment_number} collected and recorded.",
+                "payload": _build_workplace_order_payload(org_id, order_id),
+            })
+        flash(f"Payment {pay_rec.payment_number} (₹{pay_rec.amount:,.2f}) collected and recorded.", "order_success")
+        return redirect(_redirect_target())
     except OMSError as e:
         db.session.rollback()
-        return jsonify({"success": False, "error": str(e)}), 400
+        return _fail(str(e))
     except Exception:
         db.session.rollback()
-        current_app.logger.exception("Failed quick customer payment receipt")
-        return jsonify({"success": False, "error": "Failed to record customer payment."}), 500
+        current_app.logger.exception("Failed customer payment collection")
+        return _fail("Failed to record customer payment.", 500)
 
 
 @orders_bp.route("/api/workplace/compliance-order/<int:order_id>", methods=["GET"])
@@ -4136,18 +4112,30 @@ def new_order():
     projects = Project.query.filter_by(organization_id=org_id).order_by(Project.name.asc()).all()
     employees = Employee.query.filter_by(organization_id=org_id, is_deleted=False).order_by(Employee.name.asc()).all()
     active_drivers = DriverService.list_drivers(org_id=org_id, active_only=True, per_page=200)["drivers"]
+    quotations = Quotation.query.filter_by(organization_id=org_id, is_deleted=False).order_by(Quotation.id.desc()).all()
     next_order_number = OrderMasterService.generate_order_number(org_id)
     is_privileged = (current_user.is_authenticated and current_user.role and current_user.role.value in ["admin", "manager"])
 
     prefill_lead_id = request.args.get("lead_id", type=int)
     prefill_customer_id = request.args.get("customer_id", type=int)
     prefill_order_title = ""
+    prefill_total_amount = None
+    prefill_quotation_id = None
+    prefill_quotation_notes = ""
     if prefill_lead_id:
         p_lead = Lead.query.filter_by(id=prefill_lead_id, organization_id=org_id, is_deleted=False).first()
         if p_lead:
             prefill_order_title = f"{p_lead.name} — Glass & Architectural Order"
             if not prefill_customer_id and p_lead.converted_customer and not p_lead.converted_customer.is_deleted:
                 prefill_customer_id = p_lead.converted_customer.id
+            p_wf = LeadWorkflow.query.filter_by(lead_id=p_lead.id, organization_id=org_id).first()
+            if p_wf:
+                if p_wf.quotation_id:
+                    prefill_quotation_id = p_wf.quotation_id
+                if p_wf.external_quotation_amount is not None:
+                    prefill_total_amount = float(p_wf.external_quotation_amount)
+                if p_wf.quotation_notes:
+                    prefill_quotation_notes = p_wf.quotation_notes
         else:
             prefill_lead_id = None
     if prefill_customer_id:
@@ -4164,6 +4152,7 @@ def new_order():
         vendors=vendors,
         vendor_categories=vendor_categories,
         products=products,
+        quotations=quotations,
         projects=projects,
         employees=employees,
         active_drivers=active_drivers,
@@ -4174,6 +4163,9 @@ def new_order():
         prefill_lead_id=prefill_lead_id,
         prefill_customer_id=prefill_customer_id,
         prefill_order_title=prefill_order_title,
+        prefill_total_amount=prefill_total_amount,
+        prefill_quotation_id=prefill_quotation_id,
+        prefill_quotation_notes=prefill_quotation_notes,
     )
 
 
@@ -4190,10 +4182,18 @@ def create_order():
         if "entity_mode" not in data:
             data["entity_mode"] = "lead" if ("lead_id" in data and not data.get("customer_id")) else "customer"
     else:
-        # Form submission: parse all 7 sections
+        # Form submission: parse sections
         entity_mode = request.form.get("entity_mode", "customer").strip().lower()
         lead_id = request.form.get("selected_lead_id", type=int) or request.form.get("lead_id", type=int)
         confirmed_override = request.form.get("confirmed_lead_override") in ["true", "True", "1", True, "yes"]
+        order_total_amount = request.form.get("order_total_amount", type=float)
+        half_payment_received = request.form.get("half_payment_received") in ["true", "True", "1", True, "on", "yes"]
+        payment_received_raw = request.form.get("payment_received", type=float)
+        if half_payment_received and order_total_amount is not None and (payment_received_raw is None or payment_received_raw == 0.0):
+            payment_received = round(order_total_amount / 2.0, 2)
+        else:
+            payment_received = payment_received_raw
+        quotation_additional_notes = request.form.get("quotation_additional_notes", "").strip() or None
         data = {
             "entity_mode": entity_mode,
             "customer_id": request.form.get("customer_id", type=int) if request.form.get("customer_id") else None,
@@ -4211,6 +4211,9 @@ def create_order():
             "site_address": request.form.get("site_address", "").strip() or None,
             "notes": request.form.get("notes", "").strip() or None,
             "order_description": request.form.get("order_description", "").strip() or None,
+            "order_total_amount": order_total_amount,
+            "payment_received": payment_received,
+            "quotation_additional_notes": quotation_additional_notes,
             "selected_vendor_ids": [int(v) for v in request.form.getlist("selected_vendor_ids") if str(v).isdigit()],
             "commercial_details": {
                 "currency": request.form.get("currency", "INR").strip(),
@@ -4337,7 +4340,26 @@ def create_order():
             action_type=data.get("action_type", "save_draft"),
             order_date=order_date,
             create_initial_revision=True,
+            order_total_amount=data.get("order_total_amount", data.get("total_amount")),
+            payment_received=data.get("payment_received"),
+            quotation_additional_notes=data.get("quotation_additional_notes"),
         )
+
+        # Handle uploaded quotation files from Section 04
+        if not request.is_json and "quotation_files" in request.files:
+            for q_file in request.files.getlist("quotation_files"):
+                if q_file and q_file.filename:
+                    try:
+                        OMSDocumentService.save_order_document(
+                            org_id=org_id,
+                            order_id=order.id,
+                            file=q_file,
+                            document_type=OrderDocumentType.QUOTATION.value,
+                            title=f"Quotation - {q_file.filename}",
+                            uploaded_by_id=actor_id,
+                        )
+                    except Exception as q_doc_err:
+                        current_app.logger.warning(f"Error saving quotation file: {q_doc_err}")
 
         # Handle attached documents if any
         if not request.is_json and "order_documents" in request.files:

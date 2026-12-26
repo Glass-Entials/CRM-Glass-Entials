@@ -22,6 +22,9 @@ from model import (
     OrderDelivery,
     OrderFittingVisit,
     OrderPaymentAllocation,
+    Payment,
+    PaymentStatus,
+    PaymentMode,
     VendorBill,
     VendorPayment,
     OrderDocument,
@@ -44,6 +47,7 @@ from model import (
     OrderClosureType,
     OrderDeliveryStatus,
     OrderDocumentType,
+    OrderPaymentAllocationType,
 )
 
 logger = logging.getLogger("oms")
@@ -259,6 +263,76 @@ class OrderMasterService:
             raise OMSTenantIsolationError(f"Order #{order_id} not found in organization {org_id}.")
         return order
 
+    @classmethod
+    def create_received_payment_record(
+        cls,
+        org_id: int,
+        order: OrderMaster,
+        amount: Decimal,
+        payment_mode: str = "Bank Transfer",
+        transaction_reference: Optional[str] = None,
+        notes: Optional[str] = None,
+        actor_id: Optional[int] = None,
+        user_id: Optional[int] = None,
+    ) -> Payment:
+        """Create a received CRM Payment record linked to an order's customer/lead."""
+        raw_mode = str(payment_mode or "Bank Transfer").strip().upper()
+        mode_map = {
+            "CASH": PaymentMode.CASH,
+            "UPI": PaymentMode.UPI,
+            "BANK_TRANSFER": PaymentMode.BANK_TRANSFER,
+            "BANK TRANSFER": PaymentMode.BANK_TRANSFER,
+            "NEFT/RTGS": PaymentMode.BANK_TRANSFER,
+            "CHEQUE": PaymentMode.CHEQUE,
+            "CARD": PaymentMode.CARD,
+        }
+        pm_enum = mode_map.get(raw_mode, PaymentMode.BANK_TRANSFER)
+
+        last_pay = Payment.query.order_by(Payment.id.desc()).first()
+        seq = (last_pay.id + 1) if last_pay else 1
+        pay_num = f"PAY-{seq:05d}"
+        while Payment.query.filter_by(payment_number=pay_num).first():
+            seq += 1
+            pay_num = f"PAY-{seq:05d}"
+
+        cust_phone = (
+            (order.customer.phone_number if order.customer and getattr(order.customer, "phone_number", None) else None)
+            or (order.lead.phone_number if order.lead and getattr(order.lead, "phone_number", None) else None)
+            or "0000000000"
+        )
+        cust_email = (
+            (order.customer.email if order.customer and getattr(order.customer, "email", None) else None)
+            or (order.lead.email if order.lead and getattr(order.lead, "email", None) else None)
+        )
+        cust_company = (
+            (order.customer.company if order.customer and getattr(order.customer, "company", None) else None)
+            or (order.lead.company if order.lead and getattr(order.lead, "company", None) else None)
+        )
+
+        today_dt = datetime.utcnow().date()
+        pay_rec = Payment(
+            payment_number=pay_num,
+            customer_name=order.client_name,
+            company_name=cust_company,
+            mobile=cust_phone[:20],
+            email=cust_email,
+            amount=Decimal(str(amount)).quantize(Decimal("0.01")),
+            due_date=today_dt,
+            status=PaymentStatus.RECEIVED,
+            payment_mode=pm_enum,
+            transaction_reference=(transaction_reference or "").strip() or None,
+            received_date=today_dt,
+            received_remarks=(notes or "").strip() or f"Payment collected for Order {order.master_order_number}",
+            notes=(notes or "").strip() or None,
+            organization_id=org_id,
+            assigned_to=actor_id,
+            received_by=actor_id,
+            created_by=user_id,
+        )
+        db.session.add(pay_rec)
+        db.session.flush()
+        return pay_rec
+
     @staticmethod
     def generate_order_number(org_id: int) -> str:
         """Generate next sequential Master Order ID per organization."""
@@ -310,12 +384,25 @@ class OrderMasterService:
         lead_id: Optional[int] = None,
         confirmed_lead_override: bool = False,
         entity_mode: str = "customer",
+        order_total_amount: Optional[Any] = None,
+        payment_received: Optional[Any] = None,
+        quotation_additional_notes: Optional[str] = None,
     ) -> OrderMaster:
         """Create a new Master Order with initial items and audit snapshot."""
         if items_data is None:
             items_data = []
 
-        effective_notes = f"[{order_title}] {notes}" if order_title and notes else (order_title or notes)
+        note_parts = []
+        if notes:
+            note_parts.append(str(notes).strip())
+        if quotation_additional_notes:
+            note_parts.append(f"Quotation Notes: {str(quotation_additional_notes).strip()}")
+        combined_notes = "\n".join(p for p in note_parts if p) or None
+        effective_notes = (
+            f"[{order_title}] {combined_notes}"
+            if order_title and combined_notes
+            else (order_title or combined_notes)
+        )
 
         # 1. Tenant validation for client (Customer or Lead)
         customer = None
@@ -474,10 +561,77 @@ class OrderMasterService:
             total_tax += tax_amount
             total_discount += discount
 
-        order.total_ordered_amount = total_ordered.quantize(Decimal("0.01"))
-        order.total_tax_amount = total_tax.quantize(Decimal("0.01"))
-        order.total_discount_amount = total_discount.quantize(Decimal("0.01"))
-        order.net_order_amount = (total_ordered - total_discount + total_tax).quantize(Decimal("0.01"))
+        if items_data:
+            order.total_ordered_amount = total_ordered.quantize(Decimal("0.01"))
+            order.total_tax_amount = total_tax.quantize(Decimal("0.01"))
+            order.total_discount_amount = total_discount.quantize(Decimal("0.01"))
+            order.net_order_amount = (total_ordered - total_discount + total_tax).quantize(Decimal("0.01"))
+        elif order_total_amount is not None:
+            try:
+                manual_total = Decimal(str(order_total_amount)).quantize(Decimal("0.01"))
+            except Exception:
+                raise OMSValidationError("Total amount of Order must be a valid number.")
+            if manual_total < Decimal("0.00"):
+                raise OMSValidationError("Total amount of Order cannot be negative.")
+            order.total_ordered_amount = manual_total
+            order.total_tax_amount = Decimal("0.00")
+            order.total_discount_amount = Decimal("0.00")
+            order.net_order_amount = manual_total
+        else:
+            order.total_ordered_amount = Decimal("0.00")
+            order.total_tax_amount = Decimal("0.00")
+            order.total_discount_amount = Decimal("0.00")
+            order.net_order_amount = Decimal("0.00")
+
+        if payment_received is not None:
+            try:
+                paid_dec = Decimal(str(payment_received)).quantize(Decimal("0.01"))
+            except Exception:
+                raise OMSValidationError("Payment received must be a valid number.")
+            if paid_dec < Decimal("0.00"):
+                raise OMSValidationError("Payment received cannot be negative.")
+            order.total_customer_paid = paid_dec
+            if paid_dec <= Decimal("0.00"):
+                order.customer_payment_status = OrderCustomerPaymentStatus.UNPAID.value
+            elif order.net_order_amount > Decimal("0.00") and paid_dec < order.net_order_amount:
+                order.customer_payment_status = OrderCustomerPaymentStatus.PARTIALLY_PAID.value
+            elif order.net_order_amount > Decimal("0.00") and paid_dec == order.net_order_amount:
+                order.customer_payment_status = OrderCustomerPaymentStatus.PAID.value
+            else:
+                order.customer_payment_status = OrderCustomerPaymentStatus.OVERPAID.value
+
+            if paid_dec > Decimal("0.00"):
+                pay_rec = cls.create_received_payment_record(
+                    org_id=org_id,
+                    order=order,
+                    amount=paid_dec,
+                    payment_mode="Bank Transfer",
+                    notes=f"Initial payment received on order creation ({order.master_order_number})",
+                    actor_id=actor_id,
+                )
+                db.session.add(
+                    OrderPaymentAllocation(
+                        order_id=order.id,
+                        organization_id=org_id,
+                        payment_id=pay_rec.id,
+                        allocation_type=OrderPaymentAllocationType.DIRECT_PAYMENT.value,
+                        allocated_amount=paid_dec,
+                        allocation_date=datetime.utcnow(),
+                        notes=f"Initial payment collected on order creation: ₹{paid_dec}",
+                        allocated_by_id=actor_id,
+                    )
+                )
+                db.session.add(
+                    OrderStatusHistory(
+                        order_id=order.id,
+                        organization_id=org_id,
+                        status_type="CUSTOMER_PAYMENT",
+                        from_status=OrderCustomerPaymentStatus.UNPAID.value,
+                        to_status=order.customer_payment_status,
+                        remarks=f"Initial payment collected on order creation: ₹{paid_dec} ({pay_rec.payment_number})",
+                        changed_by_id=actor_id,
+                    )
+                )
 
         # 3. Create initial immutable OrderRevision (Revision 1) snapshot if requested or vendors selected
         if create_initial_revision or selected_vendor_ids:
@@ -530,6 +684,8 @@ class OrderMasterService:
                     "total_discount_amount": str(order.total_discount_amount),
                     "total_tax_amount": str(order.total_tax_amount),
                     "net_order_amount": str(order.net_order_amount),
+                    "payment_received": str(order.total_customer_paid),
+                    "quotation_additional_notes": quotation_additional_notes or "",
                 },
                 "items": [
                     {

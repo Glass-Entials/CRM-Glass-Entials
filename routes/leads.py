@@ -59,7 +59,8 @@ STAGE_DEFINITIONS = [
     {"key": "QUOTATION_SENT", "label": "Quotation", "icon": "layers", "tone": "purple"},
     {"key": "FOLLOW_UP", "label": "Follow-up", "icon": "phone", "tone": "violet"},
     {"key": "ORDER_CONFIRMED", "label": "Order Confirmed", "icon": "check", "tone": "emerald"},
-    {"key": "CLOSED_INACTIVE", "label": "Closed / Hold", "icon": "archive", "tone": "gray"},
+    {"key": "HOLD", "label": "Hold", "icon": "pause", "tone": "amber"},
+    {"key": "CLOSED_LOST", "label": "Closed / Lost", "icon": "archive", "tone": "rose"},
 ]
 
 
@@ -305,10 +306,10 @@ def _build_lead_canvas_data(org_id: int, all_leads: list) -> dict:
             sub_status = "Won · Ready to Convert"
             ref_label = latest_quote.quotation_number if latest_quote else (wf_row.external_quotation_ref or "Won")
         elif lead.status in (LeadStatus.CLOSED, LeadStatus.INACTIVE) or (wf_row and wf_row.customer_decision in ("LOST", "HOLD")):
-            stage_key = "CLOSED_INACTIVE"
             is_hold_lead = (wf_row and wf_row.customer_decision == "HOLD") or (
                 lead.status == LeadStatus.INACTIVE and not (wf_row and wf_row.customer_decision == "LOST")
             )
+            stage_key = "HOLD" if is_hold_lead else "CLOSED_LOST"
             stage_label = "Hold — Follow-up Later" if is_hold_lead else "Closed / Lost"
             sub_status = (wf_row.customer_decision.title() if (wf_row and wf_row.customer_decision in ("LOST", "HOLD")) else lead.status.value)
             ref_label = latest_quote.quotation_number if latest_quote else "Archived"
@@ -349,7 +350,7 @@ def _build_lead_canvas_data(org_id: int, all_leads: list) -> dict:
 
         stage_counts[stage_key] = stage_counts.get(stage_key, 0) + 1
 
-        if stage_key not in ("ORDER_CONFIRMED", "CLOSED_INACTIVE"):
+        if stage_key not in ("ORDER_CONFIRMED", "HOLD", "CLOSED_LOST"):
             active_pipeline_count += 1
             active_pipeline_value += card_value
 

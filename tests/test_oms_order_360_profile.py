@@ -548,21 +548,24 @@ class OMSOrder360ProfileTests(unittest.TestCase):
         self.assertIn("Operations &amp; Logistics", html)
 
     def test_16_commercial_tab_renders_financial_summary(self):
-        """16. Commercial tab pane renders net order, customer paid, and balance."""
+        """16. Order & Financials card and Commercial tab render financials and Collect Payment."""
         self._login_as(self.admin1)
         resp = self.client.get("/orders/1")
         html = resp.get_data(as_text=True)
+        self.assertIn("openPaymentCollectModal('profile')", html)
+        self.assertIn("Collect Payment", html)
         self.assertIn("tabCommercial", html)
         self.assertIn("Commercial Ledger", html)
         self.assertIn("415,000.00", html)
         self.assertIn("207,500.00", html)
 
     def test_17_commercial_tab_renders_payment_allocations(self):
-        """17. Customer payment allocations table is populated in Commercial tab."""
+        """17. Customer payment collection table is populated in Commercial tab."""
         self._login_as(self.admin1)
         resp = self.client.get("/orders/1")
         html = resp.get_data(as_text=True)
-        self.assertIn("Allocated Customer Payments", html)
+        self.assertIn("Customer Payment Collection", html)
+        self.assertIn("Collect Customer Payment", html)
         self.assertIn("PAY-2026-0041", html)
         self.assertIn("DIRECT_PAYMENT", html)
 

@@ -236,6 +236,13 @@ class LeadLifecycleCanvasTestCase(unittest.TestCase):
             ):
                 self.assertIn(token, html)
 
+            # Upper nav sub-tab strip removed; 4 KPI cards act as clickable tab switchers
+            self.assertNotIn('class="lc-tabs-bar"', html)
+            self.assertIn('id="lcActivePipelineBadge"', html)
+            for tab_key in ("pipeline", "quotations", "followups", "orders"):
+                self.assertIn(f'data-lc-tab="{tab_key}"', html)
+                self.assertIn(f"switchLeadCanvasTab('{tab_key}', this)", html)
+
             # Tenant isolation
             self.assertNotIn("Foreign Secret Lead", html)
             self.assertNotIn("Foreign Rep", html)
@@ -768,6 +775,9 @@ class LeadLifecycleCanvasTestCase(unittest.TestCase):
         self.assertIn("Won Lead", html)
         self.assertIn("Hold — Follow-up Later", html)
         self.assertIn("Closed / Lost", html)
+        self.assertIn('data-stage-key="HOLD"', html)
+        self.assertIn('data-stage-key="CLOSED_LOST"', html)
+        self.assertNotIn("Closed / Hold", html)
 
 
 if __name__ == "__main__":

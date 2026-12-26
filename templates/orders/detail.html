@@ -1217,7 +1217,10 @@
                                 <span class="card-icon" style="color:#10b981;">₹</span>
                                 <h3>Order &amp; Financials</h3>
                             </div>
-                            <a class="card-action-link" onclick="openModal('editFinancialsModal')">✏️ Update</a>
+                            <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+                                <a class="card-action-link" style="color:#059669;" onclick="openPaymentCollectModal('profile')">➕ Collect Payment</a>
+                                <a class="card-action-link" onclick="openModal('editFinancialsModal')">✏️ Update</a>
+                            </div>
                         </div>
                         <div class="kv-pairs-grid">
                             <div class="kv-group">
@@ -1274,6 +1277,14 @@
                                 </span>
                             </div>
                         </div>
+                    </div>
+                    <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-top:0.95rem; padding-top:0.75rem; border-top:1px solid rgba(13,27,42,0.06);">
+                        <button type="button" class="btn-action gold" style="padding:0.38rem 0.85rem; font-size:0.78rem;" onclick="openPaymentCollectModal('profile')">
+                            ➕ Collect Payment
+                        </button>
+                        <a class="card-action-link" onclick="switchDetailTab('tabCommercial', document.querySelectorAll('.segmented-tab-btn')[1])">
+                            View Payment Ledger &rarr;
+                        </a>
                     </div>
                 </div>
 
@@ -1475,8 +1486,8 @@
                     Commercial Ledger &amp; Financial Accounts
                 </h3>
                 <div style="display:flex; gap:8px;">
-                    <button type="button" class="btn-action gold" onclick="openModal('paymentModal')">
-                        ➕ Allocate Customer Payment
+                    <button type="button" class="btn-action gold" onclick="openPaymentCollectModal('tabCommercial')">
+                        ➕ Collect Customer Payment
                     </button>
                     <button type="button" class="btn-action outline" onclick="openModal('vendorBillModal')">
                         ➕ Record Vendor Bill
@@ -1508,26 +1519,34 @@
                 </div>
             </div>
 
-            <!-- Customer Payments Table -->
+            <!-- Customer Payment Collection Table -->
             <div class="table-custom-wrap">
                 <div style="padding:1rem 1.25rem; border-bottom:1px solid rgba(13,27,42,0.06); font-weight:700; color:var(--primary-navy); font-size:0.95rem;">
-                    💰 Allocated Customer Payments
+                    💰 Customer Payment Collection
                 </div>
                 <table class="custom-data-table">
                     <thead>
                         <tr>
-                            <th>Ref Number</th>
-                            <th>Allocation Type</th>
-                            <th>Allocated Date</th>
+                            <th>Receipt Number</th>
+                            <th>Mode &amp; Type</th>
+                            <th>Collected Date</th>
                             <th>Amount (₹)</th>
-                            <th>Allocated By</th>
+                            <th>Collected By</th>
                         </tr>
                     </thead>
                     <tbody>
                         {% for p in cockpit.payment_allocations %}
                         <tr>
-                            <td><strong>{{ p.payment.payment_number }}</strong></td>
-                            <td><span class="p-badge pb-blue">{{ p.allocation_type }}</span></td>
+                            <td>
+                                <strong>{{ p.payment.payment_number }}</strong>
+                                {% if p.payment.transaction_reference %}
+                                <div style="font-size:0.75rem; color:var(--text-muted);">Ref: {{ p.payment.transaction_reference }}</div>
+                                {% endif %}
+                            </td>
+                            <td>
+                                <span class="p-badge pb-blue">{{ p.payment.payment_mode.value if p.payment and p.payment.payment_mode else 'Payment' }}</span>
+                                <span style="font-size:0.76rem; color:var(--text-muted); margin-left:4px;">{{ p.allocation_type }}</span>
+                            </td>
                             <td>{{ p.allocation_date }}</td>
                             <td style="color:#059669; font-weight:700;">₹{{ "{:,.2f}".format(p.allocated_amount) }}</td>
                             <td>{{ p.allocated_by.name if p.allocated_by else 'System' }}</td>
@@ -1535,7 +1554,7 @@
                         {% else %}
                         <tr>
                             <td colspan="5" style="text-align:center; color:var(--text-muted); padding:2rem;">
-                                No customer payments allocated to this order yet.
+                                No customer payments collected for this order yet.
                             </td>
                         </tr>
                         {% endfor %}
@@ -2862,36 +2881,47 @@
         </div>
     </div>
 
-    <!-- Payment Allocation Modal -->
+    <!-- Customer Payment Collection Modal -->
     <div id="paymentModal" class="modal-overlay">
         <div class="modal-box">
-            <h3>Allocate Customer Payment</h3>
-            <form method="POST" action="{{ url_for('orders.allocate_payment', order_id=ord.id) }}">
+            <h3>Collect Customer Payment</h3>
+            <form method="POST" action="{{ url_for('orders.quick_receive_order_payment', order_id=ord.id) }}">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="return_tab" id="collect_return_tab" value="tabCommercial">
                 <div class="oms-fg">
-                    <label for="pay_id">Payment Record <span style="color:#ef4444;">*</span></label>
-                    <select name="payment_id" id="pay_id" required>
-                        <option value="">— Select Payment —</option>
-                        {% for p in available_payments %}
-                        <option value="{{ p.id }}">{{ p.payment_number }} — ₹{{ "{:,.2f}".format(p.amount) }} ({{ p.customer_name }})</option>
-                        {% endfor %}
+                    <label for="collect_pay_amt">Payment Amount (₹) <span style="color:#ef4444;">*</span></label>
+                    <input type="number" step="0.01" min="0.01" name="amount" id="collect_pay_amt"
+                        value="{{ '%.2f' % fin.customer_outstanding if fin.customer_outstanding > 0 else '' }}"
+                        placeholder="0.00" required>
+                </div>
+                <div class="oms-fg">
+                    <label for="collect_pay_mode">Payment Mode</label>
+                    <select name="payment_mode" id="collect_pay_mode">
+                        <option value="Bank Transfer">Bank Transfer / NEFT / RTGS</option>
+                        <option value="UPI">UPI</option>
+                        <option value="Cheque">Cheque</option>
+                        <option value="Cash">Cash</option>
+                        <option value="Card">Card</option>
                     </select>
                 </div>
                 <div class="oms-fg">
-                    <label for="alloc_type">Allocation Type</label>
-                    <select name="allocation_type" id="alloc_type">
+                    <label for="collect_alloc_type">Payment Type</label>
+                    <select name="allocation_type" id="collect_alloc_type">
                         <option value="DIRECT_PAYMENT">Direct Order Payment</option>
                         <option value="INVOICE_SETTLEMENT">Invoice Settlement</option>
-                        <option value="ADVANCE_UNLINK">Advance Unlink</option>
                     </select>
                 </div>
                 <div class="oms-fg">
-                    <label for="pay_amt">Allocated Amount (₹) <span style="color:#ef4444;">*</span></label>
-                    <input type="number" step="0.01" min="0.01" name="allocated_amount" id="pay_amt" required>
+                    <label for="collect_txn_ref">UTR / Transaction Reference</label>
+                    <input type="text" name="transaction_reference" id="collect_txn_ref" placeholder="e.g. UTR / UPI / Cheque No.">
+                </div>
+                <div class="oms-fg">
+                    <label for="collect_pay_notes">Notes / Remarks</label>
+                    <input type="text" name="notes" id="collect_pay_notes" placeholder="Advance, dispatch, or milestone collection note">
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn-action outline" onclick="closeModal('paymentModal')">Cancel</button>
-                    <button type="submit" class="btn-action gold">Save Allocation</button>
+                    <button type="submit" class="btn-action gold">Save Payment Collection</button>
                 </div>
             </form>
         </div>
@@ -3026,6 +3056,11 @@
             const m = document.getElementById(id);
             if (m) m.style.display = 'flex';
         }
+        function openPaymentCollectModal(returnTab) {
+            const tabInp = document.getElementById('collect_return_tab');
+            if (tabInp) tabInp.value = returnTab || 'tabCommercial';
+            openModal('paymentModal');
+        }
         function closeModal(id) {
             const m = document.getElementById(id);
             if (m) m.style.display = 'none';
@@ -3115,7 +3150,16 @@
                 .replace(/'/g, '&#039;');
         }
 
-        /* ── ESC to close modals ── */
+        /* ── ESC to close modals & Activate tab from hash ── */
+        document.addEventListener('DOMContentLoaded', () => {
+            const hashTab = (window.location.hash || '').replace(/^#/, '');
+            if (hashTab && document.getElementById(hashTab)?.classList.contains('order-tab-pane')) {
+                const matchBtn = Array.from(document.querySelectorAll('.segmented-tab-btn'))
+                    .find(b => (b.getAttribute('onclick') || '').includes(hashTab));
+                switchDetailTab(hashTab, matchBtn);
+            }
+        });
+
         document.addEventListener('keydown', e => {
             if (e.key === 'Escape') {
                 document.querySelectorAll('.modal-overlay').forEach(o => o.style.display = 'none');

@@ -40,8 +40,11 @@ from model import (
     OrderItem,
     OrderItemVendorAllocation,
     OrderRevision,
+    OrderPaymentAllocation,
     OrderDocument,
+    OrderDocumentType,
     MasterOrderStatus,
+    OrderCustomerPaymentStatus,
     OrderItemAllocationStatus,
 )
 from services.oms import (
@@ -942,6 +945,69 @@ class OMSMasterOrderCreationTests(unittest.TestCase):
         titles = [d.title for d in docs]
         self.assertIn("Site Plan Elevation - drawing1.pdf", titles)
         self.assertIn("Site Plan Elevation - drawing2.pdf", titles)
+
+    # --------------------------------------------------------------------------
+    # 18. Order Creation Backend: Quotation Upload, Total Amount, 50% Payment & Notes
+    # --------------------------------------------------------------------------
+    def test_18_order_create_quotation_total_half_payment_and_notes(self):
+        import io
+        self._login(1)
+
+        # POST /orders/ with 50% checkbox ticked auto-fills half payment server-side and saves quotation doc + notes
+        post_res = self.client.post(
+            "/orders/",
+            data={
+                "entity_mode": "customer",
+                "customer_id": str(self.cust1.id),
+                "order_title": "Bungalow Toughened Glass Order",
+                "action_type": "confirm_order",
+                "order_total_amount": "150000.00",
+                "half_payment_received": "1",
+                "payment_received": "",
+                "quotation_additional_notes": "50% advance received via NEFT; balance before dispatch",
+                "quotation_files": (io.BytesIO(b"%PDF-1.4 quote content"), "client_quote.pdf"),
+            },
+            content_type="multipart/form-data",
+            follow_redirects=False,
+        )
+        self.assertEqual(post_res.status_code, 302)
+
+        created = OrderMaster.query.filter_by(
+            organization_id=1, notes="[Bungalow Toughened Glass Order] Quotation Notes: 50% advance received via NEFT; balance before dispatch"
+        ).first()
+        self.assertIsNotNone(created)
+        self.assertEqual(created.total_ordered_amount, Decimal("150000.00"))
+        self.assertEqual(created.net_order_amount, Decimal("150000.00"))
+        self.assertEqual(created.total_customer_paid, Decimal("75000.00"))
+        self.assertEqual(created.customer_payment_status, OrderCustomerPaymentStatus.PARTIALLY_PAID.value)
+
+        q_doc = OrderDocument.query.filter_by(order_id=created.id, document_type=OrderDocumentType.QUOTATION.value).first()
+        self.assertIsNotNone(q_doc)
+        self.assertIn("client_quote.pdf", q_doc.title)
+
+        # Verify initial payment created Payment + OrderPaymentAllocation record and collects remaining balance cleanly
+        alloc_cnt = OrderPaymentAllocation.query.filter_by(order_id=created.id).count()
+        self.assertEqual(alloc_cnt, 1)
+
+        collect_res = self.client.post(
+            f"/orders/{created.id}/payments/quick-receive",
+            data={
+                "amount": "75000.00",
+                "payment_mode": "UPI",
+                "allocation_type": "DIRECT_PAYMENT",
+                "transaction_reference": "UPI-998877",
+                "notes": "Final 50% balance collected",
+            },
+            follow_redirects=False,
+        )
+        self.assertEqual(collect_res.status_code, 302)
+        self.assertIn(f"/orders/{created.id}#tabCommercial", collect_res.location)
+
+        db.session.expire_all()
+        updated_order = db.session.get(OrderMaster, created.id)
+        self.assertEqual(updated_order.total_customer_paid, Decimal("150000.00"))
+        self.assertEqual(updated_order.customer_payment_status, OrderCustomerPaymentStatus.PAID.value)
+        self.assertEqual(OrderPaymentAllocation.query.filter_by(order_id=created.id).count(), 2)
 
 
 if __name__ == "__main__":

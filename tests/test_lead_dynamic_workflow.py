@@ -230,10 +230,19 @@ class LeadDynamicWorkflowTestCase(unittest.TestCase):
         cust = Customer.query.filter_by(lead_id=lead.id, organization_id=self.org1_id).first()
         self.assertIsNotNone(cust)
 
-        # Create Order redirect prefills customer_id & title cleanly
+        # Create Order redirect prefills customer_id & title cleanly and renders redesigned Quotation/Payment section
         ord_form_html = client.get(f"/orders/new?lead_id={lead.id}&customer_id={cust.id}").get_data(as_text=True)
         self.assertIn(f"const prefillCustomerId = {cust.id};", ord_form_html)
         self.assertIn("Lodha Parkside Villa", ord_form_html)
+        self.assertNotIn("Order Line Items &amp; Products", ord_form_html)
+        self.assertNotIn("Commercial Terms &amp; Financial Summary", ord_form_html)
+        self.assertIn("Quotation, Total Order Amount &amp; Payment", ord_form_html)
+        self.assertIn('name="order_total_amount"', ord_form_html)
+        self.assertIn('name="payment_received"', ord_form_html)
+        self.assertIn('name="half_payment_received"', ord_form_html)
+        self.assertIn("50% Payment Receive", ord_form_html)
+        self.assertIn('name="quotation_additional_notes"', ord_form_html)
+        self.assertIn('name="quotation_files"', ord_form_html)
 
     def test_02_no_sizes_branch_schedules_measurement_and_unlocks_size_upload_on_complete(self):
         client = self._login(self.u1_id)

@@ -1114,7 +1114,7 @@ class TestOMSPhase2E2EMySQL(unittest.TestCase):
         html_new = resp_new.get_data(as_text=True)
         self.assertIn("Create Master Order", html_new)
         self.assertIn("Customer *", html_new)
-        self.assertIn("Line Items", html_new)
+        self.assertIn("Quotation, Total Order Amount &amp; Payment", html_new)
         self.assertIn("Metro Glass Towers Ltd", html_new)
 
         # 3. Cockpit Detail Single-Page Hub
