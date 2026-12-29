@@ -287,9 +287,10 @@
         </tr>
         
         {% if quotation.total_discount %}
+        {% set pdf_disc_amt = (quotation.subtotal * quotation.total_discount / 100) if quotation.total_discount_type == 'percent' else quotation.total_discount %}
         <tr>
-          <td class="tot-label">Discount ({{ quotation.total_discount_type }})</td>
-          <td class="tot-val text-danger">- {{ '%.2f'|format(quotation.total_discount) }}</td>
+          <td class="tot-label">Discount{% if quotation.total_discount_type == 'percent' %} ({{ quotation.total_discount }}%){% endif %}</td>
+          <td class="tot-val text-danger">- {{ '%.2f'|format(pdf_disc_amt) }}</td>
         </tr>
         {% endif %}
         

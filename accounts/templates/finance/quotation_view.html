@@ -12,21 +12,31 @@
 {% endblock %}
 
 {% block content %}
+{% set client_name = (quotation.customer.company or quotation.customer.name) if quotation.customer else ((quotation.lead.company or quotation.lead.name) if quotation.lead else 'Customer') %}
+{% set share_summary = quotation.doc_type_display ~ ' ' ~ quotation.quotation_number ~ ' for ' ~ client_name ~ ' — Total: ' ~ (quotation.total_amount | inr) ~ (' (Valid till ' ~ (quotation.due_date | std_date) ~ ')' if quotation.due_date else '') %}
+
 <section class="lc-canvas-head no-print">
     <div>
         <div class="ws-welcome-hello">{{ quotation.doc_type_display }}</div>
         <h1 class="ws-heading">{{ quotation.quotation_number }} &middot; {{ quotation.quotation_title or 'Quotation' }}</h1>
         <div class="ws-meta-pills">
             <span class="ws-badge ws-badge--{{ quotation.status | status_tone }}">{{ quotation.status.value }}</span>
-            <span class="ws-badge ws-badge--muted">{{ quotation.issue_date | std_date }}</span>
+            <span class="ws-badge ws-badge--muted">Issued: {{ quotation.issue_date | std_date }}</span>
+            {% if quotation.due_date %}
+                <span class="ws-badge ws-badge--info">Valid Until: {{ quotation.due_date | std_date }}</span>
+            {% endif %}
+            <span class="ws-badge ws-badge--muted">{{ 'Inter-state (IGST)' if quotation.is_igst else 'Intra-state (CGST + SGST)' }}</span>
         </div>
     </div>
     <div class="fin-inline-actions">
-        <a class="ws-btn" href="{{ url_for('acc_finance.quotation_list') }}">Back to Quotations</a>
-        <a class="ws-btn" href="{{ url_for('acc_finance.quotation_pdf', quotation_id=quotation.id) }}" target="_blank">Download PDF</a>
+        <a class="ws-btn" href="{{ url_for('acc_finance.quotation_list') }}">&larr; Quotations</a>
+        <a class="ws-btn" href="{{ url_for('acc_finance.quotation_pdf', quotation_id=quotation.id) }}" target="_blank">Preview PDF</a>
+        <a class="ws-btn" href="{{ url_for('acc_finance.quotation_pdf', quotation_id=quotation.id, download=1) }}">Download PDF</a>
         <button class="ws-btn" type="button" data-print-trigger>Print</button>
+        <button class="ws-btn" type="button" data-qt-copy-summary="{{ share_summary }}">Copy Summary</button>
+        <span class="qt-copy-toast" id="qt-copy-toast">Copied!</span>
         {% if acc_has_perm('vouchers.edit_draft') %}
-            <a class="ws-btn" href="{{ url_for('acc_finance.edit_quotation', quotation_id=quotation.id) }}">Edit</a>
+            <a class="ws-btn ws-btn--primary" href="{{ url_for('acc_finance.edit_quotation', quotation_id=quotation.id) }}">Edit</a>
         {% endif %}
         {% if acc_has_perm('vouchers.create') %}
             <form method="post" action="{{ url_for('acc_finance.duplicate_quotation_route', quotation_id=quotation.id) }}">
@@ -45,19 +55,23 @@
 
 {% if acc_has_perm('vouchers.post') %}
 <section class="ws-card no-print">
-    <div class="fin-grid-2">
-        <form method="post" action="{{ url_for('acc_finance.update_quotation_status', quotation_id=quotation.id) }}" class="fin-inline-actions">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <span class="fin-label">Update Lifecycle Status:</span>
-            <select class="fin-select fin-select-sm" name="status">
-                {% for s in ['Draft', 'Sent', 'Accepted', 'Rejected'] %}
-                    <option value="{{ s }}" {% if quotation.status.value == s %}selected{% endif %}>{{ s }}</option>
-                {% endfor %}
-            </select>
-            <button class="ws-btn ws-btn--sm ws-btn--primary" type="submit">Save Status</button>
-        </form>
-
+    <div class="fin-grid-2" style="align-items:center;">
         <div>
+            <div class="fin-label" style="margin-bottom:0.45rem;">Quotation Lifecycle Stage</div>
+            <div class="qt-stepper">
+                {% for s in ['Draft', 'Sent', 'Accepted', 'Rejected'] %}
+                    <form class="qt-step-form" method="post" action="{{ url_for('acc_finance.update_quotation_status', quotation_id=quotation.id) }}">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <input type="hidden" name="status" value="{{ s }}">
+                        <button type="submit" class="qt-step-btn {% if quotation.status.value == s %}is-current-{{ s | lower }}{% endif %}">
+                            {% if quotation.status.value == s %}&#10003; {% endif %}{{ s }}
+                        </button>
+                    </form>
+                {% endfor %}
+            </div>
+        </div>
+
+        <div style="display:flex; justify-content:flex-end;">
             {% if linked_invoice %}
                 <div class="fin-inline-actions">
                     <span class="ws-badge ws-badge--success">Converted to Invoice</span>
@@ -70,13 +84,13 @@
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     {% if not quotation.customer_id %}
                         <select class="fin-select fin-select-md" name="customer_id" required>
-                            <option value="">Select Customer for Invoice...</option>
+                            <option value="">Select Customer to Convert...</option>
                             {% for c in customers %}
                                 <option value="{{ c.id }}">{{ c.name }}{% if c.company %} ({{ c.company }}){% endif %}</option>
                             {% endfor %}
                         </select>
                     {% endif %}
-                    <button class="ws-btn ws-btn--sm ws-btn--primary" type="submit">Convert to Invoice</button>
+                    <button class="ws-btn ws-btn--sm ws-btn--primary" type="submit">Convert to Tax Invoice &rarr;</button>
                 </form>
             {% endif %}
         </div>
@@ -93,55 +107,94 @@
             <div>
                 <h2 class="fin-doc-title">{{ quotation.quotation_title or quotation.doc_type_display }}</h2>
                 <div class="ws-muted">No: <strong>{{ quotation.quotation_number }}</strong></div>
+                {% if quotation.references %}<div class="ws-muted">Ref: {{ quotation.references }}</div>{% endif %}
             </div>
             <div class="text-right">
                 <div>Issue Date: <strong>{{ quotation.issue_date | std_date }}</strong></div>
                 {% if quotation.due_date %}
                     <div>Valid Until: <strong>{{ quotation.due_date | std_date }}</strong></div>
                 {% endif %}
+                <div>Tax Treatment: <strong>{{ 'IGST' if quotation.is_igst else 'CGST + SGST' }}</strong></div>
             </div>
         </div>
 
         <div class="fin-grid-2 mb-4">
-            <div>
-                <div class="fin-label">From</div>
+            <div class="qt-subcard" style="margin-bottom:0;">
+                <div class="fin-label">Quotation By (From)</div>
                 <strong>{{ settings.company_name or org.name }}</strong>
-                <div>{{ settings.company_address or org.address or '' }}</div>
-                {% if settings.company_gstin or org.gstin %}<div>GSTIN: {{ settings.company_gstin or org.gstin }}</div>{% endif %}
-                {% if settings.company_email %}<div>{{ settings.company_email }}</div>{% endif %}
+                {% if settings.company_address or org.address %}<div>{{ settings.company_address or org.address }}</div>{% endif %}
+                {% if settings.company_state %}<div>State: {{ settings.company_state }}</div>{% endif %}
+                {% if settings.company_gstin or org.gstin %}<div>GSTIN: <strong>{{ settings.company_gstin or org.gstin }}</strong>{% if settings.company_pan %} &middot; PAN: {{ settings.company_pan }}{% endif %}</div>{% endif %}
+                {% if settings.company_phone or settings.company_email %}<div>{{ [settings.company_phone, settings.company_email] | select | join(' · ') }}</div>{% endif %}
             </div>
-            <div>
-                <div class="fin-label">Prepared For</div>
+            <div class="qt-subcard" style="margin-bottom:0;">
+                <div class="fin-label">Quotation For (Prepared For)</div>
                 {% if quotation.customer %}
                     <strong>{{ quotation.customer.company or quotation.customer.name }}</strong>
                     <div>{{ quotation.customer.name }} &middot; {{ quotation.customer.phone_number }}</div>
-                    <div>{{ quotation.customer.address or '' }}</div>
-                    {% if quotation.customer.gst_number %}<div>GSTIN: {{ quotation.customer.gst_number }}</div>{% endif %}
+                    {% if quotation.customer.address or quotation.customer.city or quotation.customer.state %}
+                        <div>{{ [quotation.customer.address, quotation.customer.city, quotation.customer.state] | select | join(', ') }}</div>
+                    {% endif %}
+                    {% if quotation.customer.gst_number %}<div>GSTIN: <strong>{{ quotation.customer.gst_number }}</strong></div>{% endif %}
                 {% elif quotation.lead %}
                     <strong>{{ quotation.lead.company or quotation.lead.name }}</strong>
                     <div>{{ quotation.lead.name }} &middot; {{ quotation.lead.phone_number }}</div>
                 {% else %}
                     <div class="ws-muted">Walk-in / General Quotation</div>
                 {% endif %}
+                {% if quotation.project %}<div class="mt-2"><strong>Project:</strong> {{ quotation.project.name }}</div>{% endif %}
             </div>
         </div>
+
+        {% set std_specs = [
+            ('Quote Revision', quotation.quote_level),
+            ('Amendment No', quotation.amendment_no),
+            ('Delivery TAT', quotation.delivery_tat),
+            ('Mode of Delivery', quotation.mode_of_delivery),
+            ('Freight & Unloading', quotation.freight_unloading),
+            ('Manager in Charge', quotation.manager_in_charge),
+            ('Measurements', quotation.measurements),
+            ('Sales Source', quotation.sales_source),
+        ] | selectattr('1') | list %}
+        {% if std_specs or quotation.custom_field_values %}
+        <div class="qt-subcard">
+            <div class="fin-grid-3" style="gap:0.5rem 1rem;">
+                {% for lbl, val in std_specs %}
+                    <div><span class="ws-muted">{{ lbl }}:</span> <strong>{{ val }}</strong></div>
+                {% endfor %}
+                {% for cfv in quotation.custom_field_values %}
+                    {% if cfv.value %}
+                        <div><span class="ws-muted">{{ cfv.field.label }}:</span> <strong>{{ cfv.value }}</strong></div>
+                    {% endif %}
+                {% endfor %}
+            </div>
+        </div>
+        {% endif %}
 
         <div class="ws-table-wrap">
             <table class="fin-items-table">
                 <thead>
                     <tr>
                         <th>#</th>
-                        <th>Description</th>
+                        <th>Item &amp; Description</th>
                         <th>HSN/SAC</th>
                         <th>Qty</th>
                         <th class="text-right">Rate</th>
                         <th class="text-right">Discount</th>
-                        <th class="text-right">GST</th>
+                        <th class="text-right">Taxable</th>
+                        <th class="text-right">GST %</th>
                         <th class="text-right">Line Total</th>
                     </tr>
                 </thead>
                 <tbody>
                     {% for item in quotation.items %}
+                    {% if item.group_name and (loop.first or item.group_name != loop.previtem.group_name) %}
+                        <tr>
+                            <td colspan="9" style="background: var(--lc-primary-soft); color: var(--lc-primary); font-weight: 700; font-size: 12.5px;">
+                                {{ item.group_name }}
+                            </td>
+                        </tr>
+                    {% endif %}
                     <tr>
                         <td>{{ loop.index }}</td>
                         <td>
@@ -153,6 +206,7 @@
                         <td class="ws-num">{{ item.chargeable_quantity or item.quantity }} {{ item.unit }}</td>
                         <td class="text-right ws-num">{{ item.rate | inr }}</td>
                         <td class="text-right ws-num">{% if item.discount_type == 'percent' %}{{ item.discount or 0 }}%{% else %}{{ item.discount | inr }}{% endif %}</td>
+                        <td class="text-right ws-num">{{ item.amount | inr }}</td>
                         <td class="text-right ws-num">{{ item.gst_percentage or 0 }}%</td>
                         <td class="text-right ws-num"><strong>{{ item.total | inr }}</strong></td>
                     </tr>
@@ -164,12 +218,43 @@
         <div class="fin-grid-2 mt-4">
             <div>
                 {% if quotation.total_in_words %}
-                    <div class="fin-label">Amount in Words</div>
-                    <p>{{ quotation.total_in_words }}</p>
+                    <div class="qt-words-pill">
+                        <strong>Amount in Words</strong>
+                        <span>{{ quotation.total_in_words }}</span>
+                    </div>
+                {% endif %}
+                {% if settings.show_bank_details_on_pdf and settings.bank_name %}
+                    <div class="qt-subcard">
+                        <div class="qt-subcard-title">Bank Details</div>
+                        <div style="font-size:12.5px; line-height:1.55;">
+                            <div><strong>{{ settings.bank_name }}</strong>{% if settings.bank_branch %} ({{ settings.bank_branch }}){% endif %}</div>
+                            {% if settings.beneficiary_name %}<div>A/C Name: {{ settings.beneficiary_name }}</div>{% endif %}
+                            {% if settings.bank_account_no %}<div>A/C No: <strong>{{ settings.bank_account_no }}</strong></div>{% endif %}
+                            {% if settings.bank_ifsc %}<div>IFSC: <strong>{{ settings.bank_ifsc }}</strong></div>{% endif %}
+                        </div>
+                    </div>
+                {% endif %}
+                {% if quotation.advance_payment or quotation.mode_of_payment %}
+                    <div class="qt-subcard">
+                        <div class="qt-subcard-title">Payment Schedule</div>
+                        <div style="font-size:12.5px; line-height:1.55;">
+                            {% if quotation.advance_payment %}<div>Advance Expected: <strong>{{ quotation.advance_payment | inr }}</strong></div>{% endif %}
+                            {% if quotation.balance_payment %}<div>Balance Payable: <strong>{{ quotation.balance_payment | inr }}</strong></div>{% endif %}
+                            {% if quotation.mode_of_payment %}<div>Mode: {{ quotation.mode_of_payment }}</div>{% endif %}
+                        </div>
+                    </div>
                 {% endif %}
                 {% if quotation.notes %}
                     <div class="fin-label">Notes</div>
                     <p>{{ quotation.notes }}</p>
+                {% endif %}
+                {% if quotation.delivery_terms %}
+                    <div class="fin-label">Delivery Terms</div>
+                    <p>{{ quotation.delivery_terms }}</p>
+                {% endif %}
+                {% if quotation.payment_terms %}
+                    <div class="fin-label">Payment Terms</div>
+                    <p>{{ quotation.payment_terms }}</p>
                 {% endif %}
                 {% if quotation.terms_conditions %}
                     <div class="fin-label">Terms &amp; Conditions</div>
@@ -185,17 +270,43 @@
                 {% endfor %}
             </div>
 
-            <div class="fin-totals-box">
-                <div class="fin-totals-row"><span>Subtotal</span><span>{{ quotation.subtotal | inr }}</span></div>
-                <div class="fin-totals-row"><span>Discount</span><span>- {{ quotation.total_discount | inr }}</span></div>
-                <div class="fin-totals-row"><span>Additional Charges</span><span>{{ quotation.additional_charges | inr }}</span></div>
-                {% if quotation.is_igst %}
-                    <div class="fin-totals-row"><span>IGST</span><span>{{ quotation.igst | inr }}</span></div>
-                {% else %}
-                    <div class="fin-totals-row"><span>CGST</span><span>{{ quotation.cgst | inr }}</span></div>
-                    <div class="fin-totals-row"><span>SGST</span><span>{{ quotation.sgst | inr }}</span></div>
+            <div>
+                <div class="fin-totals-box" style="max-width:100%;">
+                    <div class="fin-totals-row"><span>Subtotal (Taxable)</span><span>{{ quotation.subtotal | inr }}</span></div>
+                    {% if discount_amount_display %}
+                        <div class="fin-totals-row"><span>Discount{% if quotation.total_discount_type == 'percent' %} ({{ quotation.total_discount }}%){% endif %}</span><span>- {{ discount_amount_display | inr }}</span></div>
+                    {% endif %}
+                    {% if quotation.additional_charges %}
+                        <div class="fin-totals-row"><span>{{ quotation.additional_charges_label or 'Additional Charges' }}</span><span>{{ quotation.additional_charges | inr }}</span></div>
+                    {% endif %}
+                    {% if quotation.is_igst %}
+                        <div class="fin-totals-row"><span>IGST</span><span>{{ quotation.igst | inr }}</span></div>
+                    {% else %}
+                        <div class="fin-totals-row"><span>CGST</span><span>{{ quotation.cgst | inr }}</span></div>
+                        <div class="fin-totals-row"><span>SGST</span><span>{{ quotation.sgst | inr }}</span></div>
+                    {% endif %}
+                    {% if quotation.tax_summary %}
+                        <div class="qt-slab-list">
+                            {% for ts in quotation.tax_summary %}
+                                <div class="qt-slab-row">
+                                    <span>{{ ts.gst_rate | int }}% GST on {{ ts.taxable_amount | inr }}</span>
+                                    <span>{% if quotation.is_igst %}IGST {{ ts.igst_amount | inr }}{% else %}CGST {{ ts.cgst_amount | inr }} + SGST {{ ts.sgst_amount | inr }}{% endif %}</span>
+                                </div>
+                            {% endfor %}
+                        </div>
+                    {% endif %}
+                    <div class="fin-totals-row fin-totals-row--grand"><span>Total Value</span><span>{{ quotation.total_amount | inr }}</span></div>
+                </div>
+
+                {% if settings.show_signature_on_pdf %}
+                <div class="text-right mt-4" style="padding-top:1.5rem;">
+                    {% if signature and signature.image_path %}
+                        <img class="qt-sig-preview-img" src="{{ url_for('static', filename='uploads/signatures/' + signature.image_path) }}" alt="Signature">
+                    {% endif %}
+                    <div style="margin-top:0.4rem; font-weight:700;">{{ quotation.signature_label or settings.default_signature_label or 'Authorised Signatory' }}</div>
+                    <div class="ws-muted" style="font-size:12px;">For {{ settings.company_name or org.name }}</div>
+                </div>
                 {% endif %}
-                <div class="fin-totals-row fin-totals-row--grand"><span>Total Value</span><span>{{ quotation.total_amount | inr }}</span></div>
             </div>
         </div>
     </div>
@@ -204,9 +315,16 @@
 {% if quotation.attachments %}
 <section class="ws-card no-print mt-4">
     <h3 class="ws-card-title">Attachments</h3>
-    <div class="fin-inline-actions">
+    <div class="exp-receipt-gallery">
         {% for att in quotation.attachments %}
-            <a class="ws-btn ws-btn--sm" href="{{ url_for('acc_finance.quotation_download_attachment', att_id=att.id) }}">{{ att.original_name }}</a>
+        <a class="exp-receipt-card" href="{{ url_for('acc_finance.quotation_download_attachment', att_id=att.id) }}">
+            {% if att.file_type and att.file_type.lower() in ('png', 'jpg', 'jpeg', 'gif', 'webp') %}
+                <div class="exp-receipt-pdf-box" style="background:var(--lc-success-bg); color:var(--lc-success);">IMG &middot; {{ att.file_type | upper }}</div>
+            {% else %}
+                <div class="exp-receipt-pdf-box">{{ (att.file_type or 'FILE') | upper }}</div>
+            {% endif %}
+            <div class="exp-receipt-cap">{{ att.original_name }}</div>
+        </a>
         {% endfor %}
     </div>
 </section>
