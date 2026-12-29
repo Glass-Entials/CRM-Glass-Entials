@@ -238,222 +238,321 @@
                 </div>
             </details>
 
-            <!-- Line Items Section -->
-            <div class="qt-items-toolbar">
-                <div class="fin-inline-actions">
-                    <strong style="font-size:14px; color:var(--lc-text);">Line Items &amp; GST Breakdown</strong>
-                    <div class="qt-seg-toggle" role="group" aria-label="GST Tax Type">
-                        <button type="button" class="qt-seg-btn {% if not (quotation and quotation.is_igst) %}is-active{% endif %}" data-qt-tax-mode="cgst_sgst">CGST + SGST</button>
-                        <button type="button" class="qt-seg-btn {% if quotation and quotation.is_igst %}is-active{% endif %}" data-qt-tax-mode="igst">IGST (Inter-state)</button>
+            <!-- Line Items Section (Refrens Glass Studio) -->
+            <div class="qt-ref-toolbar">
+                <button type="button" class="qt-ref-tool-btn" id="qt-btn-cfg-gst">
+                    <span>%</span>
+                    <span>Configure GST</span>
+                </button>
+                <select class="qt-ref-currency-pill" id="qt-currency-select" aria-label="Currency">
+                    <option value="INR" selected>Indian Rupee (INR, ₹)</option>
+                </select>
+                <button type="button" class="qt-ref-tool-btn" id="qt-btn-cfg-num">
+                    <span>123</span>
+                    <span>Number and Currency Format</span>
+                </button>
+                <button type="button" class="qt-ref-tool-btn" id="qt-btn-cfg-cols">
+                    <span>&#9638;</span>
+                    <span>Edit Columns/Formulas</span>
+                </button>
+                <span class="ws-badge ws-badge--info" id="qt-tax-supply-chip" style="margin-left:auto;">
+                    {{ 'IGST (Inter-state)' if (quotation and quotation.is_igst) else 'CGST + SGST (Intra-state)' }}
+                </span>
+            </div>
+
+            <!-- Inline Configuration Drawers (CSP-safe, no modals needed) -->
+            <div class="qt-ref-config-drawer" id="qt-drawer-gst">
+                <div class="fin-grid-3" style="align-items:end;">
+                    <div>
+                        <label class="fin-label">GST Supply Mode</label>
+                        <div class="qt-seg-toggle" role="group" aria-label="GST Tax Type">
+                            <button type="button" class="qt-seg-btn {% if not (quotation and quotation.is_igst) %}is-active{% endif %}" data-qt-tax-mode="cgst_sgst">CGST + SGST</button>
+                            <button type="button" class="qt-seg-btn {% if quotation and quotation.is_igst %}is-active{% endif %}" data-qt-tax-mode="igst">IGST (Inter-state)</button>
+                        </div>
+                        <input type="checkbox" id="fin-is-igst" name="is_igst" value="1" {% if quotation and quotation.is_igst %}checked{% endif %} style="display:none;">
                     </div>
-                    <input type="checkbox" id="fin-is-igst" name="is_igst" value="1" {% if quotation and quotation.is_igst %}checked{% endif %} style="display:none;">
-                </div>
-                <div class="fin-inline-actions">
-                    <button type="button" class="ws-btn ws-btn--sm" id="qt-btn-add-group">+ Add With Group Header</button>
-                    <button type="button" class="ws-btn ws-btn--sm ws-btn--primary" id="fin-btn-add-row">+ Add Line Item</button>
+                    <div>
+                        <label class="fin-label" for="qt-default-gst-apply">Default GST Rate (%)</label>
+                        <div style="display:flex; gap:0.4rem;">
+                            <select class="fin-select qt-compact-input" id="qt-default-gst-apply">
+                                {% for g in [0, 5, 12, 18, 28] %}
+                                    <option value="{{ g }}" {% if (settings.default_gst_rate or 18)|int == g %}selected{% endif %}>{{ g }}%</option>
+                                {% endfor %}
+                            </select>
+                            <button type="button" class="ws-btn ws-btn--sm" id="qt-apply-gst-all">Apply to All Rows</button>
+                        </div>
+                    </div>
                 </div>
             </div>
 
-            <div class="qt-items-shell">
-                <div class="ws-table-wrap">
-                    <table class="qt-items-table">
-                        <thead>
-                            <tr>
-                                <th style="width:42px;">#</th>
-                                <th>Item, Catalogue &amp; Description</th>
-                                <th style="width:92px;">HSN/SAC</th>
-                                <th style="width:210px;">Qty, Unit &amp; Area</th>
-                                <th style="width:105px;">Rate (₹)</th>
-                                <th style="width:128px;">Discount</th>
-                                <th style="width:82px;">GST %</th>
-                                <th class="text-right" style="width:118px;">Amount</th>
-                                <th style="width:66px;"></th>
-                            </tr>
-                        </thead>
-                        <tbody id="fin-items-tbody">
-                            {% set row_items = quotation.items if (quotation and quotation.items) else [none] %}
-                            {% for it in row_items %}
-                            {% set fm = it.formula_type if (it and it.formula_type) else 'standard' %}
-                            {% set grp_val = it.group_name if (it and it.group_name) else '' %}
-                            <tr class="fin-item-row qt-item-row">
-                                <td>
-                                    <div class="qt-row-idx">
-                                        <span class="qt-row-num">{{ loop.index }}</span>
-                                        <button type="button" class="qt-icon-btn" data-qt-move-up title="Move item up">&uarr;</button>
-                                        <button type="button" class="qt-icon-btn" data-qt-move-down title="Move item down">&darr;</button>
-                                    </div>
-                                </td>
-                                <td>
-                                    <div class="qt-item-stack">
-                                        <div class="qt-item-group-pill" {% if not grp_val %}style="display:none;"{% endif %}>
-                                            <input class="fin-input qt-group-input" name="group_name[]" value="{{ grp_val }}" placeholder="Section / Group header (e.g. Toughened Glass)">
-                                        </div>
-                                        <div style="display:flex; gap:0.35rem; align-items:center;">
-                                            <select class="fin-select qt-compact-input fin-product-picker" aria-label="Select catalogue product">
-                                                <option value="">Catalogue Quick-Pick (Optional)...</option>
-                                                {% for prod in products %}
-                                                    <option value="{{ prod.id }}"
-                                                            data-name="{{ prod.name }}"
-                                                            data-description="{{ prod.description or '' }}"
-                                                            data-hsn="{{ prod.hsn_code or '' }}"
-                                                            data-unit="{{ prod.unit or 'Sq.Ft' }}"
-                                                            data-price="{{ prod.selling_price or 0 }}"
-                                                            data-gst="{{ prod.gst_rate or 18 }}">{{ prod.name }}{% if prod.selling_price %} (₹{{ prod.selling_price }}){% endif %}</option>
-                                                {% endfor %}
-                                            </select>
-                                            <button type="button" class="qt-icon-btn" data-qt-toggle-group title="Add/edit section header for this row">G</button>
-                                        </div>
-                                        <input class="fin-input qt-compact-input" style="font-weight:600;" name="item_name[]" placeholder="Item name *" value="{{ it.item_name if it else '' }}" required>
-                                        <input class="fin-input qt-compact-input" name="description[]" placeholder="Specs, thickness, finish, or notes" value="{{ it.description if it else '' }}">
-                                    </div>
-                                </td>
-                                <td><input class="fin-input qt-compact-input" name="hsn_sac[]" value="{{ it.hsn_sac if (it and it.hsn_sac) else '' }}" placeholder="7007"></td>
-                                <td>
-                                    <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.3rem;">
-                                        <input class="fin-input qt-compact-input fin-qty" type="number" step="0.01" name="quantity[]" value="{{ it.quantity if it else 1 }}" title="Quantity">
-                                        <select class="fin-select qt-compact-input" name="unit[]" aria-label="Unit">
-                                            {% set u_cur = it.unit if (it and it.unit) else 'Sq.Ft' %}
-                                            {% for u in ['Sq.Ft', 'Sq.M', 'Pcs', 'Nos', 'Ft', 'Mtr', 'Kg', 'Set'] %}
-                                                <option value="{{ u }}" {% if u_cur == u %}selected{% endif %}>{{ u }}</option>
-                                            {% endfor %}
-                                        </select>
-                                    </div>
-                                    <div style="margin-top:0.3rem;">
-                                        <select class="fin-select qt-compact-input fin-formula" name="formula_type[]" aria-label="Calculation mode">
-                                            <option value="standard" {% if fm == 'standard' %}selected{% endif %}>Standard Qty</option>
-                                            <option value="area_sqft" {% if fm == 'area_sqft' %}selected{% endif %}>W &times; H Area (Sq.Ft)</option>
-                                        </select>
-                                    </div>
-                                    <div class="qt-dim-drawer {% if fm == 'area_sqft' %}is-open{% endif %}">
-                                        <div class="qt-dim-mini">
-                                            <label>W (in)</label>
-                                            <input class="fin-input fin-width" type="number" step="0.01" name="width[]" value="{{ it.width if it else 0 }}">
-                                        </div>
-                                        <div class="qt-dim-mini">
-                                            <label>H (in)</label>
-                                            <input class="fin-input fin-height" type="number" step="0.01" name="height[]" value="{{ it.height if it else 0 }}">
-                                        </div>
-                                        <div class="qt-dim-mini">
-                                            <label>Chg.Qty</label>
-                                            <input class="fin-input fin-cqty" type="number" step="0.01" name="chargeable_quantity[]" value="{{ it.chargeable_quantity if (it and it.chargeable_quantity is not none) else '' }}" placeholder="Auto">
-                                        </div>
-                                    </div>
-                                </td>
-                                <td><input class="fin-input qt-compact-input fin-rate" type="number" step="0.01" name="rate[]" value="{{ it.rate if it else 0 }}"></td>
-                                <td>
-                                    <div style="display:grid; grid-template-columns:1fr 52px; gap:0.25rem;">
-                                        <input class="fin-input qt-compact-input fin-disc" type="number" step="0.01" name="discount[]" value="{{ it.discount if it else 0 }}">
-                                        <select class="fin-select qt-compact-input fin-disc-type" name="discount_type[]">
+            <div class="qt-ref-config-drawer" id="qt-drawer-num">
+                <div class="fin-grid-3" style="align-items:end;">
+                    <div>
+                        <label class="fin-label" for="qt-cfg-decimals">Decimal Precision</label>
+                        <select class="fin-select qt-compact-input" id="qt-cfg-decimals">
+                            <option value="2" selected>2 Decimals (e.g. 12.00)</option>
+                            <option value="3">3 Decimals (e.g. 12.000)</option>
+                            <option value="4">4 Decimals (e.g. 12.0000)</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+
+            <div class="qt-ref-config-drawer" id="qt-drawer-cols">
+                <div class="fin-grid-2">
+                    <div>
+                        <label class="fin-label" for="qt-cfg-formula">Area Calculation Formula</label>
+                        <select class="fin-select qt-compact-input" id="qt-cfg-formula">
+                            <option value="standard" selected>Standard Area (W &times; H converted by Unit of Measure)</option>
+                            <option value="minimal_1">Minimum 1.0 Area per Piece</option>
+                            <option value="round_05">Round Up Area to Nearest 0.5</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="fin-label">Show / Hide Table Columns</label>
+                        <div style="display:flex; flex-wrap:wrap; gap:0.75rem; margin-top:0.35rem;">
+                            <label class="fin-checkbox-label"><input type="checkbox" data-qt-col-toggle="qt-col-w,qt-col-h" checked> W &times; H</label>
+                            <label class="fin-checkbox-label"><input type="checkbox" data-qt-col-toggle="qt-col-carea" checked> Chargeable Area</label>
+                            <label class="fin-checkbox-label"><input type="checkbox" data-qt-col-toggle="qt-col-gst" checked> GST Rate</label>
+                            <label class="fin-checkbox-label"><input type="checkbox" data-qt-col-toggle="qt-col-cunit" checked> Charged Unit</label>
+                            <label class="fin-checkbox-label"><input type="checkbox" data-qt-col-toggle="qt-col-uom" checked> Unit of Measure</label>
+                            <label class="fin-checkbox-label"><input type="checkbox" data-qt-col-toggle="qt-col-hsn"> HSN/SAC</label>
+                            <label class="fin-checkbox-label"><input type="checkbox" data-qt-col-toggle="qt-col-disc"> Discount</label>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="qt-ref-board-wrap">
+                <div class="qt-ref-board">
+                    <div class="qt-ref-header">
+                        <div class="qt-col-desc">Description of Goods</div>
+                        <div class="qt-col-w">Width</div>
+                        <div class="qt-col-h">Height</div>
+                        <div class="qt-col-carea">Chargeable<br>Area</div>
+                        <div class="qt-col-qty">Quantity</div>
+                        <div class="qt-col-gst">GST<br>Rate</div>
+                        <div class="qt-col-cunit">Charged<br>Unit</div>
+                        <div class="qt-col-unit">Unit</div>
+                        <div class="qt-col-uom">Unit of<br>Measure</div>
+                        <div class="qt-col-hsn qt-col-hidden">HSN/SAC</div>
+                        <div class="qt-col-disc qt-col-hidden">Discount</div>
+                        <div class="qt-col-rate">Rate</div>
+                        <div class="qt-col-amt">Amount</div>
+                        <div class="qt-col-tot">Total</div>
+                    </div>
+
+                    <div class="qt-ref-cards" id="fin-items-tbody">
+                        {% set row_items = quotation.items if (quotation and quotation.items) else [none] %}
+                        {% for it in row_items %}
+                        {% set fm = it.formula_type if (it and it.formula_type) else 'standard' %}
+                        {% set grp_val = it.group_name if (it and it.group_name) else '' %}
+                        {% if grp_val and (loop.first or grp_val != (row_items[loop.index0 - 1].group_name or '')) %}
+                        <div class="qt-ref-group-banner">
+                            <span class="ws-badge ws-badge--info">Group</span>
+                            <input type="text" class="fin-input qt-group-banner-input" value="{{ grp_val }}" placeholder="Section / Group name (e.g. Toughened Glass)">
+                            <button type="button" class="qt-icon-btn qt-icon-btn--danger" data-qt-rm-group title="Remove group header">&times;</button>
+                        </div>
+                        {% endif %}
+                        <div class="fin-item-row qt-ref-card">
+                            <input type="hidden" name="group_name[]" class="qt-row-group-input" value="{{ grp_val }}">
+                            <input type="hidden" name="formula_type[]" class="fin-formula" value="{{ fm }}">
+                            <input type="hidden" name="existing_item_image[]" value="{{ it.image if (it and it.image) else '' }}">
+
+                            <div class="qt-ref-card-top">
+                                <div class="qt-ref-card-idx">
+                                    <span class="qt-row-num">{{ '%02d' % loop.index }}</span>
+                                    <button type="button" class="qt-icon-btn" data-qt-move-up title="Move line up">&uarr;</button>
+                                    <button type="button" class="qt-icon-btn" data-qt-move-down title="Move line down">&darr;</button>
+                                    <select class="fin-select qt-compact-input fin-product-picker" style="max-width:220px; height:28px !important; font-size:11.5px !important;" aria-label="Catalogue Quick-Pick">
+                                        <option value="">Catalogue Quick-Pick...</option>
+                                        {% for prod in products %}
+                                            <option value="{{ prod.id }}"
+                                                    data-name="{{ prod.name }}"
+                                                    data-description="{{ prod.description or '' }}"
+                                                    data-hsn="{{ prod.hsn_code or '' }}"
+                                                    data-unit="{{ prod.unit or 'Sq.Ft' }}"
+                                                    data-price="{{ prod.selling_price or 0 }}"
+                                                    data-gst="{{ prod.gst_rate or 18 }}">{{ prod.name }}{% if prod.selling_price %} (₹{{ prod.selling_price }}){% endif %}</option>
+                                        {% endfor %}
+                                    </select>
+                                </div>
+                                <div style="display:flex; gap:0.35rem;">
+                                    <button type="button" class="qt-icon-btn" data-qt-dup-row title="Duplicate row">&#10697;</button>
+                                    <button type="button" class="qt-icon-btn qt-icon-btn--danger fin-remove-row" aria-label="Remove row" title="Remove row">&times;</button>
+                                </div>
+                            </div>
+
+                            <div class="qt-ref-card-fields">
+                                <div class="qt-col-desc">
+                                    <input class="fin-input" name="item_name[]" placeholder="Item Name / SKU Id" value="{{ it.item_name if it else '' }}" required>
+                                </div>
+                                <div class="qt-col-w">
+                                    <input class="fin-input fin-width" type="number" step="0.01" name="width[]" value="{{ it.width if (it and it.width is not none) else 0 }}" placeholder="0">
+                                </div>
+                                <div class="qt-col-h">
+                                    <input class="fin-input fin-height" type="number" step="0.01" name="height[]" value="{{ it.height if (it and it.height is not none) else 0 }}" placeholder="0">
+                                </div>
+                                <div class="qt-col-carea">
+                                    {% set qty_v = (it.quantity or 1) if it else 1 %}
+                                    {% set chg_area_v = ((it.chargeable_quantity / qty_v) | round(2)) if (it and it.chargeable_quantity and qty_v) else 0 %}
+                                    <input class="fin-input qt-ch-area" type="number" step="0.01" value="{{ chg_area_v }}" placeholder="0">
+                                </div>
+                                <div class="qt-col-qty">
+                                    <input class="fin-input fin-qty" type="number" step="0.01" name="quantity[]" value="{{ it.quantity if (it and it.quantity is not none) else 1 }}">
+                                </div>
+                                <div class="qt-col-gst">
+                                    <input class="fin-input fin-gst" type="number" step="0.01" name="gst_rate[]" value="{{ it.gst_percentage if (it and it.gst_percentage is not none) else (settings.default_gst_rate or 18) }}">
+                                </div>
+                                <div class="qt-col-cunit">
+                                    <span class="qt-col-cunit-val qt-cunit-disp">{{ '%.2f' % (it.chargeable_quantity if (it and it.chargeable_quantity is not none) else (it.quantity if it else 1)) }}</span>
+                                    <input type="hidden" class="fin-cqty" name="chargeable_quantity[]" value="{{ it.chargeable_quantity if (it and it.chargeable_quantity is not none) else '' }}">
+                                </div>
+                                <div class="qt-col-unit">
+                                    <select class="fin-select fin-unit" name="unit[]" aria-label="Unit">
+                                        {% set u_cur = it.unit if (it and it.unit) else 'Sq.Ft' %}
+                                        {% for u in ['Sq.Ft', 'Sq.M', 'Pcs', 'Nos', 'Ft', 'RFT', 'Mtr', 'Kg', 'Set', 'Lot', 'Box'] %}
+                                            <option value="{{ u }}" {% if u_cur == u %}selected{% endif %}>{{ u }}</option>
+                                        {% endfor %}
+                                    </select>
+                                </div>
+                                <div class="qt-col-uom">
+                                    <select class="fin-select qt-uom" name="dimensions[]" aria-label="Unit of Measure">
+                                        {% set uom_cur = it.dimensions if (it and it.dimensions) else 'Inch' %}
+                                        {% for uom in ['Inch', 'Feet', 'mm', 'cm', 'Meter'] %}
+                                            <option value="{{ uom }}" {% if uom_cur == uom %}selected{% endif %}>{{ uom }}</option>
+                                        {% endfor %}
+                                    </select>
+                                </div>
+                                <div class="qt-col-hsn qt-col-hidden">
+                                    <input class="fin-input" name="hsn_sac[]" value="{{ it.hsn_sac if (it and it.hsn_sac) else '' }}" placeholder="7007">
+                                </div>
+                                <div class="qt-col-disc qt-col-hidden">
+                                    <div style="display:grid; grid-template-columns:1fr 44px; gap:2px;">
+                                        <input class="fin-input fin-disc" type="number" step="0.01" name="discount[]" value="{{ it.discount if it else 0 }}">
+                                        <select class="fin-select fin-disc-type" name="discount_type[]">
                                             {% set dt_it = it.discount_type if (it and it.discount_type) else 'flat' %}
                                             <option value="flat" {% if dt_it == 'flat' %}selected{% endif %}>₹</option>
                                             <option value="percent" {% if dt_it == 'percent' %}selected{% endif %}>%</option>
                                         </select>
                                     </div>
-                                </td>
-                                <td><input class="fin-input qt-compact-input fin-gst" type="number" step="0.01" name="gst_rate[]" value="{{ it.gst_percentage if (it and it.gst_percentage is not none) else (settings.default_gst_rate or 18) }}"></td>
-                                <td class="qt-line-total-cell">
-                                    <div class="qt-line-total-main fin-row-total">{{ (it.total or 0) | inr if it else '₹0.00' }}</div>
-                                    <div class="qt-line-total-sub qt-line-sub">{{ ((it.amount or 0) | inr ~ ' + GST ' ~ ((it.gst_amount or 0) | inr)) if it else '₹0.00 + GST ₹0.00' }}</div>
-                                </td>
-                                <td>
-                                    <div style="display:flex; gap:0.25rem;">
-                                        <button type="button" class="qt-icon-btn" data-qt-dup-row title="Duplicate row">&#10697;</button>
-                                        <button type="button" class="qt-icon-btn qt-icon-btn--danger fin-remove-row" aria-label="Remove row" title="Remove row">&times;</button>
-                                    </div>
-                                </td>
-                            </tr>
-                            {% endfor %}
-                        </tbody>
-                    </table>
-                </div>
-                <div class="qt-items-footer-bar">
-                    <span class="ws-muted" style="font-size:12px;">Tip: Choose <strong>W &times; H Area (Sq.Ft)</strong> under Qty to auto-calculate square-foot glass area from inches.</span>
-                    <button type="button" class="ws-btn ws-btn--sm" id="fin-btn-add-row-bottom">+ Add Another Item</button>
+                                </div>
+                                <div class="qt-col-rate">
+                                    <input class="fin-input fin-rate" type="number" step="0.01" name="rate[]" value="{{ it.rate if (it and it.rate is not none) else 0 }}">
+                                </div>
+                                <div class="qt-col-amt">
+                                    <input class="fin-input qt-amt-disp" type="text" readonly value="{{ '%.2f' % (it.amount or 0) if it else '0.00' }}">
+                                </div>
+                                <div class="qt-col-tot">
+                                    <input class="fin-input qt-tot-disp" type="text" readonly style="font-weight:700;" value="{{ '%.2f' % (it.total or 0) if it else '0.00' }}">
+                                </div>
+                            </div>
+
+                            <div class="qt-ref-sub-actions">
+                                <button type="button" class="qt-ref-link-btn" data-qt-toggle-desc>+ Add Description</button>
+                                <label class="qt-ref-link-btn">
+                                    <span>+ Add Image</span>
+                                    <input type="file" name="item_image[]" class="qt-item-img-input" accept="image/*" style="display:none;">
+                                </label>
+                            </div>
+                            <div class="qt-ref-extra-drawer {% if it and (it.description or it.image) %}is-open{% endif %}">
+                                <input class="fin-input qt-compact-input qt-item-desc-inp" style="flex:1 1 280px; {% if not (it and it.description) %}display:none;{% endif %}"
+                                       name="description[]" placeholder="Item specifications, thickness, edge polish, hardware notes..." value="{{ it.description if it else '' }}">
+                                {% if it and it.image %}
+                                    <img class="qt-ref-img-thumb" src="{{ url_for('static', filename='uploads/quotation_items/' + it.image) }}" alt="Item image">
+                                {% else %}
+                                    <img class="qt-ref-img-thumb" style="display:none;" alt="Item image">
+                                {% endif %}
+                            </div>
+                        </div>
+                        {% endfor %}
+                    </div>
                 </div>
             </div>
 
+            <div class="qt-ref-add-row" style="margin-bottom:1.35rem;">
+                <button type="button" class="qt-ref-dashed-btn" id="fin-btn-add-row">+ Add New Line</button>
+                <button type="button" class="qt-ref-dashed-btn" id="qt-btn-add-group">+ Add New Group</button>
+            </div>
+
             <template id="fin-item-row-template">
-                <tr class="fin-item-row qt-item-row">
-                    <td>
-                        <div class="qt-row-idx">
-                            <span class="qt-row-num">1</span>
-                            <button type="button" class="qt-icon-btn" data-qt-move-up title="Move item up">&uarr;</button>
-                            <button type="button" class="qt-icon-btn" data-qt-move-down title="Move item down">&darr;</button>
-                        </div>
-                    </td>
-                    <td>
-                        <div class="qt-item-stack">
-                            <div class="qt-item-group-pill" style="display:none;">
-                                <input class="fin-input qt-group-input" name="group_name[]" value="" placeholder="Section / Group header (e.g. Toughened Glass)">
-                            </div>
-                            <div style="display:flex; gap:0.35rem; align-items:center;">
-                                <select class="fin-select qt-compact-input fin-product-picker" aria-label="Select catalogue product">
-                                    <option value="">Catalogue Quick-Pick (Optional)...</option>
-                                    {% for prod in products %}
-                                        <option value="{{ prod.id }}"
-                                                data-name="{{ prod.name }}"
-                                                data-description="{{ prod.description or '' }}"
-                                                data-hsn="{{ prod.hsn_code or '' }}"
-                                                data-unit="{{ prod.unit or 'Sq.Ft' }}"
-                                                data-price="{{ prod.selling_price or 0 }}"
-                                                data-gst="{{ prod.gst_rate or 18 }}">{{ prod.name }}{% if prod.selling_price %} (₹{{ prod.selling_price }}){% endif %}</option>
-                                    {% endfor %}
-                                </select>
-                                <button type="button" class="qt-icon-btn" data-qt-toggle-group title="Add/edit section header for this row">G</button>
-                            </div>
-                            <input class="fin-input qt-compact-input" style="font-weight:600;" name="item_name[]" placeholder="Item name *" required>
-                            <input class="fin-input qt-compact-input" name="description[]" placeholder="Specs, thickness, finish, or notes">
-                        </div>
-                    </td>
-                    <td><input class="fin-input qt-compact-input" name="hsn_sac[]" placeholder="7007"></td>
-                    <td>
-                        <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.3rem;">
-                            <input class="fin-input qt-compact-input fin-qty" type="number" step="0.01" name="quantity[]" value="1">
-                            <select class="fin-select qt-compact-input" name="unit[]">
-                                <option value="Sq.Ft">Sq.Ft</option>
-                                <option value="Sq.M">Sq.M</option>
-                                <option value="Pcs">Pcs</option>
-                                <option value="Nos">Nos</option>
-                                <option value="Ft">Ft</option>
-                                <option value="Mtr">Mtr</option>
-                                <option value="Kg">Kg</option>
-                                <option value="Set">Set</option>
+                <div class="fin-item-row qt-ref-card">
+                    <input type="hidden" name="group_name[]" class="qt-row-group-input" value="">
+                    <input type="hidden" name="formula_type[]" class="fin-formula" value="standard">
+                    <input type="hidden" name="existing_item_image[]" value="">
+
+                    <div class="qt-ref-card-top">
+                        <div class="qt-ref-card-idx">
+                            <span class="qt-row-num">01</span>
+                            <button type="button" class="qt-icon-btn" data-qt-move-up title="Move line up">&uarr;</button>
+                            <button type="button" class="qt-icon-btn" data-qt-move-down title="Move line down">&darr;</button>
+                            <select class="fin-select qt-compact-input fin-product-picker" style="max-width:220px; height:28px !important; font-size:11.5px !important;" aria-label="Catalogue Quick-Pick">
+                                <option value="">Catalogue Quick-Pick...</option>
+                                {% for prod in products %}
+                                    <option value="{{ prod.id }}"
+                                            data-name="{{ prod.name }}"
+                                            data-description="{{ prod.description or '' }}"
+                                            data-hsn="{{ prod.hsn_code or '' }}"
+                                            data-unit="{{ prod.unit or 'Sq.Ft' }}"
+                                            data-price="{{ prod.selling_price or 0 }}"
+                                            data-gst="{{ prod.gst_rate or 18 }}">{{ prod.name }}{% if prod.selling_price %} (₹{{ prod.selling_price }}){% endif %}</option>
+                                {% endfor %}
                             </select>
                         </div>
-                        <div style="margin-top:0.3rem;">
-                            <select class="fin-select qt-compact-input fin-formula" name="formula_type[]">
-                                <option value="standard">Standard Qty</option>
-                                <option value="area_sqft">W &times; H Area (Sq.Ft)</option>
-                            </select>
-                        </div>
-                        <div class="qt-dim-drawer">
-                            <div class="qt-dim-mini"><label>W (in)</label><input class="fin-input fin-width" type="number" step="0.01" name="width[]" value="0"></div>
-                            <div class="qt-dim-mini"><label>H (in)</label><input class="fin-input fin-height" type="number" step="0.01" name="height[]" value="0"></div>
-                            <div class="qt-dim-mini"><label>Chg.Qty</label><input class="fin-input fin-cqty" type="number" step="0.01" name="chargeable_quantity[]" placeholder="Auto"></div>
-                        </div>
-                    </td>
-                    <td><input class="fin-input qt-compact-input fin-rate" type="number" step="0.01" name="rate[]" value="0"></td>
-                    <td>
-                        <div style="display:grid; grid-template-columns:1fr 52px; gap:0.25rem;">
-                            <input class="fin-input qt-compact-input fin-disc" type="number" step="0.01" name="discount[]" value="0">
-                            <select class="fin-select qt-compact-input fin-disc-type" name="discount_type[]">
-                                <option value="flat">₹</option>
-                                <option value="percent">%</option>
-                            </select>
-                        </div>
-                    </td>
-                    <td><input class="fin-input qt-compact-input fin-gst" type="number" step="0.01" name="gst_rate[]" value="{{ settings.default_gst_rate or 18 }}"></td>
-                    <td class="qt-line-total-cell">
-                        <div class="qt-line-total-main fin-row-total">₹0.00</div>
-                        <div class="qt-line-total-sub qt-line-sub">₹0.00 + GST ₹0.00</div>
-                    </td>
-                    <td>
-                        <div style="display:flex; gap:0.25rem;">
+                        <div style="display:flex; gap:0.35rem;">
                             <button type="button" class="qt-icon-btn" data-qt-dup-row title="Duplicate row">&#10697;</button>
                             <button type="button" class="qt-icon-btn qt-icon-btn--danger fin-remove-row" aria-label="Remove row" title="Remove row">&times;</button>
                         </div>
-                    </td>
-                </tr>
+                    </div>
+
+                    <div class="qt-ref-card-fields">
+                        <div class="qt-col-desc"><input class="fin-input" name="item_name[]" placeholder="Item Name / SKU Id" required></div>
+                        <div class="qt-col-w"><input class="fin-input fin-width" type="number" step="0.01" name="width[]" value="0" placeholder="0"></div>
+                        <div class="qt-col-h"><input class="fin-input fin-height" type="number" step="0.01" name="height[]" value="0" placeholder="0"></div>
+                        <div class="qt-col-carea"><input class="fin-input qt-ch-area" type="number" step="0.01" value="0" placeholder="0"></div>
+                        <div class="qt-col-qty"><input class="fin-input fin-qty" type="number" step="0.01" name="quantity[]" value="1"></div>
+                        <div class="qt-col-gst"><input class="fin-input fin-gst" type="number" step="0.01" name="gst_rate[]" value="{{ settings.default_gst_rate or 18 }}"></div>
+                        <div class="qt-col-cunit">
+                            <span class="qt-col-cunit-val qt-cunit-disp">1.00</span>
+                            <input type="hidden" class="fin-cqty" name="chargeable_quantity[]" value="">
+                        </div>
+                        <div class="qt-col-unit">
+                            <select class="fin-select fin-unit" name="unit[]">
+                                <option value="Sq.Ft" selected>Sq.Ft</option><option value="Sq.M">Sq.M</option><option value="Pcs">Pcs</option>
+                                <option value="Nos">Nos</option><option value="Ft">Ft</option><option value="RFT">RFT</option>
+                                <option value="Mtr">Mtr</option><option value="Kg">Kg</option><option value="Set">Set</option>
+                                <option value="Lot">Lot</option><option value="Box">Box</option>
+                            </select>
+                        </div>
+                        <div class="qt-col-uom">
+                            <select class="fin-select qt-uom" name="dimensions[]">
+                                <option value="Inch" selected>Inch</option><option value="Feet">Feet</option><option value="mm">mm</option><option value="cm">cm</option><option value="Meter">Meter</option>
+                            </select>
+                        </div>
+                        <div class="qt-col-hsn qt-col-hidden"><input class="fin-input" name="hsn_sac[]" placeholder="7007"></div>
+                        <div class="qt-col-disc qt-col-hidden">
+                            <div style="display:grid; grid-template-columns:1fr 44px; gap:2px;">
+                                <input class="fin-input fin-disc" type="number" step="0.01" name="discount[]" value="0">
+                                <select class="fin-select fin-disc-type" name="discount_type[]"><option value="flat">₹</option><option value="percent">%</option></select>
+                            </div>
+                        </div>
+                        <div class="qt-col-rate"><input class="fin-input fin-rate" type="number" step="0.01" name="rate[]" value="0"></div>
+                        <div class="qt-col-amt"><input class="fin-input qt-amt-disp" type="text" readonly value="0.00"></div>
+                        <div class="qt-col-tot"><input class="fin-input qt-tot-disp" type="text" readonly style="font-weight:700;" value="0.00"></div>
+                    </div>
+
+                    <div class="qt-ref-sub-actions">
+                        <button type="button" class="qt-ref-link-btn" data-qt-toggle-desc>+ Add Description</button>
+                        <label class="qt-ref-link-btn">
+                            <span>+ Add Image</span>
+                            <input type="file" name="item_image[]" class="qt-item-img-input" accept="image/*" style="display:none;">
+                        </label>
+                    </div>
+                    <div class="qt-ref-extra-drawer">
+                        <input class="fin-input qt-compact-input qt-item-desc-inp" style="flex:1 1 280px; display:none;" name="description[]" placeholder="Item specifications, thickness, edge polish, hardware notes...">
+                        <img class="qt-ref-img-thumb" style="display:none;" alt="Item image">
+                    </div>
+                </div>
             </template>
 
             <!-- Bottom Split: Left Notes/Bank/Terms/Signature/Attachments | Right Summary Card -->

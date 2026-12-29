@@ -198,12 +198,24 @@
                     <tr>
                         <td>{{ loop.index }}</td>
                         <td>
-                            <strong>{{ item.item_name }}</strong>
-                            {% if item.description %}<div class="ws-muted">{{ item.description }}</div>{% endif %}
-                            {% if item.width and item.height %}<div class="ws-muted">Dimensions: {{ item.width }} &times; {{ item.height }} ({{ item.unit }})</div>{% endif %}
+                            <div style="display:flex; gap:0.55rem; align-items:flex-start;">
+                                {% if item.image %}
+                                    <img class="qt-ref-img-thumb" src="{{ url_for('static', filename='uploads/quotation_items/' + item.image) }}" alt="{{ item.item_name }}">
+                                {% endif %}
+                                <div>
+                                    <strong>{{ item.item_name }}</strong>
+                                    {% if item.description %}<div class="ws-muted">{{ item.description }}</div>{% endif %}
+                                    {% if item.width and item.height %}<div class="ws-muted">Dimensions: {{ item.width }} &times; {{ item.height }} {{ item.dimensions or 'Inch' }} ({{ item.unit }})</div>{% endif %}
+                                </div>
+                            </div>
                         </td>
                         <td>{{ item.hsn_sac or '—' }}</td>
-                        <td class="ws-num">{{ item.chargeable_quantity or item.quantity }} {{ item.unit }}</td>
+                        <td class="ws-num">
+                            {{ item.chargeable_quantity or item.quantity }} {{ item.unit }}
+                            {% if item.chargeable_quantity and item.quantity and item.chargeable_quantity != item.quantity %}
+                                <div class="ws-muted" style="font-size:11px;">({{ item.quantity }} qty)</div>
+                            {% endif %}
+                        </td>
                         <td class="text-right ws-num">{{ item.rate | inr }}</td>
                         <td class="text-right ws-num">{% if item.discount_type == 'percent' %}{{ item.discount or 0 }}%{% else %}{{ item.discount | inr }}{% endif %}</td>
                         <td class="text-right ws-num">{{ item.amount | inr }}</td>

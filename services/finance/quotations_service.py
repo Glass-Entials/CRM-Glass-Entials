@@ -146,7 +146,8 @@ def calc_quotation_totals(
 
         disc = float(it.get("discount") or 0)
         disc_type = it.get("discount_type", "flat")
-        gst = float(it.get("gst_percentage") or 18)
+        raw_gst = it.get("gst_percentage")
+        gst = float(raw_gst) if raw_gst is not None and str(raw_gst).strip() != "" else 18.0
 
         discount_amt = (base * disc / 100) if disc_type == "percent" else disc
         amount = max(base - discount_amt, 0)
@@ -327,6 +328,7 @@ def save_quotation_from_form(
     descriptions = form.getlist("description[]")
     group_names = form.getlist("group_name[]")
     formula_types = form.getlist("formula_type[]")
+    dimensions_list = form.getlist("dimensions[]")
     widths = form.getlist("width[]")
     heights = form.getlist("height[]")
     quantities = form.getlist("quantity[]")
@@ -337,6 +339,9 @@ def save_quotation_from_form(
     discount_types = form.getlist("discount_type[]")
     gst_rates = form.getlist("gst_rate[]")
     hsn_sacs = form.getlist("hsn_sac[]")
+    existing_images = form.getlist("existing_item_image[]")
+    uploaded_item_images = files.getlist("item_image[]") if files is not None else []
+    item_img_dir = static_uploads_dir("quotation_items") if files is not None else None
 
     items_data = []
     for i in range(len(item_names)):
@@ -345,14 +350,26 @@ def save_quotation_from_form(
         if not name and not desc:
             continue
         c_qty_val = None
-        if i < len(chargeable_qtys) and chargeable_qtys[i]:
+        if i < len(chargeable_qtys) and str(chargeable_qtys[i]).strip() != "":
             c_qty_val = float(chargeable_qtys[i])
+
+        saved_img_name = existing_images[i].strip() if i < len(existing_images) and existing_images[i] else None
+        if files is not None and i < len(uploaded_item_images):
+            up_img = uploaded_item_images[i]
+            if up_img and getattr(up_img, "filename", ""):
+                _, ext, _ = validate_upload(up_img, IMAGE_EXTENSIONS)
+                fname = f"qitem_{uuid.uuid4().hex}.{ext}"
+                up_img.save(os.path.join(item_img_dir, fname))
+                saved_img_name = fname
+
         items_data.append(
             {
                 "sort_order": i,
                 "group_name": group_names[i].strip() if i < len(group_names) else "",
                 "item_name": name,
                 "description": desc,
+                "image": saved_img_name,
+                "dimensions": dimensions_list[i].strip() if i < len(dimensions_list) and dimensions_list[i] else None,
                 "width": float(widths[i]) if i < len(widths) and widths[i] else 0,
                 "height": float(heights[i]) if i < len(heights) and heights[i] else 0,
                 "formula_type": (
@@ -364,7 +381,7 @@ def save_quotation_from_form(
                 "rate": float(rates[i]) if i < len(rates) and rates[i] else 0,
                 "discount": float(discounts[i]) if i < len(discounts) and discounts[i] else 0,
                 "discount_type": discount_types[i] if i < len(discount_types) and discount_types[i] else "flat",
-                "gst_percentage": float(gst_rates[i]) if i < len(gst_rates) and gst_rates[i] else 18,
+                "gst_percentage": float(gst_rates[i]) if i < len(gst_rates) and str(gst_rates[i]).strip() != "" else 18.0,
                 "hsn_sac": hsn_sacs[i].strip() if i < len(hsn_sacs) else "",
             }
         )
@@ -388,6 +405,8 @@ def save_quotation_from_form(
                 group_name=it.get("group_name"),
                 item_name=it["item_name"],
                 description=it["description"],
+                image=it.get("image"),
+                dimensions=it.get("dimensions"),
                 formula_type=it.get("formula_type"),
                 width=it["width"],
                 height=it["height"],
@@ -668,6 +687,8 @@ def duplicate_quotation(
                 group_name=it.group_name,
                 item_name=it.item_name,
                 description=it.description,
+                image=it.image,
+                dimensions=it.dimensions,
                 formula_type=it.formula_type,
                 width=it.width,
                 height=it.height,
