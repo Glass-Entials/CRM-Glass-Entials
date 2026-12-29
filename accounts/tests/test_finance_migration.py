@@ -430,7 +430,7 @@ class AccountsFinanceMigrationTests(unittest.TestCase):
     def test_01_quotations_crud_pdf_proforma_convert_to_invoice_and_oms_compat(self):
         client = self._acc_client(self.acc_u_owner, self.acc_org1)
 
-        # Create quotation (prefilled with lead_id) & verify Refrens studio UI elements
+        # Create quotation (prefilled with lead_id) & verify Refrens Glass studio UI elements
         form_get = client.get(f"/quotations/new?lead_id={self.lead1.id}")
         self.assertEqual(form_get.status_code, 200)
         form_html = form_get.get_data(as_text=True)
@@ -440,6 +440,11 @@ class AccountsFinanceMigrationTests(unittest.TestCase):
         self.assertIn("qt-client-preview", form_html)
         self.assertIn("qt-tax-slabs", form_html)
         self.assertIn("qt-att-dropzone", form_html)
+        self.assertIn("qt-ref-board", form_html)
+        self.assertIn("Chargeable", form_html)
+        self.assertIn("Unit of", form_html)
+        self.assertIn("+ Add New Line", form_html)
+        self.assertIn("+ Add New Group", form_html)
 
         # Check next-number API and invoice form compatibility
         next_num_res = client.get("/quotations/api/next-number")
@@ -460,17 +465,19 @@ class AccountsFinanceMigrationTests(unittest.TestCase):
                 "lead_id": str(self.lead1.id),
                 "project_id": str(self.proj1.id),
                 "status": "Sent",
-                "group_name[]": ["Architectural Glass"],
-                "item_name[]": ["12mm Toughened Clear Glass"],
-                "description[]": ["Facet glass supply"],
-                "hsn_sac[]": ["7007"],
-                "formula_type[]": ["standard"],
-                "width[]": ["0"],
-                "height[]": ["0"],
-                "quantity[]": ["100"],
-                "unit[]": ["Sq.ft"],
-                "rate[]": ["500"],
-                "gst_rate[]": ["18"],
+                "group_name[]": ["Architectural Glass", "Architectural Glass"],
+                "item_name[]": ["12mm Toughened Clear Glass", "Silicon Sealant"],
+                "description[]": ["Facet glass supply", "0% exempt sample"],
+                "hsn_sac[]": ["7007", "3214"],
+                "formula_type[]": ["standard", "standard"],
+                "dimensions[]": ["Inch", "Inch"],
+                "width[]": ["24", "0"],
+                "height[]": ["36", "0"],
+                "quantity[]": ["2", "1"],
+                "chargeable_quantity[]": ["100", ""],
+                "unit[]": ["Sq.Ft", "Pcs"],
+                "rate[]": ["500", "0"],
+                "gst_rate[]": ["18", "0"],
                 "advance_payment": "19000",
             },
             follow_redirects=True,
@@ -483,6 +490,11 @@ class AccountsFinanceMigrationTests(unittest.TestCase):
 
         q = Quotation.query.filter_by(quotation_number="GL/26/0001").first()
         self.assertIsNotNone(q)
+        self.assertEqual(q.items[0].dimensions, "Inch")
+        self.assertAlmostEqual(float(q.items[0].width), 24.0)
+        self.assertAlmostEqual(float(q.items[0].height), 36.0)
+        self.assertAlmostEqual(float(q.items[0].chargeable_quantity), 100.0)
+        self.assertAlmostEqual(float(q.items[1].gst_percentage), 0.0)
         self.assertAlmostEqual(float(q.subtotal), 50000.0)
         self.assertAlmostEqual(float(q.gst_amount), 9000.0)
         self.assertAlmostEqual(float(q.total_amount), 59000.0)

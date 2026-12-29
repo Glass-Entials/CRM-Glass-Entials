@@ -68,63 +68,132 @@
     var itemsTbody = document.getElementById("fin-items-tbody");
     var templateRow = document.getElementById("fin-item-row-template");
     var addRowBtn = document.getElementById("fin-btn-add-row");
+    var cfgDecimalsSel = document.getElementById("qt-cfg-decimals");
+    var cfgFormulaSel = document.getElementById("qt-cfg-formula");
+    var qtDecimals = 2;
 
-    function syncRowDimDrawer(tr) {
-        if (!tr) return;
-        var fm = tr.querySelector(".fin-formula");
-        var drawer = tr.querySelector(".qt-dim-drawer");
-        if (fm && drawer) {
-            drawer.classList.toggle("is-open", fm.value === "area_sqft");
-        }
+    try {
+        var savedDec = parseInt(localStorage.getItem("qt_decimals") || "2", 10);
+        if (savedDec >= 2 && savedDec <= 4) qtDecimals = savedDec;
+    } catch (_e) {}
+    if (cfgDecimalsSel) cfgDecimalsSel.value = String(qtDecimals);
+
+    function syncGroupBannersToRows() {
+        if (!itemsTbody) return;
+        var hasBanners = !!itemsTbody.querySelector(".qt-ref-group-banner");
+        if (!hasBanners) return;
+        var curGroup = "";
+        Array.from(itemsTbody.children).forEach(function (child) {
+            if (child.classList.contains("qt-ref-group-banner")) {
+                var bInp = child.querySelector(".qt-group-banner-input");
+                curGroup = bInp ? bInp.value.trim() : "";
+            } else if (child.classList.contains("fin-item-row")) {
+                var gInp = child.querySelector(".qt-row-group-input");
+                if (gInp) gInp.value = curGroup;
+            }
+        });
     }
 
     function renumberDocRows() {
         if (!itemsTbody) return;
-        itemsTbody.querySelectorAll("tr.fin-item-row").forEach(function (tr, idx) {
-            var numEl = tr.querySelector(".qt-row-num");
-            if (numEl) numEl.textContent = String(idx + 1);
-            syncRowDimDrawer(tr);
+        syncGroupBannersToRows();
+        itemsTbody.querySelectorAll(".fin-item-row").forEach(function (row, idx) {
+            var numEl = row.querySelector(".qt-row-num");
+            if (numEl) {
+                numEl.textContent = row.classList.contains("qt-ref-card")
+                    ? String(idx + 1).padStart(2, "0")
+                    : String(idx + 1);
+            }
         });
+    }
+
+    function computeGlassAreaPerPiece(w, h, unit, uom, formula) {
+        if (!(w > 0 && h > 0)) return 0;
+        var areaSqFt = w * h;
+        var normUom = (uom || "Inch").toLowerCase();
+        if (normUom === "inch" || normUom === "inches") areaSqFt = (w * h) / 144.0;
+        else if (normUom === "mm") areaSqFt = (w * h) / 92903.04;
+        else if (normUom === "cm") areaSqFt = (w * h) / 929.0304;
+        else if (normUom === "meter" || normUom === "mtr") areaSqFt = (w * h) * 10.7639104;
+
+        var area = (unit === "Sq.M") ? (areaSqFt / 10.7639104) : areaSqFt;
+        if (formula === "minimal_1") area = Math.max(1.0, area);
+        else if (formula === "round_05") area = Math.ceil(area * 2.0) / 2.0;
+        return area;
     }
 
     function recalcDocRow(tr) {
         if (!tr) return { taxable: 0, gst: 0, gstRate: 18, total: 0 };
+        var isRefCard = tr.classList.contains("qt-ref-card");
         var formulaEl = tr.querySelector(".fin-formula");
         var widthEl = tr.querySelector(".fin-width");
         var heightEl = tr.querySelector(".fin-height");
+        var chAreaEl = tr.querySelector(".qt-ch-area");
+        var uomEl = tr.querySelector(".qt-uom");
+        var unitEl = tr.querySelector(".fin-unit") || tr.querySelector('select[name="unit[]"]');
         var qtyEl = tr.querySelector(".fin-qty");
         var cQtyEl = tr.querySelector(".fin-cqty");
+        var cUnitDisp = tr.querySelector(".qt-cunit-disp");
         var rateEl = tr.querySelector(".fin-rate");
         var discEl = tr.querySelector(".fin-disc");
         var discTypeEl = tr.querySelector(".fin-disc-type");
         var gstEl = tr.querySelector(".fin-gst");
 
-        var formula = formulaEl ? formulaEl.value : "standard";
+        var formula = (cfgFormulaSel && cfgFormulaSel.value) || (formulaEl ? formulaEl.value : "standard");
+        if (formulaEl && cfgFormulaSel) formulaEl.value = formula;
+
         var w = num(widthEl && widthEl.value, 0);
         var h = num(heightEl && heightEl.value, 0);
         var qty = num(qtyEl && qtyEl.value, 1);
-        var cQtyRaw = cQtyEl ? cQtyEl.value.trim() : "";
+        var unitVal = unitEl ? unitEl.value : "Sq.Ft";
+        var uomVal = uomEl ? uomEl.value : "Inch";
+        var effQty = qty;
 
-        if (formula === "area_sqft" && w > 0 && h > 0 && cQtyEl) {
-            var area = ((w * h) / 144.0) * qty;
-            cQtyEl.value = area.toFixed(2);
-            cQtyRaw = cQtyEl.value;
+        if (isRefCard && chAreaEl) {
+            if (w > 0 && h > 0 && ["Sq.Ft", "Sq.M", "Sq.ft"].indexOf(unitVal) !== -1) {
+                if (chAreaEl.dataset.manual !== "true") {
+                    var perPieceArea = computeGlassAreaPerPiece(w, h, unitVal, uomVal, formula);
+                    chAreaEl.value = perPieceArea.toFixed(qtDecimals);
+                }
+            } else if (w === 0 && h === 0 && chAreaEl.dataset.manual !== "true") {
+                chAreaEl.value = "0";
+            }
+
+            var chAreaVal = num(chAreaEl.value, 0);
+            if (chAreaVal > 0) {
+                effQty = chAreaVal * qty;
+                if (cQtyEl) cQtyEl.value = effQty.toFixed(qtDecimals);
+            } else {
+                effQty = qty;
+                if (cQtyEl) cQtyEl.value = "";
+            }
+            if (cUnitDisp) cUnitDisp.textContent = effQty.toFixed(qtDecimals);
+        } else {
+            var cQtyRaw = cQtyEl ? cQtyEl.value.trim() : "";
+            if (formula === "area_sqft" && w > 0 && h > 0 && cQtyEl) {
+                var area = ((w * h) / 144.0) * qty;
+                cQtyEl.value = area.toFixed(qtDecimals);
+                cQtyRaw = cQtyEl.value;
+            }
+            effQty = cQtyRaw !== "" ? num(cQtyRaw, qty) : qty;
         }
 
-        var effQty = cQtyRaw !== "" ? num(cQtyRaw, qty) : qty;
         var base = effQty * num(rateEl && rateEl.value, 0);
         var disc = num(discEl && discEl.value, 0);
         var discType = discTypeEl ? discTypeEl.value : "flat";
         var discAmt = discType === "percent" ? (base * disc) / 100.0 : disc;
         var taxable = Math.max(base - discAmt, 0);
-        var gstRate = num(gstEl && gstEl.value, 18);
+        var rawGstVal = gstEl ? String(gstEl.value).trim() : "";
+        var gstRate = rawGstVal === "" ? 18 : num(rawGstVal, 18);
         var gstAmt = (taxable * gstRate) / 100.0;
         var lineTotal = taxable + gstAmt;
 
         var totalCell = tr.querySelector(".fin-row-total");
         if (totalCell) totalCell.textContent = fmtMoney(lineTotal);
-        var subCell = tr.querySelector(".qt-line-sub");
-        if (subCell) subCell.textContent = fmtMoney(taxable) + " + GST " + fmtMoney(gstAmt);
+        var amtDisp = tr.querySelector(".qt-amt-disp");
+        if (amtDisp) amtDisp.value = taxable.toFixed(qtDecimals);
+        var totDisp = tr.querySelector(".qt-tot-disp");
+        if (totDisp) totDisp.value = lineTotal.toFixed(qtDecimals);
         return { taxable: taxable, gst: gstAmt, gstRate: gstRate, total: lineTotal };
     }
 
@@ -133,7 +202,7 @@
         renumberDocRows();
         var subtotal = 0;
         var buckets = {};
-        itemsTbody.querySelectorAll("tr.fin-item-row").forEach(function (tr) {
+        itemsTbody.querySelectorAll(".fin-item-row").forEach(function (tr) {
             var res = recalcDocRow(tr);
             subtotal += res.taxable;
             buckets[res.gstRate] = (buckets[res.gstRate] || 0) + res.taxable;
@@ -202,6 +271,7 @@
         var elRowSgst = document.getElementById("qt-row-sgst");
         var elRowIgst = document.getElementById("qt-row-igst");
         var elSlabs = document.getElementById("qt-tax-slabs");
+        var elSupplyChip = document.getElementById("qt-tax-supply-chip");
 
         if (elDiscDisp) elDiscDisp.textContent = "- " + fmtMoney(discAmt);
         if (elChgDisp) elChgDisp.textContent = fmtMoney(charges);
@@ -210,6 +280,7 @@
         if (elRowCgst) elRowCgst.style.display = isIgst ? "none" : "flex";
         if (elRowSgst) elRowSgst.style.display = isIgst ? "none" : "flex";
         if (elRowIgst) elRowIgst.style.display = isIgst ? "flex" : "none";
+        if (elSupplyChip) elSupplyChip.textContent = isIgst ? "IGST (Inter-state)" : "CGST + SGST (Intra-state)";
 
         if (elSlabs) {
             elSlabs.innerHTML = "";
@@ -242,10 +313,55 @@
         if (balDispEl) balDispEl.textContent = fmtMoney(balVal);
     }
 
+    function applySavedColVisibilityToDoc() {
+        var colCheckboxes = document.querySelectorAll("[data-qt-col-toggle]");
+        if (!colCheckboxes.length) return;
+        var saved = {};
+        try { saved = JSON.parse(localStorage.getItem("qt_ref_col_vis") || "{}"); } catch (_e) {}
+        colCheckboxes.forEach(function (cb) {
+            var key = cb.getAttribute("data-qt-col-toggle");
+            if (Object.prototype.hasOwnProperty.call(saved, key)) {
+                cb.checked = !!saved[key];
+            }
+            var show = cb.checked;
+            key.split(",").forEach(function (cls) {
+                document.querySelectorAll("." + cls.trim()).forEach(function (el) {
+                    el.classList.toggle("qt-col-hidden", !show);
+                });
+            });
+        });
+    }
+
+    function bindGroupBannerEvents(banner) {
+        if (!banner) return;
+        var inp = banner.querySelector(".qt-group-banner-input");
+        var rm = banner.querySelector("[data-qt-rm-group]");
+        if (inp) inp.addEventListener("input", syncGroupBannersToRows);
+        if (rm) {
+            rm.addEventListener("click", function () {
+                banner.remove();
+                syncGroupBannersToRows();
+            });
+        }
+    }
+
     function bindRowEvents(tr) {
         if (!tr) return;
         tr.querySelectorAll("input, select").forEach(function (inp) {
-            inp.addEventListener("input", recalcDocTotals);
+            inp.addEventListener("input", function (ev) {
+                if (ev.target.classList.contains("qt-ch-area")) {
+                    ev.target.dataset.manual = "true";
+                } else if (
+                    ev.target.classList.contains("fin-width") ||
+                    ev.target.classList.contains("fin-height") ||
+                    ev.target.classList.contains("qt-uom") ||
+                    ev.target.classList.contains("fin-unit")
+                ) {
+                    var ca = tr.querySelector(".qt-ch-area");
+                    if (ca) delete ca.dataset.manual;
+                }
+                recalcDocTotals();
+            });
             inp.addEventListener("change", recalcDocTotals);
         });
         var prodPicker = tr.querySelector(".fin-product-picker");
@@ -260,7 +376,12 @@
                 var rateInp = tr.querySelector('input[name="rate[]"]');
                 var gstInp = tr.querySelector('input[name="gst_rate[]"]');
                 if (nameInp && opt.dataset.name) nameInp.value = opt.dataset.name;
-                if (descInp && opt.dataset.description) descInp.value = opt.dataset.description;
+                if (descInp && opt.dataset.description) {
+                    descInp.value = opt.dataset.description;
+                    descInp.style.display = "block";
+                    var exDr = tr.querySelector(".qt-ref-extra-drawer");
+                    if (exDr) exDr.classList.add("is-open");
+                }
                 if (hsnInp && opt.dataset.hsn) hsnInp.value = opt.dataset.hsn;
                 if (unitSel && opt.dataset.unit) unitSel.value = opt.dataset.unit;
                 if (rateInp && opt.dataset.price) rateInp.value = opt.dataset.price;
@@ -268,10 +389,36 @@
                 recalcDocTotals();
             });
         }
+        var toggleDescBtn = tr.querySelector("[data-qt-toggle-desc]");
+        if (toggleDescBtn) {
+            toggleDescBtn.addEventListener("click", function () {
+                var drawer = tr.querySelector(".qt-ref-extra-drawer");
+                var descInp = tr.querySelector(".qt-item-desc-inp");
+                if (drawer) drawer.classList.add("is-open");
+                if (descInp) {
+                    var visible = descInp.style.display !== "none";
+                    descInp.style.display = visible && !descInp.value.trim() ? "none" : "block";
+                    if (descInp.style.display !== "none") descInp.focus();
+                }
+            });
+        }
+        var imgInp = tr.querySelector(".qt-item-img-input");
+        var imgThumb = tr.querySelector(".qt-ref-img-thumb");
+        if (imgInp && imgThumb) {
+            imgInp.addEventListener("change", function () {
+                var f = imgInp.files && imgInp.files[0];
+                if (f && f.type && f.type.indexOf("image/") === 0) {
+                    imgThumb.src = URL.createObjectURL(f);
+                    imgThumb.style.display = "inline-block";
+                    var drawer = tr.querySelector(".qt-ref-extra-drawer");
+                    if (drawer) drawer.classList.add("is-open");
+                }
+            });
+        }
         var delBtn = tr.querySelector(".fin-remove-row");
         if (delBtn) {
             delBtn.addEventListener("click", function () {
-                if (itemsTbody.querySelectorAll("tr.fin-item-row").length > 1) {
+                if (itemsTbody.querySelectorAll(".fin-item-row").length > 1) {
                     tr.remove();
                     recalcDocTotals();
                 }
@@ -306,26 +453,20 @@
                 srcSelects.forEach(function (sel, idx) {
                     if (dstSelects[idx]) dstSelects[idx].value = sel.value;
                 });
+                var cloneFile = clone.querySelector(".qt-item-img-input");
+                if (cloneFile) cloneFile.value = "";
                 itemsTbody.insertBefore(clone, tr.nextSibling);
                 bindRowEvents(clone);
+                applySavedColVisibilityToDoc();
                 recalcDocTotals();
-            });
-        }
-        var grpBtn = tr.querySelector("[data-qt-toggle-group]");
-        if (grpBtn) {
-            grpBtn.addEventListener("click", function () {
-                var wrap = tr.querySelector(".qt-item-group-pill");
-                var inp = wrap ? wrap.querySelector('input[name="group_name[]"]') : null;
-                if (wrap) {
-                    wrap.style.display = "flex";
-                    if (inp) inp.focus();
-                }
             });
         }
     }
 
     if (itemsTbody) {
-        itemsTbody.querySelectorAll("tr.fin-item-row").forEach(bindRowEvents);
+        itemsTbody.querySelectorAll(".qt-ref-group-banner").forEach(bindGroupBannerEvents);
+        itemsTbody.querySelectorAll(".fin-item-row").forEach(bindRowEvents);
+        applySavedColVisibilityToDoc();
         recalcDocTotals();
     }
     if (addRowBtn && templateRow && itemsTbody) {
@@ -333,30 +474,102 @@
             var clone = templateRow.content.firstElementChild.cloneNode(true);
             itemsTbody.appendChild(clone);
             bindRowEvents(clone);
+            applySavedColVisibilityToDoc();
             recalcDocTotals();
             var nameInp = clone.querySelector('input[name="item_name[]"]');
             if (nameInp) nameInp.focus();
         });
     }
-    var addRowBottomBtn = document.getElementById("fin-btn-add-row-bottom");
-    if (addRowBottomBtn && addRowBtn) {
-        addRowBottomBtn.addEventListener("click", function () {
-            addRowBtn.click();
-        });
-    }
     var addGroupBtn = document.getElementById("qt-btn-add-group");
     if (addGroupBtn && templateRow && itemsTbody) {
         addGroupBtn.addEventListener("click", function () {
+            var banner = document.createElement("div");
+            banner.className = "qt-ref-group-banner";
+            var badge = document.createElement("span");
+            badge.className = "ws-badge ws-badge--info";
+            badge.textContent = "Group";
+            var grpInp = document.createElement("input");
+            grpInp.type = "text";
+            grpInp.className = "fin-input qt-group-banner-input";
+            grpInp.placeholder = "Section / Group name (e.g. Toughened Glass)";
+            var rmBtn = document.createElement("button");
+            rmBtn.type = "button";
+            rmBtn.className = "qt-icon-btn qt-icon-btn--danger";
+            rmBtn.setAttribute("data-qt-rm-group", "");
+            rmBtn.textContent = "×";
+            banner.appendChild(badge);
+            banner.appendChild(grpInp);
+            banner.appendChild(rmBtn);
+            itemsTbody.appendChild(banner);
+            bindGroupBannerEvents(banner);
+
             var clone = templateRow.content.firstElementChild.cloneNode(true);
-            var wrap = clone.querySelector(".qt-item-group-pill");
-            var grpInp = clone.querySelector('input[name="group_name[]"]');
-            if (wrap) wrap.style.display = "flex";
             itemsTbody.appendChild(clone);
             bindRowEvents(clone);
+            applySavedColVisibilityToDoc();
             recalcDocTotals();
-            if (grpInp) grpInp.focus();
+            grpInp.focus();
         });
     }
+
+    [
+        ["qt-btn-cfg-gst", "qt-drawer-gst"],
+        ["qt-btn-cfg-num", "qt-drawer-num"],
+        ["qt-btn-cfg-cols", "qt-drawer-cols"],
+    ].forEach(function (pair) {
+        var btn = document.getElementById(pair[0]);
+        var drw = document.getElementById(pair[1]);
+        if (btn && drw) {
+            btn.addEventListener("click", function () {
+                var wasOpen = drw.classList.contains("is-open");
+                document.querySelectorAll(".qt-ref-config-drawer").forEach(function (d) { d.classList.remove("is-open"); });
+                document.querySelectorAll(".qt-ref-tool-btn").forEach(function (b) { b.classList.remove("is-active"); });
+                if (!wasOpen) {
+                    drw.classList.add("is-open");
+                    btn.classList.add("is-active");
+                }
+            });
+        }
+    });
+
+    var applyGstAllBtn = document.getElementById("qt-apply-gst-all");
+    var defGstApplySel = document.getElementById("qt-default-gst-apply");
+    if (applyGstAllBtn && defGstApplySel && itemsTbody) {
+        applyGstAllBtn.addEventListener("click", function () {
+            itemsTbody.querySelectorAll(".fin-gst").forEach(function (inp) {
+                inp.value = defGstApplySel.value;
+            });
+            recalcDocTotals();
+        });
+    }
+
+    if (cfgDecimalsSel) {
+        cfgDecimalsSel.addEventListener("change", function () {
+            qtDecimals = Math.min(4, Math.max(2, parseInt(cfgDecimalsSel.value || "2", 10)));
+            try { localStorage.setItem("qt_decimals", String(qtDecimals)); } catch (_e) {}
+            recalcDocTotals();
+        });
+    }
+
+    if (cfgFormulaSel) {
+        cfgFormulaSel.addEventListener("change", function () {
+            if (itemsTbody) {
+                itemsTbody.querySelectorAll(".qt-ch-area").forEach(function (ca) { delete ca.dataset.manual; });
+            }
+            recalcDocTotals();
+        });
+    }
+
+    document.querySelectorAll("[data-qt-col-toggle]").forEach(function (cb) {
+        cb.addEventListener("change", function () {
+            var state = {};
+            document.querySelectorAll("[data-qt-col-toggle]").forEach(function (box) {
+                state[box.getAttribute("data-qt-col-toggle")] = !!box.checked;
+            });
+            try { localStorage.setItem("qt_ref_col_vis", JSON.stringify(state)); } catch (_e) {}
+            applySavedColVisibilityToDoc();
+        });
+    });
     if (docForm) {
         ["fin-total-discount", "fin-total-discount-type", "fin-additional-charges", "fin-additional-taxable", "fin-is-igst", "advance_payment"].forEach(function (id) {
             var el = document.getElementById(id);
