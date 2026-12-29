@@ -122,6 +122,18 @@
         return area;
     }
 
+    function getTaxConfig() {
+        var inp = document.getElementById("qt-tax-config-input");
+        if (!inp || !inp.value) {
+            return { tax_type: "GST (India)", place_of_supply: "", cess_rate: 0, reverse_charge: false, is_configured: false };
+        }
+        try {
+            var parsed = JSON.parse(inp.value);
+            if (parsed && typeof parsed === "object") return parsed;
+        } catch (_e) {}
+        return { tax_type: "GST (India)", place_of_supply: "", cess_rate: 0, reverse_charge: false, is_configured: false };
+    }
+
     function recalcDocRow(tr) {
         if (!tr) return { taxable: 0, gst: 0, gstRate: 18, total: 0 };
         var isRefCard = tr.classList.contains("qt-ref-card");
@@ -183,8 +195,10 @@
         var discType = discTypeEl ? discTypeEl.value : "flat";
         var discAmt = discType === "percent" ? (base * disc) / 100.0 : disc;
         var taxable = Math.max(base - discAmt, 0);
+        var taxCfg = getTaxConfig();
+        var isTaxNone = String(taxCfg.tax_type || "GST (India)").trim().toUpperCase() === "NONE";
         var rawGstVal = gstEl ? String(gstEl.value).trim() : "";
-        var gstRate = rawGstVal === "" ? 18 : num(rawGstVal, 18);
+        var gstRate = isTaxNone ? 0 : (rawGstVal === "" ? 18 : num(rawGstVal, 18));
         var gstAmt = (taxable * gstRate) / 100.0;
         var lineTotal = taxable + gstAmt;
 
@@ -237,41 +251,51 @@
 
         var chargesTaxable = !!(addChgTaxEl && addChgTaxEl.checked);
         var isIgst = !!(isIgstEl && isIgstEl.checked);
+        var taxCfg = getTaxConfig();
+        var taxType = String(taxCfg.tax_type || "GST (India)").trim() || "GST (India)";
+        var taxIsNone = taxType.toUpperCase() === "NONE";
+        var taxIsIndiaGst = taxType === "GST (India)";
+        var cessRate = taxIsNone ? 0 : Math.max(0, num(taxCfg.cess_rate, 0));
 
         var sgst = 0;
         var cgst = 0;
         var igst = 0;
         var slabEntries = [];
-        Object.keys(buckets).sort(function (a, b) { return num(a, 0) - num(b, 0); }).forEach(function (rateKey) {
-            var rate = num(rateKey, 18);
-            var taxable = buckets[rateKey];
-            if (taxable <= 0 && (!chargesTaxable || charges <= 0)) return;
-            var scale = subtotal > 0 ? taxableBase / subtotal : 1;
-            var scaled = taxable * scale;
-            if (chargesTaxable && subtotal > 0) {
-                scaled += charges * (taxable / subtotal);
-            }
-            if (isIgst) {
-                var iAmt = (scaled * rate) / 100.0;
-                igst += iAmt;
-                slabEntries.push({ rate: rate, taxable: scaled, igst: iAmt, cgst: 0, sgst: 0 });
-            } else {
-                var sAmt = (scaled * (rate / 2.0)) / 100.0;
-                var cAmt = (scaled * (rate / 2.0)) / 100.0;
-                sgst += sAmt;
-                cgst += cAmt;
-                slabEntries.push({ rate: rate, taxable: scaled, igst: 0, cgst: cAmt, sgst: sAmt });
-            }
-        });
+        if (!taxIsNone) {
+            Object.keys(buckets).sort(function (a, b) { return num(a, 0) - num(b, 0); }).forEach(function (rateKey) {
+                var rate = num(rateKey, 18);
+                var taxable = buckets[rateKey];
+                if (taxable <= 0 && (!chargesTaxable || charges <= 0)) return;
+                var scale = subtotal > 0 ? taxableBase / subtotal : 1;
+                var scaled = taxable * scale;
+                if (chargesTaxable && subtotal > 0) {
+                    scaled += charges * (taxable / subtotal);
+                }
+                if (isIgst) {
+                    var iAmt = (scaled * rate) / 100.0;
+                    igst += iAmt;
+                    slabEntries.push({ rate: rate, taxable: scaled, igst: iAmt, cgst: 0, sgst: 0 });
+                } else {
+                    var sAmt = (scaled * (rate / 2.0)) / 100.0;
+                    var cAmt = (scaled * (rate / 2.0)) / 100.0;
+                    sgst += sAmt;
+                    cgst += cAmt;
+                    slabEntries.push({ rate: rate, taxable: scaled, igst: 0, cgst: cAmt, sgst: sAmt });
+                }
+            });
+        }
 
-        var gstTotal = sgst + cgst + igst;
-        var grandTotal = taxableBase + gstTotal + (chargesTaxable ? 0 : charges);
+        var gstTotal = taxIsNone ? 0 : (sgst + cgst + igst);
+        var cessBase = taxableBase + (chargesTaxable ? charges : 0);
+        var cessAmt = (cessBase * cessRate) / 100.0;
+        var grandTotal = taxableBase + gstTotal + cessAmt + (chargesTaxable ? 0 : charges);
 
         var elSub = document.getElementById("fin-disp-subtotal");
         var elCgst = document.getElementById("fin-disp-cgst");
         var elSgst = document.getElementById("fin-disp-sgst");
         var elIgst = document.getElementById("fin-disp-igst");
         var elGstTotal = document.getElementById("qt-disp-gst-total");
+        var elTaxLbl = document.getElementById("qt-sum-tax-label");
         var elGrand = document.getElementById("fin-disp-grand-total");
 
         if (elSub) elSub.textContent = fmtMoney(subtotal);
@@ -279,6 +303,7 @@
         if (elSgst) elSgst.textContent = fmtMoney(sgst);
         if (elIgst) elIgst.textContent = fmtMoney(igst);
         if (elGstTotal) elGstTotal.textContent = fmtMoney(gstTotal);
+        if (elTaxLbl) elTaxLbl.textContent = taxIsNone ? "Tax (None)" : (taxIsIndiaGst ? "GST" : taxType);
         if (elGrand) elGrand.textContent = fmtMoney(grandTotal);
 
         var elDiscDisp = document.getElementById("qt-disp-discount");
@@ -288,6 +313,10 @@
         var elRowCgst = document.getElementById("qt-row-cgst");
         var elRowSgst = document.getElementById("qt-row-sgst");
         var elRowIgst = document.getElementById("qt-row-igst");
+        var elRowCess = document.getElementById("qt-row-cess");
+        var elCessRate = document.getElementById("qt-disp-cess-rate");
+        var elCessAmt = document.getElementById("qt-disp-cess");
+        var elRcmWrap = document.getElementById("qt-sum-rcm-wrap");
         var elSlabs = document.getElementById("qt-tax-slabs");
         var elSupplyChip = document.getElementById("qt-tax-supply-chip");
         var elTotalQty = document.getElementById("qt-disp-total-qty");
@@ -296,15 +325,23 @@
         if (elChgDisp) elChgDisp.textContent = fmtMoney(charges);
         if (elStickyTot) elStickyTot.textContent = fmtMoney(grandTotal);
         if (elWords) elWords.textContent = rupeesInWords(grandTotal);
-        if (elRowCgst) elRowCgst.style.display = isIgst ? "none" : "flex";
-        if (elRowSgst) elRowSgst.style.display = isIgst ? "none" : "flex";
-        if (elRowIgst) elRowIgst.style.display = isIgst ? "flex" : "none";
-        if (elSupplyChip) elSupplyChip.textContent = isIgst ? "IGST (Inter-state)" : "CGST + SGST (Intra-state)";
+        if (elRowCgst) elRowCgst.style.display = (!taxIsNone && taxIsIndiaGst && !isIgst) ? "flex" : "none";
+        if (elRowSgst) elRowSgst.style.display = (!taxIsNone && taxIsIndiaGst && !isIgst) ? "flex" : "none";
+        if (elRowIgst) elRowIgst.style.display = (!taxIsNone && taxIsIndiaGst && isIgst) ? "flex" : "none";
+        if (elRowCess) elRowCess.style.display = (!taxIsNone && cessRate > 0) ? "flex" : "none";
+        if (elCessRate) elCessRate.textContent = Number.isInteger(cessRate) ? String(cessRate) : cessRate.toFixed(2);
+        if (elCessAmt) elCessAmt.textContent = fmtMoney(cessAmt);
+        if (elRcmWrap) elRcmWrap.style.display = taxCfg.reverse_charge ? "block" : "none";
+        if (elSupplyChip) {
+            elSupplyChip.textContent = taxIsNone
+                ? "Tax Disabled (NONE)"
+                : (!taxIsIndiaGst ? taxType : (isIgst ? "IGST (Inter-state)" : "CGST + SGST (Intra-state)"));
+        }
         if (elTotalQty) elTotalQty.textContent = Number.isInteger(totalQtySum) ? String(totalQtySum) : totalQtySum.toFixed(2);
 
         if (elSlabs) {
             elSlabs.innerHTML = "";
-            if (!slabEntries.length) {
+            if (taxIsNone || !taxIsIndiaGst || !slabEntries.length) {
                 elSlabs.style.display = "none";
             } else {
                 elSlabs.style.display = "block";
@@ -711,13 +748,197 @@
 
         var gstEditBtn = document.getElementById("qt-sum-gst-edit");
         var cfgGstBtn = document.getElementById("qt-btn-cfg-gst");
-        if (gstEditBtn && cfgGstBtn) {
-            gstEditBtn.addEventListener("click", function () {
-                cfgGstBtn.click();
-                var drw = document.getElementById("qt-drawer-gst");
-                if (drw && typeof drw.scrollIntoView === "function") {
-                    drw.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        var taxBackdrop = document.getElementById("qt-tax-modal-backdrop");
+        var taxCfgInput = document.getElementById("qt-tax-config-input");
+        var taxPillGrid = document.getElementById("qt-tax-pill-grid");
+        var taxAddCustomBtn = document.getElementById("qt-tax-add-custom-btn");
+        var taxCustomBox = document.getElementById("qt-tax-custom-box");
+        var taxCustomName = document.getElementById("qt-tax-custom-name");
+        var taxCustomApply = document.getElementById("qt-tax-custom-apply");
+        var taxPosSec = document.getElementById("qt-tax-pos-sec");
+        var taxPosSel = document.getElementById("qt-tax-pos-select");
+        var taxGstSec = document.getElementById("qt-tax-gst-sec");
+        var modalIgstRadio = document.getElementById("qt-modal-gst-igst");
+        var modalCgstRadio = document.getElementById("qt-modal-gst-cgst");
+        var taxAddCessBtn = document.getElementById("qt-tax-add-cess-btn");
+        var taxCessWrap = document.getElementById("qt-tax-cess-wrap");
+        var taxCessInp = document.getElementById("qt-tax-cess-input");
+        var taxCessRm = document.getElementById("qt-tax-cess-rm");
+        var taxRcmChk = document.getElementById("qt-tax-rcm-chk");
+        var taxSaveBtn = document.getElementById("qt-tax-modal-save");
+        var taxCancelBtn = document.getElementById("qt-tax-modal-cancel");
+        var taxCloseBtn = document.getElementById("qt-tax-modal-close");
+
+        var draftTaxType = "GST (India)";
+
+        function syncModalSectionVisibility(tType) {
+            var upper = String(tType || "").trim().toUpperCase();
+            var isNone = upper === "NONE";
+            var isIndiaGst = String(tType || "").trim() === "GST (India)";
+            if (taxPosSec) taxPosSec.classList.toggle("qt-tax-sec-disabled", isNone);
+            if (taxGstSec) taxGstSec.classList.toggle("qt-tax-sec-disabled", isNone || !isIndiaGst);
+            if (taxPosSel) taxPosSel.disabled = isNone;
+            if (modalIgstRadio) modalIgstRadio.disabled = isNone || !isIndiaGst;
+            if (modalCgstRadio) modalCgstRadio.disabled = isNone || !isIndiaGst;
+        }
+
+        function setModalActiveTaxPill(tType) {
+            draftTaxType = String(tType || "GST (India)").trim() || "GST (India)";
+            if (taxPillGrid) {
+                var pills = taxPillGrid.querySelectorAll("[data-qt-tax-pill]");
+                var matched = false;
+                pills.forEach(function (p) {
+                    var hit = p.getAttribute("data-qt-tax-pill") === draftTaxType;
+                    p.classList.toggle("is-active", hit);
+                    if (hit) matched = true;
+                });
+                if (!matched && taxAddCustomBtn) {
+                    var customBtn = document.createElement("button");
+                    customBtn.type = "button";
+                    customBtn.className = "qt-tax-pill is-active";
+                    customBtn.setAttribute("data-qt-tax-pill", draftTaxType);
+                    customBtn.textContent = draftTaxType;
+                    taxPillGrid.insertBefore(customBtn, taxAddCustomBtn);
                 }
+            }
+            syncModalSectionVisibility(draftTaxType);
+        }
+
+        function openTaxModal() {
+            if (!taxBackdrop) return;
+            var cfg = getTaxConfig();
+            setModalActiveTaxPill(cfg.tax_type || "GST (India)");
+            if (taxCustomBox) taxCustomBox.classList.remove("is-open");
+            if (taxPosSel && cfg.place_of_supply) {
+                Array.from(taxPosSel.options).forEach(function (opt) {
+                    if (opt.value.toLowerCase() === String(cfg.place_of_supply).toLowerCase()) {
+                        taxPosSel.value = opt.value;
+                    }
+                });
+            }
+            var curIgst = !!(document.getElementById("fin-is-igst") && document.getElementById("fin-is-igst").checked);
+            if (modalIgstRadio) modalIgstRadio.checked = curIgst;
+            if (modalCgstRadio) modalCgstRadio.checked = !curIgst;
+
+            var cRate = Math.max(0, num(cfg.cess_rate, 0));
+            if (taxCessInp) taxCessInp.value = cRate > 0 ? String(cRate) : "0";
+            if (taxCessWrap) taxCessWrap.classList.toggle("is-open", cRate > 0);
+            if (taxRcmChk) taxRcmChk.checked = !!cfg.reverse_charge;
+
+            taxBackdrop.classList.add("is-open");
+        }
+
+        function closeTaxModal() {
+            if (taxBackdrop) taxBackdrop.classList.remove("is-open");
+        }
+
+        if (gstEditBtn) gstEditBtn.addEventListener("click", openTaxModal);
+        if (cfgGstBtn) cfgGstBtn.addEventListener("click", openTaxModal);
+        if (taxCloseBtn) taxCloseBtn.addEventListener("click", closeTaxModal);
+        if (taxCancelBtn) taxCancelBtn.addEventListener("click", closeTaxModal);
+        if (taxBackdrop) {
+            taxBackdrop.addEventListener("click", function (ev) {
+                if (ev.target === taxBackdrop) closeTaxModal();
+            });
+            document.addEventListener("keydown", function (ev) {
+                if (ev.key === "Escape" && taxBackdrop.classList.contains("is-open")) {
+                    closeTaxModal();
+                }
+            });
+        }
+
+        if (taxPillGrid) {
+            taxPillGrid.addEventListener("click", function (ev) {
+                var pill = ev.target.closest("[data-qt-tax-pill]");
+                if (!pill) return;
+                setModalActiveTaxPill(pill.getAttribute("data-qt-tax-pill"));
+            });
+        }
+
+        if (taxAddCustomBtn && taxCustomBox) {
+            taxAddCustomBtn.addEventListener("click", function () {
+                taxCustomBox.classList.toggle("is-open");
+                if (taxCustomBox.classList.contains("is-open") && taxCustomName) {
+                    taxCustomName.focus();
+                }
+            });
+        }
+
+        if (taxCustomApply && taxCustomName) {
+            taxCustomApply.addEventListener("click", function () {
+                var val = String(taxCustomName.value || "").trim().slice(0, 40);
+                if (!val) return;
+                setModalActiveTaxPill(val);
+                taxCustomName.value = "";
+                if (taxCustomBox) taxCustomBox.classList.remove("is-open");
+            });
+        }
+
+        if (taxPosSel) {
+            taxPosSel.addEventListener("change", function () {
+                var bizState = (docForm && docForm.getAttribute("data-biz-state") || "").trim().toLowerCase();
+                var chosen = String(taxPosSel.value || "").trim().toLowerCase();
+                if (bizState && chosen) {
+                    var inter = bizState !== chosen;
+                    if (modalIgstRadio) modalIgstRadio.checked = inter;
+                    if (modalCgstRadio) modalCgstRadio.checked = !inter;
+                }
+            });
+        }
+
+        if (taxAddCessBtn && taxCessWrap) {
+            taxCessBtn.addEventListener("click", function () {
+                var opening = !taxCessWrap.classList.contains("is-open");
+                taxCessWrap.classList.toggle("is-open", opening);
+                if (opening && taxCessInp) {
+                    taxCessInp.focus();
+                    if (typeof taxCessInp.select === "function") taxCessInp.select();
+                }
+            });
+        }
+
+        if (taxCessRm && taxCessWrap) {
+            taxCessRm.addEventListener("click", function () {
+                if (taxCessInp) taxCessInp.value = "0";
+                taxCessWrap.classList.remove("is-open");
+            });
+        }
+
+        if (taxSaveBtn) {
+            taxSaveBtn.addEventListener("click", function () {
+                var igstCb = document.getElementById("fin-is-igst");
+                var posVal = taxPosSel ? String(taxPosSel.value || "").trim() : "";
+                var wantIgst = !!(modalIgstRadio && modalIgstRadio.checked);
+                var cessOpen = !!(taxCessWrap && taxCessWrap.classList.contains("is-open"));
+                var cRateVal = cessOpen ? Math.max(0, num(taxCessInp && taxCessInp.value, 0)) : 0;
+                var rcmVal = !!(taxRcmChk && taxRcmChk.checked);
+
+                if (igstCb) igstCb.checked = draftTaxType === "GST (India)" ? wantIgst : false;
+                if (taxCfgInput) {
+                    taxCfgInput.value = JSON.stringify({
+                        tax_type: draftTaxType,
+                        place_of_supply: posVal,
+                        cess_rate: cRateVal,
+                        reverse_charge: rcmVal,
+                        is_configured: true,
+                    });
+                }
+                if (typeof taxManualOverride !== "undefined") taxManualOverride = true;
+                var placeBadgeEl = document.getElementById("qt-tax-place-badge");
+                if (placeBadgeEl && posVal) {
+                    var bizSt = (docForm && docForm.getAttribute("data-biz-state") || "").trim().toLowerCase();
+                    if (draftTaxType.toUpperCase() === "NONE") {
+                        placeBadgeEl.textContent = "Tax: None";
+                    } else if (bizSt) {
+                        placeBadgeEl.textContent = (bizSt !== posVal.toLowerCase())
+                            ? ("Inter-state (" + posVal + ") · IGST")
+                            : ("Intra-state (" + posVal + ") · CGST+SGST");
+                    } else {
+                        placeBadgeEl.textContent = "Supply: " + posVal;
+                    }
+                }
+                recalcDocTotals();
+                closeTaxModal();
             });
         }
 
@@ -858,6 +1079,18 @@
             if (applyAutoTax && !taxManualOverride && isIgstCheckbox) {
                 isIgstCheckbox.checked = interState;
                 syncTaxSwitchButtons();
+                var posSelSync = document.getElementById("qt-tax-pos-select");
+                var taxCfgInpSync = document.getElementById("qt-tax-config-input");
+                if (posSelSync && d.state) {
+                    Array.from(posSelSync.options).forEach(function (opt) {
+                        if (opt.value.toLowerCase() === custState) posSelSync.value = opt.value;
+                    });
+                }
+                if (taxCfgInpSync && d.state) {
+                    var cObj = getTaxConfig();
+                    cObj.place_of_supply = d.state;
+                    taxCfgInpSync.value = JSON.stringify(cObj);
+                }
                 recalcDocTotals();
             }
         } else if (qtPlaceBadge) {

@@ -452,6 +452,13 @@ class AccountsFinanceMigrationTests(unittest.TestCase):
         self.assertIn("With Tax", form_html)
         self.assertIn("Extra Charges", form_html)
         self.assertIn("Summarise Total Quantity", form_html)
+        self.assertIn("qt-tax-modal-backdrop", form_html)
+        self.assertIn("Configure Tax", form_html)
+        self.assertIn("1. Tax Type", form_html)
+        self.assertIn("2. Place of Supply", form_html)
+        self.assertIn("3. GST Type", form_html)
+        self.assertIn("+ Add Cess", form_html)
+        self.assertIn("Is Reverse Charge Applicable?", form_html)
 
         # Check next-number API and invoice form compatibility
         next_num_res = client.get("/quotations/api/next-number")
@@ -582,6 +589,76 @@ class AccountsFinanceMigrationTests(unittest.TestCase):
         self.assertTrue(
             {"finance.quotation.created", "finance.quotation.converted_to_invoice"}.issubset(audit_types)
         )
+
+        # Configure Tax modal metadata persistence: IGST + Cess + Place of Supply + RCM, and NONE zeroing
+        import json as _json
+        cfg_res = client.post(
+            "/quotations/new",
+            data={
+                "quotation_title": "Quotation",
+                "doc_type": "Quotation",
+                "quotation_number": "GL/26/0099",
+                "issue_date": "2026-12-20",
+                "customer_id": str(self.cust1.id),
+                "is_igst": "1",
+                "additional_info": _json.dumps({
+                    "tax_type": "GST (India)",
+                    "place_of_supply": "Maharashtra",
+                    "cess_rate": 2.0,
+                    "reverse_charge": True,
+                    "is_configured": True,
+                }),
+                "item_name[]": ["Tempered Glass"],
+                "quantity[]": ["10"],
+                "rate[]": ["1000"],
+                "gst_rate[]": ["18"],
+            },
+            follow_redirects=True,
+        )
+        self.assertEqual(cfg_res.status_code, 200)
+        cfg_html = cfg_res.get_data(as_text=True)
+        self.assertIn("Maharashtra", cfg_html)
+        self.assertIn("Reverse Charge Applicable", cfg_html)
+        q_cfg = Quotation.query.filter_by(quotation_number="GL/26/0099").first()
+        self.assertIsNotNone(q_cfg)
+        self.assertTrue(q_cfg.is_igst)
+        self.assertAlmostEqual(float(q_cfg.subtotal), 10000.0)
+        self.assertAlmostEqual(float(q_cfg.igst), 1800.0)
+        self.assertAlmostEqual(float(q_cfg.gst_amount), 2000.0)  # 18% IGST + 2% Cess
+        self.assertAlmostEqual(float(q_cfg.total_amount), 12000.0)
+
+        cfg_pdf = client.get(f"/quotations/{q_cfg.id}/pdf")
+        self.assertEqual(cfg_pdf.status_code, 200)
+        self.assertTrue(cfg_pdf.data.startswith(b"%PDF"))
+        cfg_pdf.close()
+
+        none_res = client.post(
+            f"/quotations/{q_cfg.id}/edit",
+            data={
+                "quotation_title": "Quotation",
+                "doc_type": "Quotation",
+                "quotation_number": "GL/26/0099",
+                "issue_date": "2026-12-20",
+                "customer_id": str(self.cust1.id),
+                "additional_info": _json.dumps({
+                    "tax_type": "NONE",
+                    "place_of_supply": "Gujarat",
+                    "cess_rate": 2.0,
+                    "reverse_charge": False,
+                    "is_configured": True,
+                }),
+                "item_name[]": ["Tempered Glass"],
+                "quantity[]": ["10"],
+                "rate[]": ["1000"],
+                "gst_rate[]": ["18"],
+            },
+            follow_redirects=True,
+        )
+        self.assertEqual(none_res.status_code, 200)
+        self.assertIn("Tax (None)", none_res.get_data(as_text=True))
+        db.session.refresh(q_cfg)
+        self.assertAlmostEqual(float(q_cfg.gst_amount), 0.0)
+        self.assertAlmostEqual(float(q_cfg.total_amount), 10000.0)
 
     def test_02_invoices_payments_allocations_oms_sync_and_reports(self):
         client = self._acc_client(self.acc_u_acc, self.acc_org1)

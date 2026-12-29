@@ -239,10 +239,12 @@
             </details>
 
             <!-- Line Items Section (Refrens Glass Studio) -->
+            <input type="hidden" id="qt-tax-config-input" name="additional_info" value='{{ tax_cfg | tojson }}'>
+            <input type="checkbox" id="fin-is-igst" name="is_igst" value="1" {% if quotation and quotation.is_igst %}checked{% endif %} style="display:none;">
             <div class="qt-ref-toolbar">
                 <button type="button" class="qt-ref-tool-btn" id="qt-btn-cfg-gst">
                     <span>%</span>
-                    <span>Configure GST</span>
+                    <span>Configure Tax</span>
                 </button>
                 <select class="qt-ref-currency-pill" id="qt-currency-select" aria-label="Currency">
                     <option value="INR" selected>Indian Rupee (INR, ₹)</option>
@@ -256,33 +258,14 @@
                     <span>Edit Columns/Formulas</span>
                 </button>
                 <span class="ws-badge ws-badge--info" id="qt-tax-supply-chip" style="margin-left:auto;">
-                    {{ 'IGST (Inter-state)' if (quotation and quotation.is_igst) else 'CGST + SGST (Intra-state)' }}
+                    {% if tax_cfg.tax_type == 'NONE' %}
+                        Tax Disabled (NONE)
+                    {% elif tax_cfg.tax_type != 'GST (India)' %}
+                        {{ tax_cfg.tax_type }}
+                    {% else %}
+                        {{ 'IGST (Inter-state)' if (quotation and quotation.is_igst) else 'CGST + SGST (Intra-state)' }}
+                    {% endif %}
                 </span>
-            </div>
-
-            <!-- Inline Configuration Drawers (CSP-safe, no modals needed) -->
-            <div class="qt-ref-config-drawer" id="qt-drawer-gst">
-                <div class="fin-grid-3" style="align-items:end;">
-                    <div>
-                        <label class="fin-label">GST Supply Mode</label>
-                        <div class="qt-seg-toggle" role="group" aria-label="GST Tax Type">
-                            <button type="button" class="qt-seg-btn {% if not (quotation and quotation.is_igst) %}is-active{% endif %}" data-qt-tax-mode="cgst_sgst">CGST + SGST</button>
-                            <button type="button" class="qt-seg-btn {% if quotation and quotation.is_igst %}is-active{% endif %}" data-qt-tax-mode="igst">IGST (Inter-state)</button>
-                        </div>
-                        <input type="checkbox" id="fin-is-igst" name="is_igst" value="1" {% if quotation and quotation.is_igst %}checked{% endif %} style="display:none;">
-                    </div>
-                    <div>
-                        <label class="fin-label" for="qt-default-gst-apply">Default GST Rate (%)</label>
-                        <div style="display:flex; gap:0.4rem;">
-                            <select class="fin-select qt-compact-input" id="qt-default-gst-apply">
-                                {% for g in [0, 5, 12, 18, 28] %}
-                                    <option value="{{ g }}" {% if (settings.default_gst_rate or 18)|int == g %}selected{% endif %}>{{ g }}%</option>
-                                {% endfor %}
-                            </select>
-                            <button type="button" class="ws-btn ws-btn--sm" id="qt-apply-gst-all">Apply to All Rows</button>
-                        </div>
-                    </div>
-                </div>
             </div>
 
             <div class="qt-ref-config-drawer" id="qt-drawer-num">
@@ -676,6 +659,9 @@
                     {% set has_disc = quotation and quotation.total_discount and quotation.total_discount > 0 %}
                     {% set has_chg = quotation and quotation.additional_charges and quotation.additional_charges > 0 %}
                     {% set td_t = quotation.total_discount_type if quotation else 'flat' %}
+                    {% set cur_tax_type = tax_cfg.tax_type if tax_cfg else 'GST (India)' %}
+                    {% set tax_is_none = cur_tax_type == 'NONE' %}
+                    {% set tax_is_india_gst = cur_tax_type == 'GST (India)' %}
 
                     <div class="qt-sum-row">
                         <span>Amount</span>
@@ -683,22 +669,26 @@
                     </div>
                     <div class="qt-sum-row">
                         <span>
-                            GST
-                            <button type="button" class="qt-sum-edit-trigger" id="qt-sum-gst-edit" title="Configure GST" aria-label="Configure GST">&#9998;</button>
+                            <span id="qt-sum-tax-label">{{ 'Tax (None)' if tax_is_none else ('GST' if tax_is_india_gst else cur_tax_type) }}</span>
+                            <button type="button" class="qt-sum-edit-trigger" id="qt-sum-gst-edit" title="Configure Tax" aria-label="Configure Tax">&#9998;</button>
                         </span>
-                        <span class="qt-sum-val-wrap" id="qt-disp-gst-total">{{ ((quotation.cgst or 0) + (quotation.sgst or 0) + (quotation.igst or 0)) | inr if quotation else '₹0.00' }}</span>
+                        <span class="qt-sum-val-wrap" id="qt-disp-gst-total">{{ 0 | inr if tax_is_none else (((quotation.cgst or 0) + (quotation.sgst or 0) + (quotation.igst or 0)) | inr if quotation else '₹0.00') }}</span>
                     </div>
-                    <div class="qt-sum-row qt-sum-row--sub" id="qt-row-sgst" {% if quotation and quotation.is_igst %}style="display:none;"{% endif %}>
+                    <div class="qt-sum-row qt-sum-row--sub" id="qt-row-sgst" {% if tax_is_none or not tax_is_india_gst or (quotation and quotation.is_igst) %}style="display:none;"{% endif %}>
                         <span>SGST</span>
                         <span id="fin-disp-sgst">{{ (quotation.sgst or 0) | inr if quotation else '₹0.00' }}</span>
                     </div>
-                    <div class="qt-sum-row qt-sum-row--sub" id="qt-row-cgst" {% if quotation and quotation.is_igst %}style="display:none;"{% endif %}>
+                    <div class="qt-sum-row qt-sum-row--sub" id="qt-row-cgst" {% if tax_is_none or not tax_is_india_gst or (quotation and quotation.is_igst) %}style="display:none;"{% endif %}>
                         <span>CGST</span>
                         <span id="fin-disp-cgst">{{ (quotation.cgst or 0) | inr if quotation else '₹0.00' }}</span>
                     </div>
-                    <div class="qt-sum-row qt-sum-row--sub" id="qt-row-igst" {% if not (quotation and quotation.is_igst) %}style="display:none;"{% endif %}>
+                    <div class="qt-sum-row qt-sum-row--sub" id="qt-row-igst" {% if tax_is_none or not tax_is_india_gst or not (quotation and quotation.is_igst) %}style="display:none;"{% endif %}>
                         <span>IGST</span>
                         <span id="fin-disp-igst">{{ (quotation.igst or 0) | inr if quotation else '₹0.00' }}</span>
+                    </div>
+                    <div class="qt-sum-row qt-sum-row--sub" id="qt-row-cess" {% if tax_is_none or not (tax_cfg and tax_cfg.cess_rate and tax_cfg.cess_rate > 0) %}style="display:none;"{% endif %}>
+                        <span>Cess (<span id="qt-disp-cess-rate">{{ tax_cfg.cess_rate if tax_cfg else 0 }}</span>%)</span>
+                        <span id="qt-disp-cess">{{ (tax_cfg.cess_amount or 0) | inr if tax_cfg else '₹0.00' }}</span>
                     </div>
 
                     <!-- Inline Discount Editor -->
@@ -771,9 +761,94 @@
                         <span>Balance After Advance</span>
                         <strong id="qt-disp-balance">{{ ((quotation.total_amount or 0) - (quotation.advance_payment or 0)) | inr if quotation else '₹0.00' }}</strong>
                     </div>
+                    <div id="qt-sum-rcm-wrap" {% if not (tax_cfg and tax_cfg.reverse_charge) %}style="display:none;"{% endif %}>
+                        <span class="qt-sum-rcm-badge">Reverse Charge Applicable</span>
+                    </div>
                 </aside>
             </div>
         </div>
     </form>
+
+    <!-- Configure Tax Modal (Refrens Style) -->
+    <div class="qt-tax-modal-backdrop" id="qt-tax-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="qt-tax-modal-title">
+        <div class="qt-tax-modal">
+            <div class="qt-tax-modal-head">
+                <h3 id="qt-tax-modal-title">Configure Tax</h3>
+                <button type="button" class="qt-tax-modal-close" id="qt-tax-modal-close" aria-label="Close modal">&times;</button>
+            </div>
+
+            <div class="qt-tax-modal-body">
+                <div>
+                    <div class="qt-tax-sec-title">1. Tax Type</div>
+                    {% set std_tax_types = ['NONE', 'GST (India)', 'VAT', 'PPN', 'SST', 'HST', 'TAX'] %}
+                    <div class="qt-tax-pill-grid" id="qt-tax-pill-grid">
+                        {% for tt in std_tax_types %}
+                            <button type="button" class="qt-tax-pill {% if (tax_cfg.tax_type if tax_cfg else 'GST (India)') == tt %}is-active{% endif %}" data-qt-tax-pill="{{ tt }}">{{ tt }}</button>
+                        {% endfor %}
+                        {% if tax_cfg and tax_cfg.tax_type and tax_cfg.tax_type not in std_tax_types %}
+                            <button type="button" class="qt-tax-pill is-active" data-qt-tax-pill="{{ tax_cfg.tax_type }}">{{ tax_cfg.tax_type }}</button>
+                        {% endif %}
+                        <button type="button" class="qt-tax-pill qt-tax-pill--outline" id="qt-tax-add-custom-btn">+ Add New Tax</button>
+                    </div>
+                    <div class="qt-tax-custom-box" id="qt-tax-custom-box">
+                        <input type="text" class="fin-input qt-compact-input" id="qt-tax-custom-name" placeholder="Enter custom tax label (e.g. Service Tax)">
+                        <button type="button" class="ws-btn ws-btn--sm ws-btn--primary" id="qt-tax-custom-apply">Use Tax</button>
+                    </div>
+                </div>
+
+                <div id="qt-tax-pos-sec">
+                    <label class="qt-tax-sec-title" for="qt-tax-pos-select" style="display:block;">2. Place of Supply<span class="qt-tax-req">*</span></label>
+                    <select class="fin-select" id="qt-tax-pos-select">
+                        {% set pos_cur = tax_cfg.place_of_supply if (tax_cfg and tax_cfg.place_of_supply) else (settings.company_state or 'Gujarat') %}
+                        {% for st in indian_states %}
+                            <option value="{{ st }}" {% if pos_cur|lower == st|lower %}selected{% endif %}>{{ st }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div id="qt-tax-gst-sec">
+                    <div class="qt-tax-sec-title">3. GST Type<span class="qt-tax-req">*</span></div>
+                    <div class="qt-tax-radio-row">
+                        <label class="qt-tax-radio-opt">
+                            <input type="radio" name="qt_modal_gst_type" id="qt-modal-gst-igst" value="igst" {% if quotation and quotation.is_igst %}checked{% endif %}>
+                            <span>IGST</span>
+                        </label>
+                        <label class="qt-tax-radio-opt">
+                            <input type="radio" name="qt_modal_gst_type" id="qt-modal-gst-cgst" value="cgst_sgst" {% if not (quotation and quotation.is_igst) %}checked{% endif %}>
+                            <span>CGST &amp; SGST</span>
+                        </label>
+                    </div>
+                    <button type="button" class="qt-tax-link-action" id="qt-tax-add-cess-btn">+ Add Cess</button>
+                    <div class="qt-tax-cess-box {% if tax_cfg and tax_cfg.cess_rate and tax_cfg.cess_rate > 0 %}is-open{% endif %}" id="qt-tax-cess-wrap">
+                        <span style="font-size:13px; font-weight:600;">Additional Cess Rate (%)</span>
+                        <input type="number" class="fin-input qt-compact-input" id="qt-tax-cess-input" step="0.01" min="0" value="{{ tax_cfg.cess_rate if (tax_cfg and tax_cfg.cess_rate) else 0 }}">
+                        <button type="button" class="qt-sum-rm-btn" id="qt-tax-cess-rm" title="Remove Cess" aria-label="Remove Cess">&times;</button>
+                    </div>
+                </div>
+
+                <div>
+                    <div class="qt-tax-sec-title">4. Other Options</div>
+                    <label class="fin-checkbox-label" style="margin-bottom:0.65rem;">
+                        <input type="checkbox" id="qt-tax-rcm-chk" {% if tax_cfg and tax_cfg.reverse_charge %}checked{% endif %}>
+                        <span>Is Reverse Charge Applicable?</span>
+                    </label>
+                    <div style="display:flex; align-items:center; gap:0.5rem; padding-top:0.45rem; border-top:1px dashed var(--lc-border);">
+                        <span class="ws-muted" style="font-size:12px;">Default Row GST:</span>
+                        <select class="fin-select qt-compact-input" id="qt-default-gst-apply" style="width:92px;">
+                            {% for g in [0, 5, 12, 18, 28] %}
+                                <option value="{{ g }}" {% if (settings.default_gst_rate or 18)|int == g %}selected{% endif %}>{{ g }}%</option>
+                            {% endfor %}
+                        </select>
+                        <button type="button" class="ws-btn ws-btn--sm" id="qt-apply-gst-all">Apply to All Rows</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="qt-tax-modal-foot">
+                <button type="button" class="ws-btn ws-btn--sm" id="qt-tax-modal-cancel">Cancel</button>
+                <button type="button" class="ws-btn ws-btn--primary" id="qt-tax-modal-save">Save Changes</button>
+            </div>
+        </div>
+    </div>
 </div>
 {% endblock %}

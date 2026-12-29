@@ -59,6 +59,7 @@ from services.finance import (
     static_uploads_dir,
 )
 from services.finance.quotations_service import (
+    INDIAN_STATES,
     advance_counter_if_matching,
     build_quotation_term_sections,
     calc_quotation_totals,
@@ -67,6 +68,7 @@ from services.finance.quotations_service import (
     generate_quotation_number,
     get_history_logs_for_quotation,
     next_available_quotation_seq,
+    parse_quotation_tax_config,
     render_quotation_pdf_bytes,
     save_quotation_from_form,
 )
@@ -333,6 +335,8 @@ def add_quotation():
         mode="create",
         prefill_lead=prefill_lead,
         prefill_customer_id=prefill_customer_id,
+        tax_cfg=parse_quotation_tax_config(None, settings.company_state or ""),
+        indian_states=INDIAN_STATES,
     )
 
 
@@ -448,6 +452,8 @@ def edit_quotation(quotation_id: int):
         mode="edit",
         prefill_lead=None,
         prefill_customer_id=quotation.customer_id,
+        tax_cfg=parse_quotation_tax_config(quotation, settings.company_state or ""),
+        indian_states=INDIAN_STATES,
     )
 
 
@@ -493,6 +499,7 @@ def view_quotation(quotation_id: int):
         linked_invoice=linked_invoice,
         customers=customers,
         discount_amount_display=discount_amount_display,
+        tax_cfg=parse_quotation_tax_config(quotation, settings.company_state or ""),
     )
 
 

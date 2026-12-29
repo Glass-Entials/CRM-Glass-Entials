@@ -2022,6 +2022,217 @@
     padding-bottom: 1px;
 }
 
+.qt-sum-rcm-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    margin-top: 0.45rem;
+    padding: 0.2rem 0.55rem;
+    border-radius: 999px;
+    background: var(--lc-primary-soft);
+    border: 1px solid var(--lc-primary-border);
+    color: var(--lc-primary);
+    font-size: 11px;
+    font-weight: 600;
+}
+
+/* ── Configure Tax Modal (Refrens Style) ── */
+.qt-tax-modal-backdrop {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.48);
+    backdrop-filter: blur(2px);
+    z-index: 260;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+}
+
+.qt-tax-modal-backdrop.is-open {
+    display: flex;
+}
+
+.qt-tax-modal {
+    width: 100%;
+    max-width: 480px;
+    max-height: calc(100vh - 2rem);
+    overflow-y: auto;
+    background: var(--lc-surface);
+    border: 1px solid var(--lc-border-strong);
+    border-radius: 14px;
+    box-shadow: 0 24px 48px rgba(15, 23, 42, 0.22);
+    color: var(--lc-text);
+}
+
+.qt-tax-modal-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 1rem 1.35rem;
+    border-bottom: 1px solid var(--lc-border);
+}
+
+.qt-tax-modal-head h3 {
+    margin: 0;
+    font-size: 17px;
+    font-weight: 700;
+    color: var(--lc-text);
+}
+
+.qt-tax-modal-close {
+    border: none;
+    background: transparent;
+    color: var(--lc-muted);
+    font-size: 22px;
+    line-height: 1;
+    cursor: pointer;
+    padding: 2px 4px;
+    border-radius: 6px;
+}
+
+.qt-tax-modal-close:hover {
+    background: var(--lc-surface-alt);
+    color: var(--lc-text);
+}
+
+.qt-tax-modal-body {
+    padding: 1.15rem 1.35rem;
+    display: grid;
+    gap: 1.15rem;
+}
+
+.qt-tax-sec-title {
+    margin: 0 0 0.55rem;
+    font-size: 13.5px;
+    font-weight: 700;
+    color: var(--lc-text);
+}
+
+.qt-tax-req {
+    color: var(--lc-danger);
+    margin-left: 2px;
+}
+
+.qt-tax-pill-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+}
+
+.qt-tax-pill {
+    border: 1px solid var(--lc-border-strong);
+    background: var(--lc-surface);
+    color: var(--lc-heading);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    padding: 0.36rem 0.68rem;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: border-color 0.12s ease, background-color 0.12s ease, color 0.12s ease;
+}
+
+.qt-tax-pill:hover {
+    border-color: var(--lc-primary-border);
+    background: var(--lc-surface-alt);
+}
+
+.qt-tax-pill.is-active {
+    border-color: var(--lc-primary);
+    background: var(--lc-primary-soft);
+    color: var(--lc-primary);
+}
+
+.qt-tax-pill--outline {
+    border-color: var(--lc-primary-border);
+    color: var(--lc-primary);
+    background: var(--lc-surface);
+}
+
+.qt-tax-custom-box {
+    display: none;
+    margin-top: 0.55rem;
+    gap: 0.45rem;
+    align-items: center;
+}
+
+.qt-tax-custom-box.is-open {
+    display: flex;
+}
+
+.qt-tax-radio-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 1.5rem;
+    margin-bottom: 0.55rem;
+}
+
+.qt-tax-radio-opt {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    font-size: 13.5px;
+    font-weight: 500;
+    color: var(--lc-heading);
+    cursor: pointer;
+}
+
+.qt-tax-radio-opt input[type="radio"] {
+    width: 16px;
+    height: 16px;
+    accent-color: var(--lc-primary);
+    cursor: pointer;
+}
+
+.qt-tax-link-action {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    border: none;
+    background: transparent;
+    color: var(--lc-primary);
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    padding: 0.15rem 0;
+    cursor: pointer;
+}
+
+.qt-tax-cess-box {
+    display: none;
+    margin-top: 0.55rem;
+    grid-template-columns: minmax(0, 1fr) 90px 26px;
+    align-items: center;
+    gap: 0.5rem;
+    background: var(--lc-bg);
+    border: 1px solid var(--lc-border);
+    border-radius: 9px;
+    padding: 0.5rem 0.7rem;
+}
+
+.qt-tax-cess-box.is-open {
+    display: grid;
+}
+
+.qt-tax-sec-disabled {
+    opacity: 0.45;
+    pointer-events: none;
+}
+
+.qt-tax-modal-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.9rem 1.35rem;
+    border-top: 1px solid var(--lc-border);
+    background: var(--lc-bg);
+    border-bottom-left-radius: 14px;
+    border-bottom-right-radius: 14px;
+}
+
 @media (max-width: 980px) {
     .qt-sum-card {
         position: static;

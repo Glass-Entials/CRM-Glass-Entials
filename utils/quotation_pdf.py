@@ -33,12 +33,18 @@ def render_quotation_pdf(quotation, settings, term_sections, signature):
         ),
         autoescape=select_autoescape(["html", "xml"]),
     )
+    from services.finance.quotations_service import parse_quotation_tax_config
+
+    tax_cfg = parse_quotation_tax_config(
+        quotation, getattr(settings, "company_state", "") or ""
+    )
     template = env.get_template("accounts/quotation_pdf.html")
     html_str = template.render(
         quotation=quotation,
         settings=settings,
         term_sections=term_sections,
         signature=signature,
+        tax_cfg=tax_cfg,
     )
 
     # Convert to PDF

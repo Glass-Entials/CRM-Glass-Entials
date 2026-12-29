@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime
+import json
 import os
 import uuid
 from collections import defaultdict
@@ -44,6 +45,87 @@ from utils.security import tenant_record_id, validate_upload
 
 IMAGE_EXTENSIONS = {"png", "jpg", "jpeg", "gif", "webp"}
 ATTACHMENT_EXTENSIONS = {"pdf", "png", "jpg", "jpeg", "doc", "docx", "xls", "xlsx"}
+
+INDIAN_STATES = (
+    "Andaman and Nicobar Islands",
+    "Andhra Pradesh",
+    "Arunachal Pradesh",
+    "Assam",
+    "Bihar",
+    "Chandigarh",
+    "Chhattisgarh",
+    "Dadra and Nagar Haveli and Daman and Diu",
+    "Delhi",
+    "Goa",
+    "Gujarat",
+    "Haryana",
+    "Himachal Pradesh",
+    "Jammu and Kashmir",
+    "Jharkhand",
+    "Karnataka",
+    "Kerala",
+    "Ladakh",
+    "Lakshadweep",
+    "Madhya Pradesh",
+    "Maharashtra",
+    "Manipur",
+    "Meghalaya",
+    "Mizoram",
+    "Nagaland",
+    "Odisha",
+    "Puducherry",
+    "Punjab",
+    "Rajasthan",
+    "Sikkim",
+    "Tamil Nadu",
+    "Telangana",
+    "Tripura",
+    "Uttar Pradesh",
+    "Uttarakhand",
+    "West Bengal",
+)
+
+
+def parse_quotation_tax_config(source=None, default_state: str = "") -> dict:
+    """Parse tax configuration metadata stored in Quotation.additional_info JSON."""
+    defaults = {
+        "tax_type": "GST (India)",
+        "place_of_supply": (default_state or "").strip() or "Gujarat",
+        "cess_rate": 0.0,
+        "cess_amount": 0.0,
+        "reverse_charge": False,
+        "is_configured": False,
+    }
+    raw = source.additional_info if hasattr(source, "additional_info") else source
+    if not raw or not isinstance(raw, str):
+        return defaults
+    raw_s = raw.strip()
+    if not raw_s.startswith("{"):
+        return defaults
+    try:
+        parsed = json.loads(raw_s)
+    except (ValueError, TypeError):
+        return defaults
+    if not isinstance(parsed, dict):
+        return defaults
+    tax_type = str(parsed.get("tax_type") or "GST (India)").strip()[:40] or "GST (India)"
+    pos = str(parsed.get("place_of_supply") or defaults["place_of_supply"]).strip()[:80]
+    try:
+        cess_rate = max(0.0, float(parsed.get("cess_rate") or 0))
+    except (ValueError, TypeError):
+        cess_rate = 0.0
+    try:
+        cess_amount = max(0.0, float(parsed.get("cess_amount") or 0))
+    except (ValueError, TypeError):
+        cess_amount = 0.0
+    return {
+        "tax_type": tax_type,
+        "place_of_supply": pos,
+        "cess_rate": cess_rate,
+        "cess_amount": cess_amount,
+        "reverse_charge": bool(parsed.get("reverse_charge")),
+        "is_configured": True,
+    }
 
 
 def next_available_quotation_seq(org_id: int, settings: QuotationSettings):
@@ -127,11 +209,14 @@ def calc_quotation_totals(
     additional_charges,
     additional_charges_taxable,
     is_igst,
+    tax_type: str = "GST (India)",
+    cess_rate: float = 0.0,
 ) -> dict:
-    """Compute subtotal, discounts, CGST/SGST/IGST splits, tax summary buckets & grand total."""
+    """Compute subtotal, discounts, CGST/SGST/IGST/Cess splits, tax summary buckets & grand total."""
     subtotal = 0.0
     total_quantity = 0.0
     tax_buckets = defaultdict(float)
+    tax_none = str(tax_type or "GST (India)").strip().upper() == "NONE"
 
     items_out = []
     for it in items_data:
@@ -147,7 +232,7 @@ def calc_quotation_totals(
         disc = float(it.get("discount") or 0)
         disc_type = it.get("discount_type", "flat")
         raw_gst = it.get("gst_percentage")
-        gst = float(raw_gst) if raw_gst is not None and str(raw_gst).strip() != "" else 18.0
+        gst = 0.0 if tax_none else (float(raw_gst) if raw_gst is not None and str(raw_gst).strip() != "" else 18.0)
 
         discount_amt = (base * disc / 100) if disc_type == "percent" else disc
         amount = max(base - discount_amt, 0)
@@ -170,42 +255,46 @@ def calc_quotation_totals(
 
     sgst = cgst = igst = 0.0
     tax_summary_rows = []
-    for rate, taxable in tax_buckets.items():
-        scale = taxable_base / subtotal if subtotal else 1
-        scaled = taxable * scale
-        if additional_charges_taxable:
-            scaled += charges * (taxable / subtotal if subtotal else 0)
+    if not tax_none:
+        for rate, taxable in tax_buckets.items():
+            scale = taxable_base / subtotal if subtotal else 1
+            scaled = taxable * scale
+            if additional_charges_taxable:
+                scaled += charges * (taxable / subtotal if subtotal else 0)
 
-        if is_igst:
-            i_amt = scaled * rate / 100
-            igst += i_amt
-            tax_summary_rows.append(
-                {
-                    "gst_rate": rate,
-                    "taxable_amount": scaled,
-                    "sgst_amount": 0,
-                    "cgst_amount": 0,
-                    "igst_amount": i_amt,
-                    "total_tax": i_amt,
-                }
-            )
-        else:
-            s_amt = scaled * (rate / 2) / 100
-            c_amt = scaled * (rate / 2) / 100
-            sgst += s_amt
-            cgst += c_amt
-            tax_summary_rows.append(
-                {
-                    "gst_rate": rate,
-                    "taxable_amount": scaled,
-                    "sgst_amount": s_amt,
-                    "cgst_amount": c_amt,
-                    "igst_amount": 0,
-                    "total_tax": s_amt + c_amt,
-                }
-            )
+            if is_igst:
+                i_amt = scaled * rate / 100
+                igst += i_amt
+                tax_summary_rows.append(
+                    {
+                        "gst_rate": rate,
+                        "taxable_amount": scaled,
+                        "sgst_amount": 0,
+                        "cgst_amount": 0,
+                        "igst_amount": i_amt,
+                        "total_tax": i_amt,
+                    }
+                )
+            else:
+                s_amt = scaled * (rate / 2) / 100
+                c_amt = scaled * (rate / 2) / 100
+                sgst += s_amt
+                cgst += c_amt
+                tax_summary_rows.append(
+                    {
+                        "gst_rate": rate,
+                        "taxable_amount": scaled,
+                        "sgst_amount": s_amt,
+                        "cgst_amount": c_amt,
+                        "igst_amount": 0,
+                        "total_tax": s_amt + c_amt,
+                    }
+                )
 
-    gst_amount = sgst + cgst + igst
+    cess_pct = 0.0 if tax_none else max(0.0, float(cess_rate or 0))
+    cess_base = taxable_base + (charges if additional_charges_taxable else 0.0)
+    cess_amount = cess_base * cess_pct / 100.0
+    gst_amount = sgst + cgst + igst + cess_amount
     total_amount = (
         taxable_base + gst_amount + (0 if additional_charges_taxable else charges)
     )
@@ -216,6 +305,9 @@ def calc_quotation_totals(
         "total_quantity": total_quantity,
         "total_discount": disc_amt,
         "is_igst": is_igst,
+        "tax_type": tax_type,
+        "cess_rate": cess_pct,
+        "cess_amount": cess_amount,
         "additional_charges": charges,
         "sgst": sgst,
         "cgst": cgst,
@@ -386,6 +478,7 @@ def save_quotation_from_form(
             }
         )
 
+    tax_cfg = parse_quotation_tax_config(quotation.additional_info)
     totals = calc_quotation_totals(
         items_data,
         quotation.total_discount,
@@ -393,7 +486,12 @@ def save_quotation_from_form(
         quotation.additional_charges,
         quotation.additional_charges_taxable,
         quotation.is_igst,
+        tax_type=tax_cfg["tax_type"],
+        cess_rate=tax_cfg["cess_rate"],
     )
+    if tax_cfg.get("is_configured"):
+        tax_cfg["cess_amount"] = round(float(totals.get("cess_amount") or 0.0), 2)
+        quotation.additional_info = json.dumps(tax_cfg)
 
     for it in totals["items"]:
         gst = it["gst_percentage"]

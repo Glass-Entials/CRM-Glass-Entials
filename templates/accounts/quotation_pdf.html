@@ -294,7 +294,17 @@
         </tr>
         {% endif %}
         
-        {% if quotation.tax_summary %}
+        {% if tax_cfg and tax_cfg.tax_type == 'NONE' %}
+        <tr>
+          <td class="tot-label">Tax (None)</td>
+          <td class="tot-val">0.00</td>
+        </tr>
+        {% elif tax_cfg and tax_cfg.tax_type != 'GST (India)' %}
+        <tr>
+          <td class="tot-label">{{ tax_cfg.tax_type }}</td>
+          <td class="tot-val">{{ '%.2f'|format((quotation.cgst or 0) + (quotation.sgst or 0) + (quotation.igst or 0)) }}</td>
+        </tr>
+        {% elif quotation.tax_summary %}
           {% for ts in quotation.tax_summary %}
             {% if quotation.is_igst %}
             <tr>
@@ -316,6 +326,18 @@
           {% if quotation.sgst %}<tr><td class="tot-label">SGST</td><td class="tot-val">{{ '%.2f'|format(quotation.sgst) }}</td></tr>{% endif %}
           {% if quotation.cgst %}<tr><td class="tot-label">CGST</td><td class="tot-val">{{ '%.2f'|format(quotation.cgst) }}</td></tr>{% endif %}
           {% if quotation.igst %}<tr><td class="tot-label">IGST</td><td class="tot-val">{{ '%.2f'|format(quotation.igst) }}</td></tr>{% endif %}
+        {% endif %}
+        {% if tax_cfg and tax_cfg.cess_rate and tax_cfg.cess_rate > 0 %}
+        <tr>
+          <td class="tot-label">Cess ({{ tax_cfg.cess_rate }}%)</td>
+          <td class="tot-val">{{ '%.2f'|format(tax_cfg.cess_amount or 0) }}</td>
+        </tr>
+        {% endif %}
+        {% if tax_cfg and tax_cfg.reverse_charge %}
+        <tr>
+          <td class="tot-label">Reverse Charge</td>
+          <td class="tot-val">Applicable</td>
+        </tr>
         {% endif %}
         
         {% if quotation.additional_charges %}

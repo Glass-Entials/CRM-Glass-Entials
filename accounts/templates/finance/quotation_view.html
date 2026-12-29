@@ -114,7 +114,19 @@
                 {% if quotation.due_date %}
                     <div>Valid Until: <strong>{{ quotation.due_date | std_date }}</strong></div>
                 {% endif %}
-                <div>Tax Treatment: <strong>{{ 'IGST' if quotation.is_igst else 'CGST + SGST' }}</strong></div>
+                {% if tax_cfg and tax_cfg.tax_type == 'NONE' %}
+                    <div>Tax Treatment: <strong>No Tax (NONE)</strong></div>
+                {% elif tax_cfg and tax_cfg.tax_type != 'GST (India)' %}
+                    <div>Tax Treatment: <strong>{{ tax_cfg.tax_type }}</strong></div>
+                {% else %}
+                    <div>Tax Treatment: <strong>{{ 'IGST' if quotation.is_igst else 'CGST + SGST' }}</strong></div>
+                {% endif %}
+                {% if tax_cfg and tax_cfg.place_of_supply %}
+                    <div>Place of Supply: <strong>{{ tax_cfg.place_of_supply }}</strong></div>
+                {% endif %}
+                {% if tax_cfg and tax_cfg.reverse_charge %}
+                    <div><span class="ws-badge ws-badge--info">Reverse Charge Applicable</span></div>
+                {% endif %}
             </div>
         </div>
 
@@ -291,13 +303,20 @@
                     {% if quotation.additional_charges %}
                         <div class="fin-totals-row"><span>{{ quotation.additional_charges_label or 'Additional Charges' }}</span><span>{{ quotation.additional_charges | inr }}</span></div>
                     {% endif %}
-                    {% if quotation.is_igst %}
+                    {% if tax_cfg and tax_cfg.tax_type == 'NONE' %}
+                        <div class="fin-totals-row"><span>Tax (None)</span><span>{{ 0 | inr }}</span></div>
+                    {% elif tax_cfg and tax_cfg.tax_type != 'GST (India)' %}
+                        <div class="fin-totals-row"><span>{{ tax_cfg.tax_type }}</span><span>{{ ((quotation.cgst or 0) + (quotation.sgst or 0) + (quotation.igst or 0)) | inr }}</span></div>
+                    {% elif quotation.is_igst %}
                         <div class="fin-totals-row"><span>IGST</span><span>{{ quotation.igst | inr }}</span></div>
                     {% else %}
                         <div class="fin-totals-row"><span>CGST</span><span>{{ quotation.cgst | inr }}</span></div>
                         <div class="fin-totals-row"><span>SGST</span><span>{{ quotation.sgst | inr }}</span></div>
                     {% endif %}
-                    {% if quotation.tax_summary %}
+                    {% if tax_cfg and tax_cfg.cess_rate and tax_cfg.cess_rate > 0 %}
+                        <div class="fin-totals-row"><span>Cess ({{ tax_cfg.cess_rate }}%)</span><span>{{ tax_cfg.cess_amount | inr }}</span></div>
+                    {% endif %}
+                    {% if quotation.tax_summary and (not tax_cfg or tax_cfg.tax_type == 'GST (India)') %}
                         <div class="qt-slab-list">
                             {% for ts in quotation.tax_summary %}
                                 <div class="qt-slab-row">
