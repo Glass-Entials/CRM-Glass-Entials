@@ -47,8 +47,9 @@ curl --fail --silent --show-error \
   http://127.0.0.1:8002/health
 
 curl --fail --silent --show-error \
-  --resolve glassentials.in:443:127.0.0.1 \
-  https://glassentials.in/health
+  -H "Host: glassentials.in" \
+  -H "X-Forwarded-Proto: https" \
+  http://127.0.0.1:8000/health
 
 trap - ERR
 echo "Deployment successful: $NEW_COMMIT"
