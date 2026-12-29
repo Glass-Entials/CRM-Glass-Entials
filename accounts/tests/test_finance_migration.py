@@ -445,12 +445,23 @@ class AccountsFinanceMigrationTests(unittest.TestCase):
         self.assertIn("Unit of", form_html)
         self.assertIn("+ Add New Line", form_html)
         self.assertIn("+ Add New Group", form_html)
+        self.assertIn("qt-sum-card", form_html)
+        self.assertIn("Add Discounts", form_html)
+        self.assertIn("Add Additional Charges", form_html)
+        self.assertIn("Without Tax", form_html)
+        self.assertIn("With Tax", form_html)
+        self.assertIn("Extra Charges", form_html)
+        self.assertIn("Summarise Total Quantity", form_html)
 
         # Check next-number API and invoice form compatibility
         next_num_res = client.get("/quotations/api/next-number")
         self.assertEqual(next_num_res.status_code, 200)
         self.assertTrue(next_num_res.get_json().get("number"))
-        self.assertEqual(client.get("/invoices/new").status_code, 200)
+        inv_form = client.get("/invoices/new")
+        self.assertEqual(inv_form.status_code, 200)
+        inv_html = inv_form.get_data(as_text=True)
+        self.assertIn("fin-total-discount", inv_html)
+        self.assertIn("fin-additional-charges", inv_html)
 
         post_res = client.post(
             "/quotations/new",

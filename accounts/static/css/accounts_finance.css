@@ -1784,3 +1784,246 @@
         grid-template-columns: minmax(0, 1fr);
     }
 }
+
+/* ── Refrens Interactive Quotation Summary Card (.qt-sum-*) ── */
+.qt-sum-card {
+    background: var(--lc-surface);
+    border: 1px solid var(--lc-border-strong);
+    border-radius: 14px;
+    padding: 1.15rem 1.25rem;
+    position: sticky;
+    top: 130px;
+    box-shadow: var(--shadow-sm);
+    font-variant-numeric: tabular-nums;
+}
+
+.qt-sum-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.34rem 0;
+    font-size: 13.5px;
+    color: var(--lc-heading);
+}
+
+.qt-sum-row--sub {
+    color: var(--lc-muted);
+    font-size: 13px;
+    padding: 0.2rem 0;
+}
+
+.qt-sum-val-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    font-weight: 700;
+}
+
+.qt-sum-edit-trigger {
+    border: none;
+    background: transparent;
+    color: var(--lc-primary);
+    cursor: pointer;
+    padding: 2px;
+    font-size: 12px;
+    line-height: 1;
+}
+
+.qt-sum-line-editor {
+    display: none;
+    grid-template-columns: minmax(0, 1fr) 82px 58px 22px;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.45rem 0;
+}
+
+.qt-sum-line-editor.is-open {
+    display: grid;
+}
+
+.qt-sum-dashed-lbl {
+    width: 100%;
+    border: none;
+    border-bottom: 1.5px dashed var(--lc-border-strong);
+    background: transparent;
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--lc-heading);
+    padding: 0.22rem 0;
+}
+
+.qt-sum-dashed-lbl:focus {
+    outline: none;
+    border-bottom-color: var(--lc-primary);
+}
+
+.qt-sum-underline-inp {
+    width: 100%;
+    border: none;
+    border-bottom: 1.5px solid var(--lc-primary);
+    background: transparent;
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--lc-text);
+    text-align: right;
+    padding: 0.22rem 0.2rem;
+}
+
+.qt-sum-underline-inp:focus {
+    outline: none;
+}
+
+.qt-sum-unit-sel {
+    border: none;
+    border-bottom: 1.5px solid var(--lc-border-strong);
+    background: transparent;
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--lc-heading);
+    padding: 0.22rem 0.1rem;
+    cursor: pointer;
+}
+
+.qt-sum-unit-sel:focus {
+    outline: none;
+    border-bottom-color: var(--lc-primary);
+}
+
+.qt-sum-rm-btn {
+    border: none;
+    background: transparent;
+    color: var(--lc-muted);
+    font-size: 15px;
+    line-height: 1;
+    cursor: pointer;
+    padding: 2px;
+}
+
+.qt-sum-rm-btn:hover {
+    color: var(--lc-danger);
+}
+
+.qt-sum-tax-tag {
+    display: block;
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--lc-muted);
+    margin-top: 2px;
+}
+
+.qt-sum-actions {
+    display: grid;
+    gap: 0.45rem;
+    margin: 0.55rem 0 0.65rem;
+}
+
+.qt-sum-menu-wrap {
+    position: relative;
+}
+
+.qt-sum-link-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.48rem;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--lc-heading);
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    padding: 0.34rem 0.48rem;
+    margin-left: -0.48rem;
+    cursor: pointer;
+    transition: border-color 0.12s ease, background-color 0.12s ease, color 0.12s ease;
+}
+
+.qt-sum-link-btn:hover,
+.qt-sum-link-btn.is-open {
+    border-color: var(--lc-border-strong);
+    background: var(--lc-bg);
+    color: var(--lc-primary);
+}
+
+.qt-sum-link-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    border-radius: 5px;
+    border: 1.5px solid var(--lc-primary);
+    color: var(--lc-primary);
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 1;
+}
+
+.qt-sum-dropdown {
+    display: none;
+    position: absolute;
+    left: 0;
+    top: calc(100% + 4px);
+    min-width: 195px;
+    background: #ffffff;
+    border: 1px solid var(--lc-border-strong);
+    border-radius: 10px;
+    padding: 0.32rem;
+    box-shadow: 0 12px 28px rgba(15, 23, 42, 0.12);
+    z-index: 35;
+}
+
+.qt-sum-dropdown.is-open {
+    display: block;
+}
+
+.qt-sum-dropdown button {
+    display: block;
+    width: 100%;
+    text-align: left;
+    border: none;
+    background: transparent;
+    color: var(--lc-heading);
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 500;
+    padding: 0.46rem 0.72rem;
+    border-radius: 7px;
+    cursor: pointer;
+}
+
+.qt-sum-dropdown button:hover {
+    background: var(--lc-surface-alt);
+    color: var(--lc-primary);
+}
+
+.qt-sum-divider {
+    border: none;
+    border-top: 1px solid var(--lc-border);
+    margin: 0.65rem 0;
+}
+
+.qt-sum-grand {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 17px;
+    font-weight: 700;
+    color: var(--lc-text);
+    padding: 0.25rem 0;
+}
+
+.qt-sum-grand-lbl {
+    border-bottom: 1.5px dashed var(--lc-border-strong);
+    padding-bottom: 1px;
+}
+
+@media (max-width: 980px) {
+    .qt-sum-card {
+        position: static;
+    }
+}

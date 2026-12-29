@@ -201,16 +201,21 @@
         if (!itemsTbody) return;
         renumberDocRows();
         var subtotal = 0;
+        var totalQtySum = 0;
         var buckets = {};
         itemsTbody.querySelectorAll(".fin-item-row").forEach(function (tr) {
             var res = recalcDocRow(tr);
             subtotal += res.taxable;
             buckets[res.gstRate] = (buckets[res.gstRate] || 0) + res.taxable;
+            var qEl = tr.querySelector(".fin-qty");
+            totalQtySum += Math.max(0, num(qEl && qEl.value, 0));
         });
 
         var totDiscEl = document.getElementById("fin-total-discount");
         var totDiscTypeEl = document.getElementById("fin-total-discount-type");
         var addChgEl = document.getElementById("fin-additional-charges");
+        var chgRawEl = document.getElementById("qt-chg-raw-input");
+        var chgTypeEl = document.getElementById("qt-chg-type-sel");
         var addChgTaxEl = document.getElementById("fin-additional-taxable");
         var isIgstEl = document.getElementById("fin-is-igst");
 
@@ -218,7 +223,18 @@
         var discType = totDiscTypeEl ? totDiscTypeEl.value : "flat";
         var discAmt = discType === "percent" ? (subtotal * rawDisc) / 100.0 : rawDisc;
         var taxableBase = Math.max(subtotal - discAmt, 0);
-        var charges = num(addChgEl && addChgEl.value, 0);
+
+        // Support Refrens Quotation ₹ / % extra charges synced into hidden #fin-additional-charges
+        var charges = 0;
+        if (chgRawEl && addChgEl) {
+            var rawChg = Math.max(0, num(chgRawEl.value, 0));
+            var chgType = chgTypeEl ? chgTypeEl.value : "flat";
+            charges = chgType === "percent" ? (subtotal * rawChg) / 100.0 : rawChg;
+            addChgEl.value = charges.toFixed(2);
+        } else {
+            charges = num(addChgEl && addChgEl.value, 0);
+        }
+
         var chargesTaxable = !!(addChgTaxEl && addChgTaxEl.checked);
         var isIgst = !!(isIgstEl && isIgstEl.checked);
 
@@ -255,12 +271,14 @@
         var elCgst = document.getElementById("fin-disp-cgst");
         var elSgst = document.getElementById("fin-disp-sgst");
         var elIgst = document.getElementById("fin-disp-igst");
+        var elGstTotal = document.getElementById("qt-disp-gst-total");
         var elGrand = document.getElementById("fin-disp-grand-total");
 
         if (elSub) elSub.textContent = fmtMoney(subtotal);
         if (elCgst) elCgst.textContent = fmtMoney(cgst);
         if (elSgst) elSgst.textContent = fmtMoney(sgst);
         if (elIgst) elIgst.textContent = fmtMoney(igst);
+        if (elGstTotal) elGstTotal.textContent = fmtMoney(gstTotal);
         if (elGrand) elGrand.textContent = fmtMoney(grandTotal);
 
         var elDiscDisp = document.getElementById("qt-disp-discount");
@@ -272,6 +290,7 @@
         var elRowIgst = document.getElementById("qt-row-igst");
         var elSlabs = document.getElementById("qt-tax-slabs");
         var elSupplyChip = document.getElementById("qt-tax-supply-chip");
+        var elTotalQty = document.getElementById("qt-disp-total-qty");
 
         if (elDiscDisp) elDiscDisp.textContent = "- " + fmtMoney(discAmt);
         if (elChgDisp) elChgDisp.textContent = fmtMoney(charges);
@@ -281,6 +300,7 @@
         if (elRowSgst) elRowSgst.style.display = isIgst ? "none" : "flex";
         if (elRowIgst) elRowIgst.style.display = isIgst ? "flex" : "none";
         if (elSupplyChip) elSupplyChip.textContent = isIgst ? "IGST (Inter-state)" : "CGST + SGST (Intra-state)";
+        if (elTotalQty) elTotalQty.textContent = Number.isInteger(totalQtySum) ? String(totalQtySum) : totalQtySum.toFixed(2);
 
         if (elSlabs) {
             elSlabs.innerHTML = "";
@@ -571,13 +591,144 @@
         });
     });
     if (docForm) {
-        ["fin-total-discount", "fin-total-discount-type", "fin-additional-charges", "fin-additional-taxable", "fin-is-igst", "advance_payment"].forEach(function (id) {
+        ["fin-total-discount", "fin-total-discount-type", "fin-additional-charges", "qt-chg-raw-input", "qt-chg-type-sel", "fin-additional-taxable", "fin-is-igst", "advance_payment"].forEach(function (id) {
             var el = document.getElementById(id);
             if (el) {
                 el.addEventListener("input", recalcDocTotals);
                 el.addEventListener("change", recalcDocTotals);
             }
         });
+
+        /* ── Interactive Summary Card Controls (Discounts / Additional Charges / GST / Total Qty) ── */
+        var discEditor = document.getElementById("qt-disc-editor");
+        var addDiscBtn = document.getElementById("qt-btn-add-disc");
+        var rmDiscBtn = document.getElementById("qt-disc-rm");
+        if (addDiscBtn && discEditor) {
+            addDiscBtn.addEventListener("click", function () {
+                discEditor.classList.add("is-open");
+                var dInp = document.getElementById("fin-total-discount");
+                if (dInp) {
+                    dInp.focus();
+                    if (typeof dInp.select === "function") dInp.select();
+                }
+            });
+        }
+        if (rmDiscBtn && discEditor) {
+            rmDiscBtn.addEventListener("click", function () {
+                var dInp = document.getElementById("fin-total-discount");
+                var dTyp = document.getElementById("fin-total-discount-type");
+                if (dInp) dInp.value = "0";
+                if (dTyp) dTyp.value = "flat";
+                discEditor.classList.remove("is-open");
+                recalcDocTotals();
+            });
+        }
+
+        var chgMenuWrap = document.getElementById("qt-chg-menu-wrap");
+        var addChgBtn = document.getElementById("qt-btn-add-chg");
+        var chgDropdown = document.getElementById("qt-chg-dropdown");
+        var chgEditor = document.getElementById("qt-chg-editor");
+        var rmChgBtn = document.getElementById("qt-chg-rm");
+        var chgTaxTag = document.getElementById("qt-chg-tax-tag");
+        var chgTaxCb = document.getElementById("fin-additional-taxable");
+
+        function updateChgTaxTagText(isTaxable) {
+            if (!chgTaxTag) return;
+            var dispSpan = document.getElementById("qt-disp-charges");
+            var amtText = dispSpan ? dispSpan.textContent : "₹0.00";
+            chgTaxTag.textContent = (isTaxable ? "With Tax" : "Without Tax") + " · ";
+            if (dispSpan) {
+                chgTaxTag.appendChild(dispSpan);
+            } else {
+                var s = document.createElement("span");
+                s.id = "qt-disp-charges";
+                s.textContent = amtText;
+                chgTaxTag.appendChild(s);
+            }
+        }
+
+        if (addChgBtn && chgDropdown) {
+            addChgBtn.addEventListener("click", function (ev) {
+                ev.stopPropagation();
+                var nowOpen = !chgDropdown.classList.contains("is-open");
+                chgDropdown.classList.toggle("is-open", nowOpen);
+                addChgBtn.classList.toggle("is-open", nowOpen);
+                addChgBtn.setAttribute("aria-expanded", nowOpen ? "true" : "false");
+            });
+            chgDropdown.querySelectorAll("[data-qt-add-chg-tax]").forEach(function (optBtn) {
+                optBtn.addEventListener("click", function () {
+                    var withTax = optBtn.getAttribute("data-qt-add-chg-tax") === "1";
+                    if (chgTaxCb) chgTaxCb.checked = withTax;
+                    updateChgTaxTagText(withTax);
+                    if (chgEditor) chgEditor.classList.add("is-open");
+                    chgDropdown.classList.remove("is-open");
+                    addChgBtn.classList.remove("is-open");
+                    addChgBtn.setAttribute("aria-expanded", "false");
+                    var lblInp = document.getElementById("qt-chg-label");
+                    if (lblInp && !String(lblInp.value || "").trim()) {
+                        lblInp.value = "Extra Charges";
+                    }
+                    recalcDocTotals();
+                    var rawInp = document.getElementById("qt-chg-raw-input");
+                    if (rawInp) {
+                        rawInp.focus();
+                        if (typeof rawInp.select === "function") rawInp.select();
+                    }
+                });
+            });
+            document.addEventListener("click", function (ev) {
+                if (chgMenuWrap && !chgMenuWrap.contains(ev.target)) {
+                    chgDropdown.classList.remove("is-open");
+                    addChgBtn.classList.remove("is-open");
+                    addChgBtn.setAttribute("aria-expanded", "false");
+                }
+            });
+            document.addEventListener("keydown", function (ev) {
+                if (ev.key === "Escape" && chgDropdown.classList.contains("is-open")) {
+                    chgDropdown.classList.remove("is-open");
+                    addChgBtn.classList.remove("is-open");
+                    addChgBtn.setAttribute("aria-expanded", "false");
+                }
+            });
+        }
+
+        if (rmChgBtn && chgEditor) {
+            rmChgBtn.addEventListener("click", function () {
+                var rawInp = document.getElementById("qt-chg-raw-input");
+                var hidInp = document.getElementById("fin-additional-charges");
+                var typSel = document.getElementById("qt-chg-type-sel");
+                var lblInp = document.getElementById("qt-chg-label");
+                if (rawInp) rawInp.value = "0";
+                if (hidInp) hidInp.value = "0";
+                if (typSel) typSel.value = "flat";
+                if (chgTaxCb) chgTaxCb.checked = false;
+                if (lblInp) lblInp.value = "Extra Charges";
+                chgEditor.classList.remove("is-open");
+                updateChgTaxTagText(false);
+                recalcDocTotals();
+            });
+        }
+
+        var gstEditBtn = document.getElementById("qt-sum-gst-edit");
+        var cfgGstBtn = document.getElementById("qt-btn-cfg-gst");
+        if (gstEditBtn && cfgGstBtn) {
+            gstEditBtn.addEventListener("click", function () {
+                cfgGstBtn.click();
+                var drw = document.getElementById("qt-drawer-gst");
+                if (drw && typeof drw.scrollIntoView === "function") {
+                    drw.scrollIntoView({ behavior: "smooth", block: "nearest" });
+                }
+            });
+        }
+
+        var chkTotQty = document.getElementById("qt-chk-total-qty");
+        var rowTotQty = document.getElementById("qt-row-total-qty");
+        if (chkTotQty && rowTotQty) {
+            chkTotQty.addEventListener("change", function () {
+                rowTotQty.style.display = chkTotQty.checked ? "flex" : "none";
+                recalcDocTotals();
+            });
+        }
     }
 
     /* ── Refrens Quotation Studio Enhancements ────────────────────────── */

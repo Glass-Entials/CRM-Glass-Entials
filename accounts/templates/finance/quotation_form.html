@@ -672,44 +672,102 @@
                 </div>
 
                 <!-- Sticky Right Live Totals & GST Summary Box -->
-                <aside class="qt-summary-card">
-                    <h3>Quotation Summary</h3>
-                    <div class="fin-grid-2" style="gap:0.6rem; margin-bottom:0.85rem;">
-                        <div>
-                            <label class="fin-label" for="fin-total-discount">Overall Discount</label>
-                            <div style="display:grid; grid-template-columns:1fr 56px; gap:0.25rem;">
-                                <input class="fin-input qt-compact-input" id="fin-total-discount" name="total_discount" type="number" step="0.01" value="{{ quotation.total_discount if quotation else 0 }}">
-                                <select class="fin-select qt-compact-input" id="fin-total-discount-type" name="total_discount_type">
-                                    {% set td_t = quotation.total_discount_type if quotation else 'flat' %}
-                                    <option value="flat" {% if td_t == 'flat' %}selected{% endif %}>₹</option>
-                                    <option value="percent" {% if td_t == 'percent' %}selected{% endif %}>%</option>
-                                </select>
-                            </div>
-                        </div>
-                        <div>
-                            <label class="fin-label" for="fin-additional-charges">Additional Charges (₹)</label>
-                            <input class="fin-input qt-compact-input" id="fin-additional-charges" name="additional_charges" type="number" step="0.01" value="{{ quotation.additional_charges if quotation else 0 }}">
-                        </div>
+                <aside class="qt-sum-card">
+                    {% set has_disc = quotation and quotation.total_discount and quotation.total_discount > 0 %}
+                    {% set has_chg = quotation and quotation.additional_charges and quotation.additional_charges > 0 %}
+                    {% set td_t = quotation.total_discount_type if quotation else 'flat' %}
+
+                    <div class="qt-sum-row">
+                        <span>Amount</span>
+                        <span class="qt-sum-val-wrap" id="fin-disp-subtotal">{{ (quotation.subtotal or 0) | inr if quotation else '₹0.00' }}</span>
                     </div>
-                    <div style="display:grid; gap:0.45rem; margin-bottom:0.9rem;">
-                        <input class="fin-input qt-compact-input" name="additional_charges_label" value="{{ quotation.additional_charges_label if (quotation and quotation.additional_charges_label) else '' }}" placeholder="Charges label (e.g. Freight / Packing)">
-                        <label class="fin-checkbox-label">
-                            <input type="checkbox" id="fin-additional-taxable" name="additional_charges_taxable" value="1" {% if quotation and quotation.additional_charges_taxable %}checked{% endif %}>
-                            Apply GST to additional charges
-                        </label>
+                    <div class="qt-sum-row">
+                        <span>
+                            GST
+                            <button type="button" class="qt-sum-edit-trigger" id="qt-sum-gst-edit" title="Configure GST" aria-label="Configure GST">&#9998;</button>
+                        </span>
+                        <span class="qt-sum-val-wrap" id="qt-disp-gst-total">{{ ((quotation.cgst or 0) + (quotation.sgst or 0) + (quotation.igst or 0)) | inr if quotation else '₹0.00' }}</span>
+                    </div>
+                    <div class="qt-sum-row qt-sum-row--sub" id="qt-row-sgst" {% if quotation and quotation.is_igst %}style="display:none;"{% endif %}>
+                        <span>SGST</span>
+                        <span id="fin-disp-sgst">{{ (quotation.sgst or 0) | inr if quotation else '₹0.00' }}</span>
+                    </div>
+                    <div class="qt-sum-row qt-sum-row--sub" id="qt-row-cgst" {% if quotation and quotation.is_igst %}style="display:none;"{% endif %}>
+                        <span>CGST</span>
+                        <span id="fin-disp-cgst">{{ (quotation.cgst or 0) | inr if quotation else '₹0.00' }}</span>
+                    </div>
+                    <div class="qt-sum-row qt-sum-row--sub" id="qt-row-igst" {% if not (quotation and quotation.is_igst) %}style="display:none;"{% endif %}>
+                        <span>IGST</span>
+                        <span id="fin-disp-igst">{{ (quotation.igst or 0) | inr if quotation else '₹0.00' }}</span>
                     </div>
 
-                    <div class="fin-totals-row"><span>Subtotal (Taxable)</span><strong id="fin-disp-subtotal">{{ (quotation.subtotal or 0) | inr if quotation else '₹0.00' }}</strong></div>
-                    <div class="fin-totals-row"><span>Overall Discount</span><span id="qt-disp-discount">- ₹0.00</span></div>
-                    <div class="fin-totals-row"><span>Additional Charges</span><span id="qt-disp-charges">{{ (quotation.additional_charges or 0) | inr if quotation else '₹0.00' }}</span></div>
-                    <div class="fin-totals-row" id="qt-row-cgst" {% if quotation and quotation.is_igst %}style="display:none;"{% endif %}><span>CGST</span><span id="fin-disp-cgst">{{ (quotation.cgst or 0) | inr if quotation else '₹0.00' }}</span></div>
-                    <div class="fin-totals-row" id="qt-row-sgst" {% if quotation and quotation.is_igst %}style="display:none;"{% endif %}><span>SGST</span><span id="fin-disp-sgst">{{ (quotation.sgst or 0) | inr if quotation else '₹0.00' }}</span></div>
-                    <div class="fin-totals-row" id="qt-row-igst" {% if not (quotation and quotation.is_igst) %}style="display:none;"{% endif %}><span>IGST</span><span id="fin-disp-igst">{{ (quotation.igst or 0) | inr if quotation else '₹0.00' }}</span></div>
+                    <!-- Inline Discount Editor -->
+                    <div class="qt-sum-line-editor {% if has_disc %}is-open{% endif %}" id="qt-disc-editor">
+                        <div>
+                            <span style="font-size:13px; font-weight:500;">Discount</span>
+                            <span class="qt-sum-tax-tag" id="qt-disp-discount">- ₹0.00</span>
+                        </div>
+                        <input class="qt-sum-underline-inp" id="fin-total-discount" name="total_discount" type="number" step="0.01" min="0" value="{{ quotation.total_discount if quotation else 0 }}" aria-label="Discount amount or percent">
+                        <select class="qt-sum-unit-sel" id="fin-total-discount-type" name="total_discount_type" aria-label="Discount unit">
+                            <option value="flat" {% if td_t == 'flat' %}selected{% endif %}>&#8377;</option>
+                            <option value="percent" {% if td_t == 'percent' %}selected{% endif %}>%</option>
+                        </select>
+                        <button type="button" class="qt-sum-rm-btn" id="qt-disc-rm" title="Remove discount" aria-label="Remove discount">&times;</button>
+                    </div>
+
+                    <!-- Inline Extra Charges Editor -->
+                    <input type="hidden" id="fin-additional-charges" name="additional_charges" value="{{ quotation.additional_charges if quotation else 0 }}">
+                    <input type="checkbox" id="fin-additional-taxable" name="additional_charges_taxable" value="1" hidden {% if quotation and quotation.additional_charges_taxable %}checked{% endif %}>
+                    <div class="qt-sum-line-editor {% if has_chg %}is-open{% endif %}" id="qt-chg-editor">
+                        <div>
+                            <input type="text" class="qt-sum-dashed-lbl" id="qt-chg-label" name="additional_charges_label" value="{{ quotation.additional_charges_label if (quotation and quotation.additional_charges_label) else 'Extra Charges' }}" placeholder="Extra Charges" aria-label="Additional charge label">
+                            <span class="qt-sum-tax-tag" id="qt-chg-tax-tag">{{ 'With Tax' if (quotation and quotation.additional_charges_taxable) else 'Without Tax' }} &middot; <span id="qt-disp-charges">{{ (quotation.additional_charges or 0) | inr if quotation else '₹0.00' }}</span></span>
+                        </div>
+                        <input class="qt-sum-underline-inp" id="qt-chg-raw-input" type="number" step="0.01" min="0" value="{{ quotation.additional_charges if quotation else 0 }}" aria-label="Extra charges value">
+                        <select class="qt-sum-unit-sel" id="qt-chg-type-sel" aria-label="Extra charges unit">
+                            <option value="flat" selected>&#8377;</option>
+                            <option value="percent">%</option>
+                        </select>
+                        <button type="button" class="qt-sum-rm-btn" id="qt-chg-rm" title="Remove additional charges" aria-label="Remove additional charges">&times;</button>
+                    </div>
+
+                    <div class="qt-sum-actions">
+                        <button type="button" class="qt-sum-link-btn" id="qt-btn-add-disc">
+                            <span class="qt-sum-link-icon">%</span>
+                            <span>Add Discounts</span>
+                            <span aria-hidden="true">&#9662;</span>
+                        </button>
+
+                        <div class="qt-sum-menu-wrap" id="qt-chg-menu-wrap">
+                            <button type="button" class="qt-sum-link-btn" id="qt-btn-add-chg" aria-haspopup="true" aria-expanded="false">
+                                <span class="qt-sum-link-icon">+</span>
+                                <span>Add Additional Charges</span>
+                                <span aria-hidden="true">&#9662;</span>
+                            </button>
+                            <div class="qt-sum-dropdown" id="qt-chg-dropdown" role="menu">
+                                <button type="button" role="menuitem" data-qt-add-chg-tax="0">Without Tax</button>
+                                <button type="button" role="menuitem" data-qt-add-chg-tax="1">With Tax</button>
+                            </div>
+                        </div>
+
+                        <label class="fin-checkbox-label" style="margin-top:0.15rem;">
+                            <input type="checkbox" id="qt-chk-total-qty">
+                            <span>Summarise Total Quantity</span>
+                        </label>
+                        <div class="qt-sum-row qt-sum-row--sub" id="qt-row-total-qty" style="display:none;">
+                            <span>Total Quantity</span>
+                            <strong id="qt-disp-total-qty">0</strong>
+                        </div>
+                    </div>
 
                     <div class="qt-slab-list" id="qt-tax-slabs" style="display:none;"></div>
 
-                    <div class="fin-totals-row fin-totals-row--grand"><span>Total Value</span><span id="fin-disp-grand-total">{{ (quotation.total_amount or 0) | inr if quotation else '₹0.00' }}</span></div>
-                    <div class="fin-totals-row" style="padding-top:0.45rem; color:var(--lc-muted); font-size:12.5px;">
+                    <hr class="qt-sum-divider">
+                    <div class="qt-sum-grand">
+                        <span class="qt-sum-grand-lbl">Total (INR)</span>
+                        <span id="fin-disp-grand-total">{{ (quotation.total_amount or 0) | inr if quotation else '₹0.00' }}</span>
+                    </div>
+                    <div class="qt-sum-row qt-sum-row--sub" style="padding-top:0.35rem;">
                         <span>Balance After Advance</span>
                         <strong id="qt-disp-balance">{{ ((quotation.total_amount or 0) - (quotation.advance_payment or 0)) | inr if quotation else '₹0.00' }}</strong>
                     </div>
