@@ -21,14 +21,74 @@
         });
     });
 
+    function rupeesInWords(amount) {
+        var whole = Math.floor(Math.max(0, num(amount, 0)));
+        var paise = Math.round((Math.max(0, num(amount, 0)) - whole) * 100);
+        if (whole === 0 && paise === 0) return "Zero Rupees Only";
+        var ones = [
+            "", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine",
+            "Ten", "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen",
+            "Seventeen", "Eighteen", "Nineteen"
+        ];
+        var tens = ["", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety"];
+        function twoDigits(n) {
+            if (n < 20) return ones[n];
+            return tens[Math.floor(n / 10)] + (n % 10 ? " " + ones[n % 10] : "");
+        }
+        function threeDigits(n) {
+            var h = Math.floor(n / 100);
+            var rem = n % 100;
+            var parts = [];
+            if (h) parts.push(ones[h] + " Hundred");
+            if (rem) parts.push(twoDigits(rem));
+            return parts.join(" ");
+        }
+        function convertWhole(n) {
+            if (n === 0) return "Zero";
+            var parts = [];
+            var crore = Math.floor(n / 10000000);
+            n %= 10000000;
+            var lakh = Math.floor(n / 100000);
+            n %= 100000;
+            var thousand = Math.floor(n / 1000);
+            n %= 1000;
+            if (crore) parts.push(convertWhole(crore) + " Crore");
+            if (lakh) parts.push(twoDigits(lakh) + " Lakh");
+            if (thousand) parts.push(twoDigits(thousand) + " Thousand");
+            if (n) parts.push(threeDigits(n));
+            return parts.join(" ").trim();
+        }
+        var out = "Rupees " + convertWhole(whole);
+        if (paise > 0) out += " and " + twoDigits(paise) + " Paise";
+        return out + " Only";
+    }
+
     /* ── Quotation / Invoice Line-Item Engine ─────────────────────────── */
     var docForm = document.getElementById("acc-fin-doc-form");
     var itemsTbody = document.getElementById("fin-items-tbody");
     var templateRow = document.getElementById("fin-item-row-template");
     var addRowBtn = document.getElementById("fin-btn-add-row");
 
+    function syncRowDimDrawer(tr) {
+        if (!tr) return;
+        var fm = tr.querySelector(".fin-formula");
+        var drawer = tr.querySelector(".qt-dim-drawer");
+        if (fm && drawer) {
+            drawer.classList.toggle("is-open", fm.value === "area_sqft");
+        }
+    }
+
+    function renumberDocRows() {
+        if (!itemsTbody) return;
+        itemsTbody.querySelectorAll("tr.fin-item-row").forEach(function (tr, idx) {
+            var numEl = tr.querySelector(".qt-row-num");
+            if (numEl) numEl.textContent = String(idx + 1);
+            syncRowDimDrawer(tr);
+        });
+    }
+
     function recalcDocRow(tr) {
-        if (!tr) return { base: 0, gst: 0, total: 0 };
+        if (!tr) return { taxable: 0, gst: 0, gstRate: 18, total: 0 };
         var formulaEl = tr.querySelector(".fin-formula");
         var widthEl = tr.querySelector(".fin-width");
         var heightEl = tr.querySelector(".fin-height");
@@ -63,11 +123,14 @@
 
         var totalCell = tr.querySelector(".fin-row-total");
         if (totalCell) totalCell.textContent = fmtMoney(lineTotal);
+        var subCell = tr.querySelector(".qt-line-sub");
+        if (subCell) subCell.textContent = fmtMoney(taxable) + " + GST " + fmtMoney(gstAmt);
         return { taxable: taxable, gst: gstAmt, gstRate: gstRate, total: lineTotal };
     }
 
     function recalcDocTotals() {
         if (!itemsTbody) return;
+        renumberDocRows();
         var subtotal = 0;
         var buckets = {};
         itemsTbody.querySelectorAll("tr.fin-item-row").forEach(function (tr) {
@@ -93,19 +156,26 @@
         var sgst = 0;
         var cgst = 0;
         var igst = 0;
-        Object.keys(buckets).forEach(function (rateKey) {
+        var slabEntries = [];
+        Object.keys(buckets).sort(function (a, b) { return num(a, 0) - num(b, 0); }).forEach(function (rateKey) {
             var rate = num(rateKey, 18);
             var taxable = buckets[rateKey];
+            if (taxable <= 0 && (!chargesTaxable || charges <= 0)) return;
             var scale = subtotal > 0 ? taxableBase / subtotal : 1;
             var scaled = taxable * scale;
             if (chargesTaxable && subtotal > 0) {
                 scaled += charges * (taxable / subtotal);
             }
             if (isIgst) {
-                igst += (scaled * rate) / 100.0;
+                var iAmt = (scaled * rate) / 100.0;
+                igst += iAmt;
+                slabEntries.push({ rate: rate, taxable: scaled, igst: iAmt, cgst: 0, sgst: 0 });
             } else {
-                sgst += (scaled * (rate / 2.0)) / 100.0;
-                cgst += (scaled * (rate / 2.0)) / 100.0;
+                var sAmt = (scaled * (rate / 2.0)) / 100.0;
+                var cAmt = (scaled * (rate / 2.0)) / 100.0;
+                sgst += sAmt;
+                cgst += cAmt;
+                slabEntries.push({ rate: rate, taxable: scaled, igst: 0, cgst: cAmt, sgst: sAmt });
             }
         });
 
@@ -123,6 +193,53 @@
         if (elSgst) elSgst.textContent = fmtMoney(sgst);
         if (elIgst) elIgst.textContent = fmtMoney(igst);
         if (elGrand) elGrand.textContent = fmtMoney(grandTotal);
+
+        var elDiscDisp = document.getElementById("qt-disp-discount");
+        var elChgDisp = document.getElementById("qt-disp-charges");
+        var elStickyTot = document.getElementById("qt-sticky-total");
+        var elWords = document.getElementById("qt-words-text");
+        var elRowCgst = document.getElementById("qt-row-cgst");
+        var elRowSgst = document.getElementById("qt-row-sgst");
+        var elRowIgst = document.getElementById("qt-row-igst");
+        var elSlabs = document.getElementById("qt-tax-slabs");
+
+        if (elDiscDisp) elDiscDisp.textContent = "- " + fmtMoney(discAmt);
+        if (elChgDisp) elChgDisp.textContent = fmtMoney(charges);
+        if (elStickyTot) elStickyTot.textContent = fmtMoney(grandTotal);
+        if (elWords) elWords.textContent = rupeesInWords(grandTotal);
+        if (elRowCgst) elRowCgst.style.display = isIgst ? "none" : "flex";
+        if (elRowSgst) elRowSgst.style.display = isIgst ? "none" : "flex";
+        if (elRowIgst) elRowIgst.style.display = isIgst ? "flex" : "none";
+
+        if (elSlabs) {
+            elSlabs.innerHTML = "";
+            if (!slabEntries.length) {
+                elSlabs.style.display = "none";
+            } else {
+                elSlabs.style.display = "block";
+                slabEntries.forEach(function (sl) {
+                    var rowDiv = document.createElement("div");
+                    rowDiv.className = "qt-slab-row";
+                    var lbl = document.createElement("span");
+                    lbl.textContent = sl.rate + "% GST on " + fmtMoney(sl.taxable);
+                    var val = document.createElement("span");
+                    val.textContent = isIgst
+                        ? ("IGST " + fmtMoney(sl.igst))
+                        : ("CGST " + fmtMoney(sl.cgst) + " + SGST " + fmtMoney(sl.sgst));
+                    rowDiv.appendChild(lbl);
+                    rowDiv.appendChild(val);
+                    elSlabs.appendChild(rowDiv);
+                });
+            }
+        }
+
+        var advEl = document.getElementById("advance_payment");
+        var balHiddenEl = document.getElementById("balance_payment");
+        var balDispEl = document.getElementById("qt-disp-balance");
+        var advVal = Math.max(0, num(advEl && advEl.value, 0));
+        var balVal = Math.max(grandTotal - advVal, 0);
+        if (balHiddenEl) balHiddenEl.value = balVal.toFixed(2);
+        if (balDispEl) balDispEl.textContent = fmtMoney(balVal);
     }
 
     function bindRowEvents(tr) {
@@ -160,6 +277,51 @@
                 }
             });
         }
+        var upBtn = tr.querySelector("[data-qt-move-up]");
+        if (upBtn) {
+            upBtn.addEventListener("click", function () {
+                var prev = tr.previousElementSibling;
+                if (prev) {
+                    itemsTbody.insertBefore(tr, prev);
+                    recalcDocTotals();
+                }
+            });
+        }
+        var downBtn = tr.querySelector("[data-qt-move-down]");
+        if (downBtn) {
+            downBtn.addEventListener("click", function () {
+                var next = tr.nextElementSibling;
+                if (next) {
+                    itemsTbody.insertBefore(next, tr);
+                    recalcDocTotals();
+                }
+            });
+        }
+        var dupBtn = tr.querySelector("[data-qt-dup-row]");
+        if (dupBtn) {
+            dupBtn.addEventListener("click", function () {
+                var clone = tr.cloneNode(true);
+                var srcSelects = tr.querySelectorAll("select");
+                var dstSelects = clone.querySelectorAll("select");
+                srcSelects.forEach(function (sel, idx) {
+                    if (dstSelects[idx]) dstSelects[idx].value = sel.value;
+                });
+                itemsTbody.insertBefore(clone, tr.nextSibling);
+                bindRowEvents(clone);
+                recalcDocTotals();
+            });
+        }
+        var grpBtn = tr.querySelector("[data-qt-toggle-group]");
+        if (grpBtn) {
+            grpBtn.addEventListener("click", function () {
+                var wrap = tr.querySelector(".qt-item-group-pill");
+                var inp = wrap ? wrap.querySelector('input[name="group_name[]"]') : null;
+                if (wrap) {
+                    wrap.style.display = "flex";
+                    if (inp) inp.focus();
+                }
+            });
+        }
     }
 
     if (itemsTbody) {
@@ -172,14 +334,347 @@
             itemsTbody.appendChild(clone);
             bindRowEvents(clone);
             recalcDocTotals();
+            var nameInp = clone.querySelector('input[name="item_name[]"]');
+            if (nameInp) nameInp.focus();
+        });
+    }
+    var addRowBottomBtn = document.getElementById("fin-btn-add-row-bottom");
+    if (addRowBottomBtn && addRowBtn) {
+        addRowBottomBtn.addEventListener("click", function () {
+            addRowBtn.click();
+        });
+    }
+    var addGroupBtn = document.getElementById("qt-btn-add-group");
+    if (addGroupBtn && templateRow && itemsTbody) {
+        addGroupBtn.addEventListener("click", function () {
+            var clone = templateRow.content.firstElementChild.cloneNode(true);
+            var wrap = clone.querySelector(".qt-item-group-pill");
+            var grpInp = clone.querySelector('input[name="group_name[]"]');
+            if (wrap) wrap.style.display = "flex";
+            itemsTbody.appendChild(clone);
+            bindRowEvents(clone);
+            recalcDocTotals();
+            if (grpInp) grpInp.focus();
         });
     }
     if (docForm) {
-        ["fin-total-discount", "fin-total-discount-type", "fin-additional-charges", "fin-additional-taxable", "fin-is-igst"].forEach(function (id) {
+        ["fin-total-discount", "fin-total-discount-type", "fin-additional-charges", "fin-additional-taxable", "fin-is-igst", "advance_payment"].forEach(function (id) {
             var el = document.getElementById(id);
             if (el) {
                 el.addEventListener("input", recalcDocTotals);
                 el.addEventListener("change", recalcDocTotals);
+            }
+        });
+    }
+
+    /* ── Refrens Quotation Studio Enhancements ────────────────────────── */
+    var docTypeSel = document.getElementById("doc_type");
+    var titleInp = document.getElementById("quotation_title");
+    document.querySelectorAll("[data-qt-doctype-btn]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+            var dtVal = btn.getAttribute("data-qt-doctype-btn");
+            if (docTypeSel) docTypeSel.value = dtVal;
+            document.querySelectorAll("[data-qt-doctype-btn]").forEach(function (b) {
+                b.classList.toggle("is-active", b === btn);
+            });
+            if (titleInp && (titleInp.value === "Quotation" || titleInp.value === "Proforma Invoice" || !titleInp.value.trim())) {
+                titleInp.value = dtVal;
+            }
+        });
+    });
+
+    var nextNumBtn = document.getElementById("qt-btn-next-num");
+    var qNumInp = document.getElementById("quotation_number");
+    if (nextNumBtn && qNumInp) {
+        nextNumBtn.addEventListener("click", function () {
+            var endpoint = nextNumBtn.getAttribute("data-next-url");
+            if (!endpoint) return;
+            fetch(endpoint, { credentials: "same-origin" })
+                .then(function (res) { return res.ok ? res.json() : null; })
+                .then(function (data) {
+                    if (data && data.number) qNumInp.value = data.number;
+                })
+                .catch(function () {});
+        });
+    }
+
+    var issueDateInp = document.getElementById("issue_date");
+    var dueDateInp = document.getElementById("due_date");
+    document.querySelectorAll("[data-qt-valid-days]").forEach(function (chip) {
+        chip.addEventListener("click", function () {
+            if (!dueDateInp) return;
+            var days = parseInt(chip.getAttribute("data-qt-valid-days") || "30", 10);
+            var baseStr = issueDateInp && issueDateInp.value ? issueDateInp.value : "";
+            var dt = baseStr ? new Date(baseStr + "T00:00:00") : new Date();
+            if (isNaN(dt.getTime())) dt = new Date();
+            dt.setDate(dt.getDate() + days);
+            var y = dt.getFullYear();
+            var m = String(dt.getMonth() + 1).padStart(2, "0");
+            var d = String(dt.getDate()).padStart(2, "0");
+            dueDateInp.value = y + "-" + m + "-" + d;
+            document.querySelectorAll("[data-qt-valid-days]").forEach(function (c) {
+                c.classList.toggle("is-active", c === chip);
+            });
+        });
+    });
+
+    var qtCustSel = document.getElementById("customer_id");
+    var qtCustSearch = document.getElementById("qt-customer-search");
+    var qtCustPreview = document.getElementById("qt-client-preview");
+    var qtPlaceBadge = document.getElementById("qt-tax-place-badge");
+    var isIgstCheckbox = document.getElementById("fin-is-igst");
+    var taxManualOverride = false;
+    document.querySelectorAll("[data-qt-tax-mode]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+            taxManualOverride = true;
+            var igst = btn.getAttribute("data-qt-tax-mode") === "igst";
+            if (isIgstCheckbox) isIgstCheckbox.checked = igst;
+            document.querySelectorAll("[data-qt-tax-mode]").forEach(function (b) {
+                b.classList.toggle("is-active", b === btn);
+            });
+            recalcDocTotals();
+        });
+    });
+
+    function syncTaxSwitchButtons() {
+        var igst = !!(isIgstCheckbox && isIgstCheckbox.checked);
+        document.querySelectorAll("[data-qt-tax-mode]").forEach(function (b) {
+            var want = b.getAttribute("data-qt-tax-mode") === "igst";
+            b.classList.toggle("is-active", want === igst);
+        });
+    }
+    if (isIgstCheckbox) {
+        isIgstCheckbox.addEventListener("change", function () {
+            taxManualOverride = true;
+            syncTaxSwitchButtons();
+            recalcDocTotals();
+        });
+    }
+
+    function updateClientPreviewCard(applyAutoTax) {
+        if (!qtCustSel || !qtCustPreview) return;
+        var opt = qtCustSel.options[qtCustSel.selectedIndex];
+        if (!opt || !opt.value) {
+            qtCustPreview.innerHTML = '<span class="ws-muted">Select a CRM customer above to preview GSTIN, billing address, and auto-detect CGST/SGST vs IGST.</span>';
+            if (qtPlaceBadge) qtPlaceBadge.textContent = "Supply: Auto";
+            return;
+        }
+        var d = opt.dataset;
+        var lines = [];
+        lines.push("<strong>" + (d.company || d.name || "Customer") + "</strong>");
+        if (d.company && d.name && d.company !== d.name) lines.push("Contact: " + d.name);
+        if (d.gstin) lines.push("GSTIN: <strong>" + d.gstin + "</strong>");
+        var loc = [d.address, d.city, d.state].filter(Boolean).join(", ");
+        if (loc) lines.push(loc);
+        var contactParts = [d.phone, d.email].filter(Boolean);
+        if (contactParts.length) lines.push(contactParts.join(" · "));
+
+        qtCustPreview.textContent = "";
+        lines.forEach(function (htmlLine, idx) {
+            var div = document.createElement("div");
+            if (idx === 0) {
+                var s = document.createElement("strong");
+                s.textContent = d.company || d.name || "Customer";
+                div.appendChild(s);
+            } else {
+                div.textContent = htmlLine.replace(/<\/?strong>/g, "");
+            }
+            qtCustPreview.appendChild(div);
+        });
+
+        var bizState = (docForm && docForm.getAttribute("data-biz-state") || "").trim().toLowerCase();
+        var custState = (d.state || "").trim().toLowerCase();
+        if (bizState && custState) {
+            var interState = bizState !== custState;
+            if (qtPlaceBadge) {
+                qtPlaceBadge.textContent = interState
+                    ? ("Inter-state (" + d.state + ") · IGST")
+                    : ("Intra-state (" + d.state + ") · CGST+SGST");
+            }
+            if (applyAutoTax && !taxManualOverride && isIgstCheckbox) {
+                isIgstCheckbox.checked = interState;
+                syncTaxSwitchButtons();
+                recalcDocTotals();
+            }
+        } else if (qtPlaceBadge) {
+            qtPlaceBadge.textContent = d.state ? ("Client State: " + d.state) : "Supply: Standard";
+        }
+    }
+
+    if (qtCustSel) {
+        qtCustSel.addEventListener("change", function () {
+            updateClientPreviewCard(true);
+        });
+        updateClientPreviewCard(false);
+    }
+    if (qtCustSearch && qtCustSel) {
+        qtCustSearch.addEventListener("input", function () {
+            var q = qtCustSearch.value.trim().toLowerCase();
+            Array.from(qtCustSel.options).forEach(function (opt, idx) {
+                if (idx === 0) { opt.hidden = false; return; }
+                opt.hidden = !!q && (opt.textContent || "").toLowerCase().indexOf(q) === -1;
+            });
+        });
+    }
+
+    var saveDraftBtn = document.getElementById("qt-btn-save-draft");
+    var qStatusSel = document.getElementById("q_status_sel");
+    if (saveDraftBtn && qStatusSel) {
+        saveDraftBtn.addEventListener("click", function () {
+            qStatusSel.value = "Draft";
+        });
+    }
+
+    /* Drag & Drop Quotation Attachments */
+    var qtDropzone = document.getElementById("qt-att-dropzone");
+    var qtAttInput = document.getElementById("attachments");
+    var qtAttGrid = document.getElementById("qt-att-preview-grid");
+    var qtAttCount = document.getElementById("qt-att-file-count");
+    var qtSelectedFiles = [];
+
+    function syncQtFilesToInput() {
+        if (!qtAttInput || typeof DataTransfer === "undefined") return;
+        var dt = new DataTransfer();
+        qtSelectedFiles.forEach(function (f) { dt.items.add(f); });
+        qtAttInput.files = dt.files;
+    }
+
+    function renderQtAttPreviews() {
+        if (!qtAttGrid || !qtAttCount) return;
+        qtAttGrid.innerHTML = "";
+        if (!qtSelectedFiles.length) {
+            qtAttCount.style.display = "none";
+            return;
+        }
+        qtSelectedFiles.forEach(function (file, idx) {
+            var card = document.createElement("div");
+            card.className = "exp-thumb";
+            if (file.type && file.type.indexOf("image/") === 0) {
+                var img = document.createElement("img");
+                img.src = URL.createObjectURL(file);
+                img.alt = file.name;
+                card.appendChild(img);
+            } else {
+                var badge = document.createElement("div");
+                badge.className = "exp-thumb-name";
+                badge.textContent = file.name;
+                card.appendChild(badge);
+            }
+            var rm = document.createElement("button");
+            rm.type = "button";
+            rm.className = "exp-thumb-remove";
+            rm.textContent = "×";
+            rm.addEventListener("click", function (ev) {
+                ev.preventDefault();
+                ev.stopPropagation();
+                qtSelectedFiles.splice(idx, 1);
+                syncQtFilesToInput();
+                renderQtAttPreviews();
+            });
+            card.appendChild(rm);
+            qtAttGrid.appendChild(card);
+        });
+        qtAttCount.style.display = "block";
+        qtAttCount.textContent = qtSelectedFiles.length + (qtSelectedFiles.length === 1 ? " attachment selected" : " attachments selected");
+    }
+
+    function appendQtFiles(fileList) {
+        Array.from(fileList || []).forEach(function (f) {
+            if (!qtSelectedFiles.some(function (x) { return x.name === f.name && x.size === f.size; })) {
+                qtSelectedFiles.push(f);
+            }
+        });
+        syncQtFilesToInput();
+        renderQtAttPreviews();
+    }
+
+    if (qtDropzone && qtAttInput) {
+        qtDropzone.addEventListener("dragover", function (ev) { ev.preventDefault(); qtDropzone.classList.add("is-dragover"); });
+        qtDropzone.addEventListener("dragleave", function () { qtDropzone.classList.remove("is-dragover"); });
+        qtDropzone.addEventListener("drop", function (ev) {
+            ev.preventDefault();
+            qtDropzone.classList.remove("is-dragover");
+            if (ev.dataTransfer && ev.dataTransfer.files) appendQtFiles(ev.dataTransfer.files);
+        });
+        qtAttInput.addEventListener("change", function () { appendQtFiles(qtAttInput.files); });
+    }
+
+    document.querySelectorAll("[data-qt-del-att]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+            var url = btn.getAttribute("data-qt-del-att");
+            var csrf = btn.getAttribute("data-csrf") || "";
+            if (!url) return;
+            fetch(url, {
+                method: "POST",
+                credentials: "same-origin",
+                headers: { "X-CSRFToken": csrf, "Content-Type": "application/json" },
+                body: JSON.stringify({}),
+            })
+                .then(function (r) { return r.ok ? r.json() : null; })
+                .then(function (d) {
+                    if (d && d.success) {
+                        var wrap = btn.closest("[data-qt-att-chip]");
+                        if (wrap) wrap.remove();
+                    }
+                })
+                .catch(function () {});
+        });
+    });
+
+    var sigUploadInp = document.getElementById("sig_upload");
+    var sigPreviewImg = document.getElementById("qt-sig-preview");
+    if (sigUploadInp && sigPreviewImg) {
+        sigUploadInp.addEventListener("change", function () {
+            var f = sigUploadInp.files && sigUploadInp.files[0];
+            if (f && f.type && f.type.indexOf("image/") === 0) {
+                sigPreviewImg.src = URL.createObjectURL(f);
+                sigPreviewImg.style.display = "inline-block";
+            }
+        });
+    }
+
+    /* ── Quotations List: Interactive KPI, Auto-Filter & Live Search ──── */
+    var qtFilterForm = document.getElementById("qt-filter-form");
+    var qtStatusSel = document.getElementById("q_status");
+    var qtSearchInp = document.getElementById("q_search");
+    document.querySelectorAll("[data-qt-status-card]").forEach(function (cardBtn) {
+        cardBtn.addEventListener("click", function () {
+            if (!qtFilterForm || !qtStatusSel) return;
+            qtStatusSel.value = cardBtn.getAttribute("data-qt-status-card") || "all";
+            qtFilterForm.submit();
+        });
+    });
+    if (qtFilterForm) {
+        qtFilterForm.querySelectorAll(".fin-auto-submit").forEach(function (sel) {
+            sel.addEventListener("change", function () { qtFilterForm.submit(); });
+        });
+    }
+    if (qtSearchInp) {
+        qtSearchInp.addEventListener("input", function () {
+            var q = (qtSearchInp.value || "").trim().toLowerCase();
+            var rows = document.querySelectorAll("tr.qt-row");
+            if (!rows.length) return;
+            rows.forEach(function (row) {
+                var hay = (row.getAttribute("data-qt-search") || row.textContent || "").toLowerCase();
+                row.style.display = (!q || hay.indexOf(q) !== -1) ? "" : "none";
+            });
+        });
+    }
+
+    /* ── Quotation View: 1-Click Share Summary Copy ───────────────────── */
+    var copySummaryBtn = document.querySelector("[data-qt-copy-summary]");
+    var copyToast = document.getElementById("qt-copy-toast");
+    if (copySummaryBtn) {
+        copySummaryBtn.addEventListener("click", function () {
+            var text = copySummaryBtn.getAttribute("data-qt-copy-summary") || "";
+            if (!text) return;
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(text).then(function () {
+                    if (copyToast) {
+                        copyToast.classList.add("is-visible");
+                        setTimeout(function () { copyToast.classList.remove("is-visible"); }, 2200);
+                    }
+                });
             }
         });
     }

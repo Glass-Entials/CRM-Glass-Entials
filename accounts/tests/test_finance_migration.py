@@ -430,10 +430,22 @@ class AccountsFinanceMigrationTests(unittest.TestCase):
     def test_01_quotations_crud_pdf_proforma_convert_to_invoice_and_oms_compat(self):
         client = self._acc_client(self.acc_u_owner, self.acc_org1)
 
-        # Create quotation (prefilled with lead_id)
+        # Create quotation (prefilled with lead_id) & verify Refrens studio UI elements
         form_get = client.get(f"/quotations/new?lead_id={self.lead1.id}")
         self.assertEqual(form_get.status_code, 200)
-        self.assertIn("GlassEntials Primary Pvt Ltd", form_get.get_data(as_text=True))
+        form_html = form_get.get_data(as_text=True)
+        self.assertIn("GlassEntials Primary Pvt Ltd", form_html)
+        self.assertIn("qt-paper", form_html)
+        self.assertIn("qt-sticky-total", form_html)
+        self.assertIn("qt-client-preview", form_html)
+        self.assertIn("qt-tax-slabs", form_html)
+        self.assertIn("qt-att-dropzone", form_html)
+
+        # Check next-number API and invoice form compatibility
+        next_num_res = client.get("/quotations/api/next-number")
+        self.assertEqual(next_num_res.status_code, 200)
+        self.assertTrue(next_num_res.get_json().get("number"))
+        self.assertEqual(client.get("/invoices/new").status_code, 200)
 
         post_res = client.post(
             "/quotations/new",
@@ -448,23 +460,40 @@ class AccountsFinanceMigrationTests(unittest.TestCase):
                 "lead_id": str(self.lead1.id),
                 "project_id": str(self.proj1.id),
                 "status": "Sent",
+                "group_name[]": ["Architectural Glass"],
                 "item_name[]": ["12mm Toughened Clear Glass"],
                 "description[]": ["Facet glass supply"],
                 "hsn_sac[]": ["7007"],
+                "formula_type[]": ["standard"],
+                "width[]": ["0"],
+                "height[]": ["0"],
                 "quantity[]": ["100"],
                 "unit[]": ["Sq.ft"],
                 "rate[]": ["500"],
                 "gst_rate[]": ["18"],
+                "advance_payment": "19000",
             },
             follow_redirects=True,
         )
         self.assertEqual(post_res.status_code, 200)
+        view_html = post_res.get_data(as_text=True)
+        self.assertIn("Architectural Glass", view_html)
+        self.assertIn("Copy Summary", view_html)
+        self.assertIn("qt-stepper", view_html)
+
         q = Quotation.query.filter_by(quotation_number="GL/26/0001").first()
         self.assertIsNotNone(q)
         self.assertAlmostEqual(float(q.subtotal), 50000.0)
         self.assertAlmostEqual(float(q.gst_amount), 9000.0)
         self.assertAlmostEqual(float(q.total_amount), 59000.0)
+        self.assertAlmostEqual(float(q.balance_payment), 40000.0)
         self.assertEqual(q.lead_id, self.lead1.id)
+
+        # Edit page + list page + customer company search render cleanly
+        self.assertEqual(client.get(f"/quotations/{q.id}/edit").status_code, 200)
+        list_res = client.get("/quotations/?q=GL/26/0001")
+        self.assertEqual(list_res.status_code, 200)
+        self.assertIn("GL/26/0001", list_res.get_data(as_text=True))
 
         # PDF generation returns real PDF bytes
         pdf_res = client.get(f"/quotations/{q.id}/pdf")

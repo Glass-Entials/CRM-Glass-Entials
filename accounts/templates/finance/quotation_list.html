@@ -14,49 +14,54 @@
     <div>
         <div class="ws-welcome-hello">Sales &amp; Billing</div>
         <h1 class="ws-heading">Quotations &amp; Proforma Invoices</h1>
-        <p class="ws-sub">Manage customer estimates, GST calculations, PDFs, and invoice conversions for {{ org.name }}.</p>
+        <p class="ws-sub">Create GST-compliant quotes, track client acceptance, and convert deals to invoices in one click for {{ org.name }}.</p>
     </div>
     <div class="ws-actions">
         {% if acc_has_perm('org.settings.manage') %}
             <a class="ws-btn" href="{{ url_for('acc_finance.finance_settings') }}">Finance &amp; Tax Settings</a>
         {% endif %}
         {% if acc_has_perm('vouchers.create') %}
-            <a class="ws-btn ws-btn--primary" href="{{ url_for('acc_finance.add_quotation') }}">Create New Quotation</a>
+            <a class="ws-btn ws-btn--primary" href="{{ url_for('acc_finance.add_quotation') }}">+ Create New Quotation</a>
         {% endif %}
     </div>
 </section>
 
 <div class="fin-kpi-grid">
-    <div class="fin-kpi">
-        <div class="fin-kpi-label">Total Quotations</div>
-        <div class="fin-kpi-val">{{ stats.total }}</div>
-    </div>
-    <div class="fin-kpi fin-kpi--warn">
-        <div class="fin-kpi-label">Draft</div>
+    <button type="button" class="fin-kpi fin-kpi--blue fin-kpi-btn {% if status_filter == 'all' %}is-active{% endif %}" data-qt-status-card="all">
+        <div class="fin-kpi-label">All Quotations</div>
+        <div class="fin-kpi-val">{{ stats.total_value | inr }}</div>
+        <div class="fin-kpi-sub">{{ stats.total }} total &middot; {{ stats.conversion_rate }}% accepted</div>
+    </button>
+    <button type="button" class="fin-kpi fin-kpi--warn fin-kpi-btn {% if status_filter == 'Draft' %}is-active{% endif %}" data-qt-status-card="Draft">
+        <div class="fin-kpi-label">Drafts</div>
         <div class="fin-kpi-val">{{ stats.draft }}</div>
-    </div>
-    <div class="fin-kpi fin-kpi--blue">
-        <div class="fin-kpi-label">Sent</div>
-        <div class="fin-kpi-val">{{ stats.sent }}</div>
-    </div>
-    <div class="fin-kpi fin-kpi--success">
+        <div class="fin-kpi-sub">In preparation</div>
+    </button>
+    <button type="button" class="fin-kpi fin-kpi--gold fin-kpi-btn {% if status_filter == 'Sent' %}is-active{% endif %}" data-qt-status-card="Sent">
+        <div class="fin-kpi-label">Sent / Awaiting</div>
+        <div class="fin-kpi-val">{{ stats.pipeline_value | inr }}</div>
+        <div class="fin-kpi-sub">{{ stats.sent }} sent in pipeline</div>
+    </button>
+    <button type="button" class="fin-kpi fin-kpi--success fin-kpi-btn {% if status_filter == 'Accepted' %}is-active{% endif %}" data-qt-status-card="Accepted">
         <div class="fin-kpi-label">Accepted</div>
-        <div class="fin-kpi-val">{{ stats.accepted }}</div>
-    </div>
-    <div class="fin-kpi fin-kpi--danger">
+        <div class="fin-kpi-val">{{ stats.accepted_value | inr }}</div>
+        <div class="fin-kpi-sub">{{ stats.accepted }} won quotations</div>
+    </button>
+    <button type="button" class="fin-kpi fin-kpi--danger fin-kpi-btn {% if status_filter == 'Rejected' %}is-active{% endif %}" data-qt-status-card="Rejected">
         <div class="fin-kpi-label">Rejected</div>
         <div class="fin-kpi-val">{{ stats.rejected }}</div>
-    </div>
+        <div class="fin-kpi-sub">Closed / declined</div>
+    </button>
 </div>
 
-<form method="get" action="{{ url_for('acc_finance.quotation_list') }}" class="fin-filter-bar">
+<form id="qt-filter-form" method="get" action="{{ url_for('acc_finance.quotation_list') }}" class="fin-filter-bar">
     <div class="fin-filter-field fin-filter-field--grow">
-        <label class="fin-label" for="q_search">Search</label>
-        <input class="fin-input" id="q_search" name="q" value="{{ search }}" placeholder="Quotation number or title...">
+        <label class="fin-label" for="q_search">Instant Search</label>
+        <input class="fin-input" id="q_search" name="q" value="{{ search }}" placeholder="Search number, title, customer, or company...">
     </div>
     <div class="fin-filter-field">
         <label class="fin-label" for="q_status">Status</label>
-        <select class="fin-select" id="q_status" name="status">
+        <select class="fin-select fin-auto-submit" id="q_status" name="status">
             <option value="all" {% if status_filter == 'all' %}selected{% endif %}>All Statuses</option>
             {% for s in ['Draft', 'Sent', 'Accepted', 'Rejected'] %}
                 <option value="{{ s }}" {% if status_filter == s %}selected{% endif %}>{{ s }}</option>
@@ -65,13 +70,12 @@
     </div>
     <div class="fin-filter-field">
         <label class="fin-label" for="q_doc_type">Document Type</label>
-        <select class="fin-select" id="q_doc_type" name="doc_type">
+        <select class="fin-select fin-auto-submit" id="q_doc_type" name="doc_type">
             <option value="all" {% if doc_type_filter == 'all' %}selected{% endif %}>All Types</option>
             <option value="Quotation" {% if doc_type_filter == 'Quotation' %}selected{% endif %}>Quotation</option>
             <option value="Proforma Invoice" {% if doc_type_filter == 'Proforma Invoice' %}selected{% endif %}>Proforma Invoice</option>
         </select>
     </div>
-    <button class="ws-btn ws-btn--primary" type="submit">Apply Filters</button>
     <a class="ws-btn" href="{{ url_for('acc_finance.quotation_list') }}">Reset</a>
 </form>
 
@@ -81,55 +85,95 @@
         <table class="ws-table">
             <thead>
                 <tr>
-                    <th>Number</th>
-                    <th>Type &amp; Title</th>
-                    <th>Customer / Lead</th>
-                    <th>Issue Date</th>
-                    <th class="text-right">GST Amount</th>
+                    <th>Quotation</th>
+                    <th>Client / Lead</th>
+                    <th>Issue &amp; Validity</th>
+                    <th class="text-right">GST</th>
                     <th class="text-right">Total Value</th>
                     <th>Status</th>
-                    <th>Actions</th>
+                    <th style="width:128px;">Actions</th>
                 </tr>
             </thead>
             <tbody>
                 {% for q in quotations %}
-                <tr>
+                {% set party_label = (q.customer.company or q.customer.name) if q.customer else ((q.lead.company or q.lead.name) if q.lead else 'Unassigned') %}
+                {% set st = q.status.value if q.status else 'Draft' %}
+                {% set is_expired = (q.due_date and q.due_date < now and st in ('Draft', 'Sent')) %}
+                <tr class="qt-row" data-qt-search="{{ q.quotation_number }} {{ q.quotation_title or '' }} {{ q.doc_type_display }} {{ party_label }} {{ st }}">
                     <td>
                         <a class="acc-link" href="{{ url_for('acc_finance.view_quotation', quotation_id=q.id) }}">
                             <strong>{{ q.quotation_number }}</strong>
                         </a>
-                        {% if q.id in converted_invoice_map %}
-                            <div class="mt-2"><a class="ws-badge ws-badge--info" href="{{ url_for('acc_finance.view_invoice', invoice_id=converted_invoice_map[q.id]) }}">Invoice Linked</a></div>
+                        <div class="ws-muted">{{ q.quotation_title or q.doc_type_display }}</div>
+                        {% if q.doc_type and q.doc_type.value == 'Proforma Invoice' %}
+                            <span class="ws-badge ws-badge--info">Proforma</span>
                         {% endif %}
-                    </td>
-                    <td>
-                        <div>{{ q.doc_type_display }}</div>
-                        <div class="ws-muted">{{ q.quotation_title or 'Quotation' }}</div>
+                        {% if q.id in converted_invoice_map %}
+                            <a class="ws-badge ws-badge--success" href="{{ url_for('acc_finance.view_invoice', invoice_id=converted_invoice_map[q.id]) }}">Invoice Linked</a>
+                        {% endif %}
                     </td>
                     <td>
                         {% if q.customer %}
                             <strong>{{ q.customer.company or q.customer.name }}</strong>
-                            <div class="ws-muted">{{ q.customer.name }}</div>
+                            <div class="ws-muted">{{ q.customer.name }}{% if q.customer.gst_number %} &middot; {{ q.customer.gst_number }}{% endif %}</div>
                         {% elif q.lead %}
                             <strong>{{ q.lead.company or q.lead.name }}</strong>
                             <div class="ws-muted">Lead: {{ q.lead.name }}</div>
                         {% else %}
-                            <span class="ws-muted">Unassigned</span>
+                            <span class="ws-muted">Walk-in / General</span>
                         {% endif %}
                     </td>
-                    <td>{{ q.issue_date | std_date }}</td>
-                    <td class="text-right ws-num">{{ q.gst_amount | inr }}</td>
+                    <td>
+                        <div>{{ q.issue_date | std_date }}</div>
+                        {% if q.due_date %}
+                            <div class="{% if is_expired %}ws-badge ws-badge--danger{% else %}ws-muted{% endif %}" style="margin-top:2px;">
+                                {% if is_expired %}Expired {{ q.due_date | std_date }}{% else %}Valid: {{ q.due_date | std_date }}{% endif %}
+                            </div>
+                        {% endif %}
+                    </td>
+                    <td class="text-right ws-num">
+                        <div>{{ q.gst_amount | inr }}</div>
+                        <div class="ws-muted" style="font-size:11px;">{{ 'IGST' if q.is_igst else 'CGST+SGST' }}</div>
+                    </td>
                     <td class="text-right ws-num"><strong>{{ q.total_amount | inr }}</strong></td>
                     <td>
-                        {% set st = q.status.value if q.status else 'Draft' %}
                         <span class="ws-badge ws-badge--{{ st | status_tone }}">{{ st }}</span>
                     </td>
-                    <td>
-                        <div class="fin-inline-actions">
+                    <td class="exp-actions-cell">
+                        <div class="fin-inline-actions" style="justify-content:flex-end;">
                             <a class="ws-btn ws-btn--sm" href="{{ url_for('acc_finance.view_quotation', quotation_id=q.id) }}">View</a>
-                            <a class="ws-btn ws-btn--sm" href="{{ url_for('acc_finance.quotation_pdf', quotation_id=q.id) }}" target="_blank">PDF</a>
+                            <button type="button" class="exp-menu-btn" data-exp-menu-btn aria-label="More actions for {{ q.quotation_number }}">&#8942;</button>
+                        </div>
+                        <div class="exp-dropdown">
                             {% if acc_has_perm('vouchers.edit_draft') %}
-                                <a class="ws-btn ws-btn--sm" href="{{ url_for('acc_finance.edit_quotation', quotation_id=q.id) }}">Edit</a>
+                                <a href="{{ url_for('acc_finance.edit_quotation', quotation_id=q.id) }}">Edit Quotation</a>
+                            {% endif %}
+                            <a href="{{ url_for('acc_finance.quotation_pdf', quotation_id=q.id) }}" target="_blank">Preview PDF</a>
+                            <a href="{{ url_for('acc_finance.quotation_pdf', quotation_id=q.id, download=1) }}">Download PDF</a>
+                            {% if acc_has_perm('vouchers.create') %}
+                            <form method="post" action="{{ url_for('acc_finance.duplicate_quotation_route', quotation_id=q.id) }}">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <button type="submit">Duplicate as Draft</button>
+                            </form>
+                            {% endif %}
+                            {% if acc_has_perm('vouchers.post') and st == 'Draft' %}
+                            <form method="post" action="{{ url_for('acc_finance.update_quotation_status', quotation_id=q.id) }}">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <input type="hidden" name="status" value="Sent">
+                                <button type="submit">Mark as Sent</button>
+                            </form>
+                            {% endif %}
+                            {% if acc_has_perm('vouchers.post') and q.id not in converted_invoice_map and q.customer_id %}
+                            <form method="post" action="{{ url_for('acc_finance.convert_to_invoice', quotation_id=q.id) }}">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <button type="submit">Convert to Invoice</button>
+                            </form>
+                            {% endif %}
+                            {% if acc_has_perm('vouchers.reverse') %}
+                            <form method="post" action="{{ url_for('acc_finance.delete_quotation', quotation_id=q.id) }}" data-confirm-message="Delete quotation {{ q.quotation_number }}?">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <button type="submit" class="exp-dropdown-danger">Delete Quotation</button>
+                            </form>
                             {% endif %}
                         </div>
                     </td>

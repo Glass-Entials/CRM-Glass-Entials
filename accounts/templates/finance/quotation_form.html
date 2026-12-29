@@ -12,363 +12,611 @@
 {% endblock %}
 
 {% block content %}
-<section class="lc-canvas-head">
-    <div>
-        <div class="ws-welcome-hello">Sales &amp; Billing</div>
-        <h1 class="ws-heading">{{ 'Edit Quotation ' ~ quotation.quotation_number if mode == 'edit' else 'Create New Quotation' }}</h1>
-        <p class="ws-sub">Configure customer, products, dimensions, GST calculations, terms, and attachments.</p>
-    </div>
-    <a class="ws-btn" href="{{ url_for('acc_finance.quotation_list') }}">Back to Quotations</a>
-</section>
+<div class="qt-studio-wrap">
+    <form id="acc-fin-doc-form" method="post" enctype="multipart/form-data"
+          data-biz-state="{{ settings.company_state or '' }}"
+          action="{{ url_for('acc_finance.edit_quotation', quotation_id=quotation.id) if mode == 'edit' else url_for('acc_finance.add_quotation') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        {% if mode == 'create' %}
+            <input type="hidden" name="auto_preview_number" value="{{ next_number }}">
+        {% endif %}
 
-<form id="acc-fin-doc-form" method="post" enctype="multipart/form-data"
-      action="{{ url_for('acc_finance.edit_quotation', quotation_id=quotation.id) if mode == 'edit' else url_for('acc_finance.add_quotation') }}">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    {% if mode == 'create' %}
-        <input type="hidden" name="auto_preview_number" value="{{ next_number }}">
-    {% endif %}
+        {% set dt_cur = quotation.doc_type.value if (quotation and quotation.doc_type) else 'Quotation' %}
+        {% set st_cur = quotation.status.value if (quotation and quotation.status) else 'Draft' %}
+        {% set biz_name = settings.company_name or org.name %}
+        {% set biz_gstin = settings.company_gstin or org.gstin %}
+        {% set biz_addr = settings.company_address or org.address %}
 
-    <section class="ws-card">
-        <h2 class="ws-card-title">Quotation Header &amp; Party Details</h2>
-        <div class="fin-grid-3">
-            <div>
-                <label class="fin-label" for="quotation_number">Quotation Number *</label>
-                <input class="fin-input" id="quotation_number" name="quotation_number"
-                       value="{{ quotation.quotation_number if quotation else next_number }}" required>
-            </div>
-            <div>
-                <label class="fin-label" for="doc_type">Document Type</label>
-                <select class="fin-select" id="doc_type" name="doc_type">
-                    {% set dt_cur = quotation.doc_type.value if (quotation and quotation.doc_type) else 'Quotation' %}
+        <!-- Sticky Refrens-style Action Bar -->
+        <div class="qt-sticky-bar">
+            <div class="qt-sticky-left">
+                <a class="ws-btn ws-btn--sm" href="{{ url_for('acc_finance.quotation_list') }}">&larr; Quotations</a>
+                <div class="qt-seg-toggle" role="group" aria-label="Document Type">
+                    <button type="button" class="qt-seg-btn {% if dt_cur == 'Quotation' %}is-active{% endif %}" data-qt-doctype-btn="Quotation">Quotation</button>
+                    <button type="button" class="qt-seg-btn {% if dt_cur == 'Proforma Invoice' %}is-active{% endif %}" data-qt-doctype-btn="Proforma Invoice">Proforma Invoice</button>
+                </div>
+                <select class="fin-select" id="doc_type" name="doc_type" style="display:none;" aria-hidden="true">
                     <option value="Quotation" {% if dt_cur == 'Quotation' %}selected{% endif %}>Quotation</option>
                     <option value="Proforma Invoice" {% if dt_cur == 'Proforma Invoice' %}selected{% endif %}>Proforma Invoice</option>
                 </select>
+                <span class="qt-live-total-pill">Total: <span id="qt-sticky-total">{{ (quotation.total_amount or 0) | inr if quotation else '₹0.00' }}</span></span>
             </div>
-            <div>
-                <label class="fin-label" for="quotation_title">Document Title</label>
-                <input class="fin-input" id="quotation_title" name="quotation_title"
-                       value="{{ quotation.quotation_title if quotation else 'Quotation' }}">
-            </div>
-            <div>
-                <label class="fin-label" for="customer_id">Customer</label>
-                <select class="fin-select" id="customer_id" name="customer_id">
-                    <option value="">-- Select Customer --</option>
-                    {% set sel_cust = quotation.customer_id if quotation else prefill_customer_id %}
-                    {% for c in customers %}
-                        <option value="{{ c.id }}" {% if sel_cust and sel_cust == c.id %}selected{% endif %}>
-                            {{ c.name }}{% if c.company %} ({{ c.company }}){% endif %}
-                        </option>
-                    {% endfor %}
-                </select>
-            </div>
-            <div>
-                <label class="fin-label" for="lead_id">Linked CRM Lead (Optional)</label>
-                <select class="fin-select" id="lead_id" name="lead_id">
-                    <option value="">-- None --</option>
-                    {% set sel_lead = quotation.lead_id if quotation else (prefill_lead.id if prefill_lead else none) %}
-                    {% for ld in leads %}
-                        <option value="{{ ld.id }}" {% if sel_lead and sel_lead == ld.id %}selected{% endif %}>
-                            {{ ld.name }}{% if ld.company %} ({{ ld.company }}){% endif %}
-                        </option>
-                    {% endfor %}
-                </select>
-            </div>
-            <div>
-                <label class="fin-label" for="project_id">Project (Optional)</label>
-                <select class="fin-select" id="project_id" name="project_id">
-                    <option value="">-- None --</option>
-                    {% for pr in projects %}
-                        <option value="{{ pr.id }}" {% if quotation and quotation.project_id == pr.id %}selected{% endif %}>{{ pr.name }}</option>
-                    {% endfor %}
-                </select>
-            </div>
-            <div>
-                <label class="fin-label" for="issue_date">Issue Date</label>
-                <input class="fin-input" id="issue_date" name="issue_date" type="date"
-                       value="{{ quotation.issue_date.strftime('%Y-%m-%d') if (quotation and quotation.issue_date) else today.isoformat() }}">
-            </div>
-            <div>
-                <label class="fin-label" for="due_date">Valid Until</label>
-                <input class="fin-input" id="due_date" name="due_date" type="date"
-                       value="{{ quotation.due_date.strftime('%Y-%m-%d') if (quotation and quotation.due_date) else '' }}">
-            </div>
-            <div>
-                <label class="fin-label" for="q_status_sel">Status</label>
-                <select class="fin-select" id="q_status_sel" name="status">
-                    {% set st_cur = quotation.status.value if (quotation and quotation.status) else 'Draft' %}
-                    {% for s in ['Draft', 'Sent', 'Accepted', 'Rejected'] %}
-                        <option value="{{ s }}" {% if st_cur == s %}selected{% endif %}>{{ s }}</option>
-                    {% endfor %}
-                </select>
-            </div>
-        </div>
-    </section>
 
-    <section class="ws-card">
-        <div class="fin-section-head">
-            <h2 class="ws-card-title">Line Items &amp; GST</h2>
-            <div class="fin-inline-actions">
-                <label class="fin-checkbox-label">
-                    <input type="checkbox" id="fin-is-igst" name="is_igst" value="1" {% if quotation and quotation.is_igst %}checked{% endif %}>
-                    Inter-state Supply (IGST instead of CGST + SGST)
-                </label>
-                <button type="button" class="ws-btn ws-btn--sm ws-btn--primary" id="fin-btn-add-row">+ Add Line Item</button>
+            <div class="qt-sticky-right">
+                {% if mode == 'create' %}
+                    <button class="ws-btn ws-btn--sm" id="qt-btn-save-draft" type="submit">Save as Draft</button>
+                    <button class="ws-btn ws-btn--sm" type="submit" name="save_and_new" value="1">Save &amp; Create Another</button>
+                {% endif %}
+                <button class="ws-btn ws-btn--primary" type="submit">{{ 'Update Quotation' if mode == 'edit' else 'Save Quotation' }}</button>
             </div>
         </div>
 
-        <div class="ws-table-wrap">
-            <table class="fin-items-table">
-                <thead>
-                    <tr>
-                        <th>Product Preset</th>
-                        <th>Item Name &amp; Description</th>
-                        <th>HSN/SAC</th>
-                        <th>Calc</th>
-                        <th>W x H</th>
-                        <th>Qty</th>
-                        <th>Chg. Qty</th>
-                        <th>Unit</th>
-                        <th>Rate</th>
-                        <th>Discount</th>
-                        <th>GST %</th>
-                        <th class="text-right">Line Total</th>
-                        <th></th>
-                    </tr>
-                </thead>
-                <tbody id="fin-items-tbody">
-                    {% set row_items = quotation.items if (quotation and quotation.items) else [none] %}
-                    {% for it in row_items %}
-                    <tr class="fin-item-row">
-                        <td>
-                            <select class="fin-select fin-product-picker">
-                                <option value="">Custom Item</option>
-                                {% for prod in products %}
-                                    <option value="{{ prod.id }}"
-                                            data-name="{{ prod.name }}"
-                                            data-description="{{ prod.description or '' }}"
-                                            data-hsn="{{ prod.hsn_code or '' }}"
-                                            data-unit="{{ prod.unit or 'Sq.Ft' }}"
-                                            data-price="{{ prod.selling_price or 0 }}"
-                                            data-gst="{{ prod.gst_rate or 18 }}">{{ prod.name }}</option>
-                                {% endfor %}
-                            </select>
-                        </td>
-                        <td>
-                            <input class="fin-input mb-2" name="item_name[]" placeholder="Item name" value="{{ it.item_name if it else '' }}" required>
-                            <input class="fin-input" name="description[]" placeholder="Description / specs" value="{{ it.description if it else '' }}">
-                            <input type="hidden" name="group_name[]" value="{{ it.group_name if (it and it.group_name) else '' }}">
-                        </td>
-                        <td><input class="fin-input fin-num-input" name="hsn_sac[]" value="{{ it.hsn_sac if (it and it.hsn_sac) else '' }}" placeholder="HSN"></td>
-                        <td>
-                            <select class="fin-select fin-formula" name="formula_type[]">
-                                {% set fm = it.formula_type if (it and it.formula_type) else 'standard' %}
-                                <option value="standard" {% if fm == 'standard' %}selected{% endif %}>Standard</option>
-                                <option value="area_sqft" {% if fm == 'area_sqft' %}selected{% endif %}>W&times;H Area</option>
-                            </select>
-                        </td>
-                        <td>
-                            <input class="fin-input fin-num-input fin-width mb-2" type="number" step="0.01" name="width[]" value="{{ it.width if it else 0 }}" placeholder="W">
-                            <input class="fin-input fin-num-input fin-height" type="number" step="0.01" name="height[]" value="{{ it.height if it else 0 }}" placeholder="H">
-                        </td>
-                        <td><input class="fin-input fin-num-input fin-qty" type="number" step="0.01" name="quantity[]" value="{{ it.quantity if it else 1 }}"></td>
-                        <td><input class="fin-input fin-num-input fin-cqty" type="number" step="0.01" name="chargeable_quantity[]" value="{{ it.chargeable_quantity if (it and it.chargeable_quantity is not none) else '' }}" placeholder="Auto"></td>
-                        <td>
-                            <select class="fin-select" name="unit[]">
-                                {% set u_cur = it.unit if (it and it.unit) else 'Sq.Ft' %}
-                                {% for u in ['Sq.Ft', 'Sq.M', 'Pcs', 'Nos', 'Ft', 'Mtr', 'Kg', 'Set'] %}
-                                    <option value="{{ u }}" {% if u_cur == u %}selected{% endif %}>{{ u }}</option>
-                                {% endfor %}
-                            </select>
-                        </td>
-                        <td><input class="fin-input fin-num-input fin-rate" type="number" step="0.01" name="rate[]" value="{{ it.rate if it else 0 }}"></td>
-                        <td>
-                            <input class="fin-input fin-num-input fin-disc mb-2" type="number" step="0.01" name="discount[]" value="{{ it.discount if it else 0 }}">
-                            <select class="fin-select fin-disc-type" name="discount_type[]">
-                                {% set dt_it = it.discount_type if (it and it.discount_type) else 'flat' %}
-                                <option value="flat" {% if dt_it == 'flat' %}selected{% endif %}>₹</option>
-                                <option value="percent" {% if dt_it == 'percent' %}selected{% endif %}>%</option>
-                            </select>
-                        </td>
-                        <td><input class="fin-input fin-num-input fin-gst" type="number" step="0.01" name="gst_rate[]" value="{{ it.gst_percentage if (it and it.gst_percentage is not none) else (settings.default_gst_rate or 18) }}"></td>
-                        <td class="fin-row-total text-right ws-num"><strong>{{ (it.total or 0) | inr if it else '₹0.00' }}</strong></td>
-                        <td><button type="button" class="ws-btn ws-btn--danger ws-btn--sm fin-remove-row" aria-label="Remove row">&times;</button></td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
-        </div>
-
-        <template id="fin-item-row-template">
-            <tr class="fin-item-row">
-                <td>
-                    <select class="fin-select fin-product-picker">
-                        <option value="">Custom Item</option>
-                        {% for prod in products %}
-                            <option value="{{ prod.id }}"
-                                    data-name="{{ prod.name }}"
-                                    data-description="{{ prod.description or '' }}"
-                                    data-hsn="{{ prod.hsn_code or '' }}"
-                                    data-unit="{{ prod.unit or 'Sq.Ft' }}"
-                                    data-price="{{ prod.selling_price or 0 }}"
-                                    data-gst="{{ prod.gst_rate or 18 }}">{{ prod.name }}</option>
-                        {% endfor %}
-                    </select>
-                </td>
-                <td>
-                    <input class="fin-input mb-2" name="item_name[]" placeholder="Item name" required>
-                    <input class="fin-input" name="description[]" placeholder="Description / specs">
-                    <input type="hidden" name="group_name[]" value="">
-                </td>
-                <td><input class="fin-input fin-num-input" name="hsn_sac[]" placeholder="HSN"></td>
-                <td>
-                    <select class="fin-select fin-formula" name="formula_type[]">
-                        <option value="standard">Standard</option>
-                        <option value="area_sqft">W&times;H Area</option>
-                    </select>
-                </td>
-                <td>
-                    <input class="fin-input fin-num-input fin-width mb-2" type="number" step="0.01" name="width[]" value="0">
-                    <input class="fin-input fin-num-input fin-height" type="number" step="0.01" name="height[]" value="0">
-                </td>
-                <td><input class="fin-input fin-num-input fin-qty" type="number" step="0.01" name="quantity[]" value="1"></td>
-                <td><input class="fin-input fin-num-input fin-cqty" type="number" step="0.01" name="chargeable_quantity[]" placeholder="Auto"></td>
-                <td>
-                    <select class="fin-select" name="unit[]">
-                        <option value="Sq.Ft">Sq.Ft</option>
-                        <option value="Sq.M">Sq.M</option>
-                        <option value="Pcs">Pcs</option>
-                        <option value="Nos">Nos</option>
-                        <option value="Ft">Ft</option>
-                        <option value="Mtr">Mtr</option>
-                        <option value="Kg">Kg</option>
-                        <option value="Set">Set</option>
-                    </select>
-                </td>
-                <td><input class="fin-input fin-num-input fin-rate" type="number" step="0.01" name="rate[]" value="0"></td>
-                <td>
-                    <input class="fin-input fin-num-input fin-disc mb-2" type="number" step="0.01" name="discount[]" value="0">
-                    <select class="fin-select fin-disc-type" name="discount_type[]">
-                        <option value="flat">₹</option>
-                        <option value="percent">%</option>
-                    </select>
-                </td>
-                <td><input class="fin-input fin-num-input fin-gst" type="number" step="0.01" name="gst_rate[]" value="{{ settings.default_gst_rate or 18 }}"></td>
-                <td class="fin-row-total text-right ws-num"><strong>₹0.00</strong></td>
-                <td><button type="button" class="ws-btn ws-btn--danger ws-btn--sm fin-remove-row" aria-label="Remove row">&times;</button></td>
-            </tr>
-        </template>
-
-        <div class="fin-grid-2 mt-4">
-            <div class="fin-grid-2">
+        <!-- Refrens Document Sheet Canvas -->
+        <div class="qt-paper">
+            <!-- Header Row: Editable Title + Meta Grid -->
+            <div class="qt-doc-head">
                 <div>
-                    <label class="fin-label" for="fin-total-discount">Overall Discount</label>
-                    <div class="fin-inline-actions">
-                        <input class="fin-input" id="fin-total-discount" name="total_discount" type="number" step="0.01" value="{{ quotation.total_discount if quotation else 0 }}">
-                        <select class="fin-select fin-num-input" id="fin-total-discount-type" name="total_discount_type">
-                            {% set td_t = quotation.total_discount_type if quotation else 'flat' %}
-                            <option value="flat" {% if td_t == 'flat' %}selected{% endif %}>₹ Flat</option>
-                            <option value="percent" {% if td_t == 'percent' %}selected{% endif %}>% Pct</option>
+                    <div class="ws-welcome-hello" style="margin-bottom:0.2rem;">{{ biz_name }} &middot; Sales Estimate</div>
+                    <input class="qt-title-input" id="quotation_title" name="quotation_title"
+                           value="{{ quotation.quotation_title if quotation else 'Quotation' }}"
+                           aria-label="Document Title" placeholder="Quotation Title">
+                    <div class="ws-muted" style="font-size:12.5px;">Click the document title above to customize heading (e.g. Price Quote, Proforma Invoice).</div>
+                </div>
+
+                <div class="qt-meta-grid">
+                    <div>
+                        <label class="fin-label" for="quotation_number">Quotation No. *</label>
+                        <div class="qt-num-group">
+                            <input class="fin-input qt-compact-input" id="quotation_number" name="quotation_number"
+                                   value="{{ quotation.quotation_number if quotation else next_number }}" required>
+                            <button type="button" class="ws-btn ws-btn--sm" id="qt-btn-next-num"
+                                    data-next-url="{{ url_for('acc_finance.quotation_api_next_number') }}"
+                                    title="Fetch next sequential quotation number">Auto</button>
+                        </div>
+                    </div>
+                    <div>
+                        <label class="fin-label" for="q_status_sel">Lifecycle Status</label>
+                        <select class="fin-select qt-compact-input" id="q_status_sel" name="status">
+                            {% for s in ['Draft', 'Sent', 'Accepted', 'Rejected'] %}
+                                <option value="{{ s }}" {% if st_cur == s %}selected{% endif %}>{{ s }}</option>
+                            {% endfor %}
                         </select>
                     </div>
-                </div>
-                <div>
-                    <label class="fin-label" for="fin-additional-charges">Additional Charges (Freight / Packing)</label>
-                    <input class="fin-input" id="fin-additional-charges" name="additional_charges" type="number" step="0.01" value="{{ quotation.additional_charges if quotation else 0 }}">
-                    <label class="fin-checkbox-label mt-2">
-                        <input type="checkbox" id="fin-additional-taxable" name="additional_charges_taxable" value="1" {% if quotation and quotation.additional_charges_taxable %}checked{% endif %}>
-                        Apply GST to additional charges
-                    </label>
-                </div>
-                <div>
-                    <label class="fin-label" for="advance_payment">Advance Payment Expected (₹)</label>
-                    <input class="fin-input" id="advance_payment" name="advance_payment" type="number" step="0.01" value="{{ quotation.advance_payment if quotation else 0 }}">
-                </div>
-                <div>
-                    <label class="fin-label" for="mode_of_payment">Payment Mode</label>
-                    <input class="fin-input" id="mode_of_payment" name="mode_of_payment" value="{{ quotation.mode_of_payment if (quotation and quotation.mode_of_payment) else '' }}" placeholder="NEFT / RTGS / UPI / Cheque">
+                    <div>
+                        <label class="fin-label" for="issue_date">Quotation Date</label>
+                        <input class="fin-input qt-compact-input" id="issue_date" name="issue_date" type="date"
+                               value="{{ quotation.issue_date.strftime('%Y-%m-%d') if (quotation and quotation.issue_date) else today.isoformat() }}">
+                    </div>
+                    <div>
+                        <label class="fin-label" for="due_date">Valid Until</label>
+                        <input class="fin-input qt-compact-input" id="due_date" name="due_date" type="date"
+                               value="{{ quotation.due_date.strftime('%Y-%m-%d') if (quotation and quotation.due_date) else (default_due_date.isoformat() if default_due_date else '') }}">
+                        <div class="qt-chip-row">
+                            <button type="button" class="qt-chip-btn" data-qt-valid-days="7">+7d</button>
+                            <button type="button" class="qt-chip-btn" data-qt-valid-days="15">+15d</button>
+                            <button type="button" class="qt-chip-btn" data-qt-valid-days="30">+30d</button>
+                        </div>
+                    </div>
                 </div>
             </div>
 
-            <div class="fin-totals-box">
-                <div class="fin-totals-row"><span>Subtotal (Taxable)</span><strong id="fin-disp-subtotal">{{ (quotation.subtotal or 0) | inr if quotation else '₹0.00' }}</strong></div>
-                <div class="fin-totals-row"><span>CGST</span><span id="fin-disp-cgst">{{ (quotation.cgst or 0) | inr if quotation else '₹0.00' }}</span></div>
-                <div class="fin-totals-row"><span>SGST</span><span id="fin-disp-sgst">{{ (quotation.sgst or 0) | inr if quotation else '₹0.00' }}</span></div>
-                <div class="fin-totals-row"><span>IGST</span><span id="fin-disp-igst">{{ (quotation.igst or 0) | inr if quotation else '₹0.00' }}</span></div>
-                <div class="fin-totals-row fin-totals-row--grand"><span>Total Value</span><span id="fin-disp-grand-total">{{ (quotation.total_amount or 0) | inr if quotation else '₹0.00' }}</span></div>
-            </div>
-        </div>
-    </section>
+            <!-- Two-Column Refrens Party Cards: Quotation By vs Quotation For -->
+            <div class="qt-party-grid">
+                <div class="qt-party-card">
+                    <div class="qt-party-head">
+                        <span class="qt-party-kicker">Quotation By (Your Business)</span>
+                        {% if acc_has_perm('org.settings.manage') %}
+                            <a class="acc-link" style="font-size:12px;" href="{{ url_for('acc_finance.finance_settings') }}">Edit Profile &rarr;</a>
+                        {% endif %}
+                    </div>
+                    <div class="qt-biz-name">{{ biz_name }}</div>
+                    <div class="qt-biz-meta">
+                        {% if biz_addr %}<div>{{ biz_addr }}</div>{% endif %}
+                        {% if settings.company_state %}<div>State: <strong>{{ settings.company_state }}</strong></div>{% endif %}
+                        {% if biz_gstin %}<div>GSTIN: <strong>{{ biz_gstin }}</strong>{% if settings.company_pan %} &middot; PAN: {{ settings.company_pan }}{% endif %}</div>{% endif %}
+                        {% if settings.company_phone or settings.company_email %}
+                            <div>{{ [settings.company_phone, settings.company_email] | select | join(' · ') }}</div>
+                        {% endif %}
+                    </div>
+                </div>
 
-    <section class="ws-card">
-        <h2 class="ws-card-title">Terms, Notes, Custom Fields &amp; Attachments</h2>
-        <div class="fin-grid-2">
-            <div>
-                <label class="fin-label" for="notes">Customer Notes</label>
-                <textarea class="fin-textarea" id="notes" name="notes" rows="3">{{ quotation.notes if (quotation and quotation.notes) else (settings.default_notes or '') }}</textarea>
+                <div class="qt-party-card">
+                    <div class="qt-party-head">
+                        <span class="qt-party-kicker">Quotation For (Client Details)</span>
+                        <span class="ws-badge ws-badge--info" id="qt-tax-place-badge">Supply: Auto</span>
+                    </div>
+                    <div style="display:grid; gap:0.4rem;">
+                        <input class="fin-input qt-compact-input" id="qt-customer-search" type="search"
+                               placeholder="Quick filter customer by name, company or phone..." aria-label="Filter customers">
+                        <select class="fin-select qt-compact-input" id="customer_id" name="customer_id">
+                            <option value="">-- Select CRM Customer (Optional for Draft) --</option>
+                            {% set sel_cust = quotation.customer_id if quotation else prefill_customer_id %}
+                            {% for c in customers %}
+                                <option value="{{ c.id }}"
+                                        data-name="{{ c.name }}"
+                                        data-company="{{ c.company or '' }}"
+                                        data-gstin="{{ c.gst_number or '' }}"
+                                        data-address="{{ c.address or '' }}"
+                                        data-city="{{ c.city or '' }}"
+                                        data-state="{{ c.state or '' }}"
+                                        data-phone="{{ c.phone_number or '' }}"
+                                        data-email="{{ c.email or '' }}"
+                                        {% if sel_cust and sel_cust == c.id %}selected{% endif %}>
+                                    {{ c.company ~ ' — ' ~ c.name if c.company else c.name }}{% if c.phone_number %} ({{ c.phone_number }}){% endif %}
+                                </option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="qt-client-preview" id="qt-client-preview">
+                        <span class="ws-muted">Select a CRM customer above to preview GSTIN, billing address, and auto-detect CGST/SGST vs IGST.</span>
+                    </div>
+                    <div class="qt-crm-link-strip">
+                        <div>
+                            <label class="fin-label" for="lead_id">Linked CRM Lead</label>
+                            <select class="fin-select qt-compact-input" id="lead_id" name="lead_id">
+                                <option value="">-- None --</option>
+                                {% set sel_lead = quotation.lead_id if quotation else (prefill_lead.id if prefill_lead else none) %}
+                                {% for ld in leads %}
+                                    <option value="{{ ld.id }}" {% if sel_lead and sel_lead == ld.id %}selected{% endif %}>
+                                        {{ ld.name }}{% if ld.company %} ({{ ld.company }}){% endif %}
+                                    </option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div>
+                            <label class="fin-label" for="project_id">Project</label>
+                            <select class="fin-select qt-compact-input" id="project_id" name="project_id">
+                                <option value="">-- None --</option>
+                                {% for pr in projects %}
+                                    <option value="{{ pr.id }}" {% if quotation and quotation.project_id == pr.id %}selected{% endif %}>{{ pr.name }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                    </div>
+                </div>
             </div>
-            <div>
-                <label class="fin-label" for="terms_conditions">General Terms &amp; Conditions</label>
-                <textarea class="fin-textarea" id="terms_conditions" name="terms_conditions" rows="3">{{ quotation.terms_conditions if (quotation and quotation.terms_conditions) else '' }}</textarea>
-            </div>
-            <div>
-                <label class="fin-label" for="delivery_terms">Delivery Terms</label>
-                <input class="fin-input" id="delivery_terms" name="delivery_terms" value="{{ quotation.delivery_terms if (quotation and quotation.delivery_terms) else (settings.default_delivery_terms or '') }}">
-            </div>
-            <div>
-                <label class="fin-label" for="payment_terms">Payment Terms</label>
-                <input class="fin-input" id="payment_terms" name="payment_terms" value="{{ quotation.payment_terms if (quotation and quotation.payment_terms) else (settings.default_payment_terms or '') }}">
-            </div>
-            <div>
-                <label class="fin-label" for="signature_label">Signatory Label</label>
-                <input class="fin-input" id="signature_label" name="signature_label" value="{{ quotation.signature_label if (quotation and quotation.signature_label) else (settings.default_signature_label or 'Authorised Signatory') }}">
-            </div>
-            <div>
-                <label class="fin-label" for="attachments">Supporting Attachments (PDF/Images/Docs)</label>
-                <input class="fin-input" id="attachments" name="attachments[]" type="file" multiple>
-            </div>
-        </div>
 
-        {% if term_groups %}
-        <div class="mt-4">
-            <div class="fin-label mb-2">Annexure Terms Clauses</div>
-            <div class="fin-grid-2">
-                {% for grp in term_groups %}
+            <!-- Collapsible Commercial & Project Specifications + Custom Fields -->
+            <details class="qt-details-toggle" {% if quotation and (quotation.references or quotation.delivery_tat or quotation.mode_of_delivery or quotation.manager_in_charge or quotation.custom_field_values) %}open{% endif %}>
+                <summary>
+                    <span>Additional Quotation Specifications &amp; Custom Fields</span>
+                    <span class="ws-muted" style="font-size:12px;">Reference, TAT, Freight, Custom Fields</span>
+                </summary>
+                <div class="fin-grid-3 mt-4">
+                    <div>
+                        <label class="fin-label" for="references">Reference / Inquiry No.</label>
+                        <input class="fin-input qt-compact-input" id="references" name="references" value="{{ quotation.references if (quotation and quotation.references) else '' }}" placeholder="e.g. Site Visit / Email Ref">
+                    </div>
+                    <div>
+                        <label class="fin-label" for="quote_level">Quote Revision / Level</label>
+                        <input class="fin-input qt-compact-input" id="quote_level" name="quote_level" value="{{ quotation.quote_level if (quotation and quotation.quote_level) else '' }}" placeholder="e.g. Rev-1 / Final">
+                    </div>
+                    <div>
+                        <label class="fin-label" for="amendment_no">Amendment No.</label>
+                        <input class="fin-input qt-compact-input" id="amendment_no" name="amendment_no" value="{{ quotation.amendment_no if (quotation and quotation.amendment_no) else '' }}">
+                    </div>
+                    <div>
+                        <label class="fin-label" for="delivery_tat">Delivery TAT</label>
+                        <input class="fin-input qt-compact-input" id="delivery_tat" name="delivery_tat" value="{{ quotation.delivery_tat if (quotation and quotation.delivery_tat) else '' }}" placeholder="e.g. 7–10 Working Days">
+                    </div>
+                    <div>
+                        <label class="fin-label" for="mode_of_delivery">Mode of Delivery</label>
+                        <input class="fin-input qt-compact-input" id="mode_of_delivery" name="mode_of_delivery" value="{{ quotation.mode_of_delivery if (quotation and quotation.mode_of_delivery) else '' }}" placeholder="e.g. Tempo / Site Transport">
+                    </div>
+                    <div>
+                        <label class="fin-label" for="freight_unloading">Freight &amp; Unloading</label>
+                        <input class="fin-input qt-compact-input" id="freight_unloading" name="freight_unloading" value="{{ quotation.freight_unloading if (quotation and quotation.freight_unloading) else '' }}" placeholder="e.g. Extra at actual / Buyer scope">
+                    </div>
+                    <div>
+                        <label class="fin-label" for="manager_in_charge">Manager in Charge</label>
+                        <input class="fin-input qt-compact-input" id="manager_in_charge" name="manager_in_charge" value="{{ quotation.manager_in_charge if (quotation and quotation.manager_in_charge) else '' }}">
+                    </div>
+                    <div>
+                        <label class="fin-label" for="measurements">Measurements Status</label>
+                        <input class="fin-input qt-compact-input" id="measurements" name="measurements" value="{{ quotation.measurements if (quotation and quotation.measurements) else '' }}" placeholder="e.g. Site Verified">
+                    </div>
+                    <div>
+                        <label class="fin-label" for="sales_source">Sales Source</label>
+                        <input class="fin-input qt-compact-input" id="sales_source" name="sales_source" value="{{ quotation.sales_source if (quotation and quotation.sales_source) else '' }}">
+                    </div>
+
+                    {% if custom_fields %}
+                        {% set cf_vals = {} %}
+                        {% if quotation and quotation.custom_field_values %}
+                            {% for cfv in quotation.custom_field_values %}
+                                {% set _ = cf_vals.update({cfv.field_id: cfv.value}) %}
+                            {% endfor %}
+                        {% endif %}
+                        {% for cf in custom_fields %}
+                        <div>
+                            <input type="hidden" name="custom_field_id[]" value="{{ cf.id }}">
+                            <label class="fin-label">{{ cf.label }}</label>
+                            <input class="fin-input qt-compact-input" name="custom_field_value[]" value="{{ cf_vals.get(cf.id, cf.default_value or '') }}">
+                        </div>
+                        {% endfor %}
+                    {% endif %}
+                </div>
+            </details>
+
+            <!-- Line Items Section -->
+            <div class="qt-items-toolbar">
+                <div class="fin-inline-actions">
+                    <strong style="font-size:14px; color:var(--lc-text);">Line Items &amp; GST Breakdown</strong>
+                    <div class="qt-seg-toggle" role="group" aria-label="GST Tax Type">
+                        <button type="button" class="qt-seg-btn {% if not (quotation and quotation.is_igst) %}is-active{% endif %}" data-qt-tax-mode="cgst_sgst">CGST + SGST</button>
+                        <button type="button" class="qt-seg-btn {% if quotation and quotation.is_igst %}is-active{% endif %}" data-qt-tax-mode="igst">IGST (Inter-state)</button>
+                    </div>
+                    <input type="checkbox" id="fin-is-igst" name="is_igst" value="1" {% if quotation and quotation.is_igst %}checked{% endif %} style="display:none;">
+                </div>
+                <div class="fin-inline-actions">
+                    <button type="button" class="ws-btn ws-btn--sm" id="qt-btn-add-group">+ Add With Group Header</button>
+                    <button type="button" class="ws-btn ws-btn--sm ws-btn--primary" id="fin-btn-add-row">+ Add Line Item</button>
+                </div>
+            </div>
+
+            <div class="qt-items-shell">
+                <div class="ws-table-wrap">
+                    <table class="qt-items-table">
+                        <thead>
+                            <tr>
+                                <th style="width:42px;">#</th>
+                                <th>Item, Catalogue &amp; Description</th>
+                                <th style="width:92px;">HSN/SAC</th>
+                                <th style="width:210px;">Qty, Unit &amp; Area</th>
+                                <th style="width:105px;">Rate (₹)</th>
+                                <th style="width:128px;">Discount</th>
+                                <th style="width:82px;">GST %</th>
+                                <th class="text-right" style="width:118px;">Amount</th>
+                                <th style="width:66px;"></th>
+                            </tr>
+                        </thead>
+                        <tbody id="fin-items-tbody">
+                            {% set row_items = quotation.items if (quotation and quotation.items) else [none] %}
+                            {% for it in row_items %}
+                            {% set fm = it.formula_type if (it and it.formula_type) else 'standard' %}
+                            {% set grp_val = it.group_name if (it and it.group_name) else '' %}
+                            <tr class="fin-item-row qt-item-row">
+                                <td>
+                                    <div class="qt-row-idx">
+                                        <span class="qt-row-num">{{ loop.index }}</span>
+                                        <button type="button" class="qt-icon-btn" data-qt-move-up title="Move item up">&uarr;</button>
+                                        <button type="button" class="qt-icon-btn" data-qt-move-down title="Move item down">&darr;</button>
+                                    </div>
+                                </td>
+                                <td>
+                                    <div class="qt-item-stack">
+                                        <div class="qt-item-group-pill" {% if not grp_val %}style="display:none;"{% endif %}>
+                                            <input class="fin-input qt-group-input" name="group_name[]" value="{{ grp_val }}" placeholder="Section / Group header (e.g. Toughened Glass)">
+                                        </div>
+                                        <div style="display:flex; gap:0.35rem; align-items:center;">
+                                            <select class="fin-select qt-compact-input fin-product-picker" aria-label="Select catalogue product">
+                                                <option value="">Catalogue Quick-Pick (Optional)...</option>
+                                                {% for prod in products %}
+                                                    <option value="{{ prod.id }}"
+                                                            data-name="{{ prod.name }}"
+                                                            data-description="{{ prod.description or '' }}"
+                                                            data-hsn="{{ prod.hsn_code or '' }}"
+                                                            data-unit="{{ prod.unit or 'Sq.Ft' }}"
+                                                            data-price="{{ prod.selling_price or 0 }}"
+                                                            data-gst="{{ prod.gst_rate or 18 }}">{{ prod.name }}{% if prod.selling_price %} (₹{{ prod.selling_price }}){% endif %}</option>
+                                                {% endfor %}
+                                            </select>
+                                            <button type="button" class="qt-icon-btn" data-qt-toggle-group title="Add/edit section header for this row">G</button>
+                                        </div>
+                                        <input class="fin-input qt-compact-input" style="font-weight:600;" name="item_name[]" placeholder="Item name *" value="{{ it.item_name if it else '' }}" required>
+                                        <input class="fin-input qt-compact-input" name="description[]" placeholder="Specs, thickness, finish, or notes" value="{{ it.description if it else '' }}">
+                                    </div>
+                                </td>
+                                <td><input class="fin-input qt-compact-input" name="hsn_sac[]" value="{{ it.hsn_sac if (it and it.hsn_sac) else '' }}" placeholder="7007"></td>
+                                <td>
+                                    <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.3rem;">
+                                        <input class="fin-input qt-compact-input fin-qty" type="number" step="0.01" name="quantity[]" value="{{ it.quantity if it else 1 }}" title="Quantity">
+                                        <select class="fin-select qt-compact-input" name="unit[]" aria-label="Unit">
+                                            {% set u_cur = it.unit if (it and it.unit) else 'Sq.Ft' %}
+                                            {% for u in ['Sq.Ft', 'Sq.M', 'Pcs', 'Nos', 'Ft', 'Mtr', 'Kg', 'Set'] %}
+                                                <option value="{{ u }}" {% if u_cur == u %}selected{% endif %}>{{ u }}</option>
+                                            {% endfor %}
+                                        </select>
+                                    </div>
+                                    <div style="margin-top:0.3rem;">
+                                        <select class="fin-select qt-compact-input fin-formula" name="formula_type[]" aria-label="Calculation mode">
+                                            <option value="standard" {% if fm == 'standard' %}selected{% endif %}>Standard Qty</option>
+                                            <option value="area_sqft" {% if fm == 'area_sqft' %}selected{% endif %}>W &times; H Area (Sq.Ft)</option>
+                                        </select>
+                                    </div>
+                                    <div class="qt-dim-drawer {% if fm == 'area_sqft' %}is-open{% endif %}">
+                                        <div class="qt-dim-mini">
+                                            <label>W (in)</label>
+                                            <input class="fin-input fin-width" type="number" step="0.01" name="width[]" value="{{ it.width if it else 0 }}">
+                                        </div>
+                                        <div class="qt-dim-mini">
+                                            <label>H (in)</label>
+                                            <input class="fin-input fin-height" type="number" step="0.01" name="height[]" value="{{ it.height if it else 0 }}">
+                                        </div>
+                                        <div class="qt-dim-mini">
+                                            <label>Chg.Qty</label>
+                                            <input class="fin-input fin-cqty" type="number" step="0.01" name="chargeable_quantity[]" value="{{ it.chargeable_quantity if (it and it.chargeable_quantity is not none) else '' }}" placeholder="Auto">
+                                        </div>
+                                    </div>
+                                </td>
+                                <td><input class="fin-input qt-compact-input fin-rate" type="number" step="0.01" name="rate[]" value="{{ it.rate if it else 0 }}"></td>
+                                <td>
+                                    <div style="display:grid; grid-template-columns:1fr 52px; gap:0.25rem;">
+                                        <input class="fin-input qt-compact-input fin-disc" type="number" step="0.01" name="discount[]" value="{{ it.discount if it else 0 }}">
+                                        <select class="fin-select qt-compact-input fin-disc-type" name="discount_type[]">
+                                            {% set dt_it = it.discount_type if (it and it.discount_type) else 'flat' %}
+                                            <option value="flat" {% if dt_it == 'flat' %}selected{% endif %}>₹</option>
+                                            <option value="percent" {% if dt_it == 'percent' %}selected{% endif %}>%</option>
+                                        </select>
+                                    </div>
+                                </td>
+                                <td><input class="fin-input qt-compact-input fin-gst" type="number" step="0.01" name="gst_rate[]" value="{{ it.gst_percentage if (it and it.gst_percentage is not none) else (settings.default_gst_rate or 18) }}"></td>
+                                <td class="qt-line-total-cell">
+                                    <div class="qt-line-total-main fin-row-total">{{ (it.total or 0) | inr if it else '₹0.00' }}</div>
+                                    <div class="qt-line-total-sub qt-line-sub">{{ ((it.amount or 0) | inr ~ ' + GST ' ~ ((it.gst_amount or 0) | inr)) if it else '₹0.00 + GST ₹0.00' }}</div>
+                                </td>
+                                <td>
+                                    <div style="display:flex; gap:0.25rem;">
+                                        <button type="button" class="qt-icon-btn" data-qt-dup-row title="Duplicate row">&#10697;</button>
+                                        <button type="button" class="qt-icon-btn qt-icon-btn--danger fin-remove-row" aria-label="Remove row" title="Remove row">&times;</button>
+                                    </div>
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                <div class="qt-items-footer-bar">
+                    <span class="ws-muted" style="font-size:12px;">Tip: Choose <strong>W &times; H Area (Sq.Ft)</strong> under Qty to auto-calculate square-foot glass area from inches.</span>
+                    <button type="button" class="ws-btn ws-btn--sm" id="fin-btn-add-row-bottom">+ Add Another Item</button>
+                </div>
+            </div>
+
+            <template id="fin-item-row-template">
+                <tr class="fin-item-row qt-item-row">
+                    <td>
+                        <div class="qt-row-idx">
+                            <span class="qt-row-num">1</span>
+                            <button type="button" class="qt-icon-btn" data-qt-move-up title="Move item up">&uarr;</button>
+                            <button type="button" class="qt-icon-btn" data-qt-move-down title="Move item down">&darr;</button>
+                        </div>
+                    </td>
+                    <td>
+                        <div class="qt-item-stack">
+                            <div class="qt-item-group-pill" style="display:none;">
+                                <input class="fin-input qt-group-input" name="group_name[]" value="" placeholder="Section / Group header (e.g. Toughened Glass)">
+                            </div>
+                            <div style="display:flex; gap:0.35rem; align-items:center;">
+                                <select class="fin-select qt-compact-input fin-product-picker" aria-label="Select catalogue product">
+                                    <option value="">Catalogue Quick-Pick (Optional)...</option>
+                                    {% for prod in products %}
+                                        <option value="{{ prod.id }}"
+                                                data-name="{{ prod.name }}"
+                                                data-description="{{ prod.description or '' }}"
+                                                data-hsn="{{ prod.hsn_code or '' }}"
+                                                data-unit="{{ prod.unit or 'Sq.Ft' }}"
+                                                data-price="{{ prod.selling_price or 0 }}"
+                                                data-gst="{{ prod.gst_rate or 18 }}">{{ prod.name }}{% if prod.selling_price %} (₹{{ prod.selling_price }}){% endif %}</option>
+                                    {% endfor %}
+                                </select>
+                                <button type="button" class="qt-icon-btn" data-qt-toggle-group title="Add/edit section header for this row">G</button>
+                            </div>
+                            <input class="fin-input qt-compact-input" style="font-weight:600;" name="item_name[]" placeholder="Item name *" required>
+                            <input class="fin-input qt-compact-input" name="description[]" placeholder="Specs, thickness, finish, or notes">
+                        </div>
+                    </td>
+                    <td><input class="fin-input qt-compact-input" name="hsn_sac[]" placeholder="7007"></td>
+                    <td>
+                        <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.3rem;">
+                            <input class="fin-input qt-compact-input fin-qty" type="number" step="0.01" name="quantity[]" value="1">
+                            <select class="fin-select qt-compact-input" name="unit[]">
+                                <option value="Sq.Ft">Sq.Ft</option>
+                                <option value="Sq.M">Sq.M</option>
+                                <option value="Pcs">Pcs</option>
+                                <option value="Nos">Nos</option>
+                                <option value="Ft">Ft</option>
+                                <option value="Mtr">Mtr</option>
+                                <option value="Kg">Kg</option>
+                                <option value="Set">Set</option>
+                            </select>
+                        </div>
+                        <div style="margin-top:0.3rem;">
+                            <select class="fin-select qt-compact-input fin-formula" name="formula_type[]">
+                                <option value="standard">Standard Qty</option>
+                                <option value="area_sqft">W &times; H Area (Sq.Ft)</option>
+                            </select>
+                        </div>
+                        <div class="qt-dim-drawer">
+                            <div class="qt-dim-mini"><label>W (in)</label><input class="fin-input fin-width" type="number" step="0.01" name="width[]" value="0"></div>
+                            <div class="qt-dim-mini"><label>H (in)</label><input class="fin-input fin-height" type="number" step="0.01" name="height[]" value="0"></div>
+                            <div class="qt-dim-mini"><label>Chg.Qty</label><input class="fin-input fin-cqty" type="number" step="0.01" name="chargeable_quantity[]" placeholder="Auto"></div>
+                        </div>
+                    </td>
+                    <td><input class="fin-input qt-compact-input fin-rate" type="number" step="0.01" name="rate[]" value="0"></td>
+                    <td>
+                        <div style="display:grid; grid-template-columns:1fr 52px; gap:0.25rem;">
+                            <input class="fin-input qt-compact-input fin-disc" type="number" step="0.01" name="discount[]" value="0">
+                            <select class="fin-select qt-compact-input fin-disc-type" name="discount_type[]">
+                                <option value="flat">₹</option>
+                                <option value="percent">%</option>
+                            </select>
+                        </div>
+                    </td>
+                    <td><input class="fin-input qt-compact-input fin-gst" type="number" step="0.01" name="gst_rate[]" value="{{ settings.default_gst_rate or 18 }}"></td>
+                    <td class="qt-line-total-cell">
+                        <div class="qt-line-total-main fin-row-total">₹0.00</div>
+                        <div class="qt-line-total-sub qt-line-sub">₹0.00 + GST ₹0.00</div>
+                    </td>
+                    <td>
+                        <div style="display:flex; gap:0.25rem;">
+                            <button type="button" class="qt-icon-btn" data-qt-dup-row title="Duplicate row">&#10697;</button>
+                            <button type="button" class="qt-icon-btn qt-icon-btn--danger fin-remove-row" aria-label="Remove row" title="Remove row">&times;</button>
+                        </div>
+                    </td>
+                </tr>
+            </template>
+
+            <!-- Bottom Split: Left Notes/Bank/Terms/Signature/Attachments | Right Summary Card -->
+            <div class="qt-bottom-grid">
                 <div>
-                    <strong>{{ grp.name }}</strong>
-                    {% for term in grp.terms %}
-                        <label class="fin-checkbox-label mt-2">
-                            <input type="checkbox" name="term_ids[]" value="{{ term.id }}" {% if term.id in attached_term_ids %}checked{% endif %}>
-                            <span><strong>{{ term.term_title }}:</strong> {{ term.term_body }}</span>
+                    <div class="qt-words-pill">
+                        <strong>Total Amount (In Words)</strong>
+                        <span id="qt-words-text">{{ quotation.total_in_words if (quotation and quotation.total_in_words) else 'Zero Rupees Only' }}</span>
+                    </div>
+
+                    <div class="qt-subcard">
+                        <div class="qt-subcard-title">Advance, Payment Terms &amp; Bank Details</div>
+                        <div class="fin-grid-3">
+                            <div>
+                                <label class="fin-label" for="advance_payment">Advance Expected (₹)</label>
+                                <input class="fin-input qt-compact-input" id="advance_payment" name="advance_payment" type="number" step="0.01" value="{{ quotation.advance_payment if quotation else 0 }}">
+                                <input type="hidden" id="balance_payment" name="balance_payment" value="{{ quotation.balance_payment if quotation else 0 }}">
+                            </div>
+                            <div>
+                                <label class="fin-label" for="mode_of_payment">Preferred Mode</label>
+                                <input class="fin-input qt-compact-input" id="mode_of_payment" name="mode_of_payment" value="{{ quotation.mode_of_payment if (quotation and quotation.mode_of_payment) else '' }}" placeholder="NEFT / RTGS / UPI / Cheque">
+                            </div>
+                            <div>
+                                <label class="fin-label" for="payment_terms">Payment Terms</label>
+                                <input class="fin-input qt-compact-input" id="payment_terms" name="payment_terms" value="{{ quotation.payment_terms if (quotation and quotation.payment_terms) else (settings.default_payment_terms or '') }}">
+                            </div>
+                        </div>
+                        {% if settings.bank_name or settings.bank_account_no %}
+                        <div class="ws-muted mt-2" style="font-size:12px;">
+                            <strong>Bank on PDF:</strong> {{ settings.bank_name or '' }}{% if settings.bank_account_no %} &middot; A/C {{ settings.bank_account_no }}{% endif %}{% if settings.bank_ifsc %} &middot; IFSC {{ settings.bank_ifsc }}{% endif %}
+                        </div>
+                        {% endif %}
+                    </div>
+
+                    <div class="qt-subcard">
+                        <div class="qt-subcard-title">Customer Notes, Delivery &amp; Terms</div>
+                        <div class="fin-grid-2">
+                            <div>
+                                <label class="fin-label" for="notes">Notes for Customer</label>
+                                <textarea class="fin-textarea" id="notes" name="notes" rows="3" placeholder="Special instructions, scope highlights, or greeting...">{{ quotation.notes if (quotation and quotation.notes) else (settings.default_notes or '') }}</textarea>
+                            </div>
+                            <div>
+                                <label class="fin-label" for="terms_conditions">General Terms &amp; Conditions</label>
+                                <textarea class="fin-textarea" id="terms_conditions" name="terms_conditions" rows="3" placeholder="Validity, warranty, taxes, or cancellation terms...">{{ quotation.terms_conditions if (quotation and quotation.terms_conditions) else '' }}</textarea>
+                            </div>
+                            <div>
+                                <label class="fin-label" for="delivery_terms">Delivery Terms</label>
+                                <input class="fin-input qt-compact-input" id="delivery_terms" name="delivery_terms" value="{{ quotation.delivery_terms if (quotation and quotation.delivery_terms) else (settings.default_delivery_terms or '') }}">
+                            </div>
+                            <div>
+                                <label class="fin-label" for="signature_label">Authorised Signatory Label</label>
+                                <input class="fin-input qt-compact-input" id="signature_label" name="signature_label" value="{{ quotation.signature_label if (quotation and quotation.signature_label) else (settings.default_signature_label or 'Authorised Signatory') }}">
+                            </div>
+                        </div>
+                    </div>
+
+                    {% if term_groups %}
+                    <details class="qt-details-toggle" style="margin-bottom:0.9rem;">
+                        <summary>
+                            <span>Annexure Terms &amp; Clauses ({{ attached_term_ids | length }} selected)</span>
+                            <span class="ws-muted" style="font-size:12px;">Printed on Annexure pages of PDF</span>
+                        </summary>
+                        <div class="fin-grid-2 mt-4">
+                            {% for grp in term_groups %}
+                            <div>
+                                <strong>{{ grp.name }}</strong>
+                                {% for term in grp.terms %}
+                                    <label class="fin-checkbox-label mt-2">
+                                        <input type="checkbox" name="term_ids[]" value="{{ term.id }}" {% if term.id in attached_term_ids %}checked{% endif %}>
+                                        <span><strong>{{ term.term_title }}:</strong> {{ term.term_body }}</span>
+                                    </label>
+                                {% endfor %}
+                            </div>
+                            {% endfor %}
+                        </div>
+                    </details>
+                    {% endif %}
+
+                    <div class="qt-subcard" style="margin-bottom:0;">
+                        <div class="qt-subcard-title">Attachments &amp; Signature Stamp</div>
+                        <div class="exp-dropzone" id="qt-att-dropzone">
+                            <input id="attachments" name="attachments[]" type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.doc,.docx,.xls,.xlsx">
+                            <div class="exp-dropzone-title">Drop drawings, site specs, or PDFs here, or click to browse</div>
+                            <div class="exp-dropzone-sub">Supports PDF, PNG, JPG, Word, and Excel files.</div>
+                        </div>
+                        <div class="exp-file-count" id="qt-att-file-count" style="display:none;"></div>
+                        <div class="exp-preview-grid" id="qt-att-preview-grid"></div>
+
+                        {% if quotation and quotation.attachments %}
+                        <div class="mt-4">
+                            <div class="fin-label">Saved Attachments</div>
+                            <div class="fin-inline-actions">
+                                {% for att in quotation.attachments %}
+                                <span class="ws-badge ws-badge--info" data-qt-att-chip>
+                                    <a class="acc-link" href="{{ url_for('acc_finance.quotation_download_attachment', att_id=att.id) }}">{{ att.original_name }}</a>
+                                    <button type="button" class="qt-icon-btn qt-icon-btn--danger" style="margin-left:4px; height:18px; width:18px;"
+                                            data-qt-del-att="{{ url_for('acc_finance.quotation_delete_attachment', att_id=att.id) }}"
+                                            data-csrf="{{ csrf_token() }}" title="Remove attachment">&times;</button>
+                                </span>
+                                {% endfor %}
+                            </div>
+                        </div>
+                        {% endif %}
+
+                        <div class="mt-4" style="display:flex; align-items:center; gap:0.85rem; flex-wrap:wrap;">
+                            <div>
+                                <label class="fin-label" for="sig_upload">Signature / Stamp Image (Optional)</label>
+                                <input class="fin-input qt-compact-input" id="sig_upload" name="sig_upload" type="file" accept=".png,.jpg,.jpeg,.gif,.webp">
+                            </div>
+                            {% if existing_signature and existing_signature.image_path %}
+                                <img id="qt-sig-preview" class="qt-sig-preview-img" src="{{ url_for('static', filename='uploads/signatures/' + existing_signature.image_path) }}" alt="Signature preview">
+                            {% else %}
+                                <img id="qt-sig-preview" class="qt-sig-preview-img" style="display:none;" alt="Signature preview">
+                            {% endif %}
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Sticky Right Live Totals & GST Summary Box -->
+                <aside class="qt-summary-card">
+                    <h3>Quotation Summary</h3>
+                    <div class="fin-grid-2" style="gap:0.6rem; margin-bottom:0.85rem;">
+                        <div>
+                            <label class="fin-label" for="fin-total-discount">Overall Discount</label>
+                            <div style="display:grid; grid-template-columns:1fr 56px; gap:0.25rem;">
+                                <input class="fin-input qt-compact-input" id="fin-total-discount" name="total_discount" type="number" step="0.01" value="{{ quotation.total_discount if quotation else 0 }}">
+                                <select class="fin-select qt-compact-input" id="fin-total-discount-type" name="total_discount_type">
+                                    {% set td_t = quotation.total_discount_type if quotation else 'flat' %}
+                                    <option value="flat" {% if td_t == 'flat' %}selected{% endif %}>₹</option>
+                                    <option value="percent" {% if td_t == 'percent' %}selected{% endif %}>%</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div>
+                            <label class="fin-label" for="fin-additional-charges">Additional Charges (₹)</label>
+                            <input class="fin-input qt-compact-input" id="fin-additional-charges" name="additional_charges" type="number" step="0.01" value="{{ quotation.additional_charges if quotation else 0 }}">
+                        </div>
+                    </div>
+                    <div style="display:grid; gap:0.45rem; margin-bottom:0.9rem;">
+                        <input class="fin-input qt-compact-input" name="additional_charges_label" value="{{ quotation.additional_charges_label if (quotation and quotation.additional_charges_label) else '' }}" placeholder="Charges label (e.g. Freight / Packing)">
+                        <label class="fin-checkbox-label">
+                            <input type="checkbox" id="fin-additional-taxable" name="additional_charges_taxable" value="1" {% if quotation and quotation.additional_charges_taxable %}checked{% endif %}>
+                            Apply GST to additional charges
                         </label>
-                    {% endfor %}
-                </div>
-                {% endfor %}
+                    </div>
+
+                    <div class="fin-totals-row"><span>Subtotal (Taxable)</span><strong id="fin-disp-subtotal">{{ (quotation.subtotal or 0) | inr if quotation else '₹0.00' }}</strong></div>
+                    <div class="fin-totals-row"><span>Overall Discount</span><span id="qt-disp-discount">- ₹0.00</span></div>
+                    <div class="fin-totals-row"><span>Additional Charges</span><span id="qt-disp-charges">{{ (quotation.additional_charges or 0) | inr if quotation else '₹0.00' }}</span></div>
+                    <div class="fin-totals-row" id="qt-row-cgst" {% if quotation and quotation.is_igst %}style="display:none;"{% endif %}><span>CGST</span><span id="fin-disp-cgst">{{ (quotation.cgst or 0) | inr if quotation else '₹0.00' }}</span></div>
+                    <div class="fin-totals-row" id="qt-row-sgst" {% if quotation and quotation.is_igst %}style="display:none;"{% endif %}><span>SGST</span><span id="fin-disp-sgst">{{ (quotation.sgst or 0) | inr if quotation else '₹0.00' }}</span></div>
+                    <div class="fin-totals-row" id="qt-row-igst" {% if not (quotation and quotation.is_igst) %}style="display:none;"{% endif %}><span>IGST</span><span id="fin-disp-igst">{{ (quotation.igst or 0) | inr if quotation else '₹0.00' }}</span></div>
+
+                    <div class="qt-slab-list" id="qt-tax-slabs" style="display:none;"></div>
+
+                    <div class="fin-totals-row fin-totals-row--grand"><span>Total Value</span><span id="fin-disp-grand-total">{{ (quotation.total_amount or 0) | inr if quotation else '₹0.00' }}</span></div>
+                    <div class="fin-totals-row" style="padding-top:0.45rem; color:var(--lc-muted); font-size:12.5px;">
+                        <span>Balance After Advance</span>
+                        <strong id="qt-disp-balance">{{ ((quotation.total_amount or 0) - (quotation.advance_payment or 0)) | inr if quotation else '₹0.00' }}</strong>
+                    </div>
+                </aside>
             </div>
         </div>
-        {% endif %}
-
-        {% if custom_fields %}
-        {% set cf_vals = {} %}
-        {% if quotation and quotation.custom_field_values %}
-            {% for cfv in quotation.custom_field_values %}
-                {% set _ = cf_vals.update({cfv.field_id: cfv.value}) %}
-            {% endfor %}
-        {% endif %}
-        <div class="fin-grid-3 mt-4">
-            {% for cf in custom_fields %}
-            <div>
-                <input type="hidden" name="custom_field_id[]" value="{{ cf.id }}">
-                <label class="fin-label">{{ cf.label }}</label>
-                <input class="fin-input" name="custom_field_value[]" value="{{ cf_vals.get(cf.id, cf.default_value or '') }}">
-            </div>
-            {% endfor %}
-        </div>
-        {% endif %}
-    </section>
-
-    <div class="ws-actions">
-        <button class="ws-btn ws-btn--primary" type="submit">{{ 'Update Quotation' if mode == 'edit' else 'Create New Quotation' }}</button>
-        <a class="ws-btn" href="{{ url_for('acc_finance.quotation_list') }}">Cancel</a>
-    </div>
-</form>
+    </form>
+</div>
 {% endblock %}

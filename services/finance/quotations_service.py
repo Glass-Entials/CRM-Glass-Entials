@@ -255,7 +255,7 @@ def save_quotation_from_form(
         quotation.doc_type = QuotationDocType.QUOTATION
 
     issue_date_str = form.get("issue_date")
-    due_date_str = form.get("due_date")
+    due_date_str = form.get("due_date") or form.get("valid_until")
     quotation.issue_date = (
         datetime.datetime.strptime(issue_date_str, "%Y-%m-%d")
         if issue_date_str
@@ -416,6 +416,12 @@ def save_quotation_from_form(
     quotation.gst_amount = totals["gst_amount"]
     quotation.total_amount = totals["total_amount"]
     quotation.total_in_words = number_to_words(totals["total_amount"])
+    adv_val = float(quotation.advance_payment or 0)
+    raw_bal = form.get("balance_payment")
+    if raw_bal is None or str(raw_bal).strip() == "":
+        quotation.balance_payment = max(float(totals["total_amount"]) - adv_val, 0.0)
+    else:
+        quotation.balance_payment = float(raw_bal or 0)
 
     QuotationTaxSummary.query.filter_by(quotation_id=quotation.id).delete()
     for row in totals["tax_summary_rows"]:

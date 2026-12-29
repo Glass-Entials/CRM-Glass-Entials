@@ -7,6 +7,8 @@ import io
 import os
 import traceback
 
+from sqlalchemy.orm import joinedload
+
 from flask import (
     abort,
     current_app,
@@ -85,7 +87,13 @@ def quotation_list():
     doc_type_filter = request.args.get("doc_type", "all").strip()
     search = request.args.get("q", "").strip()
 
-    q = Quotation.query.filter_by(organization_id=crm_org_id, is_deleted=False)
+    q = (
+        Quotation.query.options(
+            joinedload(Quotation.customer),
+            joinedload(Quotation.lead),
+        )
+        .filter(Quotation.organization_id == crm_org_id, Quotation.is_deleted.is_(False))
+    )
     if status_filter != "all":
         try:
             q = q.filter(Quotation.status == QuotationStatus(status_filter))
@@ -98,21 +106,37 @@ def quotation_list():
             pass
     if search:
         like = f"%{search}%"
-        q = q.filter(
+        q = q.outerjoin(Customer, Quotation.customer_id == Customer.id).outerjoin(
+            Lead, Quotation.lead_id == Lead.id
+        ).filter(
             db.or_(
                 Quotation.quotation_number.ilike(like),
                 Quotation.quotation_title.ilike(like),
+                Customer.name.ilike(like),
+                Customer.company.ilike(like),
+                Lead.name.ilike(like),
+                Lead.company.ilike(like),
             )
         )
 
     quotations = q.order_by(Quotation.created_at.desc(), Quotation.id.desc()).all()
-    all_q = Quotation.query.filter_by(organization_id=crm_org_id, is_deleted=False)
+    all_rows = Quotation.query.filter_by(organization_id=crm_org_id, is_deleted=False).all()
+    total_cnt = len(all_rows)
+    accepted_cnt = sum(1 for r in all_rows if r.status == QuotationStatus.ACCEPTED)
     stats = {
-        "total": all_q.count(),
-        "draft": all_q.filter(Quotation.status == QuotationStatus.DRAFT).count(),
-        "sent": all_q.filter(Quotation.status == QuotationStatus.SENT).count(),
-        "accepted": all_q.filter(Quotation.status == QuotationStatus.ACCEPTED).count(),
-        "rejected": all_q.filter(Quotation.status == QuotationStatus.REJECTED).count(),
+        "total": total_cnt,
+        "draft": sum(1 for r in all_rows if r.status == QuotationStatus.DRAFT),
+        "sent": sum(1 for r in all_rows if r.status == QuotationStatus.SENT),
+        "accepted": accepted_cnt,
+        "rejected": sum(1 for r in all_rows if r.status == QuotationStatus.REJECTED),
+        "total_value": sum(float(r.total_amount or 0) for r in all_rows),
+        "accepted_value": sum(float(r.total_amount or 0) for r in all_rows if r.status == QuotationStatus.ACCEPTED),
+        "pipeline_value": sum(
+            float(r.total_amount or 0)
+            for r in all_rows
+            if r.status in (QuotationStatus.DRAFT, QuotationStatus.SENT)
+        ),
+        "conversion_rate": round((accepted_cnt / total_cnt) * 100, 1) if total_cnt else 0.0,
     }
 
     links = AccQuotationInvoiceLink.query.filter_by(acc_organization_id=acc_org.id).all()
@@ -284,6 +308,10 @@ def add_quotation():
     ):
         prefill_customer_id = prefill_lead.converted_customer.id
 
+    today_date = datetime.date.today()
+    default_valid_days = max(1, int(getattr(settings, "validity_days", None) or 30))
+    default_due_date = today_date + datetime.timedelta(days=default_valid_days)
+
     return render_template(
         "finance/quotation_form.html",
         org=acc_org,
@@ -298,7 +326,10 @@ def add_quotation():
         default_term_ids=default_term_ids,
         attached_term_ids=default_term_ids,
         next_number=next_number,
-        today=datetime.date.today(),
+        today=today_date,
+        default_due_date=default_due_date,
+        existing_signature=None,
+        has_dimensions=False,
         mode="create",
         prefill_lead=prefill_lead,
         prefill_customer_id=prefill_customer_id,
@@ -390,6 +421,11 @@ def edit_quotation(quotation_id: int):
         .all()
     )
     attached_term_ids = [tl.term_id for tl in quotation.term_links if tl.term_id]
+    has_dimensions = any(
+        (it.formula_type == "area_sqft") or float(it.width or 0) > 0 or float(it.height or 0) > 0
+        for it in (quotation.items or [])
+    )
+    existing_signature = quotation.signatures[0] if quotation.signatures else None
 
     return render_template(
         "finance/quotation_form.html",
@@ -406,6 +442,9 @@ def edit_quotation(quotation_id: int):
         attached_term_ids=attached_term_ids,
         next_number=quotation.quotation_number,
         today=datetime.date.today(),
+        default_due_date=quotation.due_date.date() if quotation.due_date else None,
+        existing_signature=existing_signature,
+        has_dimensions=has_dimensions,
         mode="edit",
         prefill_lead=None,
         prefill_customer_id=quotation.customer_id,
@@ -436,6 +475,13 @@ def view_quotation(quotation_id: int):
     linked_invoice = db.session.get(Invoice, link.invoice_id) if link else None
     customers = Customer.query.filter_by(organization_id=crm_org_id, is_deleted=False).order_by(Customer.name.asc()).all()
 
+    subtotal_val = float(quotation.subtotal or 0)
+    raw_disc = float(quotation.total_discount or 0)
+    if (quotation.total_discount_type or "flat") == "percent":
+        discount_amount_display = subtotal_val * raw_disc / 100.0
+    else:
+        discount_amount_display = raw_disc
+
     return render_template(
         "finance/quotation_view.html",
         org=acc_org,
@@ -446,6 +492,7 @@ def view_quotation(quotation_id: int):
         history_logs=history_logs,
         linked_invoice=linked_invoice,
         customers=customers,
+        discount_amount_display=discount_amount_display,
     )
 
 
