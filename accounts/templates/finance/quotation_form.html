@@ -383,19 +383,6 @@
                 </span>
             </div>
 
-            <div class="qt-ref-config-drawer" id="qt-drawer-num">
-                <div class="fin-grid-3" style="align-items:end;">
-                    <div>
-                        <label class="fin-label" for="qt-cfg-decimals">Decimal Precision</label>
-                        <select class="fin-select qt-compact-input" id="qt-cfg-decimals">
-                            <option value="2" selected>2 Decimals (e.g. 12.00)</option>
-                            <option value="3">3 Decimals (e.g. 12.000)</option>
-                            <option value="4">4 Decimals (e.g. 12.0000)</option>
-                        </select>
-                    </div>
-                </div>
-            </div>
-
             <div class="qt-ref-config-drawer" id="qt-drawer-cols">
                 <div class="fin-grid-2">
                     <div>
@@ -754,37 +741,37 @@
 
                         <div class="qt-sum-row">
                             <span>Amount</span>
-                            <span class="qt-sum-val-wrap" id="fin-disp-subtotal">{{ (quotation.subtotal or 0) | qmoney(cur_code) if quotation else (0 | qmoney(cur_code)) }}</span>
+                            <span class="qt-sum-val-wrap" id="fin-disp-subtotal">{{ (quotation.subtotal or 0) | qmoney(cur_code, true, tax_cfg) if quotation else (0 | qmoney(cur_code, true, tax_cfg)) }}</span>
                         </div>
                         <div class="qt-sum-row">
                             <span>
                                 <span id="qt-sum-tax-label">{{ 'Tax (None)' if tax_is_none else ('GST' if tax_is_india_gst else cur_tax_type) }}</span>
                                 <button type="button" class="qt-sum-edit-trigger" id="qt-sum-gst-edit" title="Configure Tax" aria-label="Configure Tax">&#9998;</button>
                             </span>
-                            <span class="qt-sum-val-wrap" id="qt-disp-gst-total">{{ 0 | qmoney(cur_code) if tax_is_none else (((quotation.cgst or 0) + (quotation.sgst or 0) + (quotation.igst or 0)) | qmoney(cur_code) if quotation else (0 | qmoney(cur_code))) }}</span>
+                            <span class="qt-sum-val-wrap" id="qt-disp-gst-total">{{ 0 | qmoney(cur_code, true, tax_cfg) if tax_is_none else (((quotation.cgst or 0) + (quotation.sgst or 0) + (quotation.igst or 0)) | qmoney(cur_code, true, tax_cfg) if quotation else (0 | qmoney(cur_code, true, tax_cfg))) }}</span>
                         </div>
                         <div class="qt-sum-row qt-sum-row--sub" id="qt-row-sgst" {% if tax_is_none or not tax_is_india_gst or (quotation and quotation.is_igst) %}style="display:none;"{% endif %}>
                             <span>SGST</span>
-                            <span id="fin-disp-sgst">{{ (quotation.sgst or 0) | qmoney(cur_code) if quotation else (0 | qmoney(cur_code)) }}</span>
+                            <span id="fin-disp-sgst">{{ (quotation.sgst or 0) | qmoney(cur_code, true, tax_cfg) if quotation else (0 | qmoney(cur_code, true, tax_cfg)) }}</span>
                         </div>
                         <div class="qt-sum-row qt-sum-row--sub" id="qt-row-cgst" {% if tax_is_none or not tax_is_india_gst or (quotation and quotation.is_igst) %}style="display:none;"{% endif %}>
                             <span>CGST</span>
-                            <span id="fin-disp-cgst">{{ (quotation.cgst or 0) | qmoney(cur_code) if quotation else (0 | qmoney(cur_code)) }}</span>
+                            <span id="fin-disp-cgst">{{ (quotation.cgst or 0) | qmoney(cur_code, true, tax_cfg) if quotation else (0 | qmoney(cur_code, true, tax_cfg)) }}</span>
                         </div>
                         <div class="qt-sum-row qt-sum-row--sub" id="qt-row-igst" {% if tax_is_none or not tax_is_india_gst or not (quotation and quotation.is_igst) %}style="display:none;"{% endif %}>
                             <span>IGST</span>
-                            <span id="fin-disp-igst">{{ (quotation.igst or 0) | qmoney(cur_code) if quotation else (0 | qmoney(cur_code)) }}</span>
+                            <span id="fin-disp-igst">{{ (quotation.igst or 0) | qmoney(cur_code, true, tax_cfg) if quotation else (0 | qmoney(cur_code, true, tax_cfg)) }}</span>
                         </div>
                         <div class="qt-sum-row qt-sum-row--sub" id="qt-row-cess" {% if tax_is_none or not (tax_cfg and tax_cfg.cess_rate and tax_cfg.cess_rate > 0) %}style="display:none;"{% endif %}>
                             <span>Cess (<span id="qt-disp-cess-rate">{{ tax_cfg.cess_rate if tax_cfg else 0 }}</span>%)</span>
-                            <span id="qt-disp-cess">{{ (tax_cfg.cess_amount or 0) | qmoney(cur_code) if tax_cfg else (0 | qmoney(cur_code)) }}</span>
+                            <span id="qt-disp-cess">{{ (tax_cfg.cess_amount or 0) | qmoney(cur_code, true, tax_cfg) if tax_cfg else (0 | qmoney(cur_code, true, tax_cfg)) }}</span>
                         </div>
 
                         <!-- Inline Discount Editor -->
                         <div class="qt-sum-line-editor {% if has_disc %}is-open{% endif %}" id="qt-disc-editor">
                             <div>
                                 <span style="font-size:13px; font-weight:500;">Discount</span>
-                                <span class="qt-sum-tax-tag" id="qt-disp-discount">- {{ 0 | qmoney(cur_code) }}</span>
+                                <span class="qt-sum-tax-tag" id="qt-disp-discount">- {{ 0 | qmoney(cur_code, true, tax_cfg) }}</span>
                             </div>
                             <input class="qt-sum-underline-inp" id="fin-total-discount" name="total_discount" type="number" step="0.01" min="0" value="{{ quotation.total_discount if quotation else 0 }}" aria-label="Discount amount or percent">
                             <select class="qt-sum-unit-sel" id="fin-total-discount-type" name="total_discount_type" aria-label="Discount unit">
@@ -800,7 +787,7 @@
                         <div class="qt-sum-line-editor {% if has_chg %}is-open{% endif %}" id="qt-chg-editor">
                             <div>
                                 <input type="text" class="qt-sum-dashed-lbl" id="qt-chg-label" name="additional_charges_label" value="{{ quotation.additional_charges_label if (quotation and quotation.additional_charges_label) else 'Extra Charges' }}" placeholder="Extra Charges" aria-label="Additional charge label">
-                                <span class="qt-sum-tax-tag" id="qt-chg-tax-tag">{{ 'With Tax' if (quotation and quotation.additional_charges_taxable) else 'Without Tax' }} &middot; <span id="qt-disp-charges">{{ (quotation.additional_charges or 0) | qmoney(cur_code) if quotation else (0 | qmoney(cur_code)) }}</span></span>
+                                <span class="qt-sum-tax-tag" id="qt-chg-tax-tag">{{ 'With Tax' if (quotation and quotation.additional_charges_taxable) else 'Without Tax' }} &middot; <span id="qt-disp-charges">{{ (quotation.additional_charges or 0) | qmoney(cur_code, true, tax_cfg) if quotation else (0 | qmoney(cur_code, true, tax_cfg)) }}</span></span>
                             </div>
                             <input class="qt-sum-underline-inp" id="qt-chg-raw-input" type="number" step="0.01" min="0" value="{{ quotation.additional_charges if quotation else 0 }}" aria-label="Extra charges value">
                             <select class="qt-sum-unit-sel" id="qt-chg-type-sel" aria-label="Extra charges unit">
@@ -844,11 +831,11 @@
                         <hr class="qt-sum-divider">
                         <div class="qt-sum-grand">
                             <span class="qt-sum-grand-lbl">Total (<span id="qt-sum-currency-code">{{ cur_code }}</span>)</span>
-                            <span id="fin-disp-grand-total">{{ (quotation.total_amount or 0) | qmoney(cur_code) if quotation else (0 | qmoney(cur_code)) }}</span>
+                            <span id="fin-disp-grand-total">{{ (quotation.total_amount or 0) | qmoney(cur_code, true, tax_cfg) if quotation else (0 | qmoney(cur_code, true, tax_cfg)) }}</span>
                         </div>
                         <div class="qt-sum-row qt-sum-row--sub" style="padding-top:0.35rem;">
                             <span>Balance After Advance</span>
-                            <strong id="qt-disp-balance">{{ ((quotation.total_amount or 0) - (quotation.advance_payment or 0)) | qmoney(cur_code) if quotation else (0 | qmoney(cur_code)) }}</strong>
+                            <strong id="qt-disp-balance">{{ ((quotation.total_amount or 0) - (quotation.advance_payment or 0)) | qmoney(cur_code, true, tax_cfg) if quotation else (0 | qmoney(cur_code, true, tax_cfg)) }}</strong>
                         </div>
                         <div id="qt-sum-rcm-wrap" {% if not (tax_cfg and tax_cfg.reverse_charge) %}style="display:none;"{% endif %}>
                             <span class="qt-sum-rcm-badge">Reverse Charge Applicable</span>
@@ -1093,6 +1080,97 @@
             </div>
         </div>
     </form>
+
+    <!-- Number and Currency Format Modal -->
+    {% set cur_num_fmt = tax_cfg.number_format if (tax_cfg and tax_cfg.number_format) else 'en-IN' %}
+    {% set cur_dec_mode = tax_cfg.decimal_mode if (tax_cfg and tax_cfg.decimal_mode) else 'default' %}
+    <div class="qt-tax-modal-backdrop" id="qt-num-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="qt-num-modal-title">
+        <div class="qt-tax-modal qt-num-modal">
+            <div class="qt-tax-modal-head">
+                <h3 id="qt-num-modal-title">Number and Currency Format</h3>
+                <button type="button" class="qt-tax-modal-close qt-num-close-box" id="qt-num-modal-close" aria-label="Close modal">&times;</button>
+            </div>
+            <div class="qt-tax-modal-body">
+                <div class="qt-num-subhead">Change Number Systems</div>
+
+                <div>
+                    <div class="qt-tax-sec-title">Select Number Format</div>
+                    <div class="qt-num-card-list">
+                        <label class="qt-num-card {% if cur_num_fmt == 'en-IN' %}is-selected{% endif %}" data-qt-num-card="en-IN">
+                            <input type="radio" name="qt_num_system" value="en-IN" {% if cur_num_fmt == 'en-IN' %}checked{% endif %}>
+                            <div>
+                                <div class="qt-num-card-val" id="qt-num-sample-in">{{ cur_sym }}1,23,45,679</div>
+                                <div class="qt-num-card-sub">India - English (Lakhs)</div>
+                            </div>
+                        </label>
+                        <label class="qt-num-card {% if cur_num_fmt == 'en-US' %}is-selected{% endif %}" data-qt-num-card="en-US">
+                            <input type="radio" name="qt_num_system" value="en-US" {% if cur_num_fmt == 'en-US' %}checked{% endif %}>
+                            <div>
+                                <div class="qt-num-card-val" id="qt-num-sample-us">{{ cur_sym }}12,345,679</div>
+                                <div class="qt-num-card-sub">United States - English (Millions)</div>
+                            </div>
+                        </label>
+                    </div>
+                    <select class="fin-select" id="qt-num-country-select" aria-label="Choose From Other Countries">
+                        <option value="">Choose From Other Countries</option>
+                        {% for nf_code, nf_label in number_format_locales %}
+                            <option value="{{ nf_code }}" {% if cur_num_fmt == nf_code and cur_num_fmt not in ('en-IN', 'en-US') %}selected{% endif %}>{{ nf_label }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+
+                <div>
+                    <div class="qt-tax-sec-title">Select Decimal Digits</div>
+                    <div class="qt-num-dec-grid">
+                        <label class="qt-tax-radio-opt">
+                            <input type="radio" name="qt_num_decimals" value="default" {% if cur_dec_mode == 'default' %}checked{% endif %}>
+                            <span>Default</span>
+                        </label>
+                        <label class="qt-tax-radio-opt">
+                            <input type="radio" name="qt_num_decimals" value="0" {% if cur_dec_mode == '0' %}checked{% endif %}>
+                            <span>99</span>
+                        </label>
+                        <label class="qt-tax-radio-opt">
+                            <input type="radio" name="qt_num_decimals" value="1" {% if cur_dec_mode == '1' %}checked{% endif %}>
+                            <span>99.0</span>
+                        </label>
+                        <label class="qt-tax-radio-opt">
+                            <input type="radio" name="qt_num_decimals" value="2" {% if cur_dec_mode == '2' %}checked{% endif %}>
+                            <span>99.00</span>
+                        </label>
+                        <label class="qt-tax-radio-opt">
+                            <input type="radio" name="qt_num_decimals" value="3" {% if cur_dec_mode == '3' %}checked{% endif %}>
+                            <span>99.000</span>
+                        </label>
+                        <label class="qt-tax-radio-opt">
+                            <input type="radio" name="qt_num_decimals" value="4" {% if cur_dec_mode == '4' %}checked{% endif %}>
+                            <span>99.0000</span>
+                        </label>
+                    </div>
+                    <div class="qt-num-checks">
+                        <label class="fin-checkbox-label">
+                            <input type="checkbox" id="qt-num-round-qty" {% if tax_cfg and tax_cfg.round_quantity %}checked{% endif %}>
+                            <span>Apply Round-off to Quantity</span>
+                        </label>
+                        <label class="fin-checkbox-label">
+                            <input type="checkbox" id="qt-num-round-rate" {% if tax_cfg and tax_cfg.round_rate %}checked{% endif %}>
+                            <span>Apply Round-off to Rate</span>
+                        </label>
+                    </div>
+                </div>
+
+                <div>
+                    <label class="qt-tax-sec-title" for="qt-num-custom-sym" style="display:block;">Add Custom Currency Symbol</label>
+                    <input type="text" class="fin-input" id="qt-num-custom-sym" maxlength="16"
+                           value="{{ tax_cfg.custom_currency_symbol if (tax_cfg and tax_cfg.custom_currency_symbol) else '' }}"
+                           placeholder="">
+                </div>
+            </div>
+            <div class="qt-tax-modal-foot qt-num-foot-right">
+                <button type="button" class="ws-btn ws-btn--primary" id="qt-num-modal-save">Save Changes</button>
+            </div>
+        </div>
+    </div>
 
     <!-- Configure Tax Modal -->
     <div class="qt-tax-modal-backdrop" id="qt-tax-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="qt-tax-modal-title">

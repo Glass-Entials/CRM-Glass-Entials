@@ -7,39 +7,88 @@
         return Number.isFinite(n) ? n : (fallback || 0);
     }
 
+    function getActiveNumberPrefs() {
+        var cfg = getTaxConfig();
+        var numFmt = String(cfg.number_format || "en-IN").trim() || "en-IN";
+        var decMode = String(cfg.decimal_mode || "default").trim().toLowerCase();
+        var decimals = (decMode === "0" || decMode === "1" || decMode === "2" || decMode === "3" || decMode === "4")
+            ? parseInt(decMode, 10)
+            : 2;
+        return {
+            numberFormat: numFmt,
+            decimalMode: decMode,
+            decimals: decimals,
+            roundQuantity: !!cfg.round_quantity,
+            roundRate: !!cfg.round_rate,
+            customSymbol: String(cfg.custom_currency_symbol || "").trim().slice(0, 16),
+        };
+    }
+
+    function formatLocaleNumber(val, localeCode, decCount) {
+        var n = Math.abs(num(val, 0));
+        var d = (typeof decCount === "number" && decCount >= 0 && decCount <= 4) ? decCount : 2;
+        var fixed = n.toFixed(d);
+        var parts = fixed.split(".");
+        var intPart = parts[0] || "0";
+        var decPart = parts[1] || "";
+        var grouped = intPart;
+        var decSep = ".";
+
+        if (localeCode === "en-IN") {
+            if (intPart.length > 3) {
+                var last3 = intPart.slice(-3);
+                var rest = intPart.slice(0, -3);
+                grouped = rest.replace(/\B(?=(\d{2})+(?!\d))/g, ",") + "," + last3;
+            }
+        } else if (localeCode === "de-DE" || localeCode === "es-ES" || localeCode === "pt-BR") {
+            grouped = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+            decSep = ",";
+        } else if (localeCode === "fr-FR" || localeCode === "en-ZA") {
+            grouped = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+            decSep = localeCode === "fr-FR" ? "," : ".";
+        } else if (localeCode === "de-CH") {
+            grouped = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, "'");
+        } else {
+            grouped = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+        }
+        return d > 0 && decPart ? (grouped + decSep + decPart) : grouped;
+    }
+
     function getActiveCurrency() {
+        var prefs = getActiveNumberPrefs();
         var sel = document.getElementById("qt-currency-select");
         if (sel && sel.options && sel.selectedIndex >= 0) {
             var opt = sel.options[sel.selectedIndex];
             if (opt && opt.value) {
+                var baseSym = opt.getAttribute("data-symbol") || opt.value;
                 return {
                     code: opt.value,
-                    symbol: opt.getAttribute("data-symbol") || opt.value,
+                    baseSymbol: baseSym,
+                    symbol: prefs.customSymbol || baseSym,
                     name: opt.getAttribute("data-name") || opt.value,
                     major: opt.getAttribute("data-major") || opt.value,
                     minor: opt.getAttribute("data-minor") || "Cents",
-                    locale: opt.value === "INR" ? "en-IN" : "en-US",
+                    locale: prefs.numberFormat || (opt.value === "INR" ? "en-IN" : "en-US"),
                 };
             }
         }
         return {
             code: "INR",
-            symbol: "₹",
+            baseSymbol: "₹",
+            symbol: prefs.customSymbol || "₹",
             name: "Indian Rupee",
             major: "Rupees",
             minor: "Paise",
-            locale: "en-IN",
+            locale: prefs.numberFormat || "en-IN",
         };
     }
 
     function fmtMoney(val) {
         var cur = getActiveCurrency();
+        var prefs = getActiveNumberPrefs();
         var n = num(val, 0);
         var neg = n < 0;
-        var formatted = Math.abs(n).toLocaleString(cur.locale, {
-            minimumFractionDigits: 2,
-            maximumFractionDigits: 2,
-        });
+        var formatted = formatLocaleNumber(n, cur.locale, prefs.decimals);
         var sym = cur.symbol || "₹";
         var sep = sym.length > 1 && /^[A-Za-z.]+$/.test(sym) ? " " : "";
         return (neg ? "-" : "") + sym + sep + formatted;
@@ -132,15 +181,8 @@
     var itemsTbody = document.getElementById("fin-items-tbody");
     var templateRow = document.getElementById("fin-item-row-template");
     var addRowBtn = document.getElementById("fin-btn-add-row");
-    var cfgDecimalsSel = document.getElementById("qt-cfg-decimals");
     var cfgFormulaSel = document.getElementById("qt-cfg-formula");
-    var qtDecimals = 2;
-
-    try {
-        var savedDec = parseInt(localStorage.getItem("qt_decimals") || "2", 10);
-        if (savedDec >= 2 && savedDec <= 4) qtDecimals = savedDec;
-    } catch (_e) {}
-    if (cfgDecimalsSel) cfgDecimalsSel.value = String(qtDecimals);
+    var qtDecimals = getActiveNumberPrefs().decimals;
 
     function syncGroupBannersToRows() {
         if (!itemsTbody) return;
@@ -220,7 +262,10 @@
 
         var w = num(widthEl && widthEl.value, 0);
         var h = num(heightEl && heightEl.value, 0);
+        var numPrefs = getActiveNumberPrefs();
+        qtDecimals = numPrefs.decimals;
         var qty = num(qtyEl && qtyEl.value, 1);
+        if (numPrefs.roundQuantity) qty = Math.round(qty);
         var unitVal = unitEl ? unitEl.value : "Sq.Ft";
         var uomVal = uomEl ? uomEl.value : "Inch";
         var effQty = qty;
@@ -238,12 +283,13 @@
             var chAreaVal = num(chAreaEl.value, 0);
             if (chAreaVal > 0) {
                 effQty = chAreaVal * qty;
+                if (numPrefs.roundQuantity) effQty = Math.round(effQty);
                 if (cQtyEl) cQtyEl.value = effQty.toFixed(qtDecimals);
             } else {
-                effQty = qty;
+                effQty = numPrefs.roundQuantity ? Math.round(qty) : qty;
                 if (cQtyEl) cQtyEl.value = "";
             }
-            if (cUnitDisp) cUnitDisp.textContent = effQty.toFixed(qtDecimals);
+            if (cUnitDisp) cUnitDisp.textContent = formatLocaleNumber(effQty, numPrefs.numberFormat, qtDecimals);
         } else {
             var cQtyRaw = cQtyEl ? cQtyEl.value.trim() : "";
             if (formula === "area_sqft" && w > 0 && h > 0 && cQtyEl) {
@@ -252,9 +298,12 @@
                 cQtyRaw = cQtyEl.value;
             }
             effQty = cQtyRaw !== "" ? num(cQtyRaw, qty) : qty;
+            if (numPrefs.roundQuantity) effQty = Math.round(effQty);
         }
 
-        var base = effQty * num(rateEl && rateEl.value, 0);
+        var rateVal = num(rateEl && rateEl.value, 0);
+        if (numPrefs.roundRate) rateVal = Math.round(rateVal);
+        var base = effQty * rateVal;
         var disc = num(discEl && discEl.value, 0);
         var discType = discTypeEl ? discTypeEl.value : "flat";
         var discAmt = discType === "percent" ? (base * disc) / 100.0 : disc;
@@ -269,9 +318,9 @@
         var totalCell = tr.querySelector(".fin-row-total");
         if (totalCell) totalCell.textContent = fmtMoney(lineTotal);
         var amtDisp = tr.querySelector(".qt-amt-disp");
-        if (amtDisp) amtDisp.value = taxable.toFixed(qtDecimals);
+        if (amtDisp) amtDisp.value = formatLocaleNumber(taxable, numPrefs.numberFormat, qtDecimals);
         var totDisp = tr.querySelector(".qt-tot-disp");
-        if (totDisp) totDisp.value = lineTotal.toFixed(qtDecimals);
+        if (totDisp) totDisp.value = formatLocaleNumber(lineTotal, numPrefs.numberFormat, qtDecimals);
         return { taxable: taxable, gst: gstAmt, gstRate: gstRate, total: lineTotal };
     }
 
@@ -635,7 +684,6 @@
 
     [
         ["qt-btn-cfg-gst", "qt-drawer-gst"],
-        ["qt-btn-cfg-num", "qt-drawer-num"],
         ["qt-btn-cfg-cols", "qt-drawer-cols"],
     ].forEach(function (pair) {
         var btn = document.getElementById(pair[0]);
@@ -660,14 +708,6 @@
             itemsTbody.querySelectorAll(".fin-gst").forEach(function (inp) {
                 inp.value = defGstApplySel.value;
             });
-            recalcDocTotals();
-        });
-    }
-
-    if (cfgDecimalsSel) {
-        cfgDecimalsSel.addEventListener("change", function () {
-            qtDecimals = Math.min(4, Math.max(2, parseInt(cfgDecimalsSel.value || "2", 10)));
-            try { localStorage.setItem("qt_decimals", String(qtDecimals)); } catch (_e) {}
             recalcDocTotals();
         });
     }
@@ -1293,6 +1333,13 @@
         var advSymEl = document.getElementById("qt-adv-cur-sym");
         if (sumCodeEl) sumCodeEl.textContent = cur.code;
         if (advSymEl) advSymEl.textContent = cur.symbol;
+        var sampleIn = document.getElementById("qt-num-sample-in");
+        var sampleUs = document.getElementById("qt-num-sample-us");
+        var customSymInp = document.getElementById("qt-num-custom-sym");
+        var previewSym = (customSymInp && customSymInp.value.trim()) ? customSymInp.value.trim() : cur.symbol;
+        var previewSep = previewSym.length > 1 && /^[A-Za-z.]+$/.test(previewSym) ? " " : "";
+        if (sampleIn) sampleIn.textContent = previewSym + previewSep + "1,23,45,679";
+        if (sampleUs) sampleUs.textContent = previewSym + previewSep + "12,345,679";
         document.querySelectorAll('#fin-total-discount-type option[value="flat"], #qt-chg-type-sel option[value="flat"], .fin-disc-type option[value="flat"]').forEach(function (opt) {
             opt.textContent = cur.symbol;
         });
@@ -1316,6 +1363,130 @@
         });
         syncCurrencyUI(false);
     }
+
+    // Number and Currency Format Modal (#qt-num-modal-backdrop)
+    (function () {
+        var numBtn = document.getElementById("qt-btn-cfg-num");
+        var numBackdrop = document.getElementById("qt-num-modal-backdrop");
+        var numCloseBtn = document.getElementById("qt-num-modal-close");
+        var numSaveBtn = document.getElementById("qt-num-modal-save");
+        var numCountrySel = document.getElementById("qt-num-country-select");
+        var numCustomSymInp = document.getElementById("qt-num-custom-sym");
+        var numRoundQtyChk = document.getElementById("qt-num-round-qty");
+        var numRoundRateChk = document.getElementById("qt-num-round-rate");
+        var numCards = document.querySelectorAll("[data-qt-num-card]");
+
+        if (!numBackdrop) return;
+
+        function refreshNumModalSamples() {
+            var cur = getActiveCurrency();
+            var sym = (numCustomSymInp && numCustomSymInp.value.trim()) ? numCustomSymInp.value.trim() : cur.baseSymbol;
+            var sep = sym.length > 1 && /^[A-Za-z.]+$/.test(sym) ? " " : "";
+            var sIn = document.getElementById("qt-num-sample-in");
+            var sUs = document.getElementById("qt-num-sample-us");
+            if (sIn) sIn.textContent = sym + sep + "1,23,45,679";
+            if (sUs) sUs.textContent = sym + sep + "12,345,679";
+        }
+
+        function setCardHighlight(fmt) {
+            numCards.forEach(function (card) {
+                var val = card.getAttribute("data-qt-num-card");
+                var radio = card.querySelector('input[type="radio"]');
+                var isMatch = val === fmt;
+                card.classList.toggle("is-selected", isMatch);
+                if (radio) radio.checked = isMatch;
+            });
+        }
+
+        function openNumModal() {
+            var prefs = getActiveNumberPrefs();
+            if (prefs.numberFormat === "en-IN" || prefs.numberFormat === "en-US") {
+                setCardHighlight(prefs.numberFormat);
+                if (numCountrySel) numCountrySel.value = "";
+            } else {
+                setCardHighlight("");
+                if (numCountrySel) numCountrySel.value = prefs.numberFormat;
+            }
+            document.querySelectorAll('input[name="qt_num_decimals"]').forEach(function (r) {
+                r.checked = r.value === prefs.decimalMode;
+            });
+            if (numRoundQtyChk) numRoundQtyChk.checked = !!prefs.roundQuantity;
+            if (numRoundRateChk) numRoundRateChk.checked = !!prefs.roundRate;
+            if (numCustomSymInp) numCustomSymInp.value = prefs.customSymbol || "";
+            refreshNumModalSamples();
+            numBackdrop.classList.add("is-open");
+        }
+
+        function closeNumModal() {
+            numBackdrop.classList.remove("is-open");
+        }
+
+        if (numBtn) numBtn.addEventListener("click", openNumModal);
+        if (numCloseBtn) numCloseBtn.addEventListener("click", closeNumModal);
+        numBackdrop.addEventListener("click", function (ev) {
+            if (ev.target === numBackdrop) closeNumModal();
+        });
+        document.addEventListener("keydown", function (ev) {
+            if (ev.key === "Escape" && numBackdrop.classList.contains("is-open")) {
+                closeNumModal();
+            }
+        });
+
+        numCards.forEach(function (card) {
+            card.addEventListener("click", function () {
+                var fmt = card.getAttribute("data-qt-num-card") || "en-IN";
+                setCardHighlight(fmt);
+                if (numCountrySel) numCountrySel.value = "";
+            });
+        });
+
+        if (numCountrySel) {
+            numCountrySel.addEventListener("change", function () {
+                var val = numCountrySel.value;
+                if (val === "en-IN" || val === "en-US") {
+                    setCardHighlight(val);
+                } else if (val) {
+                    setCardHighlight("");
+                }
+            });
+        }
+
+        if (numCustomSymInp) {
+            numCustomSymInp.addEventListener("input", refreshNumModalSamples);
+        }
+
+        if (numSaveBtn) {
+            numSaveBtn.addEventListener("click", function () {
+                var chosenFmt = "en-IN";
+                if (numCountrySel && numCountrySel.value) {
+                    chosenFmt = numCountrySel.value;
+                } else {
+                    var checkedSys = document.querySelector('input[name="qt_num_system"]:checked');
+                    if (checkedSys && checkedSys.value) chosenFmt = checkedSys.value;
+                }
+                var checkedDec = document.querySelector('input[name="qt_num_decimals"]:checked');
+                var decMode = checkedDec ? checkedDec.value : "default";
+                var effDec = (decMode === "0" || decMode === "1" || decMode === "2" || decMode === "3" || decMode === "4")
+                    ? parseInt(decMode, 10)
+                    : 2;
+                var customSym = numCustomSymInp ? String(numCustomSymInp.value || "").trim().slice(0, 16) : "";
+                var roundQty = !!(numRoundQtyChk && numRoundQtyChk.checked);
+                var roundRate = !!(numRoundRateChk && numRoundRateChk.checked);
+
+                qtDecimals = effDec;
+                saveStudioConfig(function (c) {
+                    c.number_format = chosenFmt;
+                    c.decimal_mode = decMode;
+                    c.decimals = effDec;
+                    c.round_quantity = roundQty;
+                    c.round_rate = roundRate;
+                    c.custom_currency_symbol = customSym;
+                });
+                syncCurrencyUI(true);
+                closeNumModal();
+            });
+        }
+    })();
 
     // 1. Header Title Pencil, Subtitle, Suggest No, Clear Due Date & Clear Field Buttons
     var titleEditBtn = document.getElementById("qt-title-edit-btn");

@@ -2233,6 +2233,109 @@
     border-bottom-right-radius: 14px;
 }
 
+/* ── Number & Currency Format Modal ───────────────────────────────── */
+.qt-num-modal {
+    max-width: 460px;
+}
+
+.qt-num-close-box {
+    width: 34px;
+    height: 34px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid var(--lc-border-strong);
+    border-radius: 8px;
+    background: var(--lc-surface);
+    color: var(--lc-heading);
+    font-size: 20px;
+}
+
+.qt-num-close-box:hover {
+    background: var(--lc-surface-alt);
+    border-color: var(--lc-primary-border);
+}
+
+.qt-num-subhead {
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--lc-muted);
+    margin: -0.25rem 0 0.15rem;
+}
+
+.qt-num-card-list {
+    display: grid;
+    gap: 0.55rem;
+    margin-bottom: 0.65rem;
+}
+
+.qt-num-card {
+    display: flex;
+    align-items: center;
+    gap: 0.85rem;
+    padding: 0.68rem 0.95rem;
+    border: 1px solid var(--lc-border);
+    border-radius: 10px;
+    background: var(--lc-bg);
+    cursor: pointer;
+    transition: border-color 0.12s ease, background-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.qt-num-card:hover {
+    border-color: var(--lc-primary-border);
+}
+
+.qt-num-card.is-selected {
+    border-color: var(--lc-primary);
+    background: var(--lc-surface);
+    box-shadow: 0 0 0 1px var(--lc-primary);
+}
+
+.qt-num-card input[type="radio"] {
+    width: 17px;
+    height: 17px;
+    accent-color: var(--lc-primary);
+    cursor: pointer;
+    flex-shrink: 0;
+}
+
+.qt-num-card-val {
+    font-size: 14.5px;
+    font-weight: 700;
+    color: var(--lc-text);
+    line-height: 1.3;
+    font-variant-numeric: tabular-nums;
+}
+
+.qt-num-card-sub {
+    font-size: 12.5px;
+    color: var(--lc-muted);
+    margin-top: 1px;
+}
+
+.qt-num-dec-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.7rem 0.95rem;
+    margin-bottom: 0.85rem;
+}
+
+.qt-num-checks {
+    display: grid;
+    gap: 0.5rem;
+}
+
+.qt-num-foot-right {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.65rem;
+    background: var(--lc-surface);
+    border-top: none;
+    padding-top: 0.35rem;
+    padding-bottom: 1.15rem;
+}
+
 @media (max-width: 980px) {
     .qt-sum-card {
         position: static;

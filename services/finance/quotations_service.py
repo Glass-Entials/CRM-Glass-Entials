@@ -309,6 +309,111 @@ def format_currency_in_words(amount: float, currency_code: Optional[str] = "INR"
     return f"{out} Only"
 
 
+NUMBER_FORMAT_LOCALES = (
+    ("en-IN", "India - English (Lakhs · 1,23,45,679)"),
+    ("en-US", "United States - English (Millions · 12,345,679)"),
+    ("en-GB", "United Kingdom - English (12,345,679)"),
+    ("en-AE", "United Arab Emirates - English (12,345,679)"),
+    ("en-SG", "Singapore - English (12,345,679)"),
+    ("en-AU", "Australia - English (12,345,679)"),
+    ("en-CA", "Canada - English (12,345,679)"),
+    ("de-DE", "Germany / Eurozone (12.345.679,00)"),
+    ("fr-FR", "France (12 345 679,00)"),
+    ("de-CH", "Switzerland (12'345'679.00)"),
+    ("es-ES", "Spain (12.345.679,00)"),
+    ("pt-BR", "Brazil (12.345.679,00)"),
+    ("ja-JP", "Japan (12,345,679)"),
+    ("zh-CN", "China (12,345,679)"),
+    ("en-ZA", "South Africa (12 345 679.00)"),
+)
+
+ALLOWED_NUMBER_FORMATS = {code for code, _label in NUMBER_FORMAT_LOCALES}
+
+
+def _group_indian_digits(int_str: str) -> str:
+    if len(int_str) <= 3:
+        return int_str
+    last3 = int_str[-3:]
+    rest = int_str[:-3]
+    groups = []
+    while len(rest) > 2:
+        groups.insert(0, rest[-2:])
+        rest = rest[:-2]
+    if rest:
+        groups.insert(0, rest)
+    return ",".join(groups) + "," + last3
+
+
+def _group_std_digits(int_str: str, sep: str = ",") -> str:
+    if len(int_str) <= 3:
+        return int_str
+    parts = []
+    while len(int_str) > 3:
+        parts.insert(0, int_str[-3:])
+        int_str = int_str[:-3]
+    if int_str:
+        parts.insert(0, int_str)
+    return sep.join(parts)
+
+
+def format_formatted_money(
+    value,
+    currency: Optional[str] = "INR",
+    tax_cfg: Optional[dict] = None,
+    with_symbol: bool = True,
+) -> str:
+    """Format monetary value respecting number system locale, decimal digits, and custom symbol."""
+    cfg = tax_cfg if isinstance(tax_cfg, dict) else {}
+    cur_code = currency or cfg.get("currency") or "INR"
+    meta = get_currency_meta(cur_code)
+    custom_sym = str(cfg.get("custom_currency_symbol") or "").strip()[:16]
+    sym = custom_sym or meta["symbol"]
+    num_fmt = str(cfg.get("number_format") or "en-IN").strip()
+    if num_fmt not in ALLOWED_NUMBER_FORMATS:
+        num_fmt = "en-IN"
+    dec_mode = str(cfg.get("decimal_mode") or "default").strip().lower()
+    if dec_mode in ("0", "1", "2", "3", "4"):
+        decimals = int(dec_mode)
+    else:
+        decimals = 2
+
+    if isinstance(value, str):
+        value = value.replace(",", "").strip()
+    try:
+        val = float(value or 0.0)
+    except (TypeError, ValueError):
+        val = 0.0
+
+    neg = val < 0
+    raw = f"{abs(val):.{decimals}f}"
+    if "." in raw:
+        int_part, dec_part = raw.split(".", 1)
+    else:
+        int_part, dec_part = raw, ""
+
+    if num_fmt == "en-IN":
+        grouped = _group_indian_digits(int_part)
+        dec_sep = "."
+    elif num_fmt in ("de-DE", "es-ES", "pt-BR"):
+        grouped = _group_std_digits(int_part, ".")
+        dec_sep = ","
+    elif num_fmt in ("fr-FR", "en-ZA"):
+        grouped = _group_std_digits(int_part, " ")
+        dec_sep = "," if num_fmt == "fr-FR" else "."
+    elif num_fmt == "de-CH":
+        grouped = _group_std_digits(int_part, "'")
+        dec_sep = "."
+    else:
+        grouped = _group_std_digits(int_part, ",")
+        dec_sep = "."
+
+    num_str = f"{grouped}{dec_sep}{dec_part}" if decimals > 0 and dec_part else grouped
+    if not with_symbol:
+        return f"{'-' if neg else ''}{num_str}"
+    sep = " " if (len(sym) > 1 and sym.replace(".", "").isalpha()) else ""
+    return f"{'-' if neg else ''}{sym}{sep}{num_str}"
+
+
 DEFAULT_ADVANCED_OPTIONS = {
     "hsn_view": "default",
     "unit_display": "separate",
@@ -331,6 +436,12 @@ def parse_quotation_tax_config(source=None, default_state: str = "", settings=No
         "currency": "INR",
         "currency_symbol": "₹",
         "currency_name": "Indian Rupee",
+        "number_format": "en-IN",
+        "decimal_mode": "default",
+        "decimals": 2,
+        "round_quantity": False,
+        "round_rate": False,
+        "custom_currency_symbol": "",
         "tax_type": "GST (India)",
         "place_of_supply": (default_state or "").strip() or "Gujarat",
         "cess_rate": 0.0,
@@ -384,6 +495,14 @@ def parse_quotation_tax_config(source=None, default_state: str = "", settings=No
         return defaults
 
     cur_meta = get_currency_meta(parsed.get("currency"))
+    num_fmt = str(parsed.get("number_format") or "en-IN").strip()
+    if num_fmt not in ALLOWED_NUMBER_FORMATS:
+        num_fmt = "en-IN"
+    dec_mode = str(parsed.get("decimal_mode") or "default").strip().lower()
+    if dec_mode not in ("default", "0", "1", "2", "3", "4"):
+        dec_mode = "default"
+    eff_dec = 2 if dec_mode == "default" else int(dec_mode)
+    custom_sym = str(parsed.get("custom_currency_symbol") or "").strip()[:16]
     tax_type = str(parsed.get("tax_type") or "GST (India)").strip()[:40] or "GST (India)"
     pos = str(parsed.get("place_of_supply") or defaults["place_of_supply"]).strip()[:80]
     try:
@@ -426,8 +545,14 @@ def parse_quotation_tax_config(source=None, default_state: str = "", settings=No
 
     return {
         "currency": cur_meta["code"],
-        "currency_symbol": cur_meta["symbol"],
+        "currency_symbol": custom_sym or cur_meta["symbol"],
         "currency_name": cur_meta["name"],
+        "number_format": num_fmt,
+        "decimal_mode": dec_mode,
+        "decimals": eff_dec,
+        "round_quantity": bool(parsed.get("round_quantity")),
+        "round_rate": bool(parsed.get("round_rate")),
+        "custom_currency_symbol": custom_sym,
         "tax_type": tax_type,
         "place_of_supply": pos,
         "cess_rate": cess_rate,
@@ -645,6 +770,8 @@ def calc_quotation_totals(
     is_igst,
     tax_type: str = "GST (India)",
     cess_rate: float = 0.0,
+    round_quantity: bool = False,
+    round_rate: bool = False,
 ) -> dict:
     """Compute subtotal, discounts, CGST/SGST/IGST/Cess splits, tax summary buckets & grand total."""
     subtotal = 0.0
@@ -657,6 +784,12 @@ def calc_quotation_totals(
         qty = float(it.get("quantity") or 1)
         rate = float(it.get("rate") or 0)
         c_qty = it.get("chargeable_quantity")
+        if round_quantity:
+            qty = float(round(qty))
+            if c_qty is not None and str(c_qty).strip() != "":
+                c_qty = float(round(float(c_qty)))
+        if round_rate:
+            rate = float(round(rate))
 
         if c_qty is not None and str(c_qty).strip() != "":
             base = float(c_qty) * rate
@@ -674,7 +807,15 @@ def calc_quotation_totals(
         total_item = amount + gst_amount
 
         items_out.append(
-            {**it, "amount": amount, "gst_amount": gst_amount, "total": total_item}
+            {
+                **it,
+                "quantity": qty,
+                "rate": rate,
+                "chargeable_quantity": c_qty,
+                "amount": amount,
+                "gst_amount": gst_amount,
+                "total": total_item,
+            }
         )
         subtotal += amount
         total_quantity += qty
@@ -916,7 +1057,7 @@ def save_quotation_from_form(
     if "currency" in form and str(form.get("currency") or "").strip():
         cur_meta = get_currency_meta(form.get("currency"))
         tax_cfg["currency"] = cur_meta["code"]
-        tax_cfg["currency_symbol"] = cur_meta["symbol"]
+        tax_cfg["currency_symbol"] = tax_cfg.get("custom_currency_symbol") or cur_meta["symbol"]
         tax_cfg["currency_name"] = cur_meta["name"]
         if cur_meta["code"] != "INR":
             tax_cfg["is_configured"] = True
@@ -951,6 +1092,8 @@ def save_quotation_from_form(
         quotation.is_igst,
         tax_type=tax_cfg["tax_type"],
         cess_rate=tax_cfg["cess_rate"],
+        round_quantity=bool(tax_cfg.get("round_quantity")),
+        round_rate=bool(tax_cfg.get("round_rate")),
     )
     if tax_cfg.get("is_configured") or tax_cfg.get("currency", "INR") != "INR":
         tax_cfg["is_configured"] = True

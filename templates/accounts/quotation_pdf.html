@@ -268,9 +268,11 @@
         <td class="text-center">{{ item.quantity }}</td>
         <td class="text-center">{{ item.chargeable_quantity or '-' }}</td>
         <td class="text-center">{{ item.unit }}</td>
-        <td class="text-right">{{ '%.2f'|format(item.rate) }}</td>
+        {% set pdf_cur = tax_cfg.currency if (tax_cfg and tax_cfg.currency) else 'INR' %}
+        {% set pdf_sym = tax_cfg.currency_symbol if (tax_cfg and tax_cfg.currency_symbol) else '₹' %}
+        <td class="text-right">{{ item.rate | qmoney(pdf_cur, false, tax_cfg) }}</td>
         <td class="text-center">{{ item.gst_percentage|int }}%</td>
-        <td class="text-right">{{ '%.2f'|format(item.total) }}</td>
+        <td class="text-right">{{ item.total | qmoney(pdf_cur, false, tax_cfg) }}</td>
       </tr>
       {% endfor %}
     </tbody>
@@ -299,57 +301,59 @@
     </div>
     
     <div class="totals-box">
+      {% set pdf_cur = tax_cfg.currency if (tax_cfg and tax_cfg.currency) else 'INR' %}
+      {% set pdf_sym = tax_cfg.currency_symbol if (tax_cfg and tax_cfg.currency_symbol) else '₹' %}
       <table class="tot-table">
         <tr>
           <td class="tot-label">Subtotal</td>
-          <td class="tot-val">{{ '%.2f'|format(quotation.subtotal) }}</td>
+          <td class="tot-val">{{ quotation.subtotal | qmoney(pdf_cur, false, tax_cfg) }}</td>
         </tr>
         
         {% if quotation.total_discount %}
         {% set pdf_disc_amt = (quotation.subtotal * quotation.total_discount / 100) if quotation.total_discount_type == 'percent' else quotation.total_discount %}
         <tr>
           <td class="tot-label">Discount{% if quotation.total_discount_type == 'percent' %} ({{ quotation.total_discount }}%){% endif %}</td>
-          <td class="tot-val text-danger">- {{ '%.2f'|format(pdf_disc_amt) }}</td>
+          <td class="tot-val text-danger">- {{ pdf_disc_amt | qmoney(pdf_cur, false, tax_cfg) }}</td>
         </tr>
         {% endif %}
         
         {% if tax_cfg and tax_cfg.tax_type == 'NONE' %}
         <tr>
           <td class="tot-label">Tax (None)</td>
-          <td class="tot-val">0.00</td>
+          <td class="tot-val">{{ 0 | qmoney(pdf_cur, false, tax_cfg) }}</td>
         </tr>
         {% elif tax_cfg and tax_cfg.tax_type != 'GST (India)' %}
         <tr>
           <td class="tot-label">{{ tax_cfg.tax_type }}</td>
-          <td class="tot-val">{{ '%.2f'|format((quotation.cgst or 0) + (quotation.sgst or 0) + (quotation.igst or 0)) }}</td>
+          <td class="tot-val">{{ ((quotation.cgst or 0) + (quotation.sgst or 0) + (quotation.igst or 0)) | qmoney(pdf_cur, false, tax_cfg) }}</td>
         </tr>
         {% elif quotation.tax_summary %}
           {% for ts in quotation.tax_summary %}
             {% if quotation.is_igst %}
             <tr>
               <td class="tot-label">IGST ({{ ts.gst_rate|int }}%)</td>
-              <td class="tot-val">{{ '%.2f'|format(ts.igst_amount) }}</td>
+              <td class="tot-val">{{ ts.igst_amount | qmoney(pdf_cur, false, tax_cfg) }}</td>
             </tr>
             {% else %}
             <tr>
               <td class="tot-label">SGST ({{ (ts.gst_rate/2)|int }}%)</td>
-              <td class="tot-val">{{ '%.2f'|format(ts.sgst_amount) }}</td>
+              <td class="tot-val">{{ ts.sgst_amount | qmoney(pdf_cur, false, tax_cfg) }}</td>
             </tr>
             <tr>
               <td class="tot-label">CGST ({{ (ts.gst_rate/2)|int }}%)</td>
-              <td class="tot-val">{{ '%.2f'|format(ts.cgst_amount) }}</td>
+              <td class="tot-val">{{ ts.cgst_amount | qmoney(pdf_cur, false, tax_cfg) }}</td>
             </tr>
             {% endif %}
           {% endfor %}
         {% else %}
-          {% if quotation.sgst %}<tr><td class="tot-label">SGST</td><td class="tot-val">{{ '%.2f'|format(quotation.sgst) }}</td></tr>{% endif %}
-          {% if quotation.cgst %}<tr><td class="tot-label">CGST</td><td class="tot-val">{{ '%.2f'|format(quotation.cgst) }}</td></tr>{% endif %}
-          {% if quotation.igst %}<tr><td class="tot-label">IGST</td><td class="tot-val">{{ '%.2f'|format(quotation.igst) }}</td></tr>{% endif %}
+          {% if quotation.sgst %}<tr><td class="tot-label">SGST</td><td class="tot-val">{{ quotation.sgst | qmoney(pdf_cur, false, tax_cfg) }}</td></tr>{% endif %}
+          {% if quotation.cgst %}<tr><td class="tot-label">CGST</td><td class="tot-val">{{ quotation.cgst | qmoney(pdf_cur, false, tax_cfg) }}</td></tr>{% endif %}
+          {% if quotation.igst %}<tr><td class="tot-label">IGST</td><td class="tot-val">{{ quotation.igst | qmoney(pdf_cur, false, tax_cfg) }}</td></tr>{% endif %}
         {% endif %}
         {% if tax_cfg and tax_cfg.cess_rate and tax_cfg.cess_rate > 0 %}
         <tr>
           <td class="tot-label">Cess ({{ tax_cfg.cess_rate }}%)</td>
-          <td class="tot-val">{{ '%.2f'|format(tax_cfg.cess_amount or 0) }}</td>
+          <td class="tot-val">{{ (tax_cfg.cess_amount or 0) | qmoney(pdf_cur, false, tax_cfg) }}</td>
         </tr>
         {% endif %}
         {% if tax_cfg and tax_cfg.reverse_charge %}
@@ -362,15 +366,13 @@
         {% if quotation.additional_charges %}
         <tr>
           <td class="tot-label">{{ quotation.additional_charges_label or 'Additional Charges' }}</td>
-          <td class="tot-val">{{ '%.2f'|format(quotation.additional_charges) }}</td>
+          <td class="tot-val">{{ quotation.additional_charges | qmoney(pdf_cur, false, tax_cfg) }}</td>
         </tr>
         {% endif %}
         
         <tr class="grand-total">
-          {% set pdf_cur = tax_cfg.currency if (tax_cfg and tax_cfg.currency) else 'INR' %}
-          {% set pdf_sym = tax_cfg.currency_symbol if (tax_cfg and tax_cfg.currency_symbol) else '₹' %}
           <td class="tot-label">Grand Total ({{ pdf_cur }}, {{ pdf_sym }})</td>
-          <td class="tot-val">{{ '%.2f'|format(quotation.total_amount) }}</td>
+          <td class="tot-val">{{ quotation.total_amount | qmoney(pdf_cur, false, tax_cfg) }}</td>
         </tr>
       </table>
     </div>
@@ -399,11 +401,11 @@
       {% endif %}
       
       {% if quotation.advance_payment or quotation.mode_of_payment %}
-      {% set pdf_sym_p = tax_cfg.currency_symbol if (tax_cfg and tax_cfg.currency_symbol) else '₹' %}
+      {% set pdf_cur_p = tax_cfg.currency if (tax_cfg and tax_cfg.currency) else 'INR' %}
       <div class="section-title" style="margin-top:15px;">Payment Details</div>
       <table class="detail-table">
-        {% if quotation.advance_payment %}<tr><td width="30%"><strong>Advance</strong></td><td>: {{ pdf_sym_p }}{{ '%.2f'|format(quotation.advance_payment) }}</td></tr>{% endif %}
-        {% if quotation.balance_payment %}<tr><td><strong>Balance</strong></td><td>: {{ pdf_sym_p }}{{ '%.2f'|format(quotation.balance_payment) }}</td></tr>{% endif %}
+        {% if quotation.advance_payment %}<tr><td width="30%"><strong>Advance</strong></td><td>: {{ quotation.advance_payment | qmoney(pdf_cur_p, true, tax_cfg) }}</td></tr>{% endif %}
+        {% if quotation.balance_payment %}<tr><td><strong>Balance</strong></td><td>: {{ quotation.balance_payment | qmoney(pdf_cur_p, true, tax_cfg) }}</td></tr>{% endif %}
         {% if quotation.mode_of_payment %}<tr><td><strong>Mode</strong></td><td>: {{ quotation.mode_of_payment }}</td></tr>{% endif %}
       </table>
       {% endif %}

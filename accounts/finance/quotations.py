@@ -61,6 +61,7 @@ from services.finance import (
 )
 from services.finance.quotations_service import (
     INDIAN_STATES,
+    NUMBER_FORMAT_LOCALES,
     WORLD_CURRENCIES,
     advance_counter_if_matching,
     build_header_field_catalog,
@@ -354,6 +355,7 @@ def add_quotation():
         header_cf_catalog=build_header_field_catalog(None, custom_fields),
         indian_states=INDIAN_STATES,
         world_currencies=WORLD_CURRENCIES,
+        number_format_locales=NUMBER_FORMAT_LOCALES,
     )
 
 
@@ -489,6 +491,7 @@ def edit_quotation(quotation_id: int):
         header_cf_catalog=build_header_field_catalog(quotation, custom_fields),
         indian_states=INDIAN_STATES,
         world_currencies=WORLD_CURRENCIES,
+        number_format_locales=NUMBER_FORMAT_LOCALES,
     )
 
 

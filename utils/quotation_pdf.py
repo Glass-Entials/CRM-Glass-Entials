@@ -34,20 +34,14 @@ def render_quotation_pdf(quotation, settings, term_sections, signature):
         autoescape=select_autoescape(["html", "xml"]),
     )
     from services.finance.quotations_service import (
-        get_currency_meta,
+        format_formatted_money,
         parse_quotation_tax_config,
     )
 
-    def _pdf_qmoney(value, currency: str = "INR") -> str:
-        meta = get_currency_meta(currency)
-        try:
-            num = float(str(value or 0).replace(",", "").strip() or 0.0)
-        except (TypeError, ValueError):
-            num = 0.0
-        neg = num < 0
-        sym = meta["symbol"]
-        sep = " " if (len(sym) > 1 and sym.replace(".", "").isalpha()) else ""
-        return f"{'-' if neg else ''}{sym}{sep}{abs(num):,.2f}"
+    def _pdf_qmoney(value, currency: str = "INR", with_symbol: bool = True, tax_cfg=None) -> str:
+        return format_formatted_money(
+            value, currency=currency, tax_cfg=tax_cfg, with_symbol=with_symbol
+        )
 
     env.filters["qmoney"] = _pdf_qmoney
     tax_cfg = parse_quotation_tax_config(

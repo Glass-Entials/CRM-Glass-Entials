@@ -1322,6 +1322,116 @@ class AccountsFinanceMigrationTests(unittest.TestCase):
         self.assertEqual(pdf_resp.status_code, 200)
         self.assertTrue(pdf_resp.data.startswith(b"%PDF"))
 
+    def test_08_quotation_number_and_currency_format_modal_options(self):
+        import json
+
+        from services.finance.quotations_service import (
+            format_formatted_money,
+            parse_quotation_tax_config,
+        )
+
+        client = self._acc_client(self.acc_u_owner, self.acc_org1)
+        page = client.get("/quotations/new")
+        self.assertEqual(page.status_code, 200)
+        html = page.get_data(as_text=True)
+        for marker in (
+            "qt-num-modal-backdrop",
+            "Number and Currency Format",
+            "Change Number Systems",
+            "Select Number Format",
+            "India - English (Lakhs)",
+            "United States - English (Millions)",
+            "Choose From Other Countries",
+            "Select Decimal Digits",
+            "99.0000",
+            "Apply Round-off to Quantity",
+            "Apply Round-off to Rate",
+            "Add Custom Currency Symbol",
+        ):
+            self.assertIn(marker, html)
+
+        # Verify locale grouping, decimal precision, custom currency symbol, and round-off calculation
+        self.assertEqual(
+            format_formatted_money(
+                12345679,
+                "INR",
+                {"number_format": "en-IN", "decimal_mode": "0"},
+            ),
+            "₹1,23,45,679",
+        )
+        self.assertEqual(
+            format_formatted_money(
+                12345679.5,
+                "USD",
+                {"number_format": "en-US", "decimal_mode": "3", "custom_currency_symbol": "US$"},
+            ),
+            "US$12,345,679.500",
+        )
+        self.assertEqual(
+            format_formatted_money(
+                12345679.25,
+                "EUR",
+                {"number_format": "de-DE", "decimal_mode": "2"},
+            ),
+            "€12.345.679,25",
+        )
+
+        fmt_cfg = json.dumps(
+            {
+                "currency": "EUR",
+                "number_format": "en-US",
+                "decimal_mode": "3",
+                "round_quantity": True,
+                "round_rate": True,
+                "custom_currency_symbol": "EUR*",
+                "tax_type": "VAT",
+                "is_configured": True,
+            }
+        )
+        post_resp = client.post(
+            "/quotations/new",
+            data={
+                "quotation_title": "Formatted Export Quote",
+                "doc_type": "Quotation",
+                "issue_date": "2026-12-30",
+                "customer_id": str(self.cust1.id),
+                "currency": "EUR",
+                "additional_info": fmt_cfg,
+                "item_name[]": ["Custom Facade Module"],
+                "quantity[]": ["2.6"],
+                "rate[]": ["100.4"],
+                "gst_rate[]": ["10"],
+                "status": "Draft",
+            },
+            follow_redirects=False,
+        )
+        self.assertEqual(post_resp.status_code, 302, post_resp.get_data(as_text=True)[:1000])
+        q_fmt = Quotation.query.filter_by(
+            organization_id=self.crm_org1.id, quotation_title="Formatted Export Quote"
+        ).first()
+        self.assertIsNotNone(q_fmt)
+        # Quantity 2.6 -> 3.0; Rate 100.4 -> 100.0 => Subtotal 300.0 + 10% VAT = 330.0
+        self.assertAlmostEqual(float(q_fmt.items[0].quantity), 3.0)
+        self.assertAlmostEqual(float(q_fmt.items[0].rate), 100.0)
+        self.assertAlmostEqual(float(q_fmt.subtotal), 300.0)
+        self.assertAlmostEqual(float(q_fmt.total_amount), 330.0)
+
+        saved_cfg = parse_quotation_tax_config(q_fmt)
+        self.assertEqual(saved_cfg["number_format"], "en-US")
+        self.assertEqual(saved_cfg["decimal_mode"], "3")
+        self.assertEqual(saved_cfg["decimals"], 3)
+        self.assertTrue(saved_cfg["round_quantity"])
+        self.assertTrue(saved_cfg["round_rate"])
+        self.assertEqual(saved_cfg["custom_currency_symbol"], "EUR*")
+
+        view_resp = client.get(f"/quotations/{q_fmt.id}")
+        self.assertEqual(view_resp.status_code, 200)
+        self.assertIn("EUR*330.000", view_resp.get_data(as_text=True))
+
+        pdf_resp = client.get(f"/quotations/{q_fmt.id}/pdf")
+        self.assertEqual(pdf_resp.status_code, 200)
+        self.assertTrue(pdf_resp.data.startswith(b"%PDF"))
+
 
 if __name__ == "__main__":
     unittest.main()
