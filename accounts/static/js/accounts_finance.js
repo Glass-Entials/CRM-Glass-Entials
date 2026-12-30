@@ -955,18 +955,12 @@
     /* ── Refrens Quotation Studio Enhancements ────────────────────────── */
     var docTypeSel = document.getElementById("doc_type");
     var titleInp = document.getElementById("quotation_title");
-    document.querySelectorAll("[data-qt-doctype-btn]").forEach(function (btn) {
-        btn.addEventListener("click", function () {
-            var dtVal = btn.getAttribute("data-qt-doctype-btn");
-            if (docTypeSel) docTypeSel.value = dtVal;
-            document.querySelectorAll("[data-qt-doctype-btn]").forEach(function (b) {
-                b.classList.toggle("is-active", b === btn);
-            });
-            if (titleInp && (titleInp.value === "Quotation" || titleInp.value === "Proforma Invoice" || !titleInp.value.trim())) {
-                titleInp.value = dtVal;
-            }
+    if (titleInp && docTypeSel) {
+        titleInp.addEventListener("input", function () {
+            var tv = String(titleInp.value || "").toLowerCase();
+            docTypeSel.value = tv.indexOf("proforma") !== -1 ? "Proforma Invoice" : "Quotation";
         });
-    });
+    }
 
     var nextNumBtn = document.getElementById("qt-btn-next-num");
     var qNumInp = document.getElementById("quotation_number");

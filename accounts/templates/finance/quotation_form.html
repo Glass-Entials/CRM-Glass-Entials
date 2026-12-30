@@ -23,12 +23,12 @@
             <input type="hidden" name="auto_preview_number" value="{{ next_number }}">
         {% endif %}
         <input type="hidden" id="qt-tax-config-input" name="additional_info" value='{{ tax_cfg | tojson }}'>
-        <input type="checkbox" id="fin-is-igst" name="is_igst" value="1" {% if quotation and quotation.is_igst %}checked{% endif %} style="display:none;">
+        <input type="checkbox" id="fin-is-igst" name="is_igst" value="1" class="qt-col-hidden" hidden {% if quotation and quotation.is_igst %}checked{% endif %}>
+        <input type="hidden" id="doc_type" name="doc_type" value="{{ quotation.doc_type.value if (quotation and quotation.doc_type) else 'Quotation' }}">
         <input type="hidden" id="pad_data" name="pad_data" value="">
         <input type="hidden" id="sig_type_input" name="sig_type" value="{{ (tax_cfg.signature_mode if tax_cfg else 'Simple') | lower }}">
         <input type="hidden" id="sig_reset_input" name="sig_reset" value="0">
 
-        {% set dt_cur = quotation.doc_type.value if (quotation and quotation.doc_type) else 'Quotation' %}
         {% set st_cur = quotation.status.value if (quotation and quotation.status) else 'Draft' %}
         {% set from_ov = tax_cfg.from_override if (tax_cfg and tax_cfg.from_override) else {} %}
         {% set biz_name = from_ov.get('name') or settings.company_name or org.name %}
@@ -39,35 +39,6 @@
         {% set biz_email = from_ov.get('email') or settings.company_email or '' %}
         {% set biz_phone = from_ov.get('phone') or settings.company_phone or '' %}
         {% set active_logo = (tax_cfg.logo_path if (tax_cfg and tax_cfg.logo_path) else settings.company_logo) %}
-
-        <!-- Sticky Top Utility & Quick Save Bar -->
-        <div class="qt-sticky-bar">
-            <div class="qt-sticky-left">
-                <a class="ws-btn ws-btn--sm" href="{{ url_for('acc_finance.quotation_list') }}">&larr; Quotations</a>
-                <div class="qt-seg-toggle" role="group" aria-label="Document Type">
-                    <button type="button" class="qt-seg-btn {% if dt_cur == 'Quotation' %}is-active{% endif %}" data-qt-doctype-btn="Quotation">Quotation</button>
-                    <button type="button" class="qt-seg-btn {% if dt_cur == 'Proforma Invoice' %}is-active{% endif %}" data-qt-doctype-btn="Proforma Invoice">Proforma Invoice</button>
-                </div>
-                <select class="fin-select" id="doc_type" name="doc_type" style="display:none;" aria-hidden="true">
-                    <option value="Quotation" {% if dt_cur == 'Quotation' %}selected{% endif %}>Quotation</option>
-                    <option value="Proforma Invoice" {% if dt_cur == 'Proforma Invoice' %}selected{% endif %}>Proforma Invoice</option>
-                </select>
-                <span class="qt-live-total-pill">Total: <span id="qt-sticky-total">{{ (quotation.total_amount or 0) | inr if quotation else '₹0.00' }}</span></span>
-            </div>
-
-            <div class="qt-sticky-right">
-                <select class="fin-select qt-compact-input" id="q_status_sel" name="status" aria-label="Lifecycle Status" style="width:auto; min-width:110px;">
-                    {% for s in ['Draft', 'Sent', 'Accepted', 'Rejected'] %}
-                        <option value="{{ s }}" {% if st_cur == s %}selected{% endif %}>{{ s }}</option>
-                    {% endfor %}
-                </select>
-                {% if mode == 'create' %}
-                    <button class="ws-btn ws-btn--sm" id="qt-btn-save-draft" type="submit">Save As Draft</button>
-                    <button class="ws-btn ws-btn--sm" type="submit" name="save_and_new" value="1">Save &amp; Create New</button>
-                {% endif %}
-                <button class="ws-btn ws-btn--primary" type="submit">{{ 'Save Changes' if mode == 'edit' else 'Save & Continue' }}</button>
-            </div>
-        </div>
 
         <!-- Refrens Document Sheet Canvas -->
         <div class="qt-paper">
@@ -155,6 +126,16 @@
                         <label class="qt-kv-label" for="quote_level">Quote Level</label>
                         <input class="qt-kv-underline" id="quote_level" name="quote_level" value="{{ quotation.quote_level if (quotation and quotation.quote_level) else '' }}" placeholder="Enter value (e.g. Rev-1 / Final)">
                         <button type="button" class="qt-sum-rm-btn" data-qt-clear-input="quote_level" title="Clear Quote Level">&times;</button>
+                    </div>
+
+                    <div class="qt-kv-row">
+                        <label class="qt-kv-label" for="q_status_sel">Status</label>
+                        <select class="qt-kv-underline" id="q_status_sel" name="status" aria-label="Lifecycle Status">
+                            {% for s in ['Draft', 'Sent', 'Accepted', 'Rejected'] %}
+                                <option value="{{ s }}" {% if st_cur == s %}selected{% endif %}>{{ s }}</option>
+                            {% endfor %}
+                        </select>
+                        <span></span>
                     </div>
 
                     <!-- Dynamic Custom Header Key-Value Fields -->
