@@ -12,8 +12,10 @@
 {% endblock %}
 
 {% block content %}
+{% set cur_code = tax_cfg.currency if (tax_cfg and tax_cfg.currency) else 'INR' %}
+{% set cur_name = tax_cfg.currency_name if (tax_cfg and tax_cfg.currency_name) else 'Indian Rupee' %}
 {% set client_name = (quotation.customer.company or quotation.customer.name) if quotation.customer else ((quotation.lead.company or quotation.lead.name) if quotation.lead else 'Customer') %}
-{% set share_summary = quotation.doc_type_display ~ ' ' ~ quotation.quotation_number ~ ' for ' ~ client_name ~ ' — Total: ' ~ (quotation.total_amount | inr) ~ (' (Valid till ' ~ (quotation.due_date | std_date) ~ ')' if quotation.due_date else '') %}
+{% set share_summary = quotation.doc_type_display ~ ' ' ~ quotation.quotation_number ~ ' for ' ~ client_name ~ ' — Total: ' ~ (quotation.total_amount | qmoney(cur_code)) ~ (' (Valid till ' ~ (quotation.due_date | std_date) ~ ')' if quotation.due_date else '') %}
 
 <section class="lc-canvas-head no-print">
     <div>
@@ -26,6 +28,7 @@
                 <span class="ws-badge ws-badge--info">Valid Until: {{ quotation.due_date | std_date }}</span>
             {% endif %}
             <span class="ws-badge ws-badge--muted">{{ 'Inter-state (IGST)' if quotation.is_igst else 'Intra-state (CGST + SGST)' }}</span>
+            <span class="ws-badge ws-badge--info">{{ cur_code }} &middot; {{ cur_name }}</span>
         </div>
     </div>
     <div class="fin-inline-actions">
@@ -253,11 +256,11 @@
                                 <div class="ws-muted" style="font-size:11px;">({{ item.quantity }} qty)</div>
                             {% endif %}
                         </td>
-                        <td class="text-right ws-num">{{ item.rate | inr }}</td>
-                        <td class="text-right ws-num">{% if item.discount_type == 'percent' %}{{ item.discount or 0 }}%{% else %}{{ item.discount | inr }}{% endif %}</td>
-                        <td class="text-right ws-num">{{ item.amount | inr }}</td>
+                        <td class="text-right ws-num">{{ item.rate | qmoney(cur_code) }}</td>
+                        <td class="text-right ws-num">{% if item.discount_type == 'percent' %}{{ item.discount or 0 }}%{% else %}{{ item.discount | qmoney(cur_code) }}{% endif %}</td>
+                        <td class="text-right ws-num">{{ item.amount | qmoney(cur_code) }}</td>
                         <td class="text-right ws-num">{{ item.gst_percentage or 0 }}%</td>
-                        <td class="text-right ws-num"><strong>{{ item.total | inr }}</strong></td>
+                        <td class="text-right ws-num"><strong>{{ item.total | qmoney(cur_code) }}</strong></td>
                     </tr>
                     {% endfor %}
                 </tbody>
@@ -287,8 +290,8 @@
                     <div class="qt-subcard">
                         <div class="qt-subcard-title">Payment Schedule</div>
                         <div style="font-size:12.5px; line-height:1.55;">
-                            {% if quotation.advance_payment %}<div>Advance Expected: <strong>{{ quotation.advance_payment | inr }}</strong></div>{% endif %}
-                            {% if quotation.balance_payment %}<div>Balance Payable: <strong>{{ quotation.balance_payment | inr }}</strong></div>{% endif %}
+                            {% if quotation.advance_payment %}<div>Advance Expected: <strong>{{ quotation.advance_payment | qmoney(cur_code) }}</strong></div>{% endif %}
+                            {% if quotation.balance_payment %}<div>Balance Payable: <strong>{{ quotation.balance_payment | qmoney(cur_code) }}</strong></div>{% endif %}
                             {% if quotation.mode_of_payment %}<div>Mode: {{ quotation.mode_of_payment }}</div>{% endif %}
                         </div>
                     </div>
@@ -343,25 +346,25 @@
 
             <div>
                 <div class="fin-totals-box" style="max-width:100%;">
-                    <div class="fin-totals-row"><span>Subtotal (Taxable)</span><span>{{ quotation.subtotal | inr }}</span></div>
+                    <div class="fin-totals-row"><span>Subtotal (Taxable)</span><span>{{ quotation.subtotal | qmoney(cur_code) }}</span></div>
                     {% if discount_amount_display %}
-                        <div class="fin-totals-row"><span>Discount{% if quotation.total_discount_type == 'percent' %} ({{ quotation.total_discount }}%){% endif %}</span><span>- {{ discount_amount_display | inr }}</span></div>
+                        <div class="fin-totals-row"><span>Discount{% if quotation.total_discount_type == 'percent' %} ({{ quotation.total_discount }}%){% endif %}</span><span>- {{ discount_amount_display | qmoney(cur_code) }}</span></div>
                     {% endif %}
                     {% if quotation.additional_charges %}
-                        <div class="fin-totals-row"><span>{{ quotation.additional_charges_label or 'Additional Charges' }}</span><span>{{ quotation.additional_charges | inr }}</span></div>
+                        <div class="fin-totals-row"><span>{{ quotation.additional_charges_label or 'Additional Charges' }}</span><span>{{ quotation.additional_charges | qmoney(cur_code) }}</span></div>
                     {% endif %}
                     {% if tax_cfg and tax_cfg.tax_type == 'NONE' %}
-                        <div class="fin-totals-row"><span>Tax (None)</span><span>{{ 0 | inr }}</span></div>
+                        <div class="fin-totals-row"><span>Tax (None)</span><span>{{ 0 | qmoney(cur_code) }}</span></div>
                     {% elif tax_cfg and tax_cfg.tax_type != 'GST (India)' %}
-                        <div class="fin-totals-row"><span>{{ tax_cfg.tax_type }}</span><span>{{ ((quotation.cgst or 0) + (quotation.sgst or 0) + (quotation.igst or 0)) | inr }}</span></div>
+                        <div class="fin-totals-row"><span>{{ tax_cfg.tax_type }}</span><span>{{ ((quotation.cgst or 0) + (quotation.sgst or 0) + (quotation.igst or 0)) | qmoney(cur_code) }}</span></div>
                     {% elif quotation.is_igst %}
-                        <div class="fin-totals-row"><span>IGST</span><span>{{ quotation.igst | inr }}</span></div>
+                        <div class="fin-totals-row"><span>IGST</span><span>{{ quotation.igst | qmoney(cur_code) }}</span></div>
                     {% else %}
-                        <div class="fin-totals-row"><span>CGST</span><span>{{ quotation.cgst | inr }}</span></div>
-                        <div class="fin-totals-row"><span>SGST</span><span>{{ quotation.sgst | inr }}</span></div>
+                        <div class="fin-totals-row"><span>CGST</span><span>{{ quotation.cgst | qmoney(cur_code) }}</span></div>
+                        <div class="fin-totals-row"><span>SGST</span><span>{{ quotation.sgst | qmoney(cur_code) }}</span></div>
                     {% endif %}
                     {% if tax_cfg and tax_cfg.cess_rate and tax_cfg.cess_rate > 0 %}
-                        <div class="fin-totals-row"><span>Cess ({{ tax_cfg.cess_rate }}%)</span><span>{{ tax_cfg.cess_amount | inr }}</span></div>
+                        <div class="fin-totals-row"><span>Cess ({{ tax_cfg.cess_rate }}%)</span><span>{{ tax_cfg.cess_amount | qmoney(cur_code) }}</span></div>
                     {% endif %}
                     {% if tax_cfg and tax_cfg.summary_custom_fields %}
                         {% for sf in tax_cfg.summary_custom_fields %}
@@ -372,13 +375,13 @@
                         <div class="qt-slab-list">
                             {% for ts in quotation.tax_summary %}
                                 <div class="qt-slab-row">
-                                    <span>{{ ts.gst_rate | int }}% GST on {{ ts.taxable_amount | inr }}</span>
-                                    <span>{% if quotation.is_igst %}IGST {{ ts.igst_amount | inr }}{% else %}CGST {{ ts.cgst_amount | inr }} + SGST {{ ts.sgst_amount | inr }}{% endif %}</span>
+                                    <span>{{ ts.gst_rate | int }}% GST on {{ ts.taxable_amount | qmoney(cur_code) }}</span>
+                                    <span>{% if quotation.is_igst %}IGST {{ ts.igst_amount | qmoney(cur_code) }}{% else %}CGST {{ ts.cgst_amount | qmoney(cur_code) }} + SGST {{ ts.sgst_amount | qmoney(cur_code) }}{% endif %}</span>
                                 </div>
                             {% endfor %}
                         </div>
                     {% endif %}
-                    <div class="fin-totals-row fin-totals-row--grand"><span>Total Value</span><span>{{ quotation.total_amount | inr }}</span></div>
+                    <div class="fin-totals-row fin-totals-row--grand"><span>Total Value ({{ cur_code }})</span><span>{{ quotation.total_amount | qmoney(cur_code) }}</span></div>
                 </div>
 
                 {% if not tax_cfg or tax_cfg.signature_visible %}

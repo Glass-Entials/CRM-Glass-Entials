@@ -86,6 +86,228 @@ INDIAN_STATES = (
     "West Bengal",
 )
 
+# Active ISO 4217 World Currencies: INR first as default, followed alphabetically by ISO code.
+# Tuple fields: (code, name, symbol, major_word, minor_word)
+WORLD_CURRENCIES = (
+    ("INR", "Indian Rupee", "₹", "Rupees", "Paise"),
+    ("AED", "UAE Dirham", "AED", "Dirhams", "Fils"),
+    ("AFN", "Afghan Afghani", "؋", "Afghanis", "Puls"),
+    ("ALL", "Albanian Lek", "L", "Leke", "Qindarka"),
+    ("AMD", "Armenian Dram", "֏", "Drams", "Luma"),
+    ("ANG", "Netherlands Antillean Guilder", "ƒ", "Guilders", "Cents"),
+    ("AOA", "Angolan Kwanza", "Kz", "Kwanzas", "Centimos"),
+    ("ARS", "Argentine Peso", "AR$", "Pesos", "Centavos"),
+    ("AUD", "Australian Dollar", "A$", "Australian Dollars", "Cents"),
+    ("AWG", "Aruban Florin", "ƒ", "Florins", "Cents"),
+    ("AZN", "Azerbaijani Manat", "₼", "Manats", "Qepik"),
+    ("BAM", "Bosnia-Herzegovina Convertible Mark", "KM", "Convertible Marks", "Fening"),
+    ("BBD", "Barbadian Dollar", "Bds$", "Barbadian Dollars", "Cents"),
+    ("BDT", "Bangladeshi Taka", "৳", "Taka", "Poisha"),
+    ("BGN", "Bulgarian Lev", "лв", "Leva", "Stotinki"),
+    ("BHD", "Bahraini Dinar", "BD", "Dinars", "Fils"),
+    ("BIF", "Burundian Franc", "FBu", "Francs", "Centimes"),
+    ("BMD", "Bermudian Dollar", "BD$", "Bermudian Dollars", "Cents"),
+    ("BND", "Brunei Dollar", "B$", "Brunei Dollars", "Sen"),
+    ("BOB", "Bolivian Boliviano", "Bs", "Bolivianos", "Centavos"),
+    ("BRL", "Brazilian Real", "R$", "Reais", "Centavos"),
+    ("BSD", "Bahamian Dollar", "B$", "Bahamian Dollars", "Cents"),
+    ("BTN", "Bhutanese Ngultrum", "Nu.", "Ngultrum", "Chhertum"),
+    ("BWP", "Botswana Pula", "P", "Pula", "Thebe"),
+    ("BYN", "Belarusian Ruble", "Br", "Rubles", "Kapiejki"),
+    ("BZD", "Belize Dollar", "BZ$", "Belize Dollars", "Cents"),
+    ("CAD", "Canadian Dollar", "C$", "Canadian Dollars", "Cents"),
+    ("CDF", "Congolese Franc", "FC", "Francs", "Centimes"),
+    ("CHF", "Swiss Franc", "CHF", "Swiss Francs", "Rappen"),
+    ("CLP", "Chilean Peso", "CLP$", "Chilean Pesos", "Centavos"),
+    ("CNY", "Chinese Yuan", "¥", "Yuan", "Fen"),
+    ("COP", "Colombian Peso", "COL$", "Colombian Pesos", "Centavos"),
+    ("CRC", "Costa Rican Colon", "₡", "Colones", "Centimos"),
+    ("CUP", "Cuban Peso", "$MN", "Cuban Pesos", "Centavos"),
+    ("CVE", "Cape Verdean Escudo", "Esc", "Escudos", "Centavos"),
+    ("CZK", "Czech Koruna", "Kč", "Koruny", "Halere"),
+    ("DJF", "Djiboutian Franc", "Fdj", "Francs", "Centimes"),
+    ("DKK", "Danish Krone", "kr", "Kroner", "Ore"),
+    ("DOP", "Dominican Peso", "RD$", "Dominican Pesos", "Centavos"),
+    ("DZD", "Algerian Dinar", "DA", "Dinars", "Centimes"),
+    ("EGP", "Egyptian Pound", "E£", "Egyptian Pounds", "Piastres"),
+    ("ERN", "Eritrean Nakfa", "Nfk", "Nakfa", "Cents"),
+    ("ETB", "Ethiopian Birr", "Br", "Birr", "Santim"),
+    ("EUR", "Euro", "€", "Euros", "Cents"),
+    ("FJD", "Fijian Dollar", "FJ$", "Fijian Dollars", "Cents"),
+    ("FKP", "Falkland Islands Pound", "FK£", "Pounds", "Pence"),
+    ("GBP", "British Pound Sterling", "£", "Pounds", "Pence"),
+    ("GEL", "Georgian Lari", "₾", "Lari", "Tetri"),
+    ("GGP", "Guernsey Pound", "£", "Pounds", "Pence"),
+    ("GHS", "Ghanaian Cedi", "₵", "Cedis", "Pesewas"),
+    ("GIP", "Gibraltar Pound", "£", "Pounds", "Pence"),
+    ("GMD", "Gambian Dalasi", "D", "Dalasis", "Bututs"),
+    ("GNF", "Guinean Franc", "FG", "Francs", "Centimes"),
+    ("GTQ", "Guatemalan Quetzal", "Q", "Quetzales", "Centavos"),
+    ("GYD", "Guyanese Dollar", "GY$", "Guyanese Dollars", "Cents"),
+    ("HKD", "Hong Kong Dollar", "HK$", "Hong Kong Dollars", "Cents"),
+    ("HNL", "Honduran Lempira", "L", "Lempiras", "Centavos"),
+    ("HTG", "Haitian Gourde", "G", "Gourdes", "Centimes"),
+    ("HUF", "Hungarian Forint", "Ft", "Forint", "Filler"),
+    ("IDR", "Indonesian Rupiah", "Rp", "Rupiah", "Sen"),
+    ("ILS", "Israeli New Shekel", "₪", "Shekels", "Agorot"),
+    ("IMP", "Isle of Man Pound", "£", "Pounds", "Pence"),
+    ("IQD", "Iraqi Dinar", "IQD", "Dinars", "Fils"),
+    ("IRR", "Iranian Rial", "IRR", "Rials", "Dinars"),
+    ("ISK", "Icelandic Krona", "kr", "Kronur", "Aurar"),
+    ("JEP", "Jersey Pound", "£", "Pounds", "Pence"),
+    ("JMD", "Jamaican Dollar", "J$", "Jamaican Dollars", "Cents"),
+    ("JOD", "Jordanian Dinar", "JD", "Dinars", "Piastres"),
+    ("JPY", "Japanese Yen", "¥", "Yen", "Sen"),
+    ("KES", "Kenyan Shilling", "KSh", "Shillings", "Cents"),
+    ("KGS", "Kyrgyzstani Som", "с", "Som", "Tyiyn"),
+    ("KHR", "Cambodian Riel", "៛", "Riels", "Sen"),
+    ("KMF", "Comorian Franc", "CF", "Francs", "Centimes"),
+    ("KPW", "North Korean Won", "₩", "Won", "Chon"),
+    ("KRW", "South Korean Won", "₩", "Won", "Jeon"),
+    ("KWD", "Kuwaiti Dinar", "KD", "Dinars", "Fils"),
+    ("KYD", "Cayman Islands Dollar", "CI$", "Cayman Dollars", "Cents"),
+    ("KZT", "Kazakhstani Tenge", "₸", "Tenge", "Tiyn"),
+    ("LAK", "Lao Kip", "₭", "Kip", "Att"),
+    ("LBP", "Lebanese Pound", "L£", "Pounds", "Piastres"),
+    ("LKR", "Sri Lankan Rupee", "Rs", "Sri Lankan Rupees", "Cents"),
+    ("LRD", "Liberian Dollar", "L$", "Liberian Dollars", "Cents"),
+    ("LSL", "Lesotho Loti", "L", "Maloti", "Lisente"),
+    ("LYD", "Libyan Dinar", "LD", "Dinars", "Dirhams"),
+    ("MAD", "Moroccan Dirham", "MAD", "Dirhams", "Centimes"),
+    ("MDL", "Moldovan Leu", "L", "Lei", "Bani"),
+    ("MGA", "Malagasy Ariary", "Ar", "Ariary", "Iraimbilanja"),
+    ("MKD", "Macedonian Denar", "ден", "Denars", "Deni"),
+    ("MMK", "Myanmar Kyat", "K", "Kyat", "Pya"),
+    ("MNT", "Mongolian Tugrik", "₮", "Tugriks", "Mongo"),
+    ("MOP", "Macanese Pataca", "MOP$", "Patacas", "Avos"),
+    ("MRU", "Mauritanian Ouguiya", "UM", "Ouguiya", "Khoums"),
+    ("MUR", "Mauritian Rupee", "₨", "Mauritian Rupees", "Cents"),
+    ("MVR", "Maldivian Rufiyaa", "Rf", "Rufiyaa", "Laari"),
+    ("MWK", "Malawian Kwacha", "MK", "Kwacha", "Tambala"),
+    ("MXN", "Mexican Peso", "MX$", "Pesos", "Centavos"),
+    ("MYR", "Malaysian Ringgit", "RM", "Ringgit", "Sen"),
+    ("MZN", "Mozambican Metical", "MT", "Meticais", "Centavos"),
+    ("NAD", "Namibian Dollar", "N$", "Namibian Dollars", "Cents"),
+    ("NGN", "Nigerian Naira", "₦", "Naira", "Kobo"),
+    ("NIO", "Nicaraguan Cordoba", "C$", "Cordobas", "Centavos"),
+    ("NOK", "Norwegian Krone", "kr", "Kroner", "Ore"),
+    ("NPR", "Nepalese Rupee", "रू", "Nepalese Rupees", "Paisa"),
+    ("NZD", "New Zealand Dollar", "NZ$", "New Zealand Dollars", "Cents"),
+    ("OMR", "Omani Rial", "OMR", "Rials", "Baisa"),
+    ("PAB", "Panamanian Balboa", "B/.", "Balboas", "Centesimos"),
+    ("PEN", "Peruvian Sol", "S/", "Soles", "Centimos"),
+    ("PGK", "Papua New Guinean Kina", "K", "Kina", "Toea"),
+    ("PHP", "Philippine Peso", "₱", "Pesos", "Centavos"),
+    ("PKR", "Pakistani Rupee", "Rs", "Pakistani Rupees", "Paisa"),
+    ("PLN", "Polish Zloty", "zł", "Zlotych", "Groszy"),
+    ("PYG", "Paraguayan Guarani", "₲", "Guaranies", "Centimos"),
+    ("QAR", "Qatari Riyal", "QR", "Riyals", "Dirhams"),
+    ("RON", "Romanian Leu", "lei", "Lei", "Bani"),
+    ("RSD", "Serbian Dinar", "RSD", "Dinars", "Para"),
+    ("RUB", "Russian Ruble", "₽", "Rubles", "Kopecks"),
+    ("RWF", "Rwandan Franc", "FRw", "Francs", "Centimes"),
+    ("SAR", "Saudi Riyal", "SAR", "Riyals", "Halalas"),
+    ("SBD", "Solomon Islands Dollar", "SI$", "Dollars", "Cents"),
+    ("SCR", "Seychellois Rupee", "SR", "Seychellois Rupees", "Cents"),
+    ("SDG", "Sudanese Pound", "SDG", "Pounds", "Piastres"),
+    ("SEK", "Swedish Krona", "kr", "Kronor", "Ore"),
+    ("SGD", "Singapore Dollar", "S$", "Singapore Dollars", "Cents"),
+    ("SHP", "Saint Helena Pound", "£", "Pounds", "Pence"),
+    ("SLE", "Sierra Leonean Leone", "Le", "Leones", "Cents"),
+    ("SOS", "Somali Shilling", "Sh", "Shillings", "Cents"),
+    ("SRD", "Surinamese Dollar", "SRD", "Dollars", "Cents"),
+    ("SSP", "South Sudanese Pound", "SSP", "Pounds", "Piastres"),
+    ("STN", "Sao Tome and Principe Dobra", "Db", "Dobras", "Centimos"),
+    ("SYP", "Syrian Pound", "SYP", "Pounds", "Piastres"),
+    ("SZL", "Eswatini Lilangeni", "E", "Emalangeni", "Cents"),
+    ("THB", "Thai Baht", "฿", "Baht", "Satang"),
+    ("TJS", "Tajikistani Somoni", "SM", "Somoni", "Dirams"),
+    ("TMT", "Turkmenistani Manat", "m", "Manat", "Tenge"),
+    ("TND", "Tunisian Dinar", "DT", "Dinars", "Millimes"),
+    ("TOP", "Tongan Pa'anga", "T$", "Pa'anga", "Seniti"),
+    ("TRY", "Turkish Lira", "₺", "Turkish Lira", "Kurus"),
+    ("TTD", "Trinidad and Tobago Dollar", "TT$", "Dollars", "Cents"),
+    ("TWD", "New Taiwan Dollar", "NT$", "New Taiwan Dollars", "Cents"),
+    ("TZS", "Tanzanian Shilling", "TSh", "Shillings", "Cents"),
+    ("UAH", "Ukrainian Hryvnia", "₴", "Hryvnias", "Kopiykas"),
+    ("UGX", "Ugandan Shilling", "USh", "Shillings", "Cents"),
+    ("USD", "US Dollar", "$", "Dollars", "Cents"),
+    ("UYU", "Uruguayan Peso", "$U", "Pesos", "Centesimos"),
+    ("UZS", "Uzbekistani Som", "so'm", "Som", "Tiyin"),
+    ("VES", "Venezuelan Bolivar", "Bs.S", "Bolivares", "Centimos"),
+    ("VND", "Vietnamese Dong", "₫", "Dong", "Hao"),
+    ("VUV", "Vanuatu Vatu", "VT", "Vatu", "Centimes"),
+    ("WST", "Samoan Tala", "WS$", "Tala", "Sene"),
+    ("XAF", "Central African CFA Franc", "FCFA", "CFA Francs", "Centimes"),
+    ("XCD", "East Caribbean Dollar", "EC$", "East Caribbean Dollars", "Cents"),
+    ("XCG", "Caribbean Guilder", "Cg", "Guilders", "Cents"),
+    ("XOF", "West African CFA Franc", "CFA", "CFA Francs", "Centimes"),
+    ("XPF", "CFP Franc", "₣", "CFP Francs", "Centimes"),
+    ("YER", "Yemeni Rial", "﷼", "Rials", "Fils"),
+    ("ZAR", "South African Rand", "R", "Rand", "Cents"),
+    ("ZMW", "Zambian Kwacha", "ZK", "Kwacha", "Ngwee"),
+    ("ZWG", "Zimbabwe Gold", "ZiG", "Zimbabwe Gold", "Cents"),
+)
+
+WORLD_CURRENCY_MAP = {
+    code: {
+        "code": code,
+        "name": name,
+        "symbol": symbol,
+        "major": major,
+        "minor": minor,
+    }
+    for code, name, symbol, major, minor in WORLD_CURRENCIES
+}
+
+
+def get_currency_meta(code: Optional[str]) -> dict:
+    """Return metadata dict for an ISO 4217 currency code, defaulting to INR."""
+    norm = str(code or "INR").strip().upper()[:10] or "INR"
+    return dict(WORLD_CURRENCY_MAP.get(norm) or WORLD_CURRENCY_MAP["INR"])
+
+
+def format_currency_in_words(amount: float, currency_code: Optional[str] = "INR") -> str:
+    """Convert an amount to words using Indian system for INR or international scale for other currencies."""
+    meta = get_currency_meta(currency_code)
+    if meta["code"] == "INR":
+        return number_to_words(float(amount or 0.0))
+
+    from utils.number_words import _three_digits, _two_digits
+
+    val = round(max(0.0, float(amount or 0.0)), 2)
+    whole = int(val)
+    minor_val = int(round((val - whole) * 100))
+    if minor_val >= 100:
+        whole += 1
+        minor_val -= 100
+
+    if whole == 0 and minor_val == 0:
+        return f"Zero {meta['major']} Only"
+
+    def _intl_words(n: int) -> str:
+        if n == 0:
+            return "Zero"
+        scales = ("", "Thousand", "Million", "Billion", "Trillion")
+        parts = []
+        idx = 0
+        while n > 0 and idx < len(scales):
+            chunk = n % 1000
+            if chunk:
+                chunk_txt = _three_digits(chunk)
+                if scales[idx]:
+                    chunk_txt = f"{chunk_txt} {scales[idx]}"
+                parts.insert(0, chunk_txt)
+            n //= 1000
+            idx += 1
+        return " ".join(parts).strip()
+
+    out = f"{meta['major']} {_intl_words(whole)}" if whole > 0 else ""
+    if minor_val > 0:
+        minor_txt = f"{_two_digits(minor_val)} {meta['minor']}"
+        out = f"{out} and {minor_txt}" if out else minor_txt
+    return f"{out} Only"
+
 
 DEFAULT_ADVANCED_OPTIONS = {
     "hsn_view": "default",
@@ -106,6 +328,9 @@ DEFAULT_ADVANCED_OPTIONS = {
 def parse_quotation_tax_config(source=None, default_state: str = "", settings=None) -> dict:
     """Parse structured tax & Refrens studio metadata stored in Quotation.additional_info JSON."""
     defaults = {
+        "currency": "INR",
+        "currency_symbol": "₹",
+        "currency_name": "Indian Rupee",
         "tax_type": "GST (India)",
         "place_of_supply": (default_state or "").strip() or "Gujarat",
         "cess_rate": 0.0,
@@ -158,6 +383,7 @@ def parse_quotation_tax_config(source=None, default_state: str = "", settings=No
     if not isinstance(parsed, dict):
         return defaults
 
+    cur_meta = get_currency_meta(parsed.get("currency"))
     tax_type = str(parsed.get("tax_type") or "GST (India)").strip()[:40] or "GST (India)"
     pos = str(parsed.get("place_of_supply") or defaults["place_of_supply"]).strip()[:80]
     try:
@@ -199,6 +425,9 @@ def parse_quotation_tax_config(source=None, default_state: str = "", settings=No
             adv_merged[k] = bool(adv_in[k]) if isinstance(dv, bool) else str(adv_in[k] or dv)[:40]
 
     return {
+        "currency": cur_meta["code"],
+        "currency_symbol": cur_meta["symbol"],
+        "currency_name": cur_meta["name"],
         "tax_type": tax_type,
         "place_of_supply": pos,
         "cess_rate": cess_rate,
@@ -684,6 +913,13 @@ def save_quotation_from_form(
         )
 
     tax_cfg = parse_quotation_tax_config(quotation.additional_info)
+    if "currency" in form and str(form.get("currency") or "").strip():
+        cur_meta = get_currency_meta(form.get("currency"))
+        tax_cfg["currency"] = cur_meta["code"]
+        tax_cfg["currency_symbol"] = cur_meta["symbol"]
+        tax_cfg["currency_name"] = cur_meta["name"]
+        if cur_meta["code"] != "INR":
+            tax_cfg["is_configured"] = True
     acc_client_raw = (form.get("acc_client_id") or "").strip()
     if acc_client_raw and acc_client_raw.isdigit() and not quotation.customer_id:
         ac_obj = AccClient.query.filter_by(
@@ -716,7 +952,8 @@ def save_quotation_from_form(
         tax_type=tax_cfg["tax_type"],
         cess_rate=tax_cfg["cess_rate"],
     )
-    if tax_cfg.get("is_configured"):
+    if tax_cfg.get("is_configured") or tax_cfg.get("currency", "INR") != "INR":
+        tax_cfg["is_configured"] = True
         tax_cfg["cess_amount"] = round(float(totals.get("cess_amount") or 0.0), 2)
         quotation.additional_info = json.dumps(tax_cfg)
 
@@ -759,7 +996,9 @@ def save_quotation_from_form(
     quotation.igst = totals["igst"]
     quotation.gst_amount = totals["gst_amount"]
     quotation.total_amount = totals["total_amount"]
-    quotation.total_in_words = number_to_words(totals["total_amount"])
+    quotation.total_in_words = format_currency_in_words(
+        totals["total_amount"], tax_cfg.get("currency", "INR")
+    )
     adv_val = float(quotation.advance_payment or 0)
     raw_bal = form.get("balance_payment")
     if raw_bal is None or str(raw_bal).strip() == "":
@@ -948,12 +1187,16 @@ def render_quotation_pdf_bytes(quotation: Quotation, settings: QuotationSettings
     y -= 10
     c.line(40, y, width - 40, y)
     y -= 16
+    pdf_tax_cfg = parse_quotation_tax_config(
+        quotation, getattr(settings, "company_state", "") or "", settings=settings
+    )
+    pdf_cur = pdf_tax_cfg.get("currency", "INR")
     c.setFont("Helvetica-Bold", 10)
-    c.drawRightString(width - 40, y, f"Subtotal: INR {float(quotation.subtotal or 0):,.2f}")
+    c.drawRightString(width - 40, y, f"Subtotal: {pdf_cur} {float(quotation.subtotal or 0):,.2f}")
     y -= 14
-    c.drawRightString(width - 40, y, f"GST: INR {float(quotation.gst_amount or 0):,.2f}")
+    c.drawRightString(width - 40, y, f"GST: {pdf_cur} {float(quotation.gst_amount or 0):,.2f}")
     y -= 14
-    c.drawRightString(width - 40, y, f"Grand Total: INR {float(quotation.total_amount or 0):,.2f}")
+    c.drawRightString(width - 40, y, f"Grand Total: {pdf_cur} {float(quotation.total_amount or 0):,.2f}")
     c.showPage()
     c.save()
     buf.seek(0)

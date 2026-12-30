@@ -252,6 +252,27 @@ def create_app(test_config: dict | None = None) -> Flask:
         neg = num < 0
         return f"{'-' if neg else ''}{cur} {abs(num):,.2f}"
 
+    @app.template_filter("qmoney")
+    def _filter_qmoney(value, currency: str = "INR", with_symbol: bool = True) -> str:
+        from services.finance.quotations_service import get_currency_meta
+
+        meta = get_currency_meta(currency)
+        if meta["code"] == "INR":
+            return _filter_inr(value, with_symbol=with_symbol)
+        if isinstance(value, str):
+            value = value.replace(",", "").strip()
+        try:
+            num = float(value or 0.0)
+        except (TypeError, ValueError):
+            num = 0.0
+        neg = num < 0
+        num_str = f"{abs(num):,.2f}"
+        if not with_symbol:
+            return f"{'-' if neg else ''}{num_str}"
+        sym = meta["symbol"]
+        sep = " " if (len(sym) > 1 and sym.replace(".", "").isalpha()) else ""
+        return f"{'-' if neg else ''}{sym}{sep}{num_str}"
+
     @app.template_filter("std_date")
     def _filter_std_date(value) -> str:
         if not value:

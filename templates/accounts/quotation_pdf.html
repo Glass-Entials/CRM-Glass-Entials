@@ -367,7 +367,9 @@
         {% endif %}
         
         <tr class="grand-total">
-          <td class="tot-label">Grand Total (₹)</td>
+          {% set pdf_cur = tax_cfg.currency if (tax_cfg and tax_cfg.currency) else 'INR' %}
+          {% set pdf_sym = tax_cfg.currency_symbol if (tax_cfg and tax_cfg.currency_symbol) else '₹' %}
+          <td class="tot-label">Grand Total ({{ pdf_cur }}, {{ pdf_sym }})</td>
           <td class="tot-val">{{ '%.2f'|format(quotation.total_amount) }}</td>
         </tr>
       </table>
@@ -397,10 +399,11 @@
       {% endif %}
       
       {% if quotation.advance_payment or quotation.mode_of_payment %}
+      {% set pdf_sym_p = tax_cfg.currency_symbol if (tax_cfg and tax_cfg.currency_symbol) else '₹' %}
       <div class="section-title" style="margin-top:15px;">Payment Details</div>
       <table class="detail-table">
-        {% if quotation.advance_payment %}<tr><td width="30%"><strong>Advance</strong></td><td>: ₹{{ '%.2f'|format(quotation.advance_payment) }}</td></tr>{% endif %}
-        {% if quotation.balance_payment %}<tr><td><strong>Balance</strong></td><td>: ₹{{ '%.2f'|format(quotation.balance_payment) }}</td></tr>{% endif %}
+        {% if quotation.advance_payment %}<tr><td width="30%"><strong>Advance</strong></td><td>: {{ pdf_sym_p }}{{ '%.2f'|format(quotation.advance_payment) }}</td></tr>{% endif %}
+        {% if quotation.balance_payment %}<tr><td><strong>Balance</strong></td><td>: {{ pdf_sym_p }}{{ '%.2f'|format(quotation.balance_payment) }}</td></tr>{% endif %}
         {% if quotation.mode_of_payment %}<tr><td><strong>Mode</strong></td><td>: {{ quotation.mode_of_payment }}</td></tr>{% endif %}
       </table>
       {% endif %}

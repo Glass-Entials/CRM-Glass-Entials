@@ -7,11 +7,42 @@
         return Number.isFinite(n) ? n : (fallback || 0);
     }
 
+    function getActiveCurrency() {
+        var sel = document.getElementById("qt-currency-select");
+        if (sel && sel.options && sel.selectedIndex >= 0) {
+            var opt = sel.options[sel.selectedIndex];
+            if (opt && opt.value) {
+                return {
+                    code: opt.value,
+                    symbol: opt.getAttribute("data-symbol") || opt.value,
+                    name: opt.getAttribute("data-name") || opt.value,
+                    major: opt.getAttribute("data-major") || opt.value,
+                    minor: opt.getAttribute("data-minor") || "Cents",
+                    locale: opt.value === "INR" ? "en-IN" : "en-US",
+                };
+            }
+        }
+        return {
+            code: "INR",
+            symbol: "₹",
+            name: "Indian Rupee",
+            major: "Rupees",
+            minor: "Paise",
+            locale: "en-IN",
+        };
+    }
+
     function fmtMoney(val) {
-        return "₹" + num(val, 0).toLocaleString("en-IN", {
+        var cur = getActiveCurrency();
+        var n = num(val, 0);
+        var neg = n < 0;
+        var formatted = Math.abs(n).toLocaleString(cur.locale, {
             minimumFractionDigits: 2,
             maximumFractionDigits: 2,
         });
+        var sym = cur.symbol || "₹";
+        var sep = sym.length > 1 && /^[A-Za-z.]+$/.test(sym) ? " " : "";
+        return (neg ? "-" : "") + sym + sep + formatted;
     }
 
     /* ── Print Triggers ───────────────────────────────────────────────── */
@@ -22,9 +53,17 @@
     });
 
     function rupeesInWords(amount) {
-        var whole = Math.floor(Math.max(0, num(amount, 0)));
-        var paise = Math.round((Math.max(0, num(amount, 0)) - whole) * 100);
-        if (whole === 0 && paise === 0) return "Zero Rupees Only";
+        var cur = getActiveCurrency();
+        var clamped = Math.round(Math.max(0, num(amount, 0)) * 100) / 100;
+        var whole = Math.floor(clamped);
+        var paise = Math.round((clamped - whole) * 100);
+        if (paise >= 100) {
+            whole += 1;
+            paise -= 100;
+        }
+        if (whole === 0 && paise === 0) {
+            return cur.code === "INR" ? "Zero Rupees Only" : ("Zero " + cur.major + " Only");
+        }
         var ones = [
             "", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine",
             "Ten", "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen",
@@ -58,9 +97,34 @@
             if (n) parts.push(threeDigits(n));
             return parts.join(" ").trim();
         }
-        var out = "Rupees " + convertWhole(whole);
-        if (paise > 0) out += " and " + twoDigits(paise) + " Paise";
-        return out + " Only";
+        function convertIntlWhole(n) {
+            if (n === 0) return "Zero";
+            var scales = ["", "Thousand", "Million", "Billion", "Trillion"];
+            var parts = [];
+            var idx = 0;
+            while (n > 0 && idx < scales.length) {
+                var chunk = n % 1000;
+                if (chunk) {
+                    var txt = threeDigits(chunk);
+                    if (scales[idx]) txt += " " + scales[idx];
+                    parts.unshift(txt);
+                }
+                n = Math.floor(n / 1000);
+                idx += 1;
+            }
+            return parts.join(" ").trim();
+        }
+        if (cur.code === "INR") {
+            var outInr = "Rupees " + convertWhole(whole);
+            if (paise > 0) outInr += " and " + twoDigits(paise) + " Paise";
+            return outInr + " Only";
+        }
+        var outIntl = whole > 0 ? (cur.major + " " + convertIntlWhole(whole)) : "";
+        if (paise > 0) {
+            var minorTxt = twoDigits(paise) + " " + cur.minor;
+            outIntl = outIntl ? (outIntl + " and " + minorTxt) : minorTxt;
+        }
+        return outIntl + " Only";
     }
 
     /* ── Quotation / Invoice Line-Item Engine ─────────────────────────── */
@@ -1219,6 +1283,38 @@
         mutator(cfg);
         cfg.is_configured = true;
         inp.value = JSON.stringify(cfg);
+    }
+
+    var qtCurrencySel = document.getElementById("qt-currency-select");
+    function syncCurrencyUI(persistConfig) {
+        if (!qtCurrencySel) return;
+        var cur = getActiveCurrency();
+        var sumCodeEl = document.getElementById("qt-sum-currency-code");
+        var advSymEl = document.getElementById("qt-adv-cur-sym");
+        if (sumCodeEl) sumCodeEl.textContent = cur.code;
+        if (advSymEl) advSymEl.textContent = cur.symbol;
+        document.querySelectorAll('#fin-total-discount-type option[value="flat"], #qt-chg-type-sel option[value="flat"], .fin-disc-type option[value="flat"]').forEach(function (opt) {
+            opt.textContent = cur.symbol;
+        });
+        if (templateRow && templateRow.content) {
+            templateRow.content.querySelectorAll('.fin-disc-type option[value="flat"]').forEach(function (opt) {
+                opt.textContent = cur.symbol;
+            });
+        }
+        if (persistConfig) {
+            saveStudioConfig(function (c) {
+                c.currency = cur.code;
+                c.currency_symbol = cur.symbol;
+                c.currency_name = cur.name;
+            });
+        }
+        recalcDocTotals();
+    }
+    if (qtCurrencySel) {
+        qtCurrencySel.addEventListener("change", function () {
+            syncCurrencyUI(true);
+        });
+        syncCurrencyUI(false);
     }
 
     // 1. Header Title Pencil, Subtitle, Suggest No, Clear Due Date & Clear Field Buttons

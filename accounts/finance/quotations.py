@@ -61,6 +61,7 @@ from services.finance import (
 )
 from services.finance.quotations_service import (
     INDIAN_STATES,
+    WORLD_CURRENCIES,
     advance_counter_if_matching,
     build_header_field_catalog,
     build_quotation_term_sections,
@@ -352,6 +353,7 @@ def add_quotation():
         tax_cfg=parse_quotation_tax_config(None, settings.company_state or "", settings=settings),
         header_cf_catalog=build_header_field_catalog(None, custom_fields),
         indian_states=INDIAN_STATES,
+        world_currencies=WORLD_CURRENCIES,
     )
 
 
@@ -486,6 +488,7 @@ def edit_quotation(quotation_id: int):
         tax_cfg=parse_quotation_tax_config(quotation, settings.company_state or "", settings=settings),
         header_cf_catalog=build_header_field_catalog(quotation, custom_fields),
         indian_states=INDIAN_STATES,
+        world_currencies=WORLD_CURRENCIES,
     )
 
 

@@ -1237,6 +1237,91 @@ class AccountsFinanceMigrationTests(unittest.TestCase):
         self.assertEqual(post_res.status_code, 401)
         self.assertEqual(post_res.get_json().get("error"), "unauthenticated")
 
+    def test_07_quotation_world_currencies_default_inr_and_selection(self):
+        import json
+
+        from services.finance.quotations_service import (
+            WORLD_CURRENCIES,
+            format_currency_in_words,
+            parse_quotation_tax_config,
+        )
+
+        self.assertGreaterEqual(len(WORLD_CURRENCIES), 150)
+        self.assertEqual(WORLD_CURRENCIES[0][0], "INR")
+
+        client = self._acc_client(self.acc_u_owner, self.acc_org1)
+        create_page = client.get("/quotations/new")
+        self.assertEqual(create_page.status_code, 200)
+        html = create_page.get_data(as_text=True)
+        self.assertIn('id="qt-currency-select"', html)
+        self.assertIn('value="INR"', html)
+        self.assertIn("Indian Rupee (INR, ₹)", html)
+        for sample_code in ("USD", "EUR", "GBP", "AED", "JPY", "AUD", "CAD", "SGD", "CHF", "SAR", "CNY", "ZAR", "BRL"):
+            self.assertIn(f'value="{sample_code}"', html)
+
+        # Save a quotation in USD and verify persistence, view, edit, and PDF
+        usd_cfg = json.dumps(
+            {
+                "currency": "USD",
+                "tax_type": "VAT",
+                "place_of_supply": "Gujarat",
+                "cess_rate": 0,
+                "reverse_charge": False,
+                "is_configured": True,
+            }
+        )
+        resp_usd = client.post(
+            "/quotations/new",
+            data={
+                "quotation_title": "Export Glass Quote",
+                "doc_type": "Quotation",
+                "issue_date": "2026-12-30",
+                "customer_id": str(self.cust1.id),
+                "currency": "USD",
+                "additional_info": usd_cfg,
+                "item_name[]": ["Low-E Insulated Panel"],
+                "width[]": ["0"],
+                "height[]": ["0"],
+                "quantity[]": ["10"],
+                "unit[]": ["Pcs"],
+                "rate[]": ["100"],
+                "discount[]": ["0"],
+                "discount_type[]": ["flat"],
+                "gst_rate[]": ["10"],
+                "status": "Draft",
+            },
+            follow_redirects=False,
+        )
+        self.assertEqual(resp_usd.status_code, 302, resp_usd.get_data(as_text=True)[:1200])
+        q_usd = Quotation.query.filter_by(
+            organization_id=self.crm_org1.id, quotation_title="Export Glass Quote"
+        ).first()
+        self.assertIsNotNone(q_usd)
+        self.assertIn("Dollars", q_usd.total_in_words or "")
+        self.assertEqual(
+            format_currency_in_words(1100.0, "USD"),
+            "Dollars One Thousand One Hundred Only",
+        )
+        parsed_cfg = parse_quotation_tax_config(q_usd)
+        self.assertEqual(parsed_cfg["currency"], "USD")
+        self.assertEqual(parsed_cfg["currency_symbol"], "$")
+
+        view_resp = client.get(f"/quotations/{q_usd.id}")
+        self.assertEqual(view_resp.status_code, 200)
+        view_html = view_resp.get_data(as_text=True)
+        self.assertIn("USD &middot; US Dollar", view_html)
+        self.assertIn("Total Value (USD)", view_html)
+        self.assertIn("$1,100.00", view_html)
+
+        edit_resp = client.get(f"/quotations/{q_usd.id}/edit")
+        self.assertEqual(edit_resp.status_code, 200)
+        edit_html = edit_resp.get_data(as_text=True)
+        self.assertIn("Total (<span id=\"qt-sum-currency-code\">USD</span>)", edit_html)
+
+        pdf_resp = client.get(f"/quotations/{q_usd.id}/pdf")
+        self.assertEqual(pdf_resp.status_code, 200)
+        self.assertTrue(pdf_resp.data.startswith(b"%PDF"))
+
 
 if __name__ == "__main__":
     unittest.main()
