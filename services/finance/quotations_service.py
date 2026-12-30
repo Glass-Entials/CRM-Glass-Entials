@@ -86,8 +86,24 @@ INDIAN_STATES = (
 )
 
 
-def parse_quotation_tax_config(source=None, default_state: str = "") -> dict:
-    """Parse tax configuration metadata stored in Quotation.additional_info JSON."""
+DEFAULT_ADVANCED_OPTIONS = {
+    "hsn_view": "default",
+    "unit_display": "separate",
+    "tax_summary_mode": "show",
+    "hide_pos": False,
+    "show_hsn_summary": False,
+    "orig_item_images": False,
+    "thumbs_separate_col": False,
+    "desc_full_width": False,
+    "hide_group_subtotal": False,
+    "show_sku": False,
+    "show_serial_nos": False,
+    "show_batch_details": False,
+}
+
+
+def parse_quotation_tax_config(source=None, default_state: str = "", settings=None) -> dict:
+    """Parse structured tax & Refrens studio metadata stored in Quotation.additional_info JSON."""
     defaults = {
         "tax_type": "GST (India)",
         "place_of_supply": (default_state or "").strip() or "Gujarat",
@@ -95,6 +111,38 @@ def parse_quotation_tax_config(source=None, default_state: str = "") -> dict:
         "cess_amount": 0.0,
         "reverse_charge": False,
         "is_configured": False,
+        "subtitle": "",
+        "hide_logo": False,
+        "logo_path": "",
+        "custom_header_fields": [],
+        "from_override": {},
+        "client_override": {},
+        "shipping": {"enabled": False, "ship_to_name": "", "address": "", "city": "", "state": ""},
+        "bank": {
+            "show": bool(getattr(settings, "show_bank_details_on_pdf", True)) if settings else True,
+            "bank_name": (getattr(settings, "bank_name", "") or "") if settings else "",
+            "account_no": (getattr(settings, "bank_account_no", "") or "") if settings else "",
+            "ifsc": (getattr(settings, "bank_ifsc", "") or "") if settings else "",
+            "branch": (getattr(settings, "bank_branch", "") or "") if settings else "",
+            "beneficiary": (getattr(settings, "beneficiary_name", "") or "") if settings else "",
+        },
+        "upi": {
+            "show": False,
+            "upi_id": "",
+            "let_pay_any_amount": True,
+        },
+        "summary_visible": True,
+        "summary_custom_fields": [],
+        "words_visible": True,
+        "signature_visible": bool(getattr(settings, "show_signature_on_pdf", True)) if settings else True,
+        "signature_mode": "Simple",
+        "contact": {
+            "show": True,
+            "email": (getattr(settings, "company_email", "") or "") if settings else "",
+            "phone": (getattr(settings, "company_phone", "") or "") if settings else "",
+        },
+        "extra_info_items": [],
+        "advanced": dict(DEFAULT_ADVANCED_OPTIONS),
     }
     raw = source.additional_info if hasattr(source, "additional_info") else source
     if not raw or not isinstance(raw, str):
@@ -108,6 +156,7 @@ def parse_quotation_tax_config(source=None, default_state: str = "") -> dict:
         return defaults
     if not isinstance(parsed, dict):
         return defaults
+
     tax_type = str(parsed.get("tax_type") or "GST (India)").strip()[:40] or "GST (India)"
     pos = str(parsed.get("place_of_supply") or defaults["place_of_supply"]).strip()[:80]
     try:
@@ -118,6 +167,36 @@ def parse_quotation_tax_config(source=None, default_state: str = "") -> dict:
         cess_amount = max(0.0, float(parsed.get("cess_amount") or 0))
     except (ValueError, TypeError):
         cess_amount = 0.0
+
+    def _clean_kv_list(val):
+        out = []
+        if isinstance(val, list):
+            for entry in val[:20]:
+                if isinstance(entry, dict):
+                    lbl = str(entry.get("label") or "").strip()[:80]
+                    v = str(entry.get("value") or "").strip()[:300]
+                    if lbl or v:
+                        out.append({"label": lbl, "value": v})
+        return out
+
+    def _clean_dict(val, keys):
+        out = {}
+        src = val if isinstance(val, dict) else {}
+        for k in keys:
+            out[k] = str(src.get(k) or "").strip()[:240]
+        return out
+
+    bank_in = parsed.get("bank") if isinstance(parsed.get("bank"), dict) else {}
+    upi_in = parsed.get("upi") if isinstance(parsed.get("upi"), dict) else {}
+    ship_in = parsed.get("shipping") if isinstance(parsed.get("shipping"), dict) else {}
+    contact_in = parsed.get("contact") if isinstance(parsed.get("contact"), dict) else {}
+    adv_in = parsed.get("advanced") if isinstance(parsed.get("advanced"), dict) else {}
+
+    adv_merged = dict(DEFAULT_ADVANCED_OPTIONS)
+    for k, dv in DEFAULT_ADVANCED_OPTIONS.items():
+        if k in adv_in:
+            adv_merged[k] = bool(adv_in[k]) if isinstance(dv, bool) else str(adv_in[k] or dv)[:40]
+
     return {
         "tax_type": tax_type,
         "place_of_supply": pos,
@@ -125,6 +204,41 @@ def parse_quotation_tax_config(source=None, default_state: str = "") -> dict:
         "cess_amount": cess_amount,
         "reverse_charge": bool(parsed.get("reverse_charge")),
         "is_configured": True,
+        "subtitle": str(parsed.get("subtitle") or "").strip()[:200],
+        "hide_logo": bool(parsed.get("hide_logo")),
+        "logo_path": str(parsed.get("logo_path") or "").strip()[:200],
+        "custom_header_fields": _clean_kv_list(parsed.get("custom_header_fields")),
+        "from_override": _clean_dict(parsed.get("from_override"), ("name", "address", "state", "gstin", "pan", "email", "phone")),
+        "client_override": _clean_dict(parsed.get("client_override"), ("company", "name", "phone", "email", "gstin", "address", "city", "state")),
+        "shipping": {
+            "enabled": bool(ship_in.get("enabled")),
+            **_clean_dict(ship_in, ("ship_to_name", "address", "city", "state")),
+        },
+        "bank": {
+            "show": bool(bank_in.get("show", defaults["bank"]["show"])),
+            "bank_name": str(bank_in.get("bank_name") if "bank_name" in bank_in else defaults["bank"]["bank_name"]).strip()[:120],
+            "account_no": str(bank_in.get("account_no") if "account_no" in bank_in else defaults["bank"]["account_no"]).strip()[:60],
+            "ifsc": str(bank_in.get("ifsc") if "ifsc" in bank_in else defaults["bank"]["ifsc"]).strip()[:30],
+            "branch": str(bank_in.get("branch") if "branch" in bank_in else defaults["bank"]["branch"]).strip()[:120],
+            "beneficiary": str(bank_in.get("beneficiary") if "beneficiary" in bank_in else defaults["bank"]["beneficiary"]).strip()[:120],
+        },
+        "upi": {
+            "show": bool(upi_in.get("show", False)),
+            "upi_id": str(upi_in.get("upi_id") or "").strip()[:120],
+            "let_pay_any_amount": bool(upi_in.get("let_pay_any_amount", True)),
+        },
+        "summary_visible": bool(parsed.get("summary_visible", True)),
+        "summary_custom_fields": _clean_kv_list(parsed.get("summary_custom_fields")),
+        "words_visible": bool(parsed.get("words_visible", True)),
+        "signature_visible": bool(parsed.get("signature_visible", defaults["signature_visible"])),
+        "signature_mode": "Digital" if str(parsed.get("signature_mode")) == "Digital" else "Simple",
+        "contact": {
+            "show": bool(contact_in.get("show", True)),
+            "email": str(contact_in.get("email") if "email" in contact_in else defaults["contact"]["email"]).strip()[:120],
+            "phone": str(contact_in.get("phone") if "phone" in contact_in else defaults["contact"]["phone"]).strip()[:40],
+        },
+        "extra_info_items": _clean_kv_list(parsed.get("extra_info_items")),
+        "advanced": adv_merged,
     }
 
 
@@ -555,6 +669,17 @@ def save_quotation_from_form(
         )
 
     if files is not None:
+        header_logo_file = files.get("header_logo")
+        if header_logo_file and getattr(header_logo_file, "filename", ""):
+            _, ext, _ = validate_upload(header_logo_file, IMAGE_EXTENSIONS)
+            logo_fname = f"qlogo_{uuid.uuid4().hex}.{ext}"
+            header_logo_file.save(os.path.join(static_uploads_dir("logos"), logo_fname))
+            tax_cfg = parse_quotation_tax_config(quotation.additional_info)
+            tax_cfg["logo_path"] = logo_fname
+            tax_cfg["hide_logo"] = False
+            tax_cfg["is_configured"] = True
+            quotation.additional_info = json.dumps(tax_cfg)
+
         sig_type = form.get("sig_type", "upload")
         pad_data = form.get("pad_data") or None
         sig_label = form.get("signature_label", "Authorised Signatory")
@@ -576,6 +701,8 @@ def save_quotation_from_form(
                     label=sig_label,
                 )
             )
+        elif form.get("sig_reset") == "1":
+            QuotationSignature.query.filter_by(quotation_id=quotation.id).delete()
 
         attach_files = files.getlist("attachments[]")
         att_dir = static_uploads_dir("quotation_attachments")

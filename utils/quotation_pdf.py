@@ -36,7 +36,7 @@ def render_quotation_pdf(quotation, settings, term_sections, signature):
     from services.finance.quotations_service import parse_quotation_tax_config
 
     tax_cfg = parse_quotation_tax_config(
-        quotation, getattr(settings, "company_state", "") or ""
+        quotation, getattr(settings, "company_state", "") or "", settings=settings
     )
     template = env.get_template("accounts/quotation_pdf.html")
     html_str = template.render(

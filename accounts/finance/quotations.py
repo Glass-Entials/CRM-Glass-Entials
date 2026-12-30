@@ -313,6 +313,11 @@ def add_quotation():
     today_date = datetime.date.today()
     default_valid_days = max(1, int(getattr(settings, "validity_days", None) or 30))
     default_due_date = today_date + datetime.timedelta(days=default_valid_days)
+    last_quote = (
+        Quotation.query.filter_by(organization_id=crm_org_id, is_deleted=False)
+        .order_by(Quotation.id.desc())
+        .first()
+    )
 
     return render_template(
         "finance/quotation_form.html",
@@ -328,6 +333,7 @@ def add_quotation():
         default_term_ids=default_term_ids,
         attached_term_ids=default_term_ids,
         next_number=next_number,
+        last_quote=last_quote,
         today=today_date,
         default_due_date=default_due_date,
         existing_signature=None,
@@ -335,7 +341,7 @@ def add_quotation():
         mode="create",
         prefill_lead=prefill_lead,
         prefill_customer_id=prefill_customer_id,
-        tax_cfg=parse_quotation_tax_config(None, settings.company_state or ""),
+        tax_cfg=parse_quotation_tax_config(None, settings.company_state or "", settings=settings),
         indian_states=INDIAN_STATES,
     )
 
@@ -430,6 +436,15 @@ def edit_quotation(quotation_id: int):
         for it in (quotation.items or [])
     )
     existing_signature = quotation.signatures[0] if quotation.signatures else None
+    last_quote = (
+        Quotation.query.filter(
+            Quotation.organization_id == crm_org_id,
+            Quotation.is_deleted.is_(False),
+            Quotation.id != quotation.id,
+        )
+        .order_by(Quotation.id.desc())
+        .first()
+    )
 
     return render_template(
         "finance/quotation_form.html",
@@ -445,6 +460,7 @@ def edit_quotation(quotation_id: int):
         default_term_ids=attached_term_ids,
         attached_term_ids=attached_term_ids,
         next_number=quotation.quotation_number,
+        last_quote=last_quote,
         today=datetime.date.today(),
         default_due_date=quotation.due_date.date() if quotation.due_date else None,
         existing_signature=existing_signature,
@@ -452,7 +468,7 @@ def edit_quotation(quotation_id: int):
         mode="edit",
         prefill_lead=None,
         prefill_customer_id=quotation.customer_id,
-        tax_cfg=parse_quotation_tax_config(quotation, settings.company_state or ""),
+        tax_cfg=parse_quotation_tax_config(quotation, settings.company_state or "", settings=settings),
         indian_states=INDIAN_STATES,
     )
 
@@ -499,7 +515,7 @@ def view_quotation(quotation_id: int):
         linked_invoice=linked_invoice,
         customers=customers,
         discount_amount_display=discount_amount_display,
-        tax_cfg=parse_quotation_tax_config(quotation, settings.company_state or ""),
+        tax_cfg=parse_quotation_tax_config(quotation, settings.company_state or "", settings=settings),
     )
 
 

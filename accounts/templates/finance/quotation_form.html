@@ -15,19 +15,32 @@
 <div class="qt-studio-wrap">
     <form id="acc-fin-doc-form" method="post" enctype="multipart/form-data"
           data-biz-state="{{ settings.company_state or '' }}"
+          data-draft-key="{{ 'qt_create_draft_' ~ org.id if mode == 'create' else '' }}"
+          data-mode="{{ mode }}"
           action="{{ url_for('acc_finance.edit_quotation', quotation_id=quotation.id) if mode == 'edit' else url_for('acc_finance.add_quotation') }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         {% if mode == 'create' %}
             <input type="hidden" name="auto_preview_number" value="{{ next_number }}">
         {% endif %}
+        <input type="hidden" id="qt-tax-config-input" name="additional_info" value='{{ tax_cfg | tojson }}'>
+        <input type="checkbox" id="fin-is-igst" name="is_igst" value="1" {% if quotation and quotation.is_igst %}checked{% endif %} style="display:none;">
+        <input type="hidden" id="pad_data" name="pad_data" value="">
+        <input type="hidden" id="sig_type_input" name="sig_type" value="{{ (tax_cfg.signature_mode if tax_cfg else 'Simple') | lower }}">
+        <input type="hidden" id="sig_reset_input" name="sig_reset" value="0">
 
         {% set dt_cur = quotation.doc_type.value if (quotation and quotation.doc_type) else 'Quotation' %}
         {% set st_cur = quotation.status.value if (quotation and quotation.status) else 'Draft' %}
-        {% set biz_name = settings.company_name or org.name %}
-        {% set biz_gstin = settings.company_gstin or org.gstin %}
-        {% set biz_addr = settings.company_address or org.address %}
+        {% set from_ov = tax_cfg.from_override if (tax_cfg and tax_cfg.from_override) else {} %}
+        {% set biz_name = from_ov.get('name') or settings.company_name or org.name %}
+        {% set biz_gstin = from_ov.get('gstin') or settings.company_gstin or org.gstin or '' %}
+        {% set biz_pan = from_ov.get('pan') or settings.company_pan or org.pan or '' %}
+        {% set biz_addr = from_ov.get('address') or settings.company_address or org.address or '' %}
+        {% set biz_state = from_ov.get('state') or settings.company_state or org.state_name or '' %}
+        {% set biz_email = from_ov.get('email') or settings.company_email or '' %}
+        {% set biz_phone = from_ov.get('phone') or settings.company_phone or '' %}
+        {% set active_logo = (tax_cfg.logo_path if (tax_cfg and tax_cfg.logo_path) else settings.company_logo) %}
 
-        <!-- Sticky Refrens-style Action Bar -->
+        <!-- Sticky Top Utility & Quick Save Bar -->
         <div class="qt-sticky-bar">
             <div class="qt-sticky-left">
                 <a class="ws-btn ws-btn--sm" href="{{ url_for('acc_finance.quotation_list') }}">&larr; Quotations</a>
@@ -43,93 +56,185 @@
             </div>
 
             <div class="qt-sticky-right">
+                <select class="fin-select qt-compact-input" id="q_status_sel" name="status" aria-label="Lifecycle Status" style="width:auto; min-width:110px;">
+                    {% for s in ['Draft', 'Sent', 'Accepted', 'Rejected'] %}
+                        <option value="{{ s }}" {% if st_cur == s %}selected{% endif %}>{{ s }}</option>
+                    {% endfor %}
+                </select>
                 {% if mode == 'create' %}
-                    <button class="ws-btn ws-btn--sm" id="qt-btn-save-draft" type="submit">Save as Draft</button>
-                    <button class="ws-btn ws-btn--sm" type="submit" name="save_and_new" value="1">Save &amp; Create Another</button>
+                    <button class="ws-btn ws-btn--sm" id="qt-btn-save-draft" type="submit">Save As Draft</button>
+                    <button class="ws-btn ws-btn--sm" type="submit" name="save_and_new" value="1">Save &amp; Create New</button>
                 {% endif %}
-                <button class="ws-btn ws-btn--primary" type="submit">{{ 'Update Quotation' if mode == 'edit' else 'Save Quotation' }}</button>
+                <button class="ws-btn ws-btn--primary" type="submit">{{ 'Save Changes' if mode == 'edit' else 'Save & Continue' }}</button>
             </div>
         </div>
 
         <!-- Refrens Document Sheet Canvas -->
         <div class="qt-paper">
-            <!-- Header Row: Editable Title + Meta Grid -->
-            <div class="qt-doc-head">
-                <div>
-                    <div class="ws-welcome-hello" style="margin-bottom:0.2rem;">{{ biz_name }} &middot; Sales Estimate</div>
-                    <input class="qt-title-input" id="quotation_title" name="quotation_title"
+            <!-- Unsaved Draft Restore Banner (Create Mode LocalStorage Auto-Save) -->
+            <div class="qt-restore-banner" id="qt-draft-restore-bar" role="status">
+                <span><strong>Restored Draft:</strong> We restored your unsaved changes from your last visit.</span>
+                <div class="qt-restore-actions">
+                    <button type="button" class="ws-btn ws-btn--sm ws-btn--primary" id="qt-draft-continue">Continue</button>
+                    <button type="button" class="ws-btn ws-btn--sm" id="qt-draft-discard">Discard &amp; Start Fresh</button>
+                </div>
+            </div>
+
+            <!-- Centered Editable Document Title + Subtitle -->
+            <div class="qt-center-head">
+                <div class="qt-center-title-wrap">
+                    <input class="qt-center-title-input" id="quotation_title" name="quotation_title"
                            value="{{ quotation.quotation_title if quotation else 'Quotation' }}"
-                           aria-label="Document Title" placeholder="Quotation Title">
-                    <div class="ws-muted" style="font-size:12.5px;">Click the document title above to customize heading (e.g. Price Quote, Proforma Invoice).</div>
+                           aria-label="Document Title" placeholder="Quotation">
+                    <button type="button" class="qt-sum-edit-trigger" id="qt-title-edit-btn" title="Edit Title" aria-label="Edit Document Title">&#9998;</button>
+                </div>
+                <div style="margin-top:0.4rem;">
+                    <button type="button" class="qt-tax-link-action" id="qt-btn-add-subtitle">+ Add Subtitle</button>
+                </div>
+                <div class="qt-subtitle-wrap {% if tax_cfg and tax_cfg.subtitle %}is-open{% endif %}" id="qt-subtitle-wrap">
+                    <input type="text" class="qt-kv-underline" id="qt-subtitle-input" placeholder="Subtitle (e.g. Architectural Glass Works & Installation)" value="{{ tax_cfg.subtitle if tax_cfg else '' }}" style="text-align:center;">
+                    <button type="button" class="qt-sum-rm-btn" id="qt-subtitle-rm" title="Remove Subtitle">&times;</button>
+                </div>
+            </div>
+
+            <!-- Header 2-Col Split: Underline Metadata Keys + Business Logo Card -->
+            <div class="qt-header-split">
+                <div class="qt-kv-list">
+                    <div class="qt-kv-row">
+                        <label class="qt-kv-label" for="quotation_number">Quotation No<span class="qt-tax-req">*</span></label>
+                        <div>
+                            <div style="display:flex; gap:0.4rem; align-items:center;">
+                                <input class="qt-kv-underline" id="quotation_number" name="quotation_number"
+                                       value="{{ quotation.quotation_number if quotation else next_number }}"
+                                       placeholder="Enter Quotation Number" required>
+                                <button type="button" class="ws-btn ws-btn--sm" id="qt-btn-next-num"
+                                        data-next-url="{{ url_for('acc_finance.quotation_api_next_number') }}"
+                                        title="Fetch next sequential quotation number">Auto</button>
+                            </div>
+                            <div class="qt-kv-hint">
+                                {% if last_quote %}
+                                    <div>Last No: <strong>{{ last_quote.quotation_number }}</strong> ({{ last_quote.issue_date | std_date }})</div>
+                                {% endif %}
+                                <div>
+                                    Suggest Quotation No:
+                                    <button type="button" class="qt-kv-suggest-btn" id="qt-suggest-num-btn" data-suggest-num="{{ next_number }}">{{ next_number }}</button>
+                                </div>
+                            </div>
+                        </div>
+                        <span></span>
+                    </div>
+
+                    <div class="qt-kv-row">
+                        <label class="qt-kv-label" for="issue_date">Quotation Date<span class="qt-tax-req">*</span></label>
+                        <input class="qt-kv-underline" id="issue_date" name="issue_date" type="date"
+                               value="{{ quotation.issue_date.strftime('%Y-%m-%d') if (quotation and quotation.issue_date) else today.isoformat() }}" required>
+                        <span></span>
+                    </div>
+
+                    <div class="qt-kv-row" id="qt-row-due-date">
+                        <label class="qt-kv-label" for="due_date">Due Date / Valid Until</label>
+                        <div>
+                            <input class="qt-kv-underline" id="due_date" name="due_date" type="date"
+                                   value="{{ quotation.due_date.strftime('%Y-%m-%d') if (quotation and quotation.due_date) else (default_due_date.isoformat() if default_due_date else '') }}">
+                            <div class="qt-chip-row">
+                                <button type="button" class="qt-chip-btn" data-qt-valid-days="7">+7d</button>
+                                <button type="button" class="qt-chip-btn" data-qt-valid-days="15">+15d</button>
+                                <button type="button" class="qt-chip-btn" data-qt-valid-days="30">+30d</button>
+                            </div>
+                        </div>
+                        <button type="button" class="qt-sum-rm-btn" id="qt-clear-due-date" title="Clear Due Date">&times;</button>
+                    </div>
+
+                    <div class="qt-kv-row">
+                        <label class="qt-kv-label" for="measurements">Measurements</label>
+                        <input class="qt-kv-underline" id="measurements" name="measurements" value="{{ quotation.measurements if (quotation and quotation.measurements) else '' }}" placeholder="Enter value (e.g. Site Verified)">
+                        <button type="button" class="qt-sum-rm-btn" data-qt-clear-input="measurements" title="Clear Measurements">&times;</button>
+                    </div>
+
+                    <div class="qt-kv-row">
+                        <label class="qt-kv-label" for="quote_level">Quote Level</label>
+                        <input class="qt-kv-underline" id="quote_level" name="quote_level" value="{{ quotation.quote_level if (quotation and quotation.quote_level) else '' }}" placeholder="Enter value (e.g. Rev-1 / Final)">
+                        <button type="button" class="qt-sum-rm-btn" data-qt-clear-input="quote_level" title="Clear Quote Level">&times;</button>
+                    </div>
+
+                    <!-- Dynamic Custom Header Key-Value Fields -->
+                    <div id="qt-custom-header-list" style="display:grid; gap:0.55rem;"></div>
+
+                    <div>
+                        <button type="button" class="qt-tax-link-action" id="qt-btn-add-header-field">+ Add Custom Fields</button>
+                    </div>
                 </div>
 
-                <div class="qt-meta-grid">
-                    <div>
-                        <label class="fin-label" for="quotation_number">Quotation No. *</label>
-                        <div class="qt-num-group">
-                            <input class="fin-input qt-compact-input" id="quotation_number" name="quotation_number"
-                                   value="{{ quotation.quotation_number if quotation else next_number }}" required>
-                            <button type="button" class="ws-btn ws-btn--sm" id="qt-btn-next-num"
-                                    data-next-url="{{ url_for('acc_finance.quotation_api_next_number') }}"
-                                    title="Fetch next sequential quotation number">Auto</button>
-                        </div>
+                <!-- Right Logo Upload / Preview Box -->
+                <div class="qt-logo-card">
+                    <div class="qt-logo-preview-box" id="qt-logo-preview-box">
+                        {% if active_logo and not (tax_cfg and tax_cfg.hide_logo) %}
+                            <img id="qt-logo-img" src="{{ url_for('static', filename='uploads/logos/' + active_logo) }}" alt="Business Logo">
+                            <span id="qt-logo-empty" style="display:none; font-size:12px; color:var(--lc-muted);">No Logo</span>
+                        {% else %}
+                            <img id="qt-logo-img" style="display:none;" alt="Business Logo">
+                            <span id="qt-logo-empty" style="font-size:12px; color:var(--lc-muted);">{{ 'Logo Hidden' if (tax_cfg and tax_cfg.hide_logo) else 'Add Business Logo' }}</span>
+                        {% endif %}
                     </div>
-                    <div>
-                        <label class="fin-label" for="q_status_sel">Lifecycle Status</label>
-                        <select class="fin-select qt-compact-input" id="q_status_sel" name="status">
-                            {% for s in ['Draft', 'Sent', 'Accepted', 'Rejected'] %}
-                                <option value="{{ s }}" {% if st_cur == s %}selected{% endif %}>{{ s }}</option>
-                            {% endfor %}
-                        </select>
-                    </div>
-                    <div>
-                        <label class="fin-label" for="issue_date">Quotation Date</label>
-                        <input class="fin-input qt-compact-input" id="issue_date" name="issue_date" type="date"
-                               value="{{ quotation.issue_date.strftime('%Y-%m-%d') if (quotation and quotation.issue_date) else today.isoformat() }}">
-                    </div>
-                    <div>
-                        <label class="fin-label" for="due_date">Valid Until</label>
-                        <input class="fin-input qt-compact-input" id="due_date" name="due_date" type="date"
-                               value="{{ quotation.due_date.strftime('%Y-%m-%d') if (quotation and quotation.due_date) else (default_due_date.isoformat() if default_due_date else '') }}">
-                        <div class="qt-chip-row">
-                            <button type="button" class="qt-chip-btn" data-qt-valid-days="7">+7d</button>
-                            <button type="button" class="qt-chip-btn" data-qt-valid-days="15">+15d</button>
-                            <button type="button" class="qt-chip-btn" data-qt-valid-days="30">+30d</button>
-                        </div>
+                    <input type="file" id="qt-header-logo-inp" name="header_logo" accept=".png,.jpg,.jpeg,.gif,.webp" style="display:none;">
+                    <div class="qt-logo-actions">
+                        <button type="button" class="qt-logo-action-btn" id="qt-logo-remove-btn">&times; Remove</button>
+                        <label class="qt-logo-action-btn" for="qt-header-logo-inp">&#9998; change</label>
                     </div>
                 </div>
             </div>
 
-            <!-- Two-Column Refrens Party Cards: Quotation By vs Quotation For -->
+            <!-- Two-Column Refrens Party Cards: Quotation From vs Quotation For -->
             <div class="qt-party-grid">
+                <!-- Quotation From (Your Details) -->
                 <div class="qt-party-card">
                     <div class="qt-party-head">
-                        <span class="qt-party-kicker">Quotation By (Your Business)</span>
+                        <span class="qt-party-kicker">Quotation From <span class="ws-muted" style="font-weight:400;">(Your Details)</span></span>
                         {% if acc_has_perm('org.settings.manage') %}
-                            <a class="acc-link" style="font-size:12px;" href="{{ url_for('acc_finance.finance_settings') }}">Edit Profile &rarr;</a>
+                            <a class="acc-link" style="font-size:12px;" href="{{ url_for('acc_finance.finance_settings') }}">Defaults &rarr;</a>
                         {% endif %}
                     </div>
-                    <div class="qt-biz-name">{{ biz_name }}</div>
-                    <div class="qt-biz-meta">
-                        {% if biz_addr %}<div>{{ biz_addr }}</div>{% endif %}
-                        {% if settings.company_state %}<div>State: <strong>{{ settings.company_state }}</strong></div>{% endif %}
-                        {% if biz_gstin %}<div>GSTIN: <strong>{{ biz_gstin }}</strong>{% if settings.company_pan %} &middot; PAN: {{ settings.company_pan }}{% endif %}</div>{% endif %}
-                        {% if settings.company_phone or settings.company_email %}
-                            <div>{{ [settings.company_phone, settings.company_email] | select | join(' · ') }}</div>
-                        {% endif %}
+                    <div class="fin-input qt-compact-input" style="display:flex; align-items:center; justify-content:space-between; background:var(--lc-surface); font-weight:600;">
+                        <span id="qt-from-pill-name">{{ biz_name }}</span>
+                        <button type="button" class="qt-tax-link-action" id="qt-btn-edit-from">&#9998; Edit</button>
+                    </div>
+                    <div class="qt-party-inner-box" id="qt-from-display-card">
+                        <div class="qt-biz-name" id="qt-from-disp-name">{{ biz_name }}</div>
+                        <div class="qt-biz-meta" style="margin-top:0.35rem;">
+                            <div id="qt-from-disp-addr">{{ biz_addr }}</div>
+                            <div id="qt-from-disp-state">{% if biz_state %}State: <strong>{{ biz_state }}</strong>{% endif %}</div>
+                            <div id="qt-from-disp-gst">{% if biz_gstin %}GSTIN: <strong>{{ biz_gstin }}</strong>{% endif %}{% if biz_pan %} &middot; PAN: {{ biz_pan }}{% endif %}</div>
+                            <div id="qt-from-disp-contact">{{ [biz_email, biz_phone] | select | join(' · ') }}</div>
+                        </div>
+                    </div>
+                    <!-- Inline From Details Override Drawer -->
+                    <div class="qt-party-edit-drawer" id="qt-from-edit-drawer">
+                        <div class="fin-grid-2" style="gap:0.45rem;">
+                            <div><label class="fin-label">Business Name</label><input class="fin-input qt-compact-input" id="qt-from-edit-name" value="{{ biz_name }}"></div>
+                            <div><label class="fin-label">State</label><input class="fin-input qt-compact-input" id="qt-from-edit-state" value="{{ biz_state }}"></div>
+                            <div><label class="fin-label">GSTIN</label><input class="fin-input qt-compact-input" id="qt-from-edit-gstin" value="{{ biz_gstin }}"></div>
+                            <div><label class="fin-label">PAN</label><input class="fin-input qt-compact-input" id="qt-from-edit-pan" value="{{ biz_pan }}"></div>
+                            <div><label class="fin-label">Email</label><input class="fin-input qt-compact-input" id="qt-from-edit-email" value="{{ biz_email }}"></div>
+                            <div><label class="fin-label">Phone</label><input class="fin-input qt-compact-input" id="qt-from-edit-phone" value="{{ biz_phone }}"></div>
+                        </div>
+                        <div class="mt-2"><label class="fin-label">Address</label><input class="fin-input qt-compact-input" id="qt-from-edit-addr" value="{{ biz_addr }}"></div>
+                        <div class="mt-2" style="display:flex; justify-content:flex-end; gap:0.45rem;">
+                            <button type="button" class="ws-btn ws-btn--sm" id="qt-from-edit-done">Done</button>
+                        </div>
                     </div>
                 </div>
 
+                <!-- Quotation For (Client's Details) -->
                 <div class="qt-party-card">
                     <div class="qt-party-head">
-                        <span class="qt-party-kicker">Quotation For (Client Details)</span>
+                        <span class="qt-party-kicker">Quotation For <span class="ws-muted" style="font-weight:400;">(Client's Details)</span></span>
                         <span class="ws-badge ws-badge--info" id="qt-tax-place-badge">Supply: Auto</span>
                     </div>
                     <div style="display:grid; gap:0.4rem;">
                         <input class="fin-input qt-compact-input" id="qt-customer-search" type="search"
-                               placeholder="Quick filter customer by name, company or phone..." aria-label="Filter customers">
+                               placeholder="Quick filter client by name, company or phone..." aria-label="Filter clients">
                         <select class="fin-select qt-compact-input" id="customer_id" name="customer_id">
-                            <option value="">-- Select CRM Customer (Optional for Draft) --</option>
+                            <option value="">Select a Client</option>
                             {% set sel_cust = quotation.customer_id if quotation else prefill_customer_id %}
                             {% for c in customers %}
                                 <option value="{{ c.id }}"
@@ -147,8 +252,16 @@
                             {% endfor %}
                         </select>
                     </div>
-                    <div class="qt-client-preview" id="qt-client-preview">
-                        <span class="ws-muted">Select a CRM customer above to preview GSTIN, billing address, and auto-detect CGST/SGST vs IGST.</span>
+                    <div class="qt-client-preview qt-party-inner-box" id="qt-client-preview">
+                        <div class="qt-party-empty" id="qt-client-empty-state">
+                            <span>Select Client/Business from the list</span>
+                            <span style="font-size:11.5px; text-transform:uppercase; letter-spacing:0.06em;">OR</span>
+                            <button type="button" class="ws-btn ws-btn--primary ws-btn--sm" id="qt-btn-add-client">+ Add New Client</button>
+                        </div>
+                    </div>
+                    <div style="display:flex; align-items:center; justify-content:space-between; margin-top:0.35rem; gap:0.5rem;">
+                        <button type="button" class="qt-tax-link-action" id="qt-btn-edit-client">+ Add / Edit Walk-in Client</button>
+                        <button type="button" class="qt-logo-action-btn" id="qt-btn-clear-client" style="display:none;">&times; Clear Custom Client</button>
                     </div>
                     <div class="qt-crm-link-strip">
                         <div>
@@ -176,71 +289,31 @@
                 </div>
             </div>
 
-            <!-- Collapsible Commercial & Project Specifications + Custom Fields -->
-            <details class="qt-details-toggle" {% if quotation and (quotation.references or quotation.delivery_tat or quotation.mode_of_delivery or quotation.manager_in_charge or quotation.custom_field_values) %}open{% endif %}>
-                <summary>
-                    <span>Additional Quotation Specifications &amp; Custom Fields</span>
-                    <span class="ws-muted" style="font-size:12px;">Reference, TAT, Freight, Custom Fields</span>
-                </summary>
-                <div class="fin-grid-3 mt-4">
-                    <div>
-                        <label class="fin-label" for="references">Reference / Inquiry No.</label>
-                        <input class="fin-input qt-compact-input" id="references" name="references" value="{{ quotation.references if (quotation and quotation.references) else '' }}" placeholder="e.g. Site Visit / Email Ref">
+            <!-- Add Shipping & Transport Details Toggle + Expandable Card -->
+            {% set ship_cfg = tax_cfg.shipping if (tax_cfg and tax_cfg.shipping) else {} %}
+            {% set ship_open = ship_cfg.get('enabled') or (quotation and (quotation.delivery_tat or quotation.mode_of_delivery or quotation.freight_unloading or quotation.references)) %}
+            <div style="margin:0.25rem 0 0.75rem;">
+                <label class="fin-checkbox-label">
+                    <input type="checkbox" id="qt-chk-shipping" {% if ship_open %}checked{% endif %}>
+                    <span style="font-weight:600;">Add Shipping &amp; Transport Details</span>
+                </label>
+                <div class="qt-shipping-panel {% if ship_open %}is-open{% endif %}" id="qt-shipping-panel">
+                    <div class="fin-grid-3">
+                        <div><label class="fin-label" for="qt-ship-name">Ship To / Consignee Name</label><input class="fin-input qt-compact-input" id="qt-ship-name" value="{{ ship_cfg.get('ship_to_name', '') }}" placeholder="Site / Receiver name"></div>
+                        <div><label class="fin-label" for="qt-ship-city">Shipping City</label><input class="fin-input qt-compact-input" id="qt-ship-city" value="{{ ship_cfg.get('city', '') }}" placeholder="City"></div>
+                        <div><label class="fin-label" for="qt-ship-state">Shipping State</label><input class="fin-input qt-compact-input" id="qt-ship-state" value="{{ ship_cfg.get('state', '') }}" placeholder="State"></div>
+                        <div><label class="fin-label" for="mode_of_delivery">Mode of Delivery</label><input class="fin-input qt-compact-input" id="mode_of_delivery" name="mode_of_delivery" value="{{ quotation.mode_of_delivery if (quotation and quotation.mode_of_delivery) else '' }}" placeholder="e.g. Tempo / Site Transport"></div>
+                        <div><label class="fin-label" for="delivery_tat">Delivery TAT</label><input class="fin-input qt-compact-input" id="delivery_tat" name="delivery_tat" value="{{ quotation.delivery_tat if (quotation and quotation.delivery_tat) else '' }}" placeholder="e.g. 7–10 Working Days"></div>
+                        <div><label class="fin-label" for="freight_unloading">Freight &amp; Unloading</label><input class="fin-input qt-compact-input" id="freight_unloading" name="freight_unloading" value="{{ quotation.freight_unloading if (quotation and quotation.freight_unloading) else '' }}" placeholder="e.g. Buyer scope / Extra at actual"></div>
                     </div>
-                    <div>
-                        <label class="fin-label" for="quote_level">Quote Revision / Level</label>
-                        <input class="fin-input qt-compact-input" id="quote_level" name="quote_level" value="{{ quotation.quote_level if (quotation and quotation.quote_level) else '' }}" placeholder="e.g. Rev-1 / Final">
+                    <div class="fin-grid-2 mt-2">
+                        <div><label class="fin-label" for="qt-ship-addr">Shipping / Site Address</label><input class="fin-input qt-compact-input" id="qt-ship-addr" value="{{ ship_cfg.get('address', '') }}" placeholder="Full delivery address"></div>
+                        <div><label class="fin-label" for="references">Reference / Inquiry No.</label><input class="fin-input qt-compact-input" id="references" name="references" value="{{ quotation.references if (quotation and quotation.references) else '' }}" placeholder="e.g. Site Visit / Email Ref"></div>
                     </div>
-                    <div>
-                        <label class="fin-label" for="amendment_no">Amendment No.</label>
-                        <input class="fin-input qt-compact-input" id="amendment_no" name="amendment_no" value="{{ quotation.amendment_no if (quotation and quotation.amendment_no) else '' }}">
-                    </div>
-                    <div>
-                        <label class="fin-label" for="delivery_tat">Delivery TAT</label>
-                        <input class="fin-input qt-compact-input" id="delivery_tat" name="delivery_tat" value="{{ quotation.delivery_tat if (quotation and quotation.delivery_tat) else '' }}" placeholder="e.g. 7–10 Working Days">
-                    </div>
-                    <div>
-                        <label class="fin-label" for="mode_of_delivery">Mode of Delivery</label>
-                        <input class="fin-input qt-compact-input" id="mode_of_delivery" name="mode_of_delivery" value="{{ quotation.mode_of_delivery if (quotation and quotation.mode_of_delivery) else '' }}" placeholder="e.g. Tempo / Site Transport">
-                    </div>
-                    <div>
-                        <label class="fin-label" for="freight_unloading">Freight &amp; Unloading</label>
-                        <input class="fin-input qt-compact-input" id="freight_unloading" name="freight_unloading" value="{{ quotation.freight_unloading if (quotation and quotation.freight_unloading) else '' }}" placeholder="e.g. Extra at actual / Buyer scope">
-                    </div>
-                    <div>
-                        <label class="fin-label" for="manager_in_charge">Manager in Charge</label>
-                        <input class="fin-input qt-compact-input" id="manager_in_charge" name="manager_in_charge" value="{{ quotation.manager_in_charge if (quotation and quotation.manager_in_charge) else '' }}">
-                    </div>
-                    <div>
-                        <label class="fin-label" for="measurements">Measurements Status</label>
-                        <input class="fin-input qt-compact-input" id="measurements" name="measurements" value="{{ quotation.measurements if (quotation and quotation.measurements) else '' }}" placeholder="e.g. Site Verified">
-                    </div>
-                    <div>
-                        <label class="fin-label" for="sales_source">Sales Source</label>
-                        <input class="fin-input qt-compact-input" id="sales_source" name="sales_source" value="{{ quotation.sales_source if (quotation and quotation.sales_source) else '' }}">
-                    </div>
-
-                    {% if custom_fields %}
-                        {% set cf_vals = {} %}
-                        {% if quotation and quotation.custom_field_values %}
-                            {% for cfv in quotation.custom_field_values %}
-                                {% set _ = cf_vals.update({cfv.field_id: cfv.value}) %}
-                            {% endfor %}
-                        {% endif %}
-                        {% for cf in custom_fields %}
-                        <div>
-                            <input type="hidden" name="custom_field_id[]" value="{{ cf.id }}">
-                            <label class="fin-label">{{ cf.label }}</label>
-                            <input class="fin-input qt-compact-input" name="custom_field_value[]" value="{{ cf_vals.get(cf.id, cf.default_value or '') }}">
-                        </div>
-                        {% endfor %}
-                    {% endif %}
                 </div>
-            </details>
+            </div>
 
-            <!-- Line Items Section (Refrens Glass Studio) -->
-            <input type="hidden" id="qt-tax-config-input" name="additional_info" value='{{ tax_cfg | tojson }}'>
-            <input type="checkbox" id="fin-is-igst" name="is_igst" value="1" {% if quotation and quotation.is_igst %}checked{% endif %} style="display:none;">
+            <!-- Line Items Section Toolbar -->
             <div class="qt-ref-toolbar">
                 <button type="button" class="qt-ref-tool-btn" id="qt-btn-cfg-gst">
                     <span>%</span>
@@ -306,6 +379,7 @@
                 </div>
             </div>
 
+            <!-- Refrens Glass Line Items Table -->
             <div class="qt-ref-board-wrap">
                 <div class="qt-ref-board">
                     <div class="qt-ref-header">
@@ -463,13 +537,12 @@
                     <input type="hidden" name="group_name[]" class="qt-row-group-input" value="">
                     <input type="hidden" name="formula_type[]" class="fin-formula" value="standard">
                     <input type="hidden" name="existing_item_image[]" value="">
-
                     <div class="qt-ref-card-top">
                         <div class="qt-ref-card-idx">
                             <span class="qt-row-num">01</span>
                             <button type="button" class="qt-icon-btn" data-qt-move-up title="Move line up">&uarr;</button>
                             <button type="button" class="qt-icon-btn" data-qt-move-down title="Move line down">&darr;</button>
-                            <select class="fin-select qt-compact-input fin-product-picker" style="max-width:220px; height:28px !important; font-size:11.5px !important;" aria-label="Catalogue Quick-Pick">
+                            <select class="fin-select qt-compact-input fin-product-picker" style="max-width:220px; height:28px !important; font-size:11.5px !important;">
                                 <option value="">Catalogue Quick-Pick...</option>
                                 {% for prod in products %}
                                     <option value="{{ prod.id }}"
@@ -538,245 +611,486 @@
                 </div>
             </template>
 
-            <!-- Bottom Split: Left Notes/Bank/Terms/Signature/Attachments | Right Summary Card -->
+            <!-- Two-Column Lower Split: Left Bank & UPI Cards | Right Summary, Total in Words & Signature -->
             <div class="qt-bottom-grid">
                 <div>
-                    <div class="qt-words-pill">
-                        <strong>Total Amount (In Words)</strong>
-                        <span id="qt-words-text">{{ quotation.total_in_words if (quotation and quotation.total_in_words) else 'Zero Rupees Only' }}</span>
-                    </div>
-
-                    <div class="qt-subcard">
-                        <div class="qt-subcard-title">Advance, Payment Terms &amp; Bank Details</div>
-                        <div class="fin-grid-3">
-                            <div>
-                                <label class="fin-label" for="advance_payment">Advance Expected (₹)</label>
-                                <input class="fin-input qt-compact-input" id="advance_payment" name="advance_payment" type="number" step="0.01" value="{{ quotation.advance_payment if quotation else 0 }}">
-                                <input type="hidden" id="balance_payment" name="balance_payment" value="{{ quotation.balance_payment if quotation else 0 }}">
+                    <!-- Bank Account Details Card -->
+                    {% set bank_cfg = tax_cfg.bank if (tax_cfg and tax_cfg.bank) else {} %}
+                    <div class="qt-toggle-card">
+                        <div class="qt-toggle-card-head">
+                            <div class="qt-toggle-title-wrap">
+                                <span class="qt-toggle-icon">&#127974;</span>
+                                <div>
+                                    <div style="font-weight:700; font-size:13.5px; color:var(--lc-text);">Show Bank Account Details</div>
+                                    <div class="ws-muted" style="font-size:11.5px;">NEFT, IMPS, RTGS</div>
+                                </div>
                             </div>
-                            <div>
-                                <label class="fin-label" for="mode_of_payment">Preferred Mode</label>
-                                <input class="fin-input qt-compact-input" id="mode_of_payment" name="mode_of_payment" value="{{ quotation.mode_of_payment if (quotation and quotation.mode_of_payment) else '' }}" placeholder="NEFT / RTGS / UPI / Cheque">
-                            </div>
-                            <div>
-                                <label class="fin-label" for="payment_terms">Payment Terms</label>
-                                <input class="fin-input qt-compact-input" id="payment_terms" name="payment_terms" value="{{ quotation.payment_terms if (quotation and quotation.payment_terms) else (settings.default_payment_terms or '') }}">
-                            </div>
+                            <label class="qt-switch" title="Show Bank Details on Quotation">
+                                <input type="checkbox" id="qt-bank-toggle" {% if bank_cfg.get('show', true) %}checked{% endif %}>
+                                <span class="qt-switch-slider"></span>
+                            </label>
                         </div>
-                        {% if settings.bank_name or settings.bank_account_no %}
-                        <div class="ws-muted mt-2" style="font-size:12px;">
-                            <strong>Bank on PDF:</strong> {{ settings.bank_name or '' }}{% if settings.bank_account_no %} &middot; A/C {{ settings.bank_account_no }}{% endif %}{% if settings.bank_ifsc %} &middot; IFSC {{ settings.bank_ifsc }}{% endif %}
-                        </div>
-                        {% endif %}
-                    </div>
-
-                    <div class="qt-subcard">
-                        <div class="qt-subcard-title">Customer Notes, Delivery &amp; Terms</div>
-                        <div class="fin-grid-2">
-                            <div>
-                                <label class="fin-label" for="notes">Notes for Customer</label>
-                                <textarea class="fin-textarea" id="notes" name="notes" rows="3" placeholder="Special instructions, scope highlights, or greeting...">{{ quotation.notes if (quotation and quotation.notes) else (settings.default_notes or '') }}</textarea>
+                        <div class="qt-toggle-inner" id="qt-bank-inner" {% if not bank_cfg.get('show', true) %}style="display:none;"{% endif %}>
+                            <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:0.35rem;">
+                                <strong style="font-size:13px;" id="qt-bank-disp-ben">{{ bank_cfg.get('beneficiary') or biz_name }}</strong>
+                                <button type="button" class="qt-tax-link-action" id="qt-btn-edit-bank">&#9998; Edit</button>
                             </div>
-                            <div>
-                                <label class="fin-label" for="terms_conditions">General Terms &amp; Conditions</label>
-                                <textarea class="fin-textarea" id="terms_conditions" name="terms_conditions" rows="3" placeholder="Validity, warranty, taxes, or cancellation terms...">{{ quotation.terms_conditions if (quotation and quotation.terms_conditions) else '' }}</textarea>
+                            <div class="ws-muted" style="font-size:12.5px;" id="qt-bank-disp-meta">
+                                Bank: {{ bank_cfg.get('bank_name') or 'Not configured' }}
+                                {% if bank_cfg.get('account_no') %} &middot; Acc. No: {{ bank_cfg.get('account_no') }}{% endif %}
+                                {% if bank_cfg.get('ifsc') %} &middot; IFSC: {{ bank_cfg.get('ifsc') }}{% endif %}
                             </div>
-                            <div>
-                                <label class="fin-label" for="delivery_terms">Delivery Terms</label>
-                                <input class="fin-input qt-compact-input" id="delivery_terms" name="delivery_terms" value="{{ quotation.delivery_terms if (quotation and quotation.delivery_terms) else (settings.default_delivery_terms or '') }}">
-                            </div>
-                            <div>
-                                <label class="fin-label" for="signature_label">Authorised Signatory Label</label>
-                                <input class="fin-input qt-compact-input" id="signature_label" name="signature_label" value="{{ quotation.signature_label if (quotation and quotation.signature_label) else (settings.default_signature_label or 'Authorised Signatory') }}">
+                            <div class="qt-party-edit-drawer" id="qt-bank-edit-drawer">
+                                <div class="fin-grid-2" style="gap:0.45rem;">
+                                    <div><label class="fin-label">Bank Name</label><input class="fin-input qt-compact-input" id="qt-bank-name" value="{{ bank_cfg.get('bank_name', '') }}"></div>
+                                    <div><label class="fin-label">Account No.</label><input class="fin-input qt-compact-input" id="qt-bank-acc" value="{{ bank_cfg.get('account_no', '') }}"></div>
+                                    <div><label class="fin-label">IFSC Code</label><input class="fin-input qt-compact-input" id="qt-bank-ifsc" value="{{ bank_cfg.get('ifsc', '') }}"></div>
+                                    <div><label class="fin-label">Beneficiary / Branch</label><input class="fin-input qt-compact-input" id="qt-bank-ben" value="{{ bank_cfg.get('beneficiary', '') }}"></div>
+                                </div>
+                                <div class="mt-2" style="text-align:right;">
+                                    <button type="button" class="ws-btn ws-btn--sm" id="qt-bank-edit-done">Done</button>
+                                </div>
                             </div>
                         </div>
                     </div>
 
-                    {% if term_groups %}
-                    <details class="qt-details-toggle" style="margin-bottom:0.9rem;">
-                        <summary>
-                            <span>Annexure Terms &amp; Clauses ({{ attached_term_ids | length }} selected)</span>
-                            <span class="ws-muted" style="font-size:12px;">Printed on Annexure pages of PDF</span>
-                        </summary>
-                        <div class="fin-grid-2 mt-4">
-                            {% for grp in term_groups %}
-                            <div>
-                                <strong>{{ grp.name }}</strong>
-                                {% for term in grp.terms %}
-                                    <label class="fin-checkbox-label mt-2">
-                                        <input type="checkbox" name="term_ids[]" value="{{ term.id }}" {% if term.id in attached_term_ids %}checked{% endif %}>
-                                        <span><strong>{{ term.term_title }}:</strong> {{ term.term_body }}</span>
-                                    </label>
-                                {% endfor %}
+                    <!-- UPI Details Card -->
+                    {% set upi_cfg = tax_cfg.upi if (tax_cfg and tax_cfg.upi) else {} %}
+                    <div class="qt-toggle-card">
+                        <div class="qt-toggle-card-head">
+                            <div class="qt-toggle-title-wrap">
+                                <span class="qt-toggle-icon">&#9641;</span>
+                                <div>
+                                    <div style="font-weight:700; font-size:13.5px; color:var(--lc-text);">Show UPI Details</div>
+                                    <div class="ws-muted" style="font-size:11.5px;">GooglePay, PhonePe, BHIM UPI</div>
+                                </div>
                             </div>
-                            {% endfor %}
+                            <label class="qt-switch" title="Show UPI Details on Quotation">
+                                <input type="checkbox" id="qt-upi-toggle" {% if upi_cfg.get('show') %}checked{% endif %}>
+                                <span class="qt-switch-slider"></span>
+                            </label>
                         </div>
-                    </details>
-                    {% endif %}
-
-                    <div class="qt-subcard" style="margin-bottom:0;">
-                        <div class="qt-subcard-title">Attachments &amp; Signature Stamp</div>
-                        <div class="exp-dropzone" id="qt-att-dropzone">
-                            <input id="attachments" name="attachments[]" type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.doc,.docx,.xls,.xlsx">
-                            <div class="exp-dropzone-title">Drop drawings, site specs, or PDFs here, or click to browse</div>
-                            <div class="exp-dropzone-sub">Supports PDF, PNG, JPG, Word, and Excel files.</div>
-                        </div>
-                        <div class="exp-file-count" id="qt-att-file-count" style="display:none;"></div>
-                        <div class="exp-preview-grid" id="qt-att-preview-grid"></div>
-
-                        {% if quotation and quotation.attachments %}
-                        <div class="mt-4">
-                            <div class="fin-label">Saved Attachments</div>
-                            <div class="fin-inline-actions">
-                                {% for att in quotation.attachments %}
-                                <span class="ws-badge ws-badge--info" data-qt-att-chip>
-                                    <a class="acc-link" href="{{ url_for('acc_finance.quotation_download_attachment', att_id=att.id) }}">{{ att.original_name }}</a>
-                                    <button type="button" class="qt-icon-btn qt-icon-btn--danger" style="margin-left:4px; height:18px; width:18px;"
-                                            data-qt-del-att="{{ url_for('acc_finance.quotation_delete_attachment', att_id=att.id) }}"
-                                            data-csrf="{{ csrf_token() }}" title="Remove attachment">&times;</button>
-                                </span>
-                                {% endfor %}
+                        <div class="qt-toggle-inner" id="qt-upi-inner" {% if not upi_cfg.get('show') %}style="display:none;"{% endif %}>
+                            <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:0.55rem;">
+                                <span style="font-size:12.5px; font-weight:500;">Let Customer Pay Any Amount</span>
+                                <label class="qt-switch">
+                                    <input type="checkbox" id="qt-upi-any-amt" {% if upi_cfg.get('let_pay_any_amount', true) %}checked{% endif %}>
+                                    <span class="qt-switch-slider"></span>
+                                </label>
                             </div>
-                        </div>
-                        {% endif %}
-
-                        <div class="mt-4" style="display:flex; align-items:center; gap:0.85rem; flex-wrap:wrap;">
-                            <div>
-                                <label class="fin-label" for="sig_upload">Signature / Stamp Image (Optional)</label>
-                                <input class="fin-input qt-compact-input" id="sig_upload" name="sig_upload" type="file" accept=".png,.jpg,.jpeg,.gif,.webp">
+                            <div style="display:flex; align-items:center; justify-content:space-between;">
+                                <div>
+                                    <div class="ws-muted" style="font-size:11px; text-transform:uppercase;">UPI ID</div>
+                                    <strong style="font-size:13px;" id="qt-upi-disp-id">{{ upi_cfg.get('upi_id') or 'Not set — click Edit' }}</strong>
+                                </div>
+                                <button type="button" class="qt-tax-link-action" id="qt-btn-edit-upi">&#9998; Edit</button>
                             </div>
-                            {% if existing_signature and existing_signature.image_path %}
-                                <img id="qt-sig-preview" class="qt-sig-preview-img" src="{{ url_for('static', filename='uploads/signatures/' + existing_signature.image_path) }}" alt="Signature preview">
-                            {% else %}
-                                <img id="qt-sig-preview" class="qt-sig-preview-img" style="display:none;" alt="Signature preview">
-                            {% endif %}
+                            <div class="qt-party-edit-drawer" id="qt-upi-edit-drawer">
+                                <div style="display:flex; gap:0.45rem; align-items:end;">
+                                    <div style="flex:1;"><label class="fin-label">UPI ID / VPA</label><input class="fin-input qt-compact-input" id="qt-upi-id-inp" value="{{ upi_cfg.get('upi_id', '') }}" placeholder="e.g. business@okicici"></div>
+                                    <button type="button" class="ws-btn ws-btn--sm" id="qt-upi-edit-done">Done</button>
+                                </div>
+                            </div>
                         </div>
                     </div>
                 </div>
 
-                <!-- Sticky Right Live Totals & GST Summary Box -->
-                <aside class="qt-sum-card">
-                    {% set has_disc = quotation and quotation.total_discount and quotation.total_discount > 0 %}
-                    {% set has_chg = quotation and quotation.additional_charges and quotation.additional_charges > 0 %}
-                    {% set td_t = quotation.total_discount_type if quotation else 'flat' %}
-                    {% set cur_tax_type = tax_cfg.tax_type if tax_cfg else 'GST (India)' %}
-                    {% set tax_is_none = cur_tax_type == 'NONE' %}
-                    {% set tax_is_india_gst = cur_tax_type == 'GST (India)' %}
+                <!-- Sticky Right Column: Summary + Total (in words) + Signature -->
+                <div>
+                    <aside class="qt-sum-card">
+                        {% set has_disc = quotation and quotation.total_discount and quotation.total_discount > 0 %}
+                        {% set has_chg = quotation and quotation.additional_charges and quotation.additional_charges > 0 %}
+                        {% set td_t = quotation.total_discount_type if quotation else 'flat' %}
+                        {% set cur_tax_type = tax_cfg.tax_type if tax_cfg else 'GST (India)' %}
+                        {% set tax_is_none = cur_tax_type == 'NONE' %}
+                        {% set tax_is_india_gst = cur_tax_type == 'GST (India)' %}
 
-                    <div class="qt-sum-row">
-                        <span>Amount</span>
-                        <span class="qt-sum-val-wrap" id="fin-disp-subtotal">{{ (quotation.subtotal or 0) | inr if quotation else '₹0.00' }}</span>
-                    </div>
-                    <div class="qt-sum-row">
-                        <span>
-                            <span id="qt-sum-tax-label">{{ 'Tax (None)' if tax_is_none else ('GST' if tax_is_india_gst else cur_tax_type) }}</span>
-                            <button type="button" class="qt-sum-edit-trigger" id="qt-sum-gst-edit" title="Configure Tax" aria-label="Configure Tax">&#9998;</button>
-                        </span>
-                        <span class="qt-sum-val-wrap" id="qt-disp-gst-total">{{ 0 | inr if tax_is_none else (((quotation.cgst or 0) + (quotation.sgst or 0) + (quotation.igst or 0)) | inr if quotation else '₹0.00') }}</span>
-                    </div>
-                    <div class="qt-sum-row qt-sum-row--sub" id="qt-row-sgst" {% if tax_is_none or not tax_is_india_gst or (quotation and quotation.is_igst) %}style="display:none;"{% endif %}>
-                        <span>SGST</span>
-                        <span id="fin-disp-sgst">{{ (quotation.sgst or 0) | inr if quotation else '₹0.00' }}</span>
-                    </div>
-                    <div class="qt-sum-row qt-sum-row--sub" id="qt-row-cgst" {% if tax_is_none or not tax_is_india_gst or (quotation and quotation.is_igst) %}style="display:none;"{% endif %}>
-                        <span>CGST</span>
-                        <span id="fin-disp-cgst">{{ (quotation.cgst or 0) | inr if quotation else '₹0.00' }}</span>
-                    </div>
-                    <div class="qt-sum-row qt-sum-row--sub" id="qt-row-igst" {% if tax_is_none or not tax_is_india_gst or not (quotation and quotation.is_igst) %}style="display:none;"{% endif %}>
-                        <span>IGST</span>
-                        <span id="fin-disp-igst">{{ (quotation.igst or 0) | inr if quotation else '₹0.00' }}</span>
-                    </div>
-                    <div class="qt-sum-row qt-sum-row--sub" id="qt-row-cess" {% if tax_is_none or not (tax_cfg and tax_cfg.cess_rate and tax_cfg.cess_rate > 0) %}style="display:none;"{% endif %}>
-                        <span>Cess (<span id="qt-disp-cess-rate">{{ tax_cfg.cess_rate if tax_cfg else 0 }}</span>%)</span>
-                        <span id="qt-disp-cess">{{ (tax_cfg.cess_amount or 0) | inr if tax_cfg else '₹0.00' }}</span>
-                    </div>
-
-                    <!-- Inline Discount Editor -->
-                    <div class="qt-sum-line-editor {% if has_disc %}is-open{% endif %}" id="qt-disc-editor">
-                        <div>
-                            <span style="font-size:13px; font-weight:500;">Discount</span>
-                            <span class="qt-sum-tax-tag" id="qt-disp-discount">- ₹0.00</span>
+                        <div class="qt-sum-top-meta">
+                            <span id="qt-sum-vis-status">{{ 'Visible in Quotation' if (not tax_cfg or tax_cfg.summary_visible) else 'Hidden in Quotation' }}</span>
+                            <button type="button" class="qt-sum-hide-btn" id="qt-sum-toggle-vis">{{ 'Hide' if (not tax_cfg or tax_cfg.summary_visible) else 'Show' }}</button>
                         </div>
-                        <input class="qt-sum-underline-inp" id="fin-total-discount" name="total_discount" type="number" step="0.01" min="0" value="{{ quotation.total_discount if quotation else 0 }}" aria-label="Discount amount or percent">
-                        <select class="qt-sum-unit-sel" id="fin-total-discount-type" name="total_discount_type" aria-label="Discount unit">
-                            <option value="flat" {% if td_t == 'flat' %}selected{% endif %}>&#8377;</option>
-                            <option value="percent" {% if td_t == 'percent' %}selected{% endif %}>%</option>
-                        </select>
-                        <button type="button" class="qt-sum-rm-btn" id="qt-disc-rm" title="Remove discount" aria-label="Remove discount">&times;</button>
-                    </div>
 
-                    <!-- Inline Extra Charges Editor -->
-                    <input type="hidden" id="fin-additional-charges" name="additional_charges" value="{{ quotation.additional_charges if quotation else 0 }}">
-                    <input type="checkbox" id="fin-additional-taxable" name="additional_charges_taxable" value="1" hidden {% if quotation and quotation.additional_charges_taxable %}checked{% endif %}>
-                    <div class="qt-sum-line-editor {% if has_chg %}is-open{% endif %}" id="qt-chg-editor">
-                        <div>
-                            <input type="text" class="qt-sum-dashed-lbl" id="qt-chg-label" name="additional_charges_label" value="{{ quotation.additional_charges_label if (quotation and quotation.additional_charges_label) else 'Extra Charges' }}" placeholder="Extra Charges" aria-label="Additional charge label">
-                            <span class="qt-sum-tax-tag" id="qt-chg-tax-tag">{{ 'With Tax' if (quotation and quotation.additional_charges_taxable) else 'Without Tax' }} &middot; <span id="qt-disp-charges">{{ (quotation.additional_charges or 0) | inr if quotation else '₹0.00' }}</span></span>
+                        <div class="qt-sum-row">
+                            <span>Amount</span>
+                            <span class="qt-sum-val-wrap" id="fin-disp-subtotal">{{ (quotation.subtotal or 0) | inr if quotation else '₹0.00' }}</span>
                         </div>
-                        <input class="qt-sum-underline-inp" id="qt-chg-raw-input" type="number" step="0.01" min="0" value="{{ quotation.additional_charges if quotation else 0 }}" aria-label="Extra charges value">
-                        <select class="qt-sum-unit-sel" id="qt-chg-type-sel" aria-label="Extra charges unit">
-                            <option value="flat" selected>&#8377;</option>
-                            <option value="percent">%</option>
-                        </select>
-                        <button type="button" class="qt-sum-rm-btn" id="qt-chg-rm" title="Remove additional charges" aria-label="Remove additional charges">&times;</button>
-                    </div>
+                        <div class="qt-sum-row">
+                            <span>
+                                <span id="qt-sum-tax-label">{{ 'Tax (None)' if tax_is_none else ('GST' if tax_is_india_gst else cur_tax_type) }}</span>
+                                <button type="button" class="qt-sum-edit-trigger" id="qt-sum-gst-edit" title="Configure Tax" aria-label="Configure Tax">&#9998;</button>
+                            </span>
+                            <span class="qt-sum-val-wrap" id="qt-disp-gst-total">{{ 0 | inr if tax_is_none else (((quotation.cgst or 0) + (quotation.sgst or 0) + (quotation.igst or 0)) | inr if quotation else '₹0.00') }}</span>
+                        </div>
+                        <div class="qt-sum-row qt-sum-row--sub" id="qt-row-sgst" {% if tax_is_none or not tax_is_india_gst or (quotation and quotation.is_igst) %}style="display:none;"{% endif %}>
+                            <span>SGST</span>
+                            <span id="fin-disp-sgst">{{ (quotation.sgst or 0) | inr if quotation else '₹0.00' }}</span>
+                        </div>
+                        <div class="qt-sum-row qt-sum-row--sub" id="qt-row-cgst" {% if tax_is_none or not tax_is_india_gst or (quotation and quotation.is_igst) %}style="display:none;"{% endif %}>
+                            <span>CGST</span>
+                            <span id="fin-disp-cgst">{{ (quotation.cgst or 0) | inr if quotation else '₹0.00' }}</span>
+                        </div>
+                        <div class="qt-sum-row qt-sum-row--sub" id="qt-row-igst" {% if tax_is_none or not tax_is_india_gst or not (quotation and quotation.is_igst) %}style="display:none;"{% endif %}>
+                            <span>IGST</span>
+                            <span id="fin-disp-igst">{{ (quotation.igst or 0) | inr if quotation else '₹0.00' }}</span>
+                        </div>
+                        <div class="qt-sum-row qt-sum-row--sub" id="qt-row-cess" {% if tax_is_none or not (tax_cfg and tax_cfg.cess_rate and tax_cfg.cess_rate > 0) %}style="display:none;"{% endif %}>
+                            <span>Cess (<span id="qt-disp-cess-rate">{{ tax_cfg.cess_rate if tax_cfg else 0 }}</span>%)</span>
+                            <span id="qt-disp-cess">{{ (tax_cfg.cess_amount or 0) | inr if tax_cfg else '₹0.00' }}</span>
+                        </div>
 
-                    <div class="qt-sum-actions">
-                        <button type="button" class="qt-sum-link-btn" id="qt-btn-add-disc">
-                            <span class="qt-sum-link-icon">%</span>
-                            <span>Add Discounts</span>
-                            <span aria-hidden="true">&#9662;</span>
-                        </button>
+                        <!-- Inline Discount Editor -->
+                        <div class="qt-sum-line-editor {% if has_disc %}is-open{% endif %}" id="qt-disc-editor">
+                            <div>
+                                <span style="font-size:13px; font-weight:500;">Discount</span>
+                                <span class="qt-sum-tax-tag" id="qt-disp-discount">- ₹0.00</span>
+                            </div>
+                            <input class="qt-sum-underline-inp" id="fin-total-discount" name="total_discount" type="number" step="0.01" min="0" value="{{ quotation.total_discount if quotation else 0 }}" aria-label="Discount amount or percent">
+                            <select class="qt-sum-unit-sel" id="fin-total-discount-type" name="total_discount_type" aria-label="Discount unit">
+                                <option value="flat" {% if td_t == 'flat' %}selected{% endif %}>&#8377;</option>
+                                <option value="percent" {% if td_t == 'percent' %}selected{% endif %}>%</option>
+                            </select>
+                            <button type="button" class="qt-sum-rm-btn" id="qt-disc-rm" title="Remove discount" aria-label="Remove discount">&times;</button>
+                        </div>
 
-                        <div class="qt-sum-menu-wrap" id="qt-chg-menu-wrap">
-                            <button type="button" class="qt-sum-link-btn" id="qt-btn-add-chg" aria-haspopup="true" aria-expanded="false">
-                                <span class="qt-sum-link-icon">+</span>
-                                <span>Add Additional Charges</span>
+                        <!-- Inline Extra Charges Editor -->
+                        <input type="hidden" id="fin-additional-charges" name="additional_charges" value="{{ quotation.additional_charges if quotation else 0 }}">
+                        <input type="checkbox" id="fin-additional-taxable" name="additional_charges_taxable" value="1" hidden {% if quotation and quotation.additional_charges_taxable %}checked{% endif %}>
+                        <div class="qt-sum-line-editor {% if has_chg %}is-open{% endif %}" id="qt-chg-editor">
+                            <div>
+                                <input type="text" class="qt-sum-dashed-lbl" id="qt-chg-label" name="additional_charges_label" value="{{ quotation.additional_charges_label if (quotation and quotation.additional_charges_label) else 'Extra Charges' }}" placeholder="Extra Charges" aria-label="Additional charge label">
+                                <span class="qt-sum-tax-tag" id="qt-chg-tax-tag">{{ 'With Tax' if (quotation and quotation.additional_charges_taxable) else 'Without Tax' }} &middot; <span id="qt-disp-charges">{{ (quotation.additional_charges or 0) | inr if quotation else '₹0.00' }}</span></span>
+                            </div>
+                            <input class="qt-sum-underline-inp" id="qt-chg-raw-input" type="number" step="0.01" min="0" value="{{ quotation.additional_charges if quotation else 0 }}" aria-label="Extra charges value">
+                            <select class="qt-sum-unit-sel" id="qt-chg-type-sel" aria-label="Extra charges unit">
+                                <option value="flat" selected>&#8377;</option>
+                                <option value="percent">%</option>
+                            </select>
+                            <button type="button" class="qt-sum-rm-btn" id="qt-chg-rm" title="Remove additional charges" aria-label="Remove additional charges">&times;</button>
+                        </div>
+
+                        <div class="qt-sum-actions">
+                            <button type="button" class="qt-sum-link-btn" id="qt-btn-add-disc">
+                                <span class="qt-sum-link-icon">%</span>
+                                <span>Add Discounts</span>
                                 <span aria-hidden="true">&#9662;</span>
                             </button>
-                            <div class="qt-sum-dropdown" id="qt-chg-dropdown" role="menu">
-                                <button type="button" role="menuitem" data-qt-add-chg-tax="0">Without Tax</button>
-                                <button type="button" role="menuitem" data-qt-add-chg-tax="1">With Tax</button>
+
+                            <div class="qt-sum-menu-wrap" id="qt-chg-menu-wrap">
+                                <button type="button" class="qt-sum-link-btn" id="qt-btn-add-chg" aria-haspopup="true" aria-expanded="false">
+                                    <span class="qt-sum-link-icon">+</span>
+                                    <span>Add Additional Charges</span>
+                                    <span aria-hidden="true">&#9662;</span>
+                                </button>
+                                <div class="qt-sum-dropdown" id="qt-chg-dropdown" role="menu">
+                                    <button type="button" role="menuitem" data-qt-add-chg-tax="0">Without Tax</button>
+                                    <button type="button" role="menuitem" data-qt-add-chg-tax="1">With Tax</button>
+                                </div>
+                            </div>
+
+                            <label class="fin-checkbox-label" style="margin-top:0.15rem;">
+                                <input type="checkbox" id="qt-chk-total-qty">
+                                <span>Summarise Total Quantity</span>
+                            </label>
+                            <div class="qt-sum-row qt-sum-row--sub" id="qt-row-total-qty" style="display:none;">
+                                <span>Total Quantity</span>
+                                <strong id="qt-disp-total-qty">0</strong>
                             </div>
                         </div>
 
-                        <label class="fin-checkbox-label" style="margin-top:0.15rem;">
-                            <input type="checkbox" id="qt-chk-total-qty">
-                            <span>Summarise Total Quantity</span>
-                        </label>
-                        <div class="qt-sum-row qt-sum-row--sub" id="qt-row-total-qty" style="display:none;">
-                            <span>Total Quantity</span>
-                            <strong id="qt-disp-total-qty">0</strong>
+                        <div class="qt-slab-list" id="qt-tax-slabs" style="display:none;"></div>
+
+                        <hr class="qt-sum-divider">
+                        <div class="qt-sum-grand">
+                            <span class="qt-sum-grand-lbl">Total (INR)</span>
+                            <span id="fin-disp-grand-total">{{ (quotation.total_amount or 0) | inr if quotation else '₹0.00' }}</span>
+                        </div>
+                        <div class="qt-sum-row qt-sum-row--sub" style="padding-top:0.35rem;">
+                            <span>Balance After Advance</span>
+                            <strong id="qt-disp-balance">{{ ((quotation.total_amount or 0) - (quotation.advance_payment or 0)) | inr if quotation else '₹0.00' }}</strong>
+                        </div>
+                        <div id="qt-sum-rcm-wrap" {% if not (tax_cfg and tax_cfg.reverse_charge) %}style="display:none;"{% endif %}>
+                            <span class="qt-sum-rcm-badge">Reverse Charge Applicable</span>
+                        </div>
+                        <hr class="qt-sum-divider">
+                        <div id="qt-sum-custom-list" style="display:grid; gap:0.4rem; margin-bottom:0.45rem;"></div>
+                        <button type="button" class="qt-tax-link-action" id="qt-btn-add-sum-field">+ Add Custom Fields</button>
+                    </aside>
+
+                    <!-- Total (in words) Card -->
+                    <div class="qt-words-card">
+                        <div class="qt-sum-top-meta" style="margin-bottom:0.35rem;">
+                            <span id="qt-words-vis-status">{{ 'Visible in Quotation' if (not tax_cfg or tax_cfg.words_visible) else 'Hidden in Quotation' }}</span>
+                            <button type="button" class="qt-sum-hide-btn" id="qt-words-toggle-vis">{{ 'Hide' if (not tax_cfg or tax_cfg.words_visible) else 'Show' }}</button>
+                        </div>
+                        <div style="font-size:12.5px; color:var(--lc-muted); border-bottom:1px dashed var(--lc-border-strong); width:fit-content; margin-bottom:0.25rem;">Total (in words)</div>
+                        <div style="font-size:13.5px; font-weight:600; color:var(--lc-text);" id="qt-words-text">{{ quotation.total_in_words if (quotation and quotation.total_in_words) else 'Zero Rupees Only' }}</div>
+                    </div>
+
+                    <!-- Signature Card -->
+                    {% set sig_mode = tax_cfg.signature_mode if (tax_cfg and tax_cfg.signature_mode) else 'Simple' %}
+                    <div class="qt-sig-card">
+                        <div style="display:flex; align-items:center; justify-content:space-between;">
+                            <strong style="font-size:14px;">Signature</strong>
+                            <button type="button" class="qt-sum-rm-btn" id="qt-sig-toggle-vis" title="Hide Signature">&times;</button>
+                        </div>
+                        <div id="qt-sig-card-body" {% if tax_cfg and not tax_cfg.signature_visible %}style="display:none;"{% endif %}>
+                            <div class="qt-tax-radio-row" style="margin:0.55rem 0;">
+                                <span style="font-size:13px; font-weight:500;">Signature Type</span>
+                                <label class="qt-tax-radio-opt">
+                                    <input type="radio" name="qt_sig_mode" value="Simple" {% if sig_mode != 'Digital' %}checked{% endif %}>
+                                    <span>Simple</span>
+                                </label>
+                                <label class="qt-tax-radio-opt">
+                                    <input type="radio" name="qt_sig_mode" value="Digital" {% if sig_mode == 'Digital' %}checked{% endif %}>
+                                    <span>Digital</span>
+                                </label>
+                            </div>
+                            <div class="qt-sig-preview-box">
+                                {% if existing_signature and existing_signature.image_path %}
+                                    <img id="qt-sig-preview" class="qt-sig-preview-img" src="{{ url_for('static', filename='uploads/signatures/' + existing_signature.image_path) }}" alt="Signature preview">
+                                {% elif existing_signature and existing_signature.pad_data %}
+                                    <img id="qt-sig-preview" class="qt-sig-preview-img" src="{{ existing_signature.pad_data }}" alt="Drawn signature preview">
+                                {% else %}
+                                    <img id="qt-sig-preview" class="qt-sig-preview-img" style="display:none;" alt="Signature preview">
+                                {% endif %}
+                                <span id="qt-sig-empty-txt" class="ws-muted" style="font-size:12px; {% if existing_signature and (existing_signature.image_path or existing_signature.pad_data) %}display:none;{% endif %}">No signature selected</span>
+                            </div>
+                            <div style="text-align:center; margin-bottom:0.5rem;">
+                                <button type="button" class="qt-logo-action-btn" id="qt-sig-reset-btn">&#128465; Reset</button>
+                            </div>
+                            <div style="display:grid; gap:0.45rem; margin-bottom:0.65rem;">
+                                <label class="qt-dashed-pill-btn" for="sig_upload" style="height:36px;">&#8679; Upload Signature</label>
+                                <input id="sig_upload" name="sig_upload" type="file" accept=".png,.jpg,.jpeg,.gif,.webp" style="display:none;">
+                                <button type="button" class="qt-dashed-pill-btn" id="qt-btn-open-sigpad" style="height:36px;">&#9998; Use Signature Pad</button>
+                            </div>
+                            <div style="font-size:12px; font-weight:600; margin-bottom:0.25rem;">Add signature label</div>
+                            <div style="display:flex; align-items:center; gap:0.35rem;">
+                                <input class="fin-input qt-compact-input" id="signature_label" name="signature_label" value="{{ quotation.signature_label if (quotation and quotation.signature_label) else (settings.default_signature_label or 'Authorised Signatory') }}">
+                                <button type="button" class="qt-sum-rm-btn" data-qt-clear-input="signature_label" title="Clear label">&times;</button>
+                            </div>
                         </div>
                     </div>
+                </div>
+            </div>
 
-                    <div class="qt-slab-list" id="qt-tax-slabs" style="display:none;"></div>
+            <!-- Modular Section Pill Buttons (Terms / Notes / Attachments / Additional Info) -->
+            {% set terms_has_data = quotation and (quotation.terms_conditions or quotation.delivery_terms or quotation.payment_terms or attached_term_ids) %}
+            {% set notes_has_data = quotation and (quotation.notes or quotation.advance_payment or quotation.mode_of_payment) %}
+            {% set att_has_data = quotation and quotation.attachments %}
+            {% set extra_has_data = (tax_cfg and tax_cfg.extra_info_items) or (quotation and quotation.custom_field_values) or custom_fields %}
 
-                    <hr class="qt-sum-divider">
-                    <div class="qt-sum-grand">
-                        <span class="qt-sum-grand-lbl">Total (INR)</span>
-                        <span id="fin-disp-grand-total">{{ (quotation.total_amount or 0) | inr if quotation else '₹0.00' }}</span>
+            <div class="qt-action-pills-grid">
+                <button type="button" class="qt-dashed-pill-btn {% if terms_has_data %}is-active{% endif %}" data-qt-section-btn="qt-sec-terms">+ Add Terms &amp; Conditions</button>
+                <button type="button" class="qt-dashed-pill-btn {% if notes_has_data %}is-active{% endif %}" data-qt-section-btn="qt-sec-notes">+ Add Notes</button>
+                <button type="button" class="qt-dashed-pill-btn {% if att_has_data %}is-active{% endif %}" data-qt-section-btn="qt-sec-attachments">+ Add Attachments</button>
+                <button type="button" class="qt-dashed-pill-btn {% if extra_has_data %}is-active{% endif %}" data-qt-section-btn="qt-sec-extra-info">+ Add Additional Info</button>
+            </div>
+
+            <!-- Expandable Section: Terms & Conditions -->
+            <div class="qt-collapsible-panel {% if terms_has_data %}is-open{% endif %}" id="qt-sec-terms">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.65rem;">
+                    <strong style="font-size:14px;">Terms &amp; Conditions</strong>
+                    <button type="button" class="qt-sum-rm-btn" data-qt-close-section="qt-sec-terms">&times;</button>
+                </div>
+                <div class="fin-grid-2">
+                    <div>
+                        <label class="fin-label" for="terms_conditions">General Terms &amp; Conditions</label>
+                        <textarea class="fin-textarea" id="terms_conditions" name="terms_conditions" rows="3" placeholder="Validity, warranty, taxes, or cancellation terms...">{{ quotation.terms_conditions if (quotation and quotation.terms_conditions) else '' }}</textarea>
                     </div>
-                    <div class="qt-sum-row qt-sum-row--sub" style="padding-top:0.35rem;">
-                        <span>Balance After Advance</span>
-                        <strong id="qt-disp-balance">{{ ((quotation.total_amount or 0) - (quotation.advance_payment or 0)) | inr if quotation else '₹0.00' }}</strong>
+                    <div style="display:grid; gap:0.5rem;">
+                        <div>
+                            <label class="fin-label" for="payment_terms">Payment Terms</label>
+                            <input class="fin-input qt-compact-input" id="payment_terms" name="payment_terms" value="{{ quotation.payment_terms if (quotation and quotation.payment_terms) else (settings.default_payment_terms or '') }}">
+                        </div>
+                        <div>
+                            <label class="fin-label" for="delivery_terms">Delivery Terms</label>
+                            <input class="fin-input qt-compact-input" id="delivery_terms" name="delivery_terms" value="{{ quotation.delivery_terms if (quotation and quotation.delivery_terms) else (settings.default_delivery_terms or '') }}">
+                        </div>
                     </div>
-                    <div id="qt-sum-rcm-wrap" {% if not (tax_cfg and tax_cfg.reverse_charge) %}style="display:none;"{% endif %}>
-                        <span class="qt-sum-rcm-badge">Reverse Charge Applicable</span>
+                </div>
+                {% if term_groups %}
+                <div class="mt-4">
+                    <div class="fin-label">Annexure Terms &amp; Clauses (Printed on Annexure pages of PDF)</div>
+                    <div class="fin-grid-2 mt-2">
+                        {% for grp in term_groups %}
+                        <div>
+                            <strong>{{ grp.name }}</strong>
+                            {% for term in grp.terms %}
+                                <label class="fin-checkbox-label mt-2">
+                                    <input type="checkbox" name="term_ids[]" value="{{ term.id }}" {% if term.id in attached_term_ids %}checked{% endif %}>
+                                    <span><strong>{{ term.term_title }}:</strong> {{ term.term_body }}</span>
+                                </label>
+                            {% endfor %}
+                        </div>
+                        {% endfor %}
                     </div>
-                </aside>
+                </div>
+                {% endif %}
+            </div>
+
+            <!-- Expandable Section: Notes & Payment Advance -->
+            <div class="qt-collapsible-panel {% if notes_has_data %}is-open{% endif %}" id="qt-sec-notes">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.65rem;">
+                    <strong style="font-size:14px;">Customer Notes &amp; Advance Details</strong>
+                    <button type="button" class="qt-sum-rm-btn" data-qt-close-section="qt-sec-notes">&times;</button>
+                </div>
+                <div class="fin-grid-2">
+                    <div>
+                        <label class="fin-label" for="notes">Notes for Customer</label>
+                        <textarea class="fin-textarea" id="notes" name="notes" rows="3" placeholder="Special instructions, scope highlights, or greeting...">{{ quotation.notes if (quotation and quotation.notes) else (settings.default_notes or '') }}</textarea>
+                    </div>
+                    <div class="fin-grid-2">
+                        <div>
+                            <label class="fin-label" for="advance_payment">Advance Expected (₹)</label>
+                            <input class="fin-input qt-compact-input" id="advance_payment" name="advance_payment" type="number" step="0.01" value="{{ quotation.advance_payment if quotation else 0 }}">
+                            <input type="hidden" id="balance_payment" name="balance_payment" value="{{ quotation.balance_payment if quotation else 0 }}">
+                        </div>
+                        <div>
+                            <label class="fin-label" for="mode_of_payment">Preferred Payment Mode</label>
+                            <input class="fin-input qt-compact-input" id="mode_of_payment" name="mode_of_payment" value="{{ quotation.mode_of_payment if (quotation and quotation.mode_of_payment) else '' }}" placeholder="NEFT / RTGS / UPI / Cheque">
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Expandable Section: Attachments -->
+            <div class="qt-collapsible-panel {% if att_has_data %}is-open{% endif %}" id="qt-sec-attachments">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.65rem;">
+                    <strong style="font-size:14px;">Attachments</strong>
+                    <button type="button" class="qt-sum-rm-btn" data-qt-close-section="qt-sec-attachments">&times;</button>
+                </div>
+                <div class="exp-dropzone" id="qt-att-dropzone">
+                    <input id="attachments" name="attachments[]" type="file" multiple accept=".pdf,.png,.jpg,.jpeg,.doc,.docx,.xls,.xlsx">
+                    <div class="exp-dropzone-title">Drop drawings, site specs, or PDFs here, or click to browse</div>
+                    <div class="exp-dropzone-sub">Supports PDF, PNG, JPG, Word, and Excel files.</div>
+                </div>
+                <div class="exp-file-count" id="qt-att-file-count" style="display:none;"></div>
+                <div class="exp-preview-grid" id="qt-att-preview-grid"></div>
+                {% if quotation and quotation.attachments %}
+                <div class="mt-4">
+                    <div class="fin-label">Saved Attachments</div>
+                    <div class="fin-inline-actions">
+                        {% for att in quotation.attachments %}
+                        <span class="ws-badge ws-badge--info" data-qt-att-chip>
+                            <a class="acc-link" href="{{ url_for('acc_finance.quotation_download_attachment', att_id=att.id) }}">{{ att.original_name }}</a>
+                            <button type="button" class="qt-icon-btn qt-icon-btn--danger" style="margin-left:4px; height:18px; width:18px;"
+                                    data-qt-del-att="{{ url_for('acc_finance.quotation_delete_attachment', att_id=att.id) }}"
+                                    data-csrf="{{ csrf_token() }}" title="Remove attachment">&times;</button>
+                        </span>
+                        {% endfor %}
+                    </div>
+                </div>
+                {% endif %}
+            </div>
+
+            <!-- Expandable Section: Additional Info & Custom Fields -->
+            <div class="qt-collapsible-panel {% if extra_has_data %}is-open{% endif %}" id="qt-sec-extra-info">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.65rem;">
+                    <strong style="font-size:14px;">Additional Info &amp; Project Specifications</strong>
+                    <button type="button" class="qt-sum-rm-btn" data-qt-close-section="qt-sec-extra-info">&times;</button>
+                </div>
+                <div class="fin-grid-3 mb-3">
+                    <div><label class="fin-label" for="amendment_no">Amendment No.</label><input class="fin-input qt-compact-input" id="amendment_no" name="amendment_no" value="{{ quotation.amendment_no if (quotation and quotation.amendment_no) else '' }}"></div>
+                    <div><label class="fin-label" for="manager_in_charge">Manager in Charge</label><input class="fin-input qt-compact-input" id="manager_in_charge" name="manager_in_charge" value="{{ quotation.manager_in_charge if (quotation and quotation.manager_in_charge) else '' }}"></div>
+                    <div><label class="fin-label" for="sales_source">Sales Source</label><input class="fin-input qt-compact-input" id="sales_source" name="sales_source" value="{{ quotation.sales_source if (quotation and quotation.sales_source) else '' }}"></div>
+                    {% if custom_fields %}
+                        {% set cf_vals = {} %}
+                        {% if quotation and quotation.custom_field_values %}
+                            {% for cfv in quotation.custom_field_values %}
+                                {% set _ = cf_vals.update({cfv.field_id: cfv.value}) %}
+                            {% endfor %}
+                        {% endif %}
+                        {% for cf in custom_fields %}
+                        <div>
+                            <input type="hidden" name="custom_field_id[]" value="{{ cf.id }}">
+                            <label class="fin-label">{{ cf.label }}</label>
+                            <input class="fin-input qt-compact-input" name="custom_field_value[]" value="{{ cf_vals.get(cf.id, cf.default_value or '') }}">
+                        </div>
+                        {% endfor %}
+                    {% endif %}
+                </div>
+                <div id="qt-extra-info-list" style="display:grid; gap:0.45rem; margin-bottom:0.55rem;"></div>
+                <button type="button" class="qt-tax-link-action" id="qt-btn-add-extra-row">+ Add Additional Key-Value Info</button>
+            </div>
+
+            <!-- Your Contact Details Card -->
+            {% set contact_cfg = tax_cfg.contact if (tax_cfg and tax_cfg.contact) else {} %}
+            <div class="qt-contact-bar">
+                <div style="display:flex; align-items:center; justify-content:space-between;">
+                    <strong style="font-size:13.5px;">Your Contact Details</strong>
+                    <button type="button" class="qt-sum-rm-btn" id="qt-contact-toggle-vis" title="Hide Contact Details">&times;</button>
+                </div>
+                <div class="qt-contact-inline" id="qt-contact-body" {% if tax_cfg and tax_cfg.contact and not tax_cfg.contact.get('show', true) %}style="display:none;"{% endif %}>
+                    <span>For any enquiry, reach out via email</span>
+                    <input type="email" class="qt-kv-underline" id="qt-contact-email" style="width:220px;" value="{{ contact_cfg.get('email', biz_email) }}" placeholder="email@domain.com">
+                    <span>Whatsapp / Call</span>
+                    <input type="text" class="qt-kv-underline" id="qt-contact-phone" style="width:165px;" value="{{ contact_cfg.get('phone', biz_phone) }}" placeholder="+91 ...">
+                </div>
+            </div>
+
+            <!-- Advanced Options Card -->
+            {% set adv = tax_cfg.advanced if (tax_cfg and tax_cfg.advanced) else {} %}
+            <div class="qt-advanced-card">
+                <strong style="display:block; font-size:14.5px; margin-bottom:0.85rem;">Advanced options</strong>
+                <div style="display:grid; gap:0.75rem;">
+                    <div>
+                        <label class="fin-label" for="qt-adv-hsn-view">Select HSN column view</label>
+                        <select class="fin-select qt-compact-input" id="qt-adv-hsn-view" data-qt-adv="hsn_view">
+                            <option value="default" {% if adv.get('hsn_view', 'default') == 'default' %}selected{% endif %}>Default</option>
+                            <option value="separate" {% if adv.get('hsn_view') == 'separate' %}selected{% endif %}>Separate HSN Column</option>
+                            <option value="merge_desc" {% if adv.get('hsn_view') == 'merge_desc' %}selected{% endif %}>Merge with Description</option>
+                            <option value="hide" {% if adv.get('hsn_view') == 'hide' %}selected{% endif %}>Hide HSN Column</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="fin-label" for="qt-adv-unit-disp">Display unit as</label>
+                        <select class="fin-select qt-compact-input" id="qt-adv-unit-disp" data-qt-adv="unit_display">
+                            <option value="separate" {% if adv.get('unit_display', 'separate') == 'separate' %}selected{% endif %}>Separate column</option>
+                            <option value="with_qty" {% if adv.get('unit_display') == 'with_qty' %}selected{% endif %}>With Quantity</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="fin-label" for="qt-adv-tax-sum">Show tax summary in quotation</label>
+                        <select class="fin-select qt-compact-input" id="qt-adv-tax-sum" data-qt-adv="tax_summary_mode">
+                            <option value="show" {% if adv.get('tax_summary_mode', 'show') == 'show' %}selected{% endif %}>Show Tax Summary</option>
+                            <option value="none" {% if adv.get('tax_summary_mode') == 'none' %}selected{% endif %}>Do not show</option>
+                            <option value="inline" {% if adv.get('tax_summary_mode') == 'inline' %}selected{% endif %}>Inline Breakdown</option>
+                        </select>
+                    </div>
+
+                    <div style="display:grid; gap:0.42rem; margin-top:0.2rem;">
+                        <label class="fin-checkbox-label"><input type="checkbox" data-qt-adv-chk="hide_pos" {% if adv.get('hide_pos') %}checked{% endif %}><span>Hide place/country of supply</span></label>
+                        <label class="fin-checkbox-label"><input type="checkbox" data-qt-adv-chk="show_hsn_summary" {% if adv.get('show_hsn_summary') %}checked{% endif %}><span>Show HSN summary in quotation</span></label>
+                        <label class="fin-checkbox-label"><input type="checkbox" data-qt-adv-chk="orig_item_images" {% if adv.get('orig_item_images') %}checked{% endif %}><span>Add original images in line items</span></label>
+                        <label class="fin-checkbox-label"><input type="checkbox" data-qt-adv-chk="thumbs_separate_col" {% if adv.get('thumbs_separate_col') %}checked{% endif %}><span>Show thumbnails in separate column</span></label>
+                        <label class="fin-checkbox-label"><input type="checkbox" data-qt-adv-chk="desc_full_width" {% if adv.get('desc_full_width') %}checked{% endif %}><span>Show description in full width</span></label>
+                        <label class="fin-checkbox-label"><input type="checkbox" data-qt-adv-chk="hide_group_subtotal" {% if adv.get('hide_group_subtotal') %}checked{% endif %}><span>Hide subtotal for group items</span></label>
+                        <label class="fin-checkbox-label"><input type="checkbox" data-qt-adv-chk="show_sku" {% if adv.get('show_sku') %}checked{% endif %}><span>Show SKU in Quotation</span></label>
+                        <label class="fin-checkbox-label"><input type="checkbox" data-qt-adv-chk="show_serial_nos" {% if adv.get('show_serial_nos') %}checked{% endif %}><span>Show Serial Numbers in Quotation</span></label>
+                        <label class="fin-checkbox-label"><input type="checkbox" data-qt-adv-chk="show_batch_details" {% if adv.get('show_batch_details') %}checked{% endif %}><span>Display Batch Details in columns</span></label>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Bottom Refrens Action Footer -->
+            <div class="qt-ref-footer-actions">
+                <button class="ws-btn ws-btn--primary" type="submit">{{ 'Update & Continue' if mode == 'edit' else 'Save & Continue' }}</button>
+                {% if mode == 'create' %}
+                    <button class="ws-btn" type="submit" name="save_and_new" value="1">Save &amp; Create New</button>
+                    <button class="ws-btn" type="submit" id="qt-btn-save-draft-bottom">Save As Draft</button>
+                {% endif %}
+                <a class="ws-btn" href="{{ url_for('acc_finance.quotation_list') }}" style="margin-left:auto;">Cancel</a>
             </div>
         </div>
     </form>
 
-    <!-- Configure Tax Modal (Refrens Style) -->
+    <!-- Configure Tax Modal -->
     <div class="qt-tax-modal-backdrop" id="qt-tax-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="qt-tax-modal-title">
         <div class="qt-tax-modal">
             <div class="qt-tax-modal-head">
                 <h3 id="qt-tax-modal-title">Configure Tax</h3>
                 <button type="button" class="qt-tax-modal-close" id="qt-tax-modal-close" aria-label="Close modal">&times;</button>
             </div>
-
             <div class="qt-tax-modal-body">
                 <div>
                     <div class="qt-tax-sec-title">1. Tax Type</div>
@@ -843,10 +1157,67 @@
                     </div>
                 </div>
             </div>
-
             <div class="qt-tax-modal-foot">
                 <button type="button" class="ws-btn ws-btn--sm" id="qt-tax-modal-cancel">Cancel</button>
                 <button type="button" class="ws-btn ws-btn--primary" id="qt-tax-modal-save">Save Changes</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Walk-in / New Client Details Modal -->
+    {% set cli_ov = tax_cfg.client_override if (tax_cfg and tax_cfg.client_override) else {} %}
+    <div class="qt-tax-modal-backdrop" id="qt-client-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="qt-client-modal-title">
+        <div class="qt-tax-modal" style="max-width:520px;">
+            <div class="qt-tax-modal-head">
+                <h3 id="qt-client-modal-title">Client / Walk-in Details</h3>
+                <button type="button" class="qt-tax-modal-close" id="qt-client-modal-close" aria-label="Close">&times;</button>
+            </div>
+            <div class="qt-tax-modal-body">
+                <div class="fin-grid-2" style="gap:0.65rem;">
+                    <div><label class="fin-label">Company / Business Name</label><input class="fin-input" id="qt-cli-company" value="{{ cli_ov.get('company', '') }}" placeholder="e.g. Skyline Facades"></div>
+                    <div><label class="fin-label">Contact Name *</label><input class="fin-input" id="qt-cli-name" value="{{ cli_ov.get('name', '') }}" placeholder="Full name"></div>
+                    <div><label class="fin-label">Phone</label><input class="fin-input" id="qt-cli-phone" value="{{ cli_ov.get('phone', '') }}" placeholder="+91 ..."></div>
+                    <div><label class="fin-label">Email</label><input class="fin-input" id="qt-cli-email" value="{{ cli_ov.get('email', '') }}" placeholder="client@company.com"></div>
+                    <div><label class="fin-label">GSTIN</label><input class="fin-input" id="qt-cli-gstin" value="{{ cli_ov.get('gstin', '') }}" placeholder="24..."></div>
+                    <div>
+                        <label class="fin-label">State</label>
+                        <select class="fin-select" id="qt-cli-state">
+                            <option value="">-- Select State --</option>
+                            {% for st in indian_states %}
+                                <option value="{{ st }}" {% if cli_ov.get('state', '')|lower == st|lower %}selected{% endif %}>{{ st }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                </div>
+                <div class="fin-grid-2" style="gap:0.65rem;">
+                    <div><label class="fin-label">Address</label><input class="fin-input" id="qt-cli-address" value="{{ cli_ov.get('address', '') }}" placeholder="Street / Industrial Park"></div>
+                    <div><label class="fin-label">City</label><input class="fin-input" id="qt-cli-city" value="{{ cli_ov.get('city', '') }}" placeholder="City"></div>
+                </div>
+            </div>
+            <div class="qt-tax-modal-foot">
+                <button type="button" class="ws-btn ws-btn--sm" id="qt-client-modal-cancel">Cancel</button>
+                <button type="button" class="ws-btn ws-btn--primary" id="qt-client-modal-save">Apply Client</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Interactive Signature Pad Modal -->
+    <div class="qt-tax-modal-backdrop" id="qt-sigpad-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="qt-sigpad-title">
+        <div class="qt-tax-modal" style="max-width:480px;">
+            <div class="qt-tax-modal-head">
+                <h3 id="qt-sigpad-title">Draw Signature</h3>
+                <button type="button" class="qt-tax-modal-close" id="qt-sigpad-close" aria-label="Close">&times;</button>
+            </div>
+            <div class="qt-tax-modal-body">
+                <canvas id="qt-sigpad-canvas" class="qt-sig-canvas" width="430" height="200"></canvas>
+                <div class="ws-muted" style="font-size:12px;">Sign above using your mouse or touchscreen.</div>
+            </div>
+            <div class="qt-tax-modal-foot">
+                <button type="button" class="ws-btn ws-btn--sm" id="qt-sigpad-clear">Clear Pad</button>
+                <div style="display:flex; gap:0.45rem;">
+                    <button type="button" class="ws-btn ws-btn--sm" id="qt-sigpad-cancel">Cancel</button>
+                    <button type="button" class="ws-btn ws-btn--primary" id="qt-sigpad-apply">Apply Signature</button>
+                </div>
             </div>
         </div>
     </div>

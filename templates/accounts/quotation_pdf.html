@@ -113,19 +113,23 @@
     </tr>
     <tr>
       <td style="text-align: right; padding-top: 10px;">
-        <h2 style="font-size: 14pt; color: #1e3a8a; text-transform: uppercase; margin-bottom: 8px;">
+        <h2 style="font-size: 14pt; color: #1e3a8a; text-transform: uppercase; margin-bottom: 4px;">
           {{ quotation.quotation_title or quotation.doc_type_display }}
         </h2>
+        {% if tax_cfg and tax_cfg.subtitle %}<div style="font-size: 9.5pt; color: #475569; margin-bottom: 4px;">{{ tax_cfg.subtitle }}</div>{% endif %}
         
         <p style="font-size: 10pt; color: #4b5563; line-height: 1.4;">
           Number: <strong>{{ quotation.quotation_number }}</strong><br>
           Date: <strong>{{ quotation.issue_date.strftime('%d %B %Y') if quotation.issue_date else '' }}</strong>
           {% if quotation.due_date %}<br>Valid Till: <strong>{{ quotation.due_date.strftime('%d %B %Y') }}</strong>{% endif %}
+          {% if tax_cfg and tax_cfg.place_of_supply and not (tax_cfg.advanced and tax_cfg.advanced.get('hide_pos')) %}<br>Place of Supply: <strong>{{ tax_cfg.place_of_supply }}</strong>{% endif %}
         </p>
       </td>
     </tr>
   </table>
 
+  {% set cli_ov = tax_cfg.client_override if (tax_cfg and tax_cfg.client_override) else {} %}
+  {% set ship_cfg = tax_cfg.shipping if (tax_cfg and tax_cfg.shipping) else {} %}
   <div class="parties-row">
     <div class="party-box" style="margin-right: 4%;">
       <div class="party-label">Bill To / Quotation For</div>
@@ -137,6 +141,15 @@
         {% if quotation.customer.state %}<p>{{ quotation.customer.state }} {{ quotation.customer.pincode or '' }}</p>{% endif %}
         {% if quotation.customer.gst_number %}<p>GSTIN: {{ quotation.customer.gst_number }}</p>{% endif %}
         {% if quotation.customer.phone_number %}<p>Phone: {{ quotation.customer.phone_number }}</p>{% endif %}
+      </div>
+      {% elif cli_ov and (cli_ov.get('company') or cli_ov.get('name')) %}
+      <div class="party-name">{{ cli_ov.get('company') or cli_ov.get('name') }}</div>
+      <div class="party-details">
+        {% if cli_ov.get('name') %}<p>{{ cli_ov.get('name') }}</p>{% endif %}
+        {% if cli_ov.get('address') %}<p>{{ cli_ov.get('address') }}{% if cli_ov.get('city') %}, {{ cli_ov.get('city') }}{% endif %}</p>{% endif %}
+        {% if cli_ov.get('state') %}<p>{{ cli_ov.get('state') }}</p>{% endif %}
+        {% if cli_ov.get('gstin') %}<p>GSTIN: {{ cli_ov.get('gstin') }}</p>{% endif %}
+        {% if cli_ov.get('phone') %}<p>Phone: {{ cli_ov.get('phone') }}</p>{% endif %}
       </div>
       {% elif quotation.lead %}
       <div class="party-name">{{ quotation.lead.name }}</div>
@@ -150,9 +163,10 @@
     </div>
     
     <div class="party-box">
-      <!-- Reserved for Shipping Address if needed in future, or leave blank -->
-      <div class="party-label">Project / Delivery Details</div>
+      <div class="party-label">{{ 'Shipping & Delivery Details' if (ship_cfg and ship_cfg.get('enabled')) else 'Project / Delivery Details' }}</div>
       <div class="party-details">
+        {% if ship_cfg and ship_cfg.get('ship_to_name') %}<p><strong>Ship To:</strong> {{ ship_cfg.get('ship_to_name') }}</p>{% endif %}
+        {% if ship_cfg and (ship_cfg.get('address') or ship_cfg.get('city') or ship_cfg.get('state')) %}<p>{{ [ship_cfg.get('address'), ship_cfg.get('city'), ship_cfg.get('state')] | select | join(', ') }}</p>{% endif %}
         {% if quotation.project %}<p><strong>Project:</strong> {{ quotation.project.name }}</p>{% endif %}
         {% if quotation.project_lead_name %}<p><strong>Project Lead:</strong> {{ quotation.project_lead_name }}</p>{% endif %}
         {% if quotation.delivery_terms %}<p><strong>Delivery:</strong> {{ quotation.delivery_terms }}</p>{% endif %}
@@ -358,14 +372,22 @@
 
   <div class="bottom-grids">
     <div class="half-box" style="margin-right:4%;">
-      {% if settings.show_bank_details_on_pdf and settings.bank_name %}
+      {% set bank_cfg = tax_cfg.bank if (tax_cfg and tax_cfg.bank) else {} %}
+      {% if bank_cfg.get('show', settings.show_bank_details_on_pdf) and (bank_cfg.get('bank_name') or settings.bank_name) %}
       <div class="section-title">Bank Details</div>
       <table class="detail-table">
-        <tr><td width="30%"><strong>Bank Name</strong></td><td>: {{ settings.bank_name }}</td></tr>
-        <tr><td><strong>Account No.</strong></td><td>: {{ settings.bank_account_no }}</td></tr>
-        <tr><td><strong>IFSC Code</strong></td><td>: {{ settings.bank_ifsc }}</td></tr>
-        {% if settings.bank_branch %}<tr><td><strong>Branch</strong></td><td>: {{ settings.bank_branch }}</td></tr>{% endif %}
-        {% if settings.beneficiary_name %}<tr><td><strong>Beneficiary</strong></td><td>: {{ settings.beneficiary_name }}</td></tr>{% endif %}
+        <tr><td width="30%"><strong>Bank Name</strong></td><td>: {{ bank_cfg.get('bank_name') or settings.bank_name }}</td></tr>
+        <tr><td><strong>Account No.</strong></td><td>: {{ bank_cfg.get('account_no') or settings.bank_account_no }}</td></tr>
+        <tr><td><strong>IFSC Code</strong></td><td>: {{ bank_cfg.get('ifsc') or settings.bank_ifsc }}</td></tr>
+        {% if bank_cfg.get('branch') or settings.bank_branch %}<tr><td><strong>Branch</strong></td><td>: {{ bank_cfg.get('branch') or settings.bank_branch }}</td></tr>{% endif %}
+        {% if bank_cfg.get('beneficiary') or settings.beneficiary_name %}<tr><td><strong>Beneficiary</strong></td><td>: {{ bank_cfg.get('beneficiary') or settings.beneficiary_name }}</td></tr>{% endif %}
+      </table>
+      {% endif %}
+      {% set upi_cfg = tax_cfg.upi if (tax_cfg and tax_cfg.upi) else {} %}
+      {% if upi_cfg.get('show') and upi_cfg.get('upi_id') %}
+      <div class="section-title" style="margin-top:12px;">UPI Details</div>
+      <table class="detail-table">
+        <tr><td width="30%"><strong>UPI ID</strong></td><td>: {{ upi_cfg.get('upi_id') }}</td></tr>
       </table>
       {% endif %}
       

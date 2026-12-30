@@ -106,8 +106,14 @@
         <div class="fin-header-bar">
             <div>
                 <h2 class="fin-doc-title">{{ quotation.quotation_title or quotation.doc_type_display }}</h2>
+                {% if tax_cfg and tax_cfg.subtitle %}<div class="ws-muted" style="font-size:13.5px; margin-bottom:0.2rem;">{{ tax_cfg.subtitle }}</div>{% endif %}
                 <div class="ws-muted">No: <strong>{{ quotation.quotation_number }}</strong></div>
                 {% if quotation.references %}<div class="ws-muted">Ref: {{ quotation.references }}</div>{% endif %}
+                {% if tax_cfg and tax_cfg.custom_header_fields %}
+                    {% for hf in tax_cfg.custom_header_fields %}
+                        <div class="ws-muted">{{ hf.label }}: <strong>{{ hf.value }}</strong></div>
+                    {% endfor %}
+                {% endif %}
             </div>
             <div class="text-right">
                 <div>Issue Date: <strong>{{ quotation.issue_date | std_date }}</strong></div>
@@ -121,7 +127,7 @@
                 {% else %}
                     <div>Tax Treatment: <strong>{{ 'IGST' if quotation.is_igst else 'CGST + SGST' }}</strong></div>
                 {% endif %}
-                {% if tax_cfg and tax_cfg.place_of_supply %}
+                {% if tax_cfg and tax_cfg.place_of_supply and not (tax_cfg.advanced and tax_cfg.advanced.get('hide_pos')) %}
                     <div>Place of Supply: <strong>{{ tax_cfg.place_of_supply }}</strong></div>
                 {% endif %}
                 {% if tax_cfg and tax_cfg.reverse_charge %}
@@ -130,14 +136,17 @@
             </div>
         </div>
 
+        {% set from_ov = tax_cfg.from_override if (tax_cfg and tax_cfg.from_override) else {} %}
+        {% set cli_ov = tax_cfg.client_override if (tax_cfg and tax_cfg.client_override) else {} %}
+        {% set ship_cfg = tax_cfg.shipping if (tax_cfg and tax_cfg.shipping) else {} %}
         <div class="fin-grid-2 mb-4">
             <div class="qt-subcard" style="margin-bottom:0;">
                 <div class="fin-label">Quotation By (From)</div>
-                <strong>{{ settings.company_name or org.name }}</strong>
-                {% if settings.company_address or org.address %}<div>{{ settings.company_address or org.address }}</div>{% endif %}
-                {% if settings.company_state %}<div>State: {{ settings.company_state }}</div>{% endif %}
-                {% if settings.company_gstin or org.gstin %}<div>GSTIN: <strong>{{ settings.company_gstin or org.gstin }}</strong>{% if settings.company_pan %} &middot; PAN: {{ settings.company_pan }}{% endif %}</div>{% endif %}
-                {% if settings.company_phone or settings.company_email %}<div>{{ [settings.company_phone, settings.company_email] | select | join(' · ') }}</div>{% endif %}
+                <strong>{{ from_ov.get('name') or settings.company_name or org.name }}</strong>
+                {% if from_ov.get('address') or settings.company_address or org.address %}<div>{{ from_ov.get('address') or settings.company_address or org.address }}</div>{% endif %}
+                {% if from_ov.get('state') or settings.company_state %}<div>State: {{ from_ov.get('state') or settings.company_state }}</div>{% endif %}
+                {% if from_ov.get('gstin') or settings.company_gstin or org.gstin %}<div>GSTIN: <strong>{{ from_ov.get('gstin') or settings.company_gstin or org.gstin }}</strong>{% if from_ov.get('pan') or settings.company_pan %} &middot; PAN: {{ from_ov.get('pan') or settings.company_pan }}{% endif %}</div>{% endif %}
+                {% if from_ov.get('phone') or from_ov.get('email') or settings.company_phone or settings.company_email %}<div>{{ [from_ov.get('phone') or settings.company_phone, from_ov.get('email') or settings.company_email] | select | join(' · ') }}</div>{% endif %}
             </div>
             <div class="qt-subcard" style="margin-bottom:0;">
                 <div class="fin-label">Quotation For (Prepared For)</div>
@@ -148,6 +157,13 @@
                         <div>{{ [quotation.customer.address, quotation.customer.city, quotation.customer.state] | select | join(', ') }}</div>
                     {% endif %}
                     {% if quotation.customer.gst_number %}<div>GSTIN: <strong>{{ quotation.customer.gst_number }}</strong></div>{% endif %}
+                {% elif cli_ov and (cli_ov.get('company') or cli_ov.get('name')) %}
+                    <strong>{{ cli_ov.get('company') or cli_ov.get('name') }}</strong>
+                    {% if cli_ov.get('name') or cli_ov.get('phone') %}<div>{{ [cli_ov.get('name'), cli_ov.get('phone')] | select | join(' · ') }}</div>{% endif %}
+                    {% if cli_ov.get('address') or cli_ov.get('city') or cli_ov.get('state') %}
+                        <div>{{ [cli_ov.get('address'), cli_ov.get('city'), cli_ov.get('state')] | select | join(', ') }}</div>
+                    {% endif %}
+                    {% if cli_ov.get('gstin') %}<div>GSTIN: <strong>{{ cli_ov.get('gstin') }}</strong></div>{% endif %}
                 {% elif quotation.lead %}
                     <strong>{{ quotation.lead.company or quotation.lead.name }}</strong>
                     <div>{{ quotation.lead.name }} &middot; {{ quotation.lead.phone_number }}</div>
@@ -155,6 +171,11 @@
                     <div class="ws-muted">Walk-in / General Quotation</div>
                 {% endif %}
                 {% if quotation.project %}<div class="mt-2"><strong>Project:</strong> {{ quotation.project.name }}</div>{% endif %}
+                {% if ship_cfg and ship_cfg.get('enabled') and (ship_cfg.get('ship_to_name') or ship_cfg.get('address')) %}
+                    <div class="mt-2" style="padding-top:0.35rem; border-top:1px dashed var(--lc-border); font-size:12.5px;">
+                        <strong>Ship To:</strong> {{ [ship_cfg.get('ship_to_name'), ship_cfg.get('address'), ship_cfg.get('city'), ship_cfg.get('state')] | select | join(', ') }}
+                    </div>
+                {% endif %}
             </div>
         </div>
 
@@ -292,6 +313,28 @@
                         {% endfor %}
                     </ul>
                 {% endfor %}
+                {% if tax_cfg and tax_cfg.extra_info_items %}
+                    <div class="fin-label">Additional Info</div>
+                    <ul>
+                        {% for ei in tax_cfg.extra_info_items %}
+                            <li><strong>{{ ei.label }}:</strong> {{ ei.value }}</li>
+                        {% endfor %}
+                    </ul>
+                {% endif %}
+                {% set bank_cfg = tax_cfg.bank if (tax_cfg and tax_cfg.bank) else {} %}
+                {% if bank_cfg.get('show') and (bank_cfg.get('bank_name') or bank_cfg.get('account_no')) %}
+                    <div class="fin-label mt-3">Bank Details</div>
+                    <div style="font-size:12.5px;">{{ bank_cfg.get('bank_name') }}{% if bank_cfg.get('account_no') %} &middot; A/C: <strong>{{ bank_cfg.get('account_no') }}</strong>{% endif %}{% if bank_cfg.get('ifsc') %} &middot; IFSC: {{ bank_cfg.get('ifsc') }}{% endif %}</div>
+                {% endif %}
+                {% set upi_cfg = tax_cfg.upi if (tax_cfg and tax_cfg.upi) else {} %}
+                {% if upi_cfg.get('show') and upi_cfg.get('upi_id') %}
+                    <div class="fin-label mt-3">UPI Payment</div>
+                    <div style="font-size:12.5px;">UPI ID: <strong>{{ upi_cfg.get('upi_id') }}</strong></div>
+                {% endif %}
+                {% set ct_cfg = tax_cfg.contact if (tax_cfg and tax_cfg.contact) else {} %}
+                {% if ct_cfg.get('show') and (ct_cfg.get('email') or ct_cfg.get('phone')) %}
+                    <div class="ws-muted mt-3" style="font-size:12px;">For any enquiry, reach out via {{ [ct_cfg.get('email'), ct_cfg.get('phone')] | select | join(' / ') }}</div>
+                {% endif %}
             </div>
 
             <div>
@@ -316,6 +359,11 @@
                     {% if tax_cfg and tax_cfg.cess_rate and tax_cfg.cess_rate > 0 %}
                         <div class="fin-totals-row"><span>Cess ({{ tax_cfg.cess_rate }}%)</span><span>{{ tax_cfg.cess_amount | inr }}</span></div>
                     {% endif %}
+                    {% if tax_cfg and tax_cfg.summary_custom_fields %}
+                        {% for sf in tax_cfg.summary_custom_fields %}
+                            <div class="fin-totals-row"><span>{{ sf.label }}</span><span>{{ sf.value }}</span></div>
+                        {% endfor %}
+                    {% endif %}
                     {% if quotation.tax_summary and (not tax_cfg or tax_cfg.tax_type == 'GST (India)') %}
                         <div class="qt-slab-list">
                             {% for ts in quotation.tax_summary %}
@@ -329,13 +377,15 @@
                     <div class="fin-totals-row fin-totals-row--grand"><span>Total Value</span><span>{{ quotation.total_amount | inr }}</span></div>
                 </div>
 
-                {% if settings.show_signature_on_pdf %}
+                {% if not tax_cfg or tax_cfg.signature_visible %}
                 <div class="text-right mt-4" style="padding-top:1.5rem;">
                     {% if signature and signature.image_path %}
                         <img class="qt-sig-preview-img" src="{{ url_for('static', filename='uploads/signatures/' + signature.image_path) }}" alt="Signature">
+                    {% elif signature and signature.pad_data %}
+                        <img class="qt-sig-preview-img" src="{{ signature.pad_data }}" alt="Drawn Signature">
                     {% endif %}
                     <div style="margin-top:0.4rem; font-weight:700;">{{ quotation.signature_label or settings.default_signature_label or 'Authorised Signatory' }}</div>
-                    <div class="ws-muted" style="font-size:12px;">For {{ settings.company_name or org.name }}</div>
+                    <div class="ws-muted" style="font-size:12px;">For {{ from_ov.get('name') or settings.company_name or org.name }}</div>
                 </div>
                 {% endif %}
             </div>

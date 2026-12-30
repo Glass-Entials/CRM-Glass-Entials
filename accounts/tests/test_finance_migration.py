@@ -459,6 +459,28 @@ class AccountsFinanceMigrationTests(unittest.TestCase):
         self.assertIn("3. GST Type", form_html)
         self.assertIn("+ Add Cess", form_html)
         self.assertIn("Is Reverse Charge Applicable?", form_html)
+        for marker in (
+            "qt-draft-restore-bar",
+            "+ Add Subtitle",
+            "Suggest Quotation No:",
+            "Quotation From",
+            "Quotation For",
+            "+ Add New Client",
+            "Add Shipping &amp; Transport Details",
+            "Show Bank Account Details",
+            "Show UPI Details",
+            "Use Signature Pad",
+            "+ Add Terms &amp; Conditions",
+            "+ Add Notes",
+            "+ Add Attachments",
+            "+ Add Additional Info",
+            "Your Contact Details",
+            "Advanced options",
+            "Save As Draft",
+            "Save &amp; Create New",
+            "Save &amp; Continue",
+        ):
+            self.assertIn(marker, form_html)
 
         # Check next-number API and invoice form compatibility
         next_num_res = client.get("/quotations/api/next-number")
@@ -659,6 +681,66 @@ class AccountsFinanceMigrationTests(unittest.TestCase):
         db.session.refresh(q_cfg)
         self.assertAlmostEqual(float(q_cfg.gst_amount), 0.0)
         self.assertAlmostEqual(float(q_cfg.total_amount), 10000.0)
+
+        # Full Refrens Studio metadata persistence: subtitle, walk-in client, shipping, bank, UPI, pad signature, contact & advanced options
+        studio_res = client.post(
+            "/quotations/new",
+            data={
+                "quotation_title": "Proforma Invoice",
+                "doc_type": "Proforma Invoice",
+                "quotation_number": "GL/26/0105",
+                "issue_date": "2026-12-30",
+                "sig_type": "pad",
+                "pad_data": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+                "signature_label": "Director",
+                "additional_info": _json.dumps({
+                    "tax_type": "GST (India)",
+                    "place_of_supply": "Gujarat",
+                    "subtitle": "Architectural Facade Supply",
+                    "custom_header_fields": [{"label": "Tender Ref", "value": "TND-88"}],
+                    "client_override": {
+                        "company": "Aura Towers Pvt Ltd",
+                        "name": "Rohan Patel",
+                        "phone": "+919898989898",
+                        "state": "Gujarat",
+                    },
+                    "shipping": {"enabled": True, "ship_to_name": "Aura Site", "city": "Ahmedabad", "state": "Gujarat"},
+                    "bank": {"show": True, "bank_name": "HDFC Bank", "account_no": "50200012345", "ifsc": "HDFC0001234"},
+                    "upi": {"show": True, "upi_id": "glassentials@okhdfcbank", "let_pay_any_amount": True},
+                    "summary_custom_fields": [{"label": "Round Off", "value": "0.00"}],
+                    "contact": {"show": True, "email": "desk@glassentials.com", "phone": "+919824298202"},
+                    "extra_info_items": [{"label": "Warranty", "value": "5 Years Toughened"}],
+                    "advanced": {"hsn_view": "separate", "show_sku": True},
+                    "is_configured": True,
+                }),
+                "item_name[]": ["Clear Toughened 12mm"],
+                "quantity[]": ["5"],
+                "rate[]": ["400"],
+                "gst_rate[]": ["18"],
+            },
+            follow_redirects=True,
+        )
+        self.assertEqual(studio_res.status_code, 200)
+        studio_html = studio_res.get_data(as_text=True)
+        for view_marker in (
+            "Architectural Facade Supply",
+            "Tender Ref",
+            "TND-88",
+            "Aura Towers Pvt Ltd",
+            "HDFC Bank",
+            "glassentials@okhdfcbank",
+            "5 Years Toughened",
+            "desk@glassentials.com",
+            "Drawn Signature",
+        ):
+            self.assertIn(view_marker, studio_html)
+
+        q_studio = Quotation.query.filter_by(quotation_number="GL/26/0105").first()
+        self.assertIsNotNone(q_studio)
+        self.assertTrue(len(q_studio.signatures) == 1 and q_studio.signatures[0].pad_data.startswith("data:image/png"))
+        studio_edit = client.get(f"/quotations/{q_studio.id}/edit")
+        self.assertEqual(studio_edit.status_code, 200)
+        self.assertIn("glassentials@okhdfcbank", studio_edit.get_data(as_text=True))
 
     def test_02_invoices_payments_allocations_oms_sync_and_reports(self):
         client = self._acc_client(self.acc_u_acc, self.acc_org1)
