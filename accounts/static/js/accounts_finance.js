@@ -887,7 +887,7 @@
         }
 
         if (taxAddCessBtn && taxCessWrap) {
-            taxCessBtn.addEventListener("click", function () {
+            taxAddCessBtn.addEventListener("click", function () {
                 var opening = !taxCessWrap.classList.contains("is-open");
                 taxCessWrap.classList.toggle("is-open", opening);
                 if (opening && taxCessInp) {

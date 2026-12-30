@@ -74,7 +74,7 @@
                     <div class="qt-kv-row">
                         <label class="qt-kv-label" for="quotation_number">Quotation No<span class="qt-tax-req">*</span></label>
                         <div>
-                            <div style="display:flex; gap:0.4rem; align-items:center;">
+                            <div class="qt-num-group">
                                 <input class="qt-kv-underline" id="quotation_number" name="quotation_number"
                                        value="{{ quotation.quotation_number if quotation else next_number }}"
                                        placeholder="Enter Quotation Number" required>
