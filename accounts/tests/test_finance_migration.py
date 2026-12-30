@@ -28,6 +28,7 @@ from accounts.security.db_guard import (
 from accounts.tests.conftest import make_test_accounts_app
 from model import (
     AccAuditLog,
+    AccClient,
     AccInvoicePaymentAllocation,
     AccMemberStatus,
     AccOrgMember,
@@ -481,6 +482,10 @@ class AccountsFinanceMigrationTests(unittest.TestCase):
             "Project Lead",
             "Application",
             "Freight &amp; Unloading",
+            "qt-unified-client-select",
+            "CRM Customers",
+            "CRM Leads",
+            "Accounts Clients",
             "Your Contact Details",
             "Advanced options",
             "Save As Draft",
@@ -750,6 +755,75 @@ class AccountsFinanceMigrationTests(unittest.TestCase):
         studio_edit = client.get(f"/quotations/{q_studio.id}/edit")
         self.assertEqual(studio_edit.status_code, 200)
         self.assertIn("glassentials@okhdfcbank", studio_edit.get_data(as_text=True))
+
+        # Create Accounts Client -> saved in acc_client -> selectable & rendered on Quotation
+        cli_res = client.post(
+            "/quotations/api/clients/create",
+            json={
+                "company": "Zenith Glass Facades",
+                "name": "Meera Shah",
+                "phone": "+919797979797",
+                "email": "meera@zenithglass.in",
+                "gstin": "24AAACZ1234A1Z5",
+                "pan": "AAACZ1234A",
+                "address": "Plot 44, GIDC Vatva",
+                "city": "Ahmedabad",
+                "state": "Gujarat",
+                "pincode": "382445",
+            },
+        )
+        self.assertEqual(cli_res.status_code, 201)
+        cli_json = cli_res.get_json()
+        self.assertTrue(cli_json["success"])
+        ac = AccClient.query.filter_by(acc_organization_id=self.acc_org1.id, contact_name="Meera Shah").first()
+        self.assertIsNotNone(ac)
+        self.assertEqual(ac.company_name, "Zenith Glass Facades")
+        self.assertEqual(ac.gstin, "24AAACZ1234A1Z5")
+
+        # Verify AccClient appears in /quotations/new unified selector and links to new quotation
+        form_with_ac = client.get("/quotations/new").get_data(as_text=True)
+        self.assertIn(f"acc_client:{ac.id}", form_with_ac)
+        self.assertIn("Zenith Glass Facades", form_with_ac)
+
+        q_ac_res = client.post(
+            "/quotations/new",
+            data={
+                "quotation_title": "Quotation",
+                "doc_type": "Quotation",
+                "quotation_number": "GL/26/0110",
+                "issue_date": "2026-12-30",
+                "acc_client_id": str(ac.id),
+                "item_name[]": ["Laminated Acoustic Glass"],
+                "quantity[]": ["2"],
+                "rate[]": ["1000"],
+                "gst_rate[]": ["18"],
+            },
+            follow_redirects=True,
+        )
+        self.assertEqual(q_ac_res.status_code, 200)
+        q_ac_html = q_ac_res.get_data(as_text=True)
+        self.assertIn("Zenith Glass Facades", q_ac_html)
+        self.assertIn("24AAACZ1234A1Z5", q_ac_html)
+        self.assertIn("meera@zenithglass.in", q_ac_html)
+
+        # Verify selecting a CRM Lead directly without customer_id renders full lead details
+        q_lead_res = client.post(
+            "/quotations/new",
+            data={
+                "quotation_title": "Quotation",
+                "doc_type": "Quotation",
+                "quotation_number": "GL/26/0111",
+                "issue_date": "2026-12-30",
+                "lead_id": str(self.lead1.id),
+                "item_name[]": ["Float Glass 10mm"],
+                "quantity[]": ["1"],
+                "rate[]": ["1500"],
+                "gst_rate[]": ["18"],
+            },
+            follow_redirects=True,
+        )
+        self.assertEqual(q_lead_res.status_code, 200)
+        self.assertIn(self.lead1.name, q_lead_res.get_data(as_text=True))
 
     def test_02_invoices_payments_allocations_oms_sync_and_reports(self):
         client = self._acc_client(self.acc_u_acc, self.acc_org1)

@@ -38,6 +38,7 @@ from accounts.security import (
 from accounts.security.audit import record_audit_event
 from accounts.security.permissions import can_edit_draft_voucher
 from model import (
+    AccClient,
     AccQuotationInvoiceLink,
     ActivityLog,
     Customer,
@@ -320,12 +321,18 @@ def add_quotation():
         .first()
     )
 
+    acc_clients = (
+        AccClient.query.filter_by(acc_organization_id=acc_org.id, is_active=True)
+        .order_by(AccClient.company_name.asc(), AccClient.contact_name.asc())
+        .all()
+    )
     return render_template(
         "finance/quotation_form.html",
         org=acc_org,
         quotation=None,
         settings=settings,
         customers=customers,
+        acc_clients=acc_clients,
         leads=leads,
         projects=projects,
         products=products,
@@ -448,12 +455,18 @@ def edit_quotation(quotation_id: int):
         .first()
     )
 
+    acc_clients = (
+        AccClient.query.filter_by(acc_organization_id=acc_org.id, is_active=True)
+        .order_by(AccClient.company_name.asc(), AccClient.contact_name.asc())
+        .all()
+    )
     return render_template(
         "finance/quotation_form.html",
         org=acc_org,
         quotation=quotation,
         settings=settings,
         customers=customers,
+        acc_clients=acc_clients,
         leads=leads,
         projects=projects,
         products=products,
@@ -791,6 +804,80 @@ def quotation_api_customer(customer_id: int):
             "company": c.company or "",
             "trade_name": c.trade_name or "",
         }
+    )
+
+
+@acc_finance_bp.route("/quotations/api/clients/create", methods=["POST"])
+@acc_login_required
+@require_active_org
+@require_acc_permissions("vouchers.edit_draft")
+@limit_by_user("ACCOUNTS_RL_API_DEFAULT")
+def quotation_api_create_client():
+    """Persist a newly created Accounts-scoped client inside `acc_client`."""
+    acc_org, crm_org_id, acc_user = get_finance_crm_context()
+    if crm_org_id is None:
+        return jsonify({"success": False, "error": "CRM organization link required"}), 400
+
+    payload = (request.get_json(silent=True) if request.is_json else None) or request.form
+    company_name = str(payload.get("company") or payload.get("company_name") or "").strip()[:200]
+    contact_name = str(payload.get("name") or payload.get("contact_name") or "").strip()[:150]
+    if not contact_name and not company_name:
+        return jsonify({"success": False, "error": "Please enter a Contact Name or Company Name."}), 400
+    if not contact_name:
+        contact_name = company_name
+
+    client_obj = AccClient(
+        acc_organization_id=acc_org.id,
+        crm_organization_id=crm_org_id,
+        company_name=company_name or None,
+        contact_name=contact_name,
+        phone=str(payload.get("phone") or "").strip()[:30] or None,
+        email=str(payload.get("email") or "").strip()[:120] or None,
+        gstin=str(payload.get("gstin") or "").strip().upper()[:20] or None,
+        pan=str(payload.get("pan") or "").strip().upper()[:15] or None,
+        address=str(payload.get("address") or "").strip()[:500] or None,
+        city=str(payload.get("city") or "").strip()[:100] or None,
+        state=str(payload.get("state") or "").strip()[:100] or None,
+        pincode=str(payload.get("pincode") or "").strip()[:20] or None,
+        is_active=True,
+        created_by_acc_user_id=acc_user.id,
+    )
+    db.session.add(client_obj)
+    db.session.flush()
+    record_audit_event(
+        event_type="finance.client.created",
+        summary=f"Created Accounts client '{company_name or contact_name}'",
+        acc_organization_id=acc_org.id,
+        actor_acc_user_id=acc_user.id,
+        actor_crm_user_id=acc_user.crm_user_id,
+        entity_type="acc_client",
+        entity_id=client_obj.id,
+        standalone=False,
+    )
+    db.session.commit()
+
+    return (
+        jsonify(
+            {
+                "success": True,
+                "client": {
+                    "id": client_obj.id,
+                    "value": f"acc_client:{client_obj.id}",
+                    "source_type": "acc_client",
+                    "company": client_obj.company_name or "",
+                    "name": client_obj.contact_name or "",
+                    "phone": client_obj.phone or "",
+                    "email": client_obj.email or "",
+                    "gstin": client_obj.gstin or "",
+                    "pan": client_obj.pan or "",
+                    "address": client_obj.address or "",
+                    "city": client_obj.city or "",
+                    "state": client_obj.state or "",
+                    "pincode": client_obj.pincode or "",
+                },
+            }
+        ),
+        201,
     )
 
 

@@ -997,7 +997,10 @@
         });
     });
 
-    var qtCustSel = document.getElementById("customer_id");
+    var qtUnifiedSel = document.getElementById("qt-unified-client-select");
+    var qtCustIdInp = document.getElementById("customer_id");
+    var qtLeadIdInp = document.getElementById("lead_id");
+    var qtAccClientIdInp = document.getElementById("acc_client_id");
     var qtCustSearch = document.getElementById("qt-customer-search");
     var qtCustPreview = document.getElementById("qt-client-preview");
     var qtPlaceBadge = document.getElementById("qt-tax-place-badge");
@@ -1030,11 +1033,59 @@
         });
     }
 
+    function applyUnifiedSelectionToHiddenFields() {
+        if (!qtUnifiedSel) return;
+        var val = String(qtUnifiedSel.value || "");
+        var opt = qtUnifiedSel.options[qtUnifiedSel.selectedIndex];
+        if (!val) {
+            if (qtCustIdInp) qtCustIdInp.value = "";
+            if (qtLeadIdInp) qtLeadIdInp.value = "";
+            if (qtAccClientIdInp) qtAccClientIdInp.value = "";
+            saveStudioConfig(function (c) { c.client_override = {}; });
+            return;
+        }
+        var parts = val.split(":");
+        var kind = parts[0];
+        var recId = parts[1] || "";
+        if (kind === "customer") {
+            if (qtCustIdInp) qtCustIdInp.value = recId;
+            if (qtLeadIdInp) qtLeadIdInp.value = "";
+            if (qtAccClientIdInp) qtAccClientIdInp.value = "";
+            saveStudioConfig(function (c) { c.client_override = {}; });
+        } else if (kind === "lead") {
+            if (qtCustIdInp) qtCustIdInp.value = (opt && opt.dataset.convertedCustId) ? opt.dataset.convertedCustId : "";
+            if (qtLeadIdInp) qtLeadIdInp.value = recId;
+            if (qtAccClientIdInp) qtAccClientIdInp.value = "";
+            saveStudioConfig(function (c) { c.client_override = {}; });
+        } else if (kind === "acc_client" && opt) {
+            if (qtCustIdInp) qtCustIdInp.value = "";
+            if (qtLeadIdInp) qtLeadIdInp.value = "";
+            if (qtAccClientIdInp) qtAccClientIdInp.value = recId;
+            var ds = opt.dataset;
+            saveStudioConfig(function (c) {
+                c.client_override = {
+                    acc_client_id: recId,
+                    source_type: "acc_client",
+                    company: ds.company || "",
+                    name: ds.name || "",
+                    phone: ds.phone || "",
+                    email: ds.email || "",
+                    gstin: ds.gstin || "",
+                    pan: ds.pan || "",
+                    address: ds.address || "",
+                    city: ds.city || "",
+                    state: ds.state || "",
+                    pincode: ds.pincode || "",
+                };
+            });
+        }
+    }
+
     function updateClientPreviewCard(applyAutoTax) {
         if (!qtCustPreview) return;
         var cfgNow = getTaxConfig();
         var ov = (cfgNow && cfgNow.client_override && (cfgNow.client_override.company || cfgNow.client_override.name)) ? cfgNow.client_override : null;
-        var opt = qtCustSel && qtCustSel.options[qtCustSel.selectedIndex];
+        var opt = qtUnifiedSel && qtUnifiedSel.options[qtUnifiedSel.selectedIndex];
         var d = null;
         if (opt && opt.value) {
             d = opt.dataset;
@@ -1044,7 +1095,7 @@
 
         var emptyBox = document.getElementById("qt-client-empty-state");
         var clearOvBtn = document.getElementById("qt-btn-clear-client");
-        if (clearOvBtn) clearOvBtn.style.display = (ov && !(opt && opt.value)) ? "inline-flex" : "none";
+        if (clearOvBtn) clearOvBtn.classList.toggle("qt-col-hidden", !d);
 
         var oldDataWrap = document.getElementById("qt-client-filled-box");
         if (oldDataWrap) oldDataWrap.remove();
@@ -1058,25 +1109,46 @@
 
         var fillWrap = document.createElement("div");
         fillWrap.id = "qt-client-filled-box";
-        var lines = [];
-        if (d.company && d.name && d.company !== d.name) lines.push("Contact: " + d.name);
-        if (d.gstin) lines.push("GSTIN: " + d.gstin);
-        var loc = [d.address, d.city, d.state].filter(Boolean).join(", ");
-        if (loc) lines.push(loc);
-        var contactParts = [d.phone, d.email].filter(Boolean);
-        if (contactParts.length) lines.push(contactParts.join(" · "));
 
-        var headDiv = document.createElement("div");
+        var headRow = document.createElement("div");
+        headRow.className = "qt-client-head-row";
         var strongEl = document.createElement("strong");
         strongEl.textContent = d.company || d.name || "Client";
-        headDiv.appendChild(strongEl);
-        fillWrap.appendChild(headDiv);
+        headRow.appendChild(strongEl);
+        var srcBadge = document.createElement("span");
+        srcBadge.className = "ws-badge ws-badge--info";
+        srcBadge.textContent = d.sourceType || (d.source_type === "acc_client" ? "Accounts Client" : "Client");
+        headRow.appendChild(srcBadge);
+        fillWrap.appendChild(headRow);
 
-        lines.forEach(function (txt) {
-            var lineDiv = document.createElement("div");
-            lineDiv.textContent = txt;
-            fillWrap.appendChild(lineDiv);
-        });
+        var grid = document.createElement("div");
+        grid.className = "qt-client-detail-grid";
+
+        function addDetail(label, val, fullRow) {
+            if (!val) return;
+            var item = document.createElement("div");
+            item.className = "qt-client-detail-item" + (fullRow ? " qt-client-detail-item--full" : "");
+            var lblSpan = document.createElement("span");
+            lblSpan.className = "qt-client-detail-lbl";
+            lblSpan.textContent = label + ":";
+            var valSpan = document.createElement("span");
+            valSpan.textContent = val;
+            item.appendChild(lblSpan);
+            item.appendChild(valSpan);
+            grid.appendChild(item);
+        }
+
+        addDetail("Contact", d.name || "", false);
+        addDetail("Phone", d.phone || "", false);
+        addDetail("Email", d.email || "", false);
+        addDetail("GSTIN", d.gstin || "", false);
+        addDetail("PAN", d.pan || "", false);
+        addDetail("Trade Name", d.tradeName || d.trade_name || "", false);
+        addDetail("Lead Status", d.status || "", false);
+        var addrParts = [d.address, d.city, d.state, d.pincode].filter(Boolean).join(", ");
+        addDetail("Address", addrParts, true);
+
+        fillWrap.appendChild(grid);
         qtCustPreview.appendChild(fillWrap);
 
         var bizState = (docForm && docForm.getAttribute("data-biz-state") || "").trim().toLowerCase();
@@ -1110,21 +1182,20 @@
         }
     }
 
-    if (qtCustSel) {
-        qtCustSel.addEventListener("change", function () {
-            if (qtCustSel.value) {
-                saveStudioConfig(function (c) { c.client_override = {}; });
-            }
+    if (qtUnifiedSel) {
+        qtUnifiedSel.addEventListener("change", function () {
+            applyUnifiedSelectionToHiddenFields();
             updateClientPreviewCard(true);
         });
         updateClientPreviewCard(false);
     }
-    if (qtCustSearch && qtCustSel) {
+    if (qtCustSearch && qtUnifiedSel) {
         qtCustSearch.addEventListener("input", function () {
             var q = qtCustSearch.value.trim().toLowerCase();
-            Array.from(qtCustSel.options).forEach(function (opt, idx) {
+            Array.from(qtUnifiedSel.options).forEach(function (opt, idx) {
                 if (idx === 0) { opt.hidden = false; return; }
-                opt.hidden = !!q && (opt.textContent || "").toLowerCase().indexOf(q) === -1;
+                var hay = [opt.textContent, opt.dataset.gstin, opt.dataset.phone, opt.dataset.email, opt.dataset.city, opt.dataset.state].join(" ").toLowerCase();
+                opt.hidden = !!q && hay.indexOf(q) === -1;
             });
         });
     }
@@ -1550,7 +1621,7 @@
         });
     }
 
-    // 4. Walk-in / New Client Modal
+    // 4. Create New Client Modal (Saved directly in acc_client)
     var cliModalBackdrop = document.getElementById("qt-client-modal-backdrop");
     var addClientBtn = document.getElementById("qt-btn-add-client");
     var editClientBtn = document.getElementById("qt-btn-edit-client");
@@ -1558,8 +1629,13 @@
     var cliCloseBtn = document.getElementById("qt-client-modal-close");
     var cliCancelBtn = document.getElementById("qt-client-modal-cancel");
     var cliSaveBtn = document.getElementById("qt-client-modal-save");
+    var cliErrBox = document.getElementById("qt-cli-error");
 
     function openClientModal() {
+        if (cliErrBox) {
+            cliErrBox.textContent = "";
+            cliErrBox.classList.add("qt-col-hidden");
+        }
         if (cliModalBackdrop) cliModalBackdrop.classList.add("is-open");
     }
     function closeClientModal() {
@@ -1574,28 +1650,89 @@
             if (ev.target === cliModalBackdrop) closeClientModal();
         });
     }
-    if (cliSaveBtn) {
+    if (cliSaveBtn && cliModalBackdrop) {
         cliSaveBtn.addEventListener("click", function () {
-            var ov = {
+            var payload = {
                 company: ((document.getElementById("qt-cli-company") || {}).value || "").trim(),
                 name: ((document.getElementById("qt-cli-name") || {}).value || "").trim(),
                 phone: ((document.getElementById("qt-cli-phone") || {}).value || "").trim(),
                 email: ((document.getElementById("qt-cli-email") || {}).value || "").trim(),
                 gstin: ((document.getElementById("qt-cli-gstin") || {}).value || "").trim(),
+                pan: ((document.getElementById("qt-cli-pan") || {}).value || "").trim(),
                 state: ((document.getElementById("qt-cli-state") || {}).value || "").trim(),
                 address: ((document.getElementById("qt-cli-address") || {}).value || "").trim(),
                 city: ((document.getElementById("qt-cli-city") || {}).value || "").trim(),
+                pincode: ((document.getElementById("qt-cli-pincode") || {}).value || "").trim(),
             };
-            if (!ov.company && !ov.name) return;
-            if (qtCustSel) qtCustSel.value = "";
-            saveStudioConfig(function (c) { c.client_override = ov; });
-            updateClientPreviewCard(true);
-            closeClientModal();
+            if (!payload.company && !payload.name) {
+                if (cliErrBox) {
+                    cliErrBox.textContent = "Please enter Contact Name or Company Name.";
+                    cliErrBox.classList.remove("qt-col-hidden");
+                }
+                return;
+            }
+            var createUrl = cliModalBackdrop.getAttribute("data-create-url");
+            var csrf = cliModalBackdrop.getAttribute("data-csrf") || "";
+            if (!createUrl) return;
+            cliSaveBtn.disabled = true;
+            fetch(createUrl, {
+                method: "POST",
+                credentials: "same-origin",
+                headers: { "X-CSRFToken": csrf, "Content-Type": "application/json" },
+                body: JSON.stringify(payload),
+            })
+                .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); })
+                .then(function (res) {
+                    cliSaveBtn.disabled = false;
+                    if (!res.ok || !res.data || !res.data.success) {
+                        if (cliErrBox) {
+                            cliErrBox.textContent = (res.data && res.data.error) ? res.data.error : "Could not save client.";
+                            cliErrBox.classList.remove("qt-col-hidden");
+                        }
+                        return;
+                    }
+                    var cl = res.data.client;
+                    var accGroup = document.getElementById("qt-acc-client-optgroup");
+                    if (qtUnifiedSel && accGroup && cl) {
+                        var newOpt = document.createElement("option");
+                        newOpt.value = cl.value;
+                        newOpt.textContent = (cl.company ? (cl.company + " — " + cl.name) : cl.name) + (cl.phone ? (" (" + cl.phone + ")") : "");
+                        newOpt.setAttribute("data-source-type", "Accounts Client");
+                        newOpt.setAttribute("data-id", String(cl.id));
+                        newOpt.setAttribute("data-name", cl.name || "");
+                        newOpt.setAttribute("data-company", cl.company || "");
+                        newOpt.setAttribute("data-gstin", cl.gstin || "");
+                        newOpt.setAttribute("data-pan", cl.pan || "");
+                        newOpt.setAttribute("data-address", cl.address || "");
+                        newOpt.setAttribute("data-city", cl.city || "");
+                        newOpt.setAttribute("data-state", cl.state || "");
+                        newOpt.setAttribute("data-pincode", cl.pincode || "");
+                        newOpt.setAttribute("data-phone", cl.phone || "");
+                        newOpt.setAttribute("data-email", cl.email || "");
+                        accGroup.appendChild(newOpt);
+                        qtUnifiedSel.value = cl.value;
+                        applyUnifiedSelectionToHiddenFields();
+                    }
+                    ["qt-cli-company", "qt-cli-name", "qt-cli-phone", "qt-cli-email", "qt-cli-gstin", "qt-cli-pan", "qt-cli-state", "qt-cli-address", "qt-cli-city", "qt-cli-pincode"].forEach(function (fid) {
+                        var el = document.getElementById(fid);
+                        if (el) el.value = "";
+                    });
+                    updateClientPreviewCard(true);
+                    closeClientModal();
+                })
+                .catch(function () {
+                    cliSaveBtn.disabled = false;
+                    if (cliErrBox) {
+                        cliErrBox.textContent = "Network error while saving client.";
+                        cliErrBox.classList.remove("qt-col-hidden");
+                    }
+                });
         });
     }
     if (clearClientBtn) {
         clearClientBtn.addEventListener("click", function () {
-            saveStudioConfig(function (c) { c.client_override = {}; });
+            if (qtUnifiedSel) qtUnifiedSel.value = "";
+            applyUnifiedSelectionToHiddenFields();
             updateClientPreviewCard(false);
         });
     }

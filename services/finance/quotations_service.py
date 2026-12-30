@@ -14,6 +14,7 @@ from werkzeug.utils import secure_filename
 
 from model import (
     AccAuditLog,
+    AccClient,
     AccOrganization,
     AccQuotationInvoiceLink,
     AccUser,
@@ -209,7 +210,7 @@ def parse_quotation_tax_config(source=None, default_state: str = "", settings=No
         "logo_path": str(parsed.get("logo_path") or "").strip()[:200],
         "custom_header_fields": _clean_kv_list(parsed.get("custom_header_fields")),
         "from_override": _clean_dict(parsed.get("from_override"), ("name", "address", "state", "gstin", "pan", "email", "phone")),
-        "client_override": _clean_dict(parsed.get("client_override"), ("company", "name", "phone", "email", "gstin", "address", "city", "state")),
+        "client_override": _clean_dict(parsed.get("client_override"), ("acc_client_id", "source_type", "company", "name", "phone", "email", "gstin", "pan", "address", "city", "state", "pincode")),
         "shipping": {
             "enabled": bool(ship_in.get("enabled")),
             **_clean_dict(ship_in, ("ship_to_name", "address", "city", "state")),
@@ -683,6 +684,28 @@ def save_quotation_from_form(
         )
 
     tax_cfg = parse_quotation_tax_config(quotation.additional_info)
+    acc_client_raw = (form.get("acc_client_id") or "").strip()
+    if acc_client_raw and acc_client_raw.isdigit() and not quotation.customer_id:
+        ac_obj = AccClient.query.filter_by(
+            id=int(acc_client_raw), is_active=True
+        ).first()
+        if ac_obj and (ac_obj.crm_organization_id is None or int(ac_obj.crm_organization_id) == int(org_id)):
+            tax_cfg["client_override"] = {
+                "acc_client_id": str(ac_obj.id),
+                "source_type": "acc_client",
+                "company": ac_obj.company_name or "",
+                "name": ac_obj.contact_name or "",
+                "phone": ac_obj.phone or "",
+                "email": ac_obj.email or "",
+                "gstin": ac_obj.gstin or "",
+                "pan": ac_obj.pan or "",
+                "address": ac_obj.address or "",
+                "city": ac_obj.city or "",
+                "state": ac_obj.state or "",
+                "pincode": ac_obj.pincode or "",
+            }
+            tax_cfg["is_configured"] = True
+
     totals = calc_quotation_totals(
         items_data,
         quotation.total_discount,

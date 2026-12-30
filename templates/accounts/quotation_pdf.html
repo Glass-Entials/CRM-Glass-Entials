@@ -146,16 +146,21 @@
       <div class="party-name">{{ cli_ov.get('company') or cli_ov.get('name') }}</div>
       <div class="party-details">
         {% if cli_ov.get('name') %}<p>{{ cli_ov.get('name') }}</p>{% endif %}
-        {% if cli_ov.get('address') %}<p>{{ cli_ov.get('address') }}{% if cli_ov.get('city') %}, {{ cli_ov.get('city') }}{% endif %}</p>{% endif %}
-        {% if cli_ov.get('state') %}<p>{{ cli_ov.get('state') }}</p>{% endif %}
+        {% if cli_ov.get('address') or cli_ov.get('city') %}<p>{{ [cli_ov.get('address'), cli_ov.get('city')] | select | join(', ') }}</p>{% endif %}
+        {% if cli_ov.get('state') or cli_ov.get('pincode') %}<p>{{ [cli_ov.get('state'), cli_ov.get('pincode')] | select | join(' ') }}</p>{% endif %}
         {% if cli_ov.get('gstin') %}<p>GSTIN: {{ cli_ov.get('gstin') }}</p>{% endif %}
         {% if cli_ov.get('phone') %}<p>Phone: {{ cli_ov.get('phone') }}</p>{% endif %}
+        {% if cli_ov.get('email') %}<p>Email: {{ cli_ov.get('email') }}</p>{% endif %}
       </div>
       {% elif quotation.lead %}
-      <div class="party-name">{{ quotation.lead.name }}</div>
+      <div class="party-name">{{ quotation.lead.company or quotation.lead.name }}</div>
       <div class="party-details">
-        {% if quotation.lead.company %}<p>{{ quotation.lead.company }}</p>{% endif %}
+        {% if quotation.lead.company %}<p>{{ quotation.lead.name }}</p>{% endif %}
+        {% if quotation.lead.address or quotation.lead.city %}<p>{{ [quotation.lead.address, quotation.lead.city] | select | join(', ') }}</p>{% endif %}
+        {% if quotation.lead.state %}<p>{{ quotation.lead.state }}</p>{% endif %}
+        {% if quotation.lead.gst_number %}<p>GSTIN: {{ quotation.lead.gst_number }}</p>{% endif %}
         {% if quotation.lead.phone_number %}<p>Phone: {{ quotation.lead.phone_number }}</p>{% endif %}
+        {% if quotation.lead.email %}<p>Email: {{ quotation.lead.email }}</p>{% endif %}
       </div>
       {% else %}
       <div class="party-name">Customer Not Provided</div>

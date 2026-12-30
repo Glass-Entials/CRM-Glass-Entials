@@ -152,21 +152,25 @@
                 <div class="fin-label">Quotation For (Prepared For)</div>
                 {% if quotation.customer %}
                     <strong>{{ quotation.customer.company or quotation.customer.name }}</strong>
-                    <div>{{ quotation.customer.name }} &middot; {{ quotation.customer.phone_number }}</div>
-                    {% if quotation.customer.address or quotation.customer.city or quotation.customer.state %}
-                        <div>{{ [quotation.customer.address, quotation.customer.city, quotation.customer.state] | select | join(', ') }}</div>
+                    <div>{{ [quotation.customer.name, quotation.customer.phone_number, quotation.customer.email] | select | join(' · ') }}</div>
+                    {% if quotation.customer.address or quotation.customer.city or quotation.customer.state or quotation.customer.pincode %}
+                        <div>{{ [quotation.customer.address, quotation.customer.city, quotation.customer.state, quotation.customer.pincode] | select | join(', ') }}</div>
                     {% endif %}
                     {% if quotation.customer.gst_number %}<div>GSTIN: <strong>{{ quotation.customer.gst_number }}</strong></div>{% endif %}
                 {% elif cli_ov and (cli_ov.get('company') or cli_ov.get('name')) %}
                     <strong>{{ cli_ov.get('company') or cli_ov.get('name') }}</strong>
-                    {% if cli_ov.get('name') or cli_ov.get('phone') %}<div>{{ [cli_ov.get('name'), cli_ov.get('phone')] | select | join(' · ') }}</div>{% endif %}
-                    {% if cli_ov.get('address') or cli_ov.get('city') or cli_ov.get('state') %}
-                        <div>{{ [cli_ov.get('address'), cli_ov.get('city'), cli_ov.get('state')] | select | join(', ') }}</div>
+                    {% if cli_ov.get('name') or cli_ov.get('phone') or cli_ov.get('email') %}<div>{{ [cli_ov.get('name'), cli_ov.get('phone'), cli_ov.get('email')] | select | join(' · ') }}</div>{% endif %}
+                    {% if cli_ov.get('address') or cli_ov.get('city') or cli_ov.get('state') or cli_ov.get('pincode') %}
+                        <div>{{ [cli_ov.get('address'), cli_ov.get('city'), cli_ov.get('state'), cli_ov.get('pincode')] | select | join(', ') }}</div>
                     {% endif %}
-                    {% if cli_ov.get('gstin') %}<div>GSTIN: <strong>{{ cli_ov.get('gstin') }}</strong></div>{% endif %}
+                    {% if cli_ov.get('gstin') or cli_ov.get('pan') %}<div>{% if cli_ov.get('gstin') %}GSTIN: <strong>{{ cli_ov.get('gstin') }}</strong>{% endif %}{% if cli_ov.get('pan') %} &middot; PAN: {{ cli_ov.get('pan') }}{% endif %}</div>{% endif %}
                 {% elif quotation.lead %}
                     <strong>{{ quotation.lead.company or quotation.lead.name }}</strong>
-                    <div>{{ quotation.lead.name }} &middot; {{ quotation.lead.phone_number }}</div>
+                    <div>{{ [quotation.lead.name, quotation.lead.phone_number, quotation.lead.email] | select | join(' · ') }}</div>
+                    {% if quotation.lead.address or quotation.lead.city or quotation.lead.state %}
+                        <div>{{ [quotation.lead.address, quotation.lead.city, quotation.lead.state] | select | join(', ') }}</div>
+                    {% endif %}
+                    {% if quotation.lead.gst_number %}<div>GSTIN: <strong>{{ quotation.lead.gst_number }}</strong></div>{% endif %}
                 {% else %}
                     <div class="ws-muted">Walk-in / General Quotation</div>
                 {% endif %}

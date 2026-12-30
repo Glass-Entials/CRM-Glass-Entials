@@ -6480,3 +6480,41 @@ class AccPaymentDetail(db.Model):
     )
 
 
+class AccClient(db.Model):
+    """Accounts-owned client directory record created inside Accounts Portal."""
+
+    __tablename__ = "acc_client"
+
+    id = db.Column(db.Integer, primary_key=True)
+    acc_organization_id = db.Column(
+        db.Integer,
+        db.ForeignKey("acc_organization.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    crm_organization_id = db.Column(db.Integer, nullable=True)
+    company_name = db.Column(db.String(200), nullable=True)
+    contact_name = db.Column(db.String(150), nullable=False)
+    phone = db.Column(db.String(30), nullable=True)
+    email = db.Column(db.String(120), nullable=True)
+    gstin = db.Column(db.String(20), nullable=True)
+    pan = db.Column(db.String(15), nullable=True)
+    address = db.Column(db.String(500), nullable=True)
+    city = db.Column(db.String(100), nullable=True)
+    state = db.Column(db.String(100), nullable=True)
+    pincode = db.Column(db.String(20), nullable=True)
+    is_active = db.Column(db.Boolean, default=True, nullable=False)
+    created_by_acc_user_id = db.Column(
+        db.Integer,
+        db.ForeignKey("acc_user.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = db.Column(
+        db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False
+    )
+
+    __table_args__ = (
+        Index("ix_acc_client_org_active", "acc_organization_id", "is_active"),
+    )
+
+
