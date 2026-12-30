@@ -141,8 +141,13 @@
                     <!-- Dynamic Custom Header Key-Value Fields -->
                     <div id="qt-custom-header-list" style="display:grid; gap:0.55rem;"></div>
 
-                    <div>
-                        <button type="button" class="qt-tax-link-action" id="qt-btn-add-header-field">+ Add Custom Fields</button>
+                    <div class="qt-header-cf-wrap" id="qt-header-cf-wrap" data-qt-fields-catalog='{{ header_cf_catalog | tojson }}'>
+                        <button type="button" class="qt-tax-link-action" id="qt-btn-add-header-field" aria-haspopup="true" aria-expanded="false">+ Add Custom Fields</button>
+                        <div class="qt-header-cf-dropdown" id="qt-header-cf-dropdown" role="listbox" aria-label="Add Custom Field">
+                            <input type="search" class="qt-header-cf-search" id="qt-header-cf-search" placeholder="Search fields or type new field..." autocomplete="off">
+                            <div class="qt-header-cf-opts" id="qt-header-cf-opts"></div>
+                            <button type="button" class="qt-header-cf-create" id="qt-header-cf-create"></button>
+                        </div>
                     </div>
                 </div>
 
@@ -854,17 +859,15 @@
                 </div>
             </div>
 
-            <!-- Modular Section Pill Buttons (Terms / Notes / Attachments / Additional Info) -->
+            <!-- Modular Section Pill Buttons (Terms / Notes / Attachments) -->
             {% set terms_has_data = quotation and (quotation.terms_conditions or quotation.delivery_terms or quotation.payment_terms or attached_term_ids) %}
             {% set notes_has_data = quotation and (quotation.notes or quotation.advance_payment or quotation.mode_of_payment) %}
             {% set att_has_data = quotation and quotation.attachments %}
-            {% set extra_has_data = (tax_cfg and tax_cfg.extra_info_items) or (quotation and quotation.custom_field_values) or custom_fields %}
 
             <div class="qt-action-pills-grid">
                 <button type="button" class="qt-dashed-pill-btn {% if terms_has_data %}is-active{% endif %}" data-qt-section-btn="qt-sec-terms">+ Add Terms &amp; Conditions</button>
                 <button type="button" class="qt-dashed-pill-btn {% if notes_has_data %}is-active{% endif %}" data-qt-section-btn="qt-sec-notes">+ Add Notes</button>
                 <button type="button" class="qt-dashed-pill-btn {% if att_has_data %}is-active{% endif %}" data-qt-section-btn="qt-sec-attachments">+ Add Attachments</button>
-                <button type="button" class="qt-dashed-pill-btn {% if extra_has_data %}is-active{% endif %}" data-qt-section-btn="qt-sec-extra-info">+ Add Additional Info</button>
             </div>
 
             <!-- Expandable Section: Terms & Conditions -->
@@ -962,36 +965,6 @@
                     </div>
                 </div>
                 {% endif %}
-            </div>
-
-            <!-- Expandable Section: Additional Info & Custom Fields -->
-            <div class="qt-collapsible-panel {% if extra_has_data %}is-open{% endif %}" id="qt-sec-extra-info">
-                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.65rem;">
-                    <strong style="font-size:14px;">Additional Info &amp; Project Specifications</strong>
-                    <button type="button" class="qt-sum-rm-btn" data-qt-close-section="qt-sec-extra-info">&times;</button>
-                </div>
-                <div class="fin-grid-3 mb-3">
-                    <div><label class="fin-label" for="amendment_no">Amendment No.</label><input class="fin-input qt-compact-input" id="amendment_no" name="amendment_no" value="{{ quotation.amendment_no if (quotation and quotation.amendment_no) else '' }}"></div>
-                    <div><label class="fin-label" for="manager_in_charge">Manager in Charge</label><input class="fin-input qt-compact-input" id="manager_in_charge" name="manager_in_charge" value="{{ quotation.manager_in_charge if (quotation and quotation.manager_in_charge) else '' }}"></div>
-                    <div><label class="fin-label" for="sales_source">Sales Source</label><input class="fin-input qt-compact-input" id="sales_source" name="sales_source" value="{{ quotation.sales_source if (quotation and quotation.sales_source) else '' }}"></div>
-                    {% if custom_fields %}
-                        {% set cf_vals = {} %}
-                        {% if quotation and quotation.custom_field_values %}
-                            {% for cfv in quotation.custom_field_values %}
-                                {% set _ = cf_vals.update({cfv.field_id: cfv.value}) %}
-                            {% endfor %}
-                        {% endif %}
-                        {% for cf in custom_fields %}
-                        <div>
-                            <input type="hidden" name="custom_field_id[]" value="{{ cf.id }}">
-                            <label class="fin-label">{{ cf.label }}</label>
-                            <input class="fin-input qt-compact-input" name="custom_field_value[]" value="{{ cf_vals.get(cf.id, cf.default_value or '') }}">
-                        </div>
-                        {% endfor %}
-                    {% endif %}
-                </div>
-                <div id="qt-extra-info-list" style="display:grid; gap:0.45rem; margin-bottom:0.55rem;"></div>
-                <button type="button" class="qt-tax-link-action" id="qt-btn-add-extra-row">+ Add Additional Key-Value Info</button>
             </div>
 
             <!-- Your Contact Details Card -->

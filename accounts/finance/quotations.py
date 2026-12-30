@@ -61,6 +61,7 @@ from services.finance import (
 from services.finance.quotations_service import (
     INDIAN_STATES,
     advance_counter_if_matching,
+    build_header_field_catalog,
     build_quotation_term_sections,
     calc_quotation_totals,
     convert_quotation_to_invoice,
@@ -342,6 +343,7 @@ def add_quotation():
         prefill_lead=prefill_lead,
         prefill_customer_id=prefill_customer_id,
         tax_cfg=parse_quotation_tax_config(None, settings.company_state or "", settings=settings),
+        header_cf_catalog=build_header_field_catalog(None, custom_fields),
         indian_states=INDIAN_STATES,
     )
 
@@ -469,6 +471,7 @@ def edit_quotation(quotation_id: int):
         prefill_lead=None,
         prefill_customer_id=quotation.customer_id,
         tax_cfg=parse_quotation_tax_config(quotation, settings.company_state or "", settings=settings),
+        header_cf_catalog=build_header_field_catalog(quotation, custom_fields),
         indian_states=INDIAN_STATES,
     )
 

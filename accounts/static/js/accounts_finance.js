@@ -1265,9 +1265,227 @@
         });
     }
 
-    initKvBuilder("qt-custom-header-list", "qt-btn-add-header-field", "custom_header_fields", "Field Label", "Enter value");
     initKvBuilder("qt-sum-custom-list", "qt-btn-add-sum-field", "summary_custom_fields", "Label (e.g. Round Off)", "Amount / Value");
-    initKvBuilder("qt-extra-info-list", "qt-btn-add-extra-row", "extra_info_items", "Heading / Label", "Details / Value");
+
+    // 1b. Searchable Header Custom Fields Picker (+ Add Custom Fields -> Measurements/Quote Level rows)
+    (function initHeaderCustomFieldPicker() {
+        var wrap = document.getElementById("qt-header-cf-wrap");
+        var listEl = document.getElementById("qt-custom-header-list");
+        var toggleBtn = document.getElementById("qt-btn-add-header-field");
+        var dropdown = document.getElementById("qt-header-cf-dropdown");
+        var searchInp = document.getElementById("qt-header-cf-search");
+        var optsBox = document.getElementById("qt-header-cf-opts");
+        var createBtn = document.getElementById("qt-header-cf-create");
+        if (!wrap || !listEl || !toggleBtn || !dropdown || !searchInp || !optsBox || !createBtn) return;
+
+        var catalog = [];
+        try {
+            catalog = JSON.parse(wrap.getAttribute("data-qt-fields-catalog") || "[]");
+        } catch (_e) { catalog = []; }
+        var activeKeys = new Set();
+
+        function syncAdhocHeaderFields() {
+            var arr = [];
+            listEl.querySelectorAll("[data-qt-adhoc-row]").forEach(function (row) {
+                var lbl = row.getAttribute("data-qt-adhoc-lbl") || "";
+                var val = (row.querySelector("input.qt-kv-underline") || {}).value || "";
+                if (lbl.trim()) arr.push({ label: lbl.trim(), value: val.trim() });
+            });
+            saveStudioConfig(function (c) { c.custom_header_fields = arr; });
+        }
+
+        function addHeaderFieldRow(spec, focusInput) {
+            var key = spec.key || ("custom_" + String(spec.label || "").toLowerCase().replace(/[^a-z0-9]+/g, "_"));
+            if (activeKeys.has(key)) return;
+            activeKeys.add(key);
+
+            var row = document.createElement("div");
+            row.className = "qt-kv-row";
+            row.setAttribute("data-qt-header-key", key);
+
+            var lblEl = document.createElement("label");
+            lblEl.className = "qt-kv-label";
+            lblEl.textContent = spec.label || key;
+
+            var inpEl = document.createElement("input");
+            inpEl.type = "text";
+            inpEl.className = "qt-kv-underline";
+            inpEl.placeholder = "Enter value";
+            inpEl.value = spec.value || "";
+
+            if (spec.cf_id) {
+                var hidId = document.createElement("input");
+                hidId.type = "hidden";
+                hidId.name = "custom_field_id[]";
+                hidId.value = String(spec.cf_id);
+                row.appendChild(hidId);
+                inpEl.name = "custom_field_value[]";
+            } else if (spec.input_name) {
+                inpEl.name = spec.input_name;
+            } else {
+                row.setAttribute("data-qt-adhoc-row", "1");
+                row.setAttribute("data-qt-adhoc-lbl", spec.label || key);
+                inpEl.addEventListener("input", function () {
+                    if (spec.sync_id) {
+                        var targetEl = document.getElementById(spec.sync_id);
+                        if (targetEl) targetEl.value = inpEl.value;
+                    }
+                    syncAdhocHeaderFields();
+                });
+            }
+
+            if (spec.sync_id && !inpEl.value) {
+                var initTarget = document.getElementById(spec.sync_id);
+                if (initTarget && initTarget.value) inpEl.value = initTarget.value;
+            }
+
+            var rmBtn = document.createElement("button");
+            rmBtn.type = "button";
+            rmBtn.className = "qt-sum-rm-btn";
+            rmBtn.title = "Remove " + (spec.label || key);
+            rmBtn.textContent = "×";
+            rmBtn.addEventListener("click", function () {
+                activeKeys.delete(key);
+                if (spec.sync_id) {
+                    var targetEl = document.getElementById(spec.sync_id);
+                    if (targetEl) targetEl.value = "";
+                }
+                row.remove();
+                syncAdhocHeaderFields();
+                renderDropdownOptions();
+            });
+
+            row.appendChild(lblEl);
+            row.appendChild(inpEl);
+            row.appendChild(rmBtn);
+            listEl.appendChild(row);
+            if (!spec.cf_id && !spec.input_name) syncAdhocHeaderFields();
+            if (focusInput) inpEl.focus();
+        }
+
+        function renderDropdownOptions() {
+            var q = String(searchInp.value || "").trim().toLowerCase();
+            optsBox.innerHTML = "";
+            var avail = catalog.filter(function (item) {
+                if (activeKeys.has(item.key)) return false;
+                if (!q) return true;
+                return (item.label || "").toLowerCase().indexOf(q) !== -1 || (item.key || "").toLowerCase().indexOf(q) !== -1;
+            });
+            var exactMatch = catalog.some(function (item) {
+                return (item.label || "").toLowerCase() === q;
+            }) || activeKeys.has("custom_" + q.replace(/[^a-z0-9]+/g, "_"));
+
+            if (!avail.length && !q) {
+                var emptyDiv = document.createElement("div");
+                emptyDiv.className = "qt-header-cf-empty";
+                emptyDiv.textContent = "All preset fields added. Type above to create a new field.";
+                optsBox.appendChild(emptyDiv);
+            } else {
+                avail.forEach(function (item) {
+                    var optBtn = document.createElement("button");
+                    optBtn.type = "button";
+                    optBtn.className = "qt-header-cf-opt";
+                    optBtn.setAttribute("data-qt-cf-opt", item.key);
+                    var spanLbl = document.createElement("span");
+                    spanLbl.textContent = item.label;
+                    var spanPlus = document.createElement("span");
+                    spanPlus.textContent = "+ Add";
+                    spanPlus.style.fontSize = "11px";
+                    spanPlus.style.color = "var(--lc-muted)";
+                    optBtn.appendChild(spanLbl);
+                    optBtn.appendChild(spanPlus);
+                    optBtn.addEventListener("click", function () {
+                        addHeaderFieldRow(item, true);
+                        closeDropdown();
+                    });
+                    optsBox.appendChild(optBtn);
+                });
+            }
+
+            if (q && !exactMatch) {
+                var rawLabel = String(searchInp.value || "").trim();
+                createBtn.textContent = '+ Add "' + rawLabel + '" as New Field';
+                createBtn.classList.add("is-open");
+            } else {
+                createBtn.classList.remove("is-open");
+            }
+        }
+
+        function openDropdown() {
+            dropdown.classList.add("is-open");
+            toggleBtn.setAttribute("aria-expanded", "true");
+            searchInp.value = "";
+            renderDropdownOptions();
+            searchInp.focus();
+        }
+
+        function closeDropdown() {
+            dropdown.classList.remove("is-open");
+            toggleBtn.setAttribute("aria-expanded", "false");
+        }
+
+        toggleBtn.addEventListener("click", function (ev) {
+            ev.stopPropagation();
+            if (dropdown.classList.contains("is-open")) closeDropdown();
+            else openDropdown();
+        });
+        searchInp.addEventListener("input", renderDropdownOptions);
+        searchInp.addEventListener("keydown", function (ev) {
+            if (ev.key === "Enter") {
+                ev.preventDefault();
+                var firstOpt = optsBox.querySelector("[data-qt-cf-opt]");
+                if (firstOpt && !createBtn.classList.contains("is-open")) {
+                    firstOpt.click();
+                } else if (createBtn.classList.contains("is-open")) {
+                    createBtn.click();
+                } else if (firstOpt) {
+                    firstOpt.click();
+                }
+            } else if (ev.key === "Escape") {
+                closeDropdown();
+            }
+        });
+        createBtn.addEventListener("click", function () {
+            var rawLabel = String(searchInp.value || "").trim().slice(0, 80);
+            if (!rawLabel) return;
+            addHeaderFieldRow({
+                key: "custom_" + rawLabel.toLowerCase().replace(/[^a-z0-9]+/g, "_"),
+                label: rawLabel,
+                cf_id: null,
+                input_name: "",
+                sync_id: "",
+                value: "",
+            }, true);
+            closeDropdown();
+        });
+        document.addEventListener("click", function (ev) {
+            if (!wrap.contains(ev.target)) closeDropdown();
+        });
+
+        // Pre-populate saved/active fields on load (e.g. Edit mode or restored draft)
+        catalog.forEach(function (item) {
+            if (item.selected) addHeaderFieldRow(item, false);
+        });
+        var initCfg = getTaxConfig();
+        (initCfg.custom_header_fields || []).forEach(function (ch) {
+            var matchedCat = catalog.find(function (c) {
+                return (c.label || "").toLowerCase() === String(ch.label || "").toLowerCase();
+            });
+            if (matchedCat) {
+                matchedCat.value = ch.value || matchedCat.value;
+                addHeaderFieldRow(matchedCat, false);
+            } else if (ch.label) {
+                addHeaderFieldRow({
+                    key: "custom_" + String(ch.label).toLowerCase().replace(/[^a-z0-9]+/g, "_"),
+                    label: ch.label,
+                    cf_id: null,
+                    input_name: "",
+                    sync_id: "",
+                    value: ch.value || "",
+                }, false);
+            }
+        });
+    })();
 
     // 2. Business Logo Preview & Remove
     var logoInp = document.getElementById("qt-header-logo-inp");

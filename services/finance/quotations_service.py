@@ -242,6 +242,96 @@ def parse_quotation_tax_config(source=None, default_state: str = "", settings=No
     }
 
 
+STANDARD_HEADER_SPEC_FIELDS = (
+    ("Amendment No", "amendment_no"),
+    ("Manager in Charge", "manager_in_charge"),
+    ("Sales Source", "sales_source"),
+    ("Unloading", "unloading"),
+    ("Freight & Unloading", "freight_unloading"),
+    ("Delivery Terms", "delivery_terms"),
+    ("Payment Terms", "payment_terms"),
+    ("Shop Drawings", "shop_drawings"),
+    ("Project Lead", "project_lead_name"),
+    ("Application", "application"),
+    ("References", "references"),
+    ("Delivery TAT", "delivery_tat"),
+    ("Mode of Delivery", "mode_of_delivery"),
+    ("Timeline", "timeline"),
+    ("Source", "source"),
+)
+
+
+def build_header_field_catalog(quotation=None, custom_fields=None) -> list[dict]:
+    """Return deduplicated searchable header custom-field options for Quotation Create/Edit."""
+    cf_vals = {}
+    if quotation and getattr(quotation, "custom_field_values", None):
+        for cfv in quotation.custom_field_values:
+            cf_vals[cfv.field_id] = cfv.value or ""
+
+    # Standard fields that already live as named inputs elsewhere in the form
+    external_input_ids = {
+        "delivery_terms": "delivery_terms",
+        "payment_terms": "payment_terms",
+        "freight_unloading": "freight_unloading",
+        "references": "references",
+        "delivery_tat": "delivery_tat",
+        "mode_of_delivery": "mode_of_delivery",
+    }
+
+    catalog = []
+    seen_keys = {"measurements", "quote_level"}
+    seen_labels = {"measurements", "quote level"}
+
+    # Map DB QuotationCustomField by field_key for value & cf_id lookup
+    cf_by_key = {}
+    for cf in (custom_fields or []):
+        fk = str(getattr(cf, "field_key", "") or "").strip()
+        if fk and fk not in cf_by_key:
+            cf_by_key[fk] = cf
+
+    for label, key in STANDARD_HEADER_SPEC_FIELDS:
+        cf_obj = cf_by_key.get(key)
+        col_val = (getattr(quotation, key, None) or "") if quotation else ""
+        cf_val = cf_vals.get(cf_obj.id, "") if cf_obj else ""
+        val = str(cf_val or col_val or "")
+        # Never inject empty default_payment_terms / default_delivery_terms unless saved on quote
+        catalog.append(
+            {
+                "key": key,
+                "label": label,
+                "cf_id": cf_obj.id if cf_obj else None,
+                "input_name": key if (not cf_obj and key not in external_input_ids) else "",
+                "sync_id": external_input_ids.get(key, ""),
+                "value": val,
+                "selected": bool(val.strip() and (key not in external_input_ids or bool(cf_val.strip()))),
+            }
+        )
+        seen_keys.add(key)
+        seen_labels.add(label.lower())
+
+    for cf in (custom_fields or []):
+        key = str(getattr(cf, "field_key", "") or "").strip()
+        label = str(getattr(cf, "label", "") or "").strip()
+        if not label or key in seen_keys or label.lower() in seen_labels:
+            continue
+        val = str(cf_vals.get(cf.id, getattr(cf, "default_value", "") or ""))
+        catalog.append(
+            {
+                "key": key or f"cf_{cf.id}",
+                "label": label,
+                "cf_id": cf.id,
+                "input_name": "",
+                "sync_id": "",
+                "value": val,
+                "selected": bool(val.strip()),
+            }
+        )
+        seen_keys.add(key)
+        seen_labels.add(label.lower())
+
+    return catalog
+
+
 def next_available_quotation_seq(org_id: int, settings: QuotationSettings):
     """Find next unused sequential quotation number >= settings.number_counter."""
     prefix = (settings.number_prefix or "GL").strip() or "GL"

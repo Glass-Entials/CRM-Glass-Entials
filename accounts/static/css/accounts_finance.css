@@ -2714,3 +2714,102 @@
         grid-template-columns: minmax(0, 1fr);
     }
 }
+
+/* ── Searchable Header Custom Fields Picker (.qt-header-cf-*) ── */
+.qt-header-cf-wrap {
+    position: relative;
+    display: inline-block;
+}
+
+.qt-header-cf-dropdown {
+    display: none;
+    position: absolute;
+    left: 0;
+    top: calc(100% + 6px);
+    width: 310px;
+    max-width: calc(100vw - 2.5rem);
+    background: #ffffff;
+    border: 1px solid var(--lc-border-strong);
+    border-radius: 12px;
+    padding: 0.55rem;
+    box-shadow: 0 16px 36px rgba(15, 23, 42, 0.14);
+    z-index: 60;
+}
+
+.qt-header-cf-dropdown.is-open {
+    display: block;
+}
+
+.qt-header-cf-search {
+    width: 100%;
+    height: 34px;
+    border: 1px solid var(--lc-border-strong);
+    border-radius: 8px;
+    padding: 0 0.65rem;
+    font-family: inherit;
+    font-size: 13px;
+    color: var(--lc-text);
+    background: var(--lc-bg);
+    margin-bottom: 0.45rem;
+}
+
+.qt-header-cf-search:focus {
+    outline: none;
+    border-color: var(--lc-primary);
+    background: #ffffff;
+}
+
+.qt-header-cf-opts {
+    max-height: 220px;
+    overflow-y: auto;
+    display: grid;
+    gap: 2px;
+}
+
+.qt-header-cf-opt {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    text-align: left;
+    border: none;
+    background: transparent;
+    color: var(--lc-heading);
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 500;
+    padding: 0.44rem 0.62rem;
+    border-radius: 7px;
+    cursor: pointer;
+}
+
+.qt-header-cf-opt:hover {
+    background: var(--lc-primary-soft);
+    color: var(--lc-primary);
+}
+
+.qt-header-cf-create {
+    display: none;
+    width: 100%;
+    text-align: left;
+    border: 1px dashed var(--lc-primary-border);
+    background: var(--lc-primary-soft);
+    color: var(--lc-primary);
+    font-family: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    padding: 0.48rem 0.65rem;
+    border-radius: 8px;
+    margin-top: 0.4rem;
+    cursor: pointer;
+}
+
+.qt-header-cf-create.is-open {
+    display: block;
+}
+
+.qt-header-cf-empty {
+    padding: 0.45rem 0.6rem;
+    font-size: 12px;
+    color: var(--lc-muted);
+}

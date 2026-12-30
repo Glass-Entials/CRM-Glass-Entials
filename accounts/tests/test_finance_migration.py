@@ -474,7 +474,13 @@ class AccountsFinanceMigrationTests(unittest.TestCase):
             "+ Add Terms &amp; Conditions",
             "+ Add Notes",
             "+ Add Attachments",
-            "+ Add Additional Info",
+            "qt-header-cf-dropdown",
+            "qt-header-cf-search",
+            "qt-header-cf-create",
+            "Shop Drawings",
+            "Project Lead",
+            "Application",
+            "Freight &amp; Unloading",
             "Your Contact Details",
             "Advanced options",
             "Save As Draft",
@@ -482,6 +488,8 @@ class AccountsFinanceMigrationTests(unittest.TestCase):
             "Save &amp; Continue",
         ):
             self.assertIn(marker, form_html)
+        self.assertNotIn("qt-sec-extra-info", form_html)
+        self.assertNotIn("+ Add Additional Info", form_html)
 
         # Check next-number API and invoice form compatibility
         next_num_res = client.get("/quotations/api/next-number")
