@@ -68,7 +68,7 @@ body {
     font-size: var(--text-body);
     line-height: 1.5;
     -webkit-font-smoothing: antialiased;
-    overflow-x: hidden;
+    overflow-x: clip;
 }
 
 /* ── Application Shell (Sidebar + Main Column) ── */
@@ -86,8 +86,10 @@ body {
     border-right: 1px solid var(--lc-border);
     display: flex;
     flex-direction: column;
-    position: sticky;
+    position: fixed;
     top: 0;
+    left: 0;
+    bottom: 0;
     height: 100vh;
     overflow-y: auto;
     z-index: 40;
@@ -434,10 +436,19 @@ body {
 .ws-main-col {
     flex: 1;
     min-width: 0;
-    max-width: 100%;
+    width: calc(100% - 244px);
+    max-width: calc(100% - 244px);
+    margin-left: 244px;
     overflow-x: clip;
     display: flex;
     flex-direction: column;
+    transition: margin-left 0.18s ease, width 0.18s ease, max-width 0.18s ease;
+}
+
+.ws-sidebar.is-collapsed ~ .ws-main-col {
+    margin-left: 68px;
+    width: calc(100% - 68px);
+    max-width: calc(100% - 68px);
 }
 
 .ws-topbar {
@@ -1327,6 +1338,13 @@ a.lc-summary-cell:hover {
         transform: translateX(-105%);
         transition: transform 0.2s ease;
         box-shadow: 0 20px 45px rgba(15, 23, 42, 0.16);
+    }
+
+    .ws-main-col,
+    .ws-sidebar.is-collapsed ~ .ws-main-col {
+        margin-left: 0;
+        width: 100%;
+        max-width: 100%;
     }
 
     .ws-sidebar.is-collapsed .ws-sidebar-brand {
