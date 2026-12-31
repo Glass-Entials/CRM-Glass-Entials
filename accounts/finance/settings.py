@@ -20,6 +20,7 @@ from accounts.security import (
 )
 from accounts.security.audit import record_audit_event
 from model import (
+    AccBankAccount,
     QuotationCustomField,
     QuotationTerm,
     QuotationTermGroup,
@@ -145,6 +146,31 @@ def finance_settings():
             settings.bank_ifsc = request.form.get("bank_ifsc") or None
             settings.bank_branch = request.form.get("bank_branch") or None
             settings.beneficiary_name = request.form.get("beneficiary_name") or None
+            if settings.bank_name and settings.bank_account_no:
+                def_bank = AccBankAccount.query.filter_by(
+                    acc_organization_id=acc_org.id, is_default=True, is_active=True
+                ).first()
+                if def_bank is None:
+                    def_bank = AccBankAccount(
+                        acc_organization_id=acc_org.id,
+                        crm_organization_id=crm_org_id,
+                        bank_name=settings.bank_name,
+                        account_number=settings.bank_account_no,
+                        ifsc_code=settings.bank_ifsc,
+                        branch=settings.bank_branch,
+                        beneficiary_name=settings.beneficiary_name,
+                        account_type="Current",
+                        is_default=True,
+                        is_active=True,
+                        created_by_acc_user_id=acc_user.id,
+                    )
+                    db.session.add(def_bank)
+                else:
+                    def_bank.bank_name = settings.bank_name
+                    def_bank.account_number = settings.bank_account_no
+                    def_bank.ifsc_code = settings.bank_ifsc
+                    def_bank.branch = settings.bank_branch
+                    def_bank.beneficiary_name = settings.beneficiary_name
             flash("Bank details saved.", "success")
         elif section == "pdf":
             settings.pdf_footer_text = request.form.get("pdf_footer_text") or None

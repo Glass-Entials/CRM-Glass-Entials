@@ -329,14 +329,30 @@
                         <span>{{ quotation.total_in_words }}</span>
                     </div>
                 {% endif %}
-                {% if settings.show_bank_details_on_pdf and settings.bank_name %}
+                {% set bank_cfg = tax_cfg.bank if (tax_cfg and tax_cfg.bank) else {} %}
+                {% set eff_bank_show = bank_cfg.get('show', settings.show_bank_details_on_pdf) %}
+                {% set eff_bank_name = bank_cfg.get('bank_name') or settings.bank_name %}
+                {% set eff_bank_acc = bank_cfg.get('account_no') or settings.bank_account_no %}
+                {% set eff_bank_ifsc = bank_cfg.get('ifsc') or settings.bank_ifsc %}
+                {% set eff_bank_branch = bank_cfg.get('branch') or settings.bank_branch %}
+                {% set eff_bank_ben = bank_cfg.get('beneficiary') or settings.beneficiary_name %}
+                {% if eff_bank_show and (eff_bank_name or eff_bank_acc) %}
                     <div class="qt-subcard">
                         <div class="qt-subcard-title">Bank Details</div>
                         <div style="font-size:12.5px; line-height:1.55;">
-                            <div><strong>{{ settings.bank_name }}</strong>{% if settings.bank_branch %} ({{ settings.bank_branch }}){% endif %}</div>
-                            {% if settings.beneficiary_name %}<div>A/C Name: {{ settings.beneficiary_name }}</div>{% endif %}
-                            {% if settings.bank_account_no %}<div>A/C No: <strong>{{ settings.bank_account_no }}</strong></div>{% endif %}
-                            {% if settings.bank_ifsc %}<div>IFSC: <strong>{{ settings.bank_ifsc }}</strong></div>{% endif %}
+                            {% if eff_bank_name %}<div><strong>{{ eff_bank_name }}</strong>{% if eff_bank_branch %} ({{ eff_bank_branch }}){% endif %}</div>{% endif %}
+                            {% if eff_bank_ben %}<div>A/C Name: {{ eff_bank_ben }}</div>{% endif %}
+                            {% if eff_bank_acc %}<div>A/C No: <strong>{{ eff_bank_acc }}</strong></div>{% endif %}
+                            {% if eff_bank_ifsc %}<div>IFSC: <strong>{{ eff_bank_ifsc }}</strong></div>{% endif %}
+                        </div>
+                    </div>
+                {% endif %}
+                {% set upi_cfg = tax_cfg.upi if (tax_cfg and tax_cfg.upi) else {} %}
+                {% if upi_cfg.get('show') and upi_cfg.get('upi_id') %}
+                    <div class="qt-subcard">
+                        <div class="qt-subcard-title">UPI Payment</div>
+                        <div style="font-size:12.5px; line-height:1.55;">
+                            <div>UPI ID: <strong>{{ upi_cfg.get('upi_id') }}</strong>{% if upi_cfg.get('label') %} ({{ upi_cfg.get('label') }}){% endif %}</div>
                         </div>
                     </div>
                 {% endif %}
@@ -381,16 +397,6 @@
                             <li><strong>{{ ei.label }}:</strong> {{ ei.value }}</li>
                         {% endfor %}
                     </ul>
-                {% endif %}
-                {% set bank_cfg = tax_cfg.bank if (tax_cfg and tax_cfg.bank) else {} %}
-                {% if bank_cfg.get('show') and (bank_cfg.get('bank_name') or bank_cfg.get('account_no')) %}
-                    <div class="fin-label mt-3">Bank Details</div>
-                    <div style="font-size:12.5px;">{{ bank_cfg.get('bank_name') }}{% if bank_cfg.get('account_no') %} &middot; A/C: <strong>{{ bank_cfg.get('account_no') }}</strong>{% endif %}{% if bank_cfg.get('ifsc') %} &middot; IFSC: {{ bank_cfg.get('ifsc') }}{% endif %}</div>
-                {% endif %}
-                {% set upi_cfg = tax_cfg.upi if (tax_cfg and tax_cfg.upi) else {} %}
-                {% if upi_cfg.get('show') and upi_cfg.get('upi_id') %}
-                    <div class="fin-label mt-3">UPI Payment</div>
-                    <div style="font-size:12.5px;">UPI ID: <strong>{{ upi_cfg.get('upi_id') }}</strong></div>
                 {% endif %}
                 {% set ct_cfg = tax_cfg.contact if (tax_cfg and tax_cfg.contact) else {} %}
                 {% if ct_cfg.get('show') and (ct_cfg.get('email') or ct_cfg.get('phone')) %}

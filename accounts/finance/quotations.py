@@ -38,8 +38,10 @@ from accounts.security import (
 from accounts.security.audit import record_audit_event
 from accounts.security.permissions import can_edit_draft_voucher
 from model import (
+    AccBankAccount,
     AccClient,
     AccQuotationInvoiceLink,
+    AccUpiAccount,
     ActivityLog,
     Customer,
     Employee,
@@ -72,10 +74,14 @@ from services.finance.quotations_service import (
     duplicate_quotation,
     generate_quotation_number,
     get_history_logs_for_quotation,
+    list_org_payment_accounts,
     next_available_quotation_seq,
     parse_quotation_tax_config,
     render_quotation_pdf_bytes,
     save_quotation_from_form,
+    serialize_bank_account,
+    serialize_upi_account,
+    sync_default_bank_to_settings,
 )
 from utils.number_words import number_to_words
 
@@ -329,6 +335,9 @@ def add_quotation():
         .order_by(AccClient.company_name.asc(), AccClient.contact_name.asc())
         .all()
     )
+    bank_accounts, upi_accounts = list_org_payment_accounts(acc_org.id, settings=settings)
+    default_bank = next((b for b in bank_accounts if b.get("is_default")), bank_accounts[0] if bank_accounts else None)
+    default_upi = next((u for u in upi_accounts if u.get("is_default")), upi_accounts[0] if upi_accounts else None)
     return render_template(
         "finance/quotation_form.html",
         org=acc_org,
@@ -336,6 +345,8 @@ def add_quotation():
         settings=settings,
         customers=customers,
         acc_clients=acc_clients,
+        bank_accounts=bank_accounts,
+        upi_accounts=upi_accounts,
         leads=leads,
         projects=projects,
         products=products,
@@ -352,7 +363,13 @@ def add_quotation():
         mode="create",
         prefill_lead=prefill_lead,
         prefill_customer_id=prefill_customer_id,
-        tax_cfg=parse_quotation_tax_config(None, settings.company_state or "", settings=settings),
+        tax_cfg=parse_quotation_tax_config(
+            None,
+            settings.company_state or "",
+            settings=settings,
+            default_bank=default_bank,
+            default_upi=default_upi,
+        ),
         header_cf_catalog=build_header_field_catalog(None, custom_fields),
         indian_states=INDIAN_STATES,
         world_currencies=WORLD_CURRENCIES,
@@ -465,6 +482,9 @@ def edit_quotation(quotation_id: int):
         .order_by(AccClient.company_name.asc(), AccClient.contact_name.asc())
         .all()
     )
+    bank_accounts, upi_accounts = list_org_payment_accounts(acc_org.id, settings=settings)
+    default_bank = next((b for b in bank_accounts if b.get("is_default")), bank_accounts[0] if bank_accounts else None)
+    default_upi = next((u for u in upi_accounts if u.get("is_default")), upi_accounts[0] if upi_accounts else None)
     return render_template(
         "finance/quotation_form.html",
         org=acc_org,
@@ -472,6 +492,8 @@ def edit_quotation(quotation_id: int):
         settings=settings,
         customers=customers,
         acc_clients=acc_clients,
+        bank_accounts=bank_accounts,
+        upi_accounts=upi_accounts,
         leads=leads,
         projects=projects,
         products=products,
@@ -488,7 +510,13 @@ def edit_quotation(quotation_id: int):
         mode="edit",
         prefill_lead=None,
         prefill_customer_id=quotation.customer_id,
-        tax_cfg=parse_quotation_tax_config(quotation, settings.company_state or "", settings=settings),
+        tax_cfg=parse_quotation_tax_config(
+            quotation,
+            settings.company_state or "",
+            settings=settings,
+            default_bank=default_bank,
+            default_upi=default_upi,
+        ),
         header_cf_catalog=build_header_field_catalog(quotation, custom_fields),
         indian_states=INDIAN_STATES,
         world_currencies=WORLD_CURRENCIES,
@@ -887,6 +915,230 @@ def quotation_api_create_client():
             }
         ),
         201,
+    )
+
+
+@acc_finance_bp.route("/quotations/api/bank-accounts/save", methods=["POST"])
+@acc_login_required
+@require_active_org
+@require_acc_permissions("vouchers.edit_draft")
+@limit_by_user("ACCOUNTS_RL_API_DEFAULT")
+def quotation_api_save_bank_account():
+    """Create or update an organization-scoped Bank Account in `acc_bank_account`."""
+    acc_org, crm_org_id, acc_user = get_finance_crm_context()
+    if crm_org_id is None:
+        return jsonify({"success": False, "error": "CRM organization link required"}), 400
+
+    payload = (request.get_json(silent=True) if request.is_json else None) or request.form
+    bank_id = payload.get("id")
+    bank_name = str(payload.get("bank_name") or "").strip()[:150]
+    account_number = str(payload.get("account_number") or payload.get("account_no") or "").strip()[:60]
+    ifsc_code = str(payload.get("ifsc_code") or payload.get("ifsc") or "").strip().upper()[:30]
+    branch = str(payload.get("branch") or "").strip()[:150]
+    beneficiary_name = str(payload.get("beneficiary_name") or payload.get("beneficiary") or "").strip()[:150]
+    account_type = str(payload.get("account_type") or "Current").strip()[:40] or "Current"
+    is_default = str(payload.get("is_default") or "").lower() in ("1", "true", "yes", "on") or bool(
+        payload.get("is_default") is True
+    )
+
+    if not bank_name or not account_number:
+        return (
+            jsonify(
+                {
+                    "success": False,
+                    "error": "Bank Name and Account Number are required.",
+                }
+            ),
+            400,
+        )
+
+    existing_count = AccBankAccount.query.filter_by(
+        acc_organization_id=acc_org.id, is_active=True
+    ).count()
+    if existing_count == 0:
+        is_default = True
+
+    row = None
+    if bank_id and str(bank_id).isdigit():
+        row = AccBankAccount.query.filter_by(
+            id=int(bank_id), acc_organization_id=acc_org.id, is_active=True
+        ).first()
+        if not row:
+            return jsonify({"success": False, "error": "Bank account not found."}), 404
+        row.bank_name = bank_name
+        row.account_number = account_number
+        row.ifsc_code = ifsc_code or None
+        row.branch = branch or None
+        row.beneficiary_name = beneficiary_name or None
+        row.account_type = account_type
+        if is_default:
+            row.is_default = True
+        ev_type = "finance.bank_account.updated"
+        ev_summary = f"Updated bank account {bank_name} ({account_number[-4:] if len(account_number) >= 4 else account_number})"
+        status_code = 200
+    else:
+        row = AccBankAccount(
+            acc_organization_id=acc_org.id,
+            crm_organization_id=crm_org_id,
+            bank_name=bank_name,
+            account_number=account_number,
+            ifsc_code=ifsc_code or None,
+            branch=branch or None,
+            beneficiary_name=beneficiary_name or None,
+            account_type=account_type,
+            is_default=is_default,
+            is_active=True,
+            created_by_acc_user_id=acc_user.id,
+        )
+        db.session.add(row)
+        db.session.flush()
+        ev_type = "finance.bank_account.created"
+        ev_summary = f"Added bank account {bank_name} ({account_number[-4:] if len(account_number) >= 4 else account_number})"
+        status_code = 201
+
+    if row.is_default:
+        AccBankAccount.query.filter(
+            AccBankAccount.acc_organization_id == acc_org.id,
+            AccBankAccount.id != row.id,
+        ).update({"is_default": False}, synchronize_session=False)
+        settings = get_or_create_finance_settings(crm_org_id)
+        sync_default_bank_to_settings(settings, row)
+
+    record_audit_event(
+        event_type=ev_type,
+        summary=ev_summary,
+        acc_organization_id=acc_org.id,
+        actor_acc_user_id=acc_user.id,
+        actor_crm_user_id=acc_user.crm_user_id,
+        entity_type="acc_bank_account",
+        entity_id=row.id,
+        standalone=False,
+    )
+    db.session.commit()
+
+    all_rows = (
+        AccBankAccount.query.filter_by(acc_organization_id=acc_org.id, is_active=True)
+        .order_by(AccBankAccount.is_default.desc(), AccBankAccount.id.asc())
+        .all()
+    )
+    return (
+        jsonify(
+            {
+                "success": True,
+                "bank_account": serialize_bank_account(row),
+                "bank_accounts": [serialize_bank_account(r) for r in all_rows],
+            }
+        ),
+        status_code,
+    )
+
+
+@acc_finance_bp.route("/quotations/api/upi-accounts/save", methods=["POST"])
+@acc_login_required
+@require_active_org
+@require_acc_permissions("vouchers.edit_draft")
+@limit_by_user("ACCOUNTS_RL_API_DEFAULT")
+def quotation_api_save_upi_account():
+    """Create or update an organization-scoped UPI ID in `acc_upi_account`."""
+    acc_org, crm_org_id, acc_user = get_finance_crm_context()
+    if crm_org_id is None:
+        return jsonify({"success": False, "error": "CRM organization link required"}), 400
+
+    payload = (request.get_json(silent=True) if request.is_json else None) or request.form
+    upi_row_id = payload.get("id")
+    upi_id = str(payload.get("upi_id") or "").strip()[:120]
+    label = str(payload.get("label") or "").strip()[:120]
+    let_pay_any_amount = str(payload.get("let_pay_any_amount") if "let_pay_any_amount" in payload else "true").lower() in (
+        "1",
+        "true",
+        "yes",
+        "on",
+    ) or (payload.get("let_pay_any_amount") is True)
+    is_default = str(payload.get("is_default") or "").lower() in ("1", "true", "yes", "on") or (
+        payload.get("is_default") is True
+    )
+
+    if not upi_id or "@" not in upi_id:
+        return (
+            jsonify(
+                {
+                    "success": False,
+                    "error": "Please enter a valid UPI ID (e.g. business@okicici).",
+                }
+            ),
+            400,
+        )
+
+    existing_count = AccUpiAccount.query.filter_by(
+        acc_organization_id=acc_org.id, is_active=True
+    ).count()
+    if existing_count == 0:
+        is_default = True
+
+    row = None
+    if upi_row_id and str(upi_row_id).isdigit():
+        row = AccUpiAccount.query.filter_by(
+            id=int(upi_row_id), acc_organization_id=acc_org.id, is_active=True
+        ).first()
+        if not row:
+            return jsonify({"success": False, "error": "UPI ID record not found."}), 404
+        row.upi_id = upi_id
+        row.label = label or None
+        row.let_pay_any_amount = let_pay_any_amount
+        if is_default:
+            row.is_default = True
+        ev_type = "finance.upi_account.updated"
+        ev_summary = f"Updated UPI ID {upi_id}"
+        status_code = 200
+    else:
+        row = AccUpiAccount(
+            acc_organization_id=acc_org.id,
+            crm_organization_id=crm_org_id,
+            upi_id=upi_id,
+            label=label or None,
+            let_pay_any_amount=let_pay_any_amount,
+            is_default=is_default,
+            is_active=True,
+            created_by_acc_user_id=acc_user.id,
+        )
+        db.session.add(row)
+        db.session.flush()
+        ev_type = "finance.upi_account.created"
+        ev_summary = f"Added UPI ID {upi_id}"
+        status_code = 201
+
+    if row.is_default:
+        AccUpiAccount.query.filter(
+            AccUpiAccount.acc_organization_id == acc_org.id,
+            AccUpiAccount.id != row.id,
+        ).update({"is_default": False}, synchronize_session=False)
+
+    record_audit_event(
+        event_type=ev_type,
+        summary=ev_summary,
+        acc_organization_id=acc_org.id,
+        actor_acc_user_id=acc_user.id,
+        actor_crm_user_id=acc_user.crm_user_id,
+        entity_type="acc_upi_account",
+        entity_id=row.id,
+        standalone=False,
+    )
+    db.session.commit()
+
+    all_rows = (
+        AccUpiAccount.query.filter_by(acc_organization_id=acc_org.id, is_active=True)
+        .order_by(AccUpiAccount.is_default.desc(), AccUpiAccount.id.asc())
+        .all()
+    )
+    return (
+        jsonify(
+            {
+                "success": True,
+                "upi_account": serialize_upi_account(row),
+                "upi_accounts": [serialize_upi_account(r) for r in all_rows],
+            }
+        ),
+        status_code,
     )
 
 

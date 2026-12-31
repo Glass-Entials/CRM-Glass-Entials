@@ -28,6 +28,7 @@ from accounts.security.db_guard import (
 from accounts.tests.conftest import make_test_accounts_app
 from model import (
     AccAuditLog,
+    AccBankAccount,
     AccClient,
     AccInvoicePaymentAllocation,
     AccMemberStatus,
@@ -38,6 +39,7 @@ from model import (
     AccOrganizationStatus,
     AccPaymentDetail,
     AccQuotationInvoiceLink,
+    AccUpiAccount,
     AccUser,
     Customer,
     Employee,
@@ -469,8 +471,8 @@ class AccountsFinanceMigrationTests(unittest.TestCase):
             "Quotation For",
             "+ Add New Client",
             "Add Shipping &amp; Transport Details",
-            "Show Bank Account Details",
-            "Show UPI Details",
+            "Bank Account Details",
+            "UPI Details",
             "Use Signature Pad",
             "+ Add Terms &amp; Conditions",
             "+ Add Notes",
@@ -1618,6 +1620,92 @@ class AccountsFinanceMigrationTests(unittest.TestCase):
             self.assertIn('data-default-collapsed="true"', html, doc_url)
             self.assertIn('class="ws-sidebar is-collapsed"', html, doc_url)
             self.assertIn('data-sidebar-collapse', html, doc_url)
+
+    def test_12_bank_and_upi_details_persistence_and_section_formatting(self):
+        client = self._acc_client(self.acc_u_owner, self.acc_org1)
+
+        # Clean slate: Refrens-style Bank & UPI empty-state cards and collapsed Add Signature appear
+        empty_html = client.get("/quotations/new").get_data(as_text=True)
+        self.assertIn("Add Bank Account Details", empty_html)
+        self.assertIn("+ Add Bank Account", empty_html)
+        self.assertIn("Add UPI Details", empty_html)
+        self.assertIn("+ Add UPI ID", empty_html)
+        self.assertIn("Add Signature", empty_html)
+
+        # Save Bank Account into acc_bank_account table (mirrors to QuotationSettings)
+        r_bank = client.post(
+            "/quotations/api/bank-accounts/save",
+            json={
+                "bank_name": "Central Bank of India",
+                "account_number": "3615194269",
+                "ifsc_code": "cbin0280553",
+                "branch": "Navrangpura",
+                "beneficiary_name": "Ribgyov Glasso",
+                "account_type": "Current",
+                "is_default": True,
+            },
+        )
+        self.assertEqual(r_bank.status_code, 201)
+        b_json = r_bank.get_json()
+        self.assertTrue(b_json["success"])
+        bank_row = AccBankAccount.query.filter_by(acc_organization_id=self.acc_org1.id).first()
+        self.assertIsNotNone(bank_row)
+        self.assertEqual(bank_row.ifsc_code, "CBIN0280553")
+        self.assertTrue(bank_row.is_default)
+
+        # Save UPI ID into acc_upi_account table
+        r_upi = client.post(
+            "/quotations/api/upi-accounts/save",
+            json={
+                "upi_id": "glassentials@okicici",
+                "label": "Google Pay",
+                "let_pay_any_amount": True,
+                "is_default": True,
+            },
+        )
+        self.assertEqual(r_upi.status_code, 201)
+        u_json = r_upi.get_json()
+        self.assertTrue(u_json["success"])
+        upi_row = AccUpiAccount.query.filter_by(acc_organization_id=self.acc_org1.id).first()
+        self.assertIsNotNone(upi_row)
+        self.assertEqual(upi_row.upi_id, "glassentials@okicici")
+
+        # Subsequent /quotations/new automatically loads both DB records in selectors & active display
+        loaded_html = client.get("/quotations/new").get_data(as_text=True)
+        self.assertIn("Central Bank of India", loaded_html)
+        self.assertIn("3615194269", loaded_html)
+        self.assertIn("glassentials@okicici", loaded_html)
+
+        # Edit existing DB bank & UPI rows
+        r_bank_upd = client.post(
+            "/quotations/api/bank-accounts/save",
+            json={
+                "id": bank_row.id,
+                "bank_name": "Central Bank of India",
+                "account_number": "3615194269",
+                "ifsc_code": "CBIN0280553",
+                "branch": "C.G. Road",
+                "beneficiary_name": "GlassEntials Pvt Ltd",
+                "account_type": "Current",
+                "is_default": True,
+            },
+        )
+        self.assertEqual(r_bank_upd.status_code, 200)
+        db.session.refresh(bank_row)
+        self.assertEqual(bank_row.branch, "C.G. Road")
+
+        # Cross-tenant isolation: foreign org cannot edit org1 bank or UPI record
+        foreign_client = self._acc_client(self.acc_u_foreign, self.acc_org2)
+        r_idor_bank = foreign_client.post(
+            "/quotations/api/bank-accounts/save",
+            json={"id": bank_row.id, "bank_name": "Evil", "account_number": "1234"},
+        )
+        self.assertEqual(r_idor_bank.status_code, 404)
+        r_idor_upi = foreign_client.post(
+            "/quotations/api/upi-accounts/save",
+            json={"id": upi_row.id, "upi_id": "evil@upi"},
+        )
+        self.assertEqual(r_idor_upi.status_code, 404)
 
 
 if __name__ == "__main__":

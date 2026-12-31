@@ -6518,3 +6518,70 @@ class AccClient(db.Model):
     )
 
 
+class AccBankAccount(db.Model):
+    """Accounts-owned bank account details reusable across quotations and invoices."""
+
+    __tablename__ = "acc_bank_account"
+
+    id = db.Column(db.Integer, primary_key=True)
+    acc_organization_id = db.Column(
+        db.Integer,
+        db.ForeignKey("acc_organization.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    crm_organization_id = db.Column(db.Integer, nullable=True)
+    bank_name = db.Column(db.String(150), nullable=False)
+    account_number = db.Column(db.String(60), nullable=False)
+    ifsc_code = db.Column(db.String(30), nullable=True)
+    branch = db.Column(db.String(150), nullable=True)
+    beneficiary_name = db.Column(db.String(150), nullable=True)
+    account_type = db.Column(db.String(40), default="Current", nullable=True)
+    is_default = db.Column(db.Boolean, default=False, nullable=False)
+    is_active = db.Column(db.Boolean, default=True, nullable=False)
+    created_by_acc_user_id = db.Column(
+        db.Integer,
+        db.ForeignKey("acc_user.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = db.Column(
+        db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False
+    )
+
+    __table_args__ = (
+        Index("ix_acc_bank_account_org_active", "acc_organization_id", "is_active"),
+    )
+
+
+class AccUpiAccount(db.Model):
+    """Accounts-owned UPI payment handles reusable across quotations and invoices."""
+
+    __tablename__ = "acc_upi_account"
+
+    id = db.Column(db.Integer, primary_key=True)
+    acc_organization_id = db.Column(
+        db.Integer,
+        db.ForeignKey("acc_organization.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    crm_organization_id = db.Column(db.Integer, nullable=True)
+    upi_id = db.Column(db.String(120), nullable=False)
+    label = db.Column(db.String(120), nullable=True)
+    let_pay_any_amount = db.Column(db.Boolean, default=True, nullable=False)
+    is_default = db.Column(db.Boolean, default=False, nullable=False)
+    is_active = db.Column(db.Boolean, default=True, nullable=False)
+    created_by_acc_user_id = db.Column(
+        db.Integer,
+        db.ForeignKey("acc_user.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = db.Column(
+        db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False
+    )
+
+    __table_args__ = (
+        Index("ix_acc_upi_account_org_active", "acc_organization_id", "is_active"),
+    )
+
+

@@ -87,13 +87,15 @@ class AccountsMigrationsIsolationTests(unittest.TestCase):
             "acc_invoice_payment_allocation",
             "acc_payment_detail",
             "acc_client",
+            "acc_bank_account",
+            "acc_upi_account",
         }
         self.assertTrue(expected_acc.issubset(tables))
 
         with self.engine.connect() as conn:
             acc_ver = conn.exec_driver_sql("SELECT version_num FROM acc_alembic_version").scalar()
             crm_ver = conn.exec_driver_sql("SELECT version_num FROM alembic_version").scalar()
-        self.assertEqual(acc_ver, "h9c0d1e2f3a4")
+        self.assertEqual(acc_ver, "i0d1e2f3a4b5")
         self.assertEqual(crm_ver, "crm_head_rev")
 
         org_cols = {c["name"] for c in inspect(self.engine).get_columns("acc_organization")}
@@ -341,7 +343,7 @@ class AccountsMigrationsIsolationTests(unittest.TestCase):
 
         with self.engine.connect() as conn:
             ver = conn.exec_driver_sql("SELECT version_num FROM acc_alembic_version").scalar()
-            self.assertEqual(ver, "h9c0d1e2f3a4")
+            self.assertEqual(ver, "i0d1e2f3a4b5")
             m_rows = conn.exec_driver_sql("SELECT id, active_slot_sentinel FROM acc_org_member ORDER BY id").fetchall()
             self.assertEqual([(r[0], r[1]) for r in m_rows], [(1, None), (2, 1)])
             i_rows = conn.exec_driver_sql("SELECT id, pending_slot_sentinel FROM acc_invitation ORDER BY id").fetchall()

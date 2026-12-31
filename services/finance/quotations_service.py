@@ -16,9 +16,11 @@ from werkzeug.utils import secure_filename
 
 from model import (
     AccAuditLog,
+    AccBankAccount,
     AccClient,
     AccOrganization,
     AccQuotationInvoiceLink,
+    AccUpiAccount,
     AccUser,
     ActivityLog,
     Customer,
@@ -576,8 +578,89 @@ def _safe_eval_formula(expr: str, row_vars: dict[str, float], _depth: int = 0) -
         return 0.0
 
 
-def parse_quotation_tax_config(source=None, default_state: str = "", settings=None) -> dict:
+def serialize_bank_account(row: AccBankAccount) -> dict:
+    return {
+        "id": int(row.id),
+        "bank_name": row.bank_name or "",
+        "account_number": row.account_number or "",
+        "ifsc_code": row.ifsc_code or "",
+        "branch": row.branch or "",
+        "beneficiary_name": row.beneficiary_name or "",
+        "account_type": row.account_type or "Current",
+        "is_default": bool(row.is_default),
+    }
+
+
+def serialize_upi_account(row: AccUpiAccount) -> dict:
+    return {
+        "id": int(row.id),
+        "upi_id": row.upi_id or "",
+        "label": row.label or "",
+        "let_pay_any_amount": bool(row.let_pay_any_amount),
+        "is_default": bool(row.is_default),
+    }
+
+
+def list_org_payment_accounts(acc_org_id: int, settings=None) -> tuple[list[dict], list[dict]]:
+    """Return active saved bank accounts and UPI IDs for an Accounts organization."""
+    bank_rows = (
+        AccBankAccount.query.filter_by(acc_organization_id=int(acc_org_id), is_active=True)
+        .order_by(AccBankAccount.is_default.desc(), AccBankAccount.id.asc())
+        .all()
+    )
+    upi_rows = (
+        AccUpiAccount.query.filter_by(acc_organization_id=int(acc_org_id), is_active=True)
+        .order_by(AccUpiAccount.is_default.desc(), AccUpiAccount.id.asc())
+        .all()
+    )
+    banks = [serialize_bank_account(r) for r in bank_rows]
+    if not banks and settings and ((getattr(settings, "bank_name", "") or "").strip() or (getattr(settings, "bank_account_no", "") or "").strip()):
+        banks.append(
+            {
+                "id": None,
+                "bank_name": (getattr(settings, "bank_name", "") or "").strip(),
+                "account_number": (getattr(settings, "bank_account_no", "") or "").strip(),
+                "ifsc_code": (getattr(settings, "bank_ifsc", "") or "").strip(),
+                "branch": (getattr(settings, "bank_branch", "") or "").strip(),
+                "beneficiary_name": (getattr(settings, "beneficiary_name", "") or "").strip(),
+                "account_type": "Current",
+                "is_default": True,
+                "is_legacy": True,
+            }
+        )
+    upis = [serialize_upi_account(r) for r in upi_rows]
+    return banks, upis
+
+
+def sync_default_bank_to_settings(settings, bank_row: Optional[AccBankAccount]) -> None:
+    """Keep legacy QuotationSettings bank fields synchronized with the primary AccBankAccount."""
+    if not settings or not bank_row:
+        return
+    settings.bank_name = bank_row.bank_name or None
+    settings.bank_account_no = bank_row.account_number or None
+    settings.bank_ifsc = bank_row.ifsc_code or None
+    settings.bank_branch = bank_row.branch or None
+    settings.beneficiary_name = bank_row.beneficiary_name or None
+    settings.show_bank_details_on_pdf = True
+
+
+def parse_quotation_tax_config(
+    source=None,
+    default_state: str = "",
+    settings=None,
+    default_bank: Optional[dict] = None,
+    default_upi: Optional[dict] = None,
+) -> dict:
     """Parse structured tax & Refrens studio metadata stored in Quotation.additional_info JSON."""
+    has_default_bank = bool(
+        (default_bank and (default_bank.get("bank_name") or default_bank.get("account_number")))
+        or (settings and (getattr(settings, "bank_name", "") or getattr(settings, "bank_account_no", "")))
+    )
+    has_default_upi = bool(default_upi and default_upi.get("upi_id"))
+    bank_show_default = (
+        (bool(getattr(settings, "show_bank_details_on_pdf", True)) if settings else True)
+        and has_default_bank
+    )
     defaults = {
         "currency": "INR",
         "currency_symbol": "₹",
@@ -604,17 +687,21 @@ def parse_quotation_tax_config(source=None, default_state: str = "", settings=No
         "client_override": {},
         "shipping": {"enabled": False, "ship_to_name": "", "address": "", "city": "", "state": ""},
         "bank": {
-            "show": bool(getattr(settings, "show_bank_details_on_pdf", True)) if settings else True,
-            "bank_name": (getattr(settings, "bank_name", "") or "") if settings else "",
-            "account_no": (getattr(settings, "bank_account_no", "") or "") if settings else "",
-            "ifsc": (getattr(settings, "bank_ifsc", "") or "") if settings else "",
-            "branch": (getattr(settings, "bank_branch", "") or "") if settings else "",
-            "beneficiary": (getattr(settings, "beneficiary_name", "") or "") if settings else "",
+            "acc_bank_account_id": default_bank.get("id") if default_bank else None,
+            "show": bank_show_default,
+            "bank_name": (default_bank.get("bank_name") if default_bank else (getattr(settings, "bank_name", "") if settings else "")) or "",
+            "account_no": (default_bank.get("account_number") if default_bank else (getattr(settings, "bank_account_no", "") if settings else "")) or "",
+            "ifsc": (default_bank.get("ifsc_code") if default_bank else (getattr(settings, "bank_ifsc", "") if settings else "")) or "",
+            "branch": (default_bank.get("branch") if default_bank else (getattr(settings, "bank_branch", "") if settings else "")) or "",
+            "beneficiary": (default_bank.get("beneficiary_name") if default_bank else (getattr(settings, "beneficiary_name", "") if settings else "")) or "",
+            "account_type": (default_bank.get("account_type") if default_bank else "Current") or "Current",
         },
         "upi": {
-            "show": False,
-            "upi_id": "",
-            "let_pay_any_amount": True,
+            "acc_upi_account_id": default_upi.get("id") if default_upi else None,
+            "show": has_default_upi,
+            "upi_id": (default_upi.get("upi_id") if default_upi else "") or "",
+            "label": (default_upi.get("label") if default_upi else "") or "",
+            "let_pay_any_amount": bool(default_upi.get("let_pay_any_amount", True)) if default_upi else True,
         },
         "summary_visible": True,
         "summary_custom_fields": [],
@@ -740,17 +827,21 @@ def parse_quotation_tax_config(source=None, default_state: str = "", settings=No
             **_clean_dict(ship_in, ("ship_to_name", "address", "city", "state")),
         },
         "bank": {
+            "acc_bank_account_id": int(bank_in["acc_bank_account_id"]) if str(bank_in.get("acc_bank_account_id") or "").isdigit() else defaults["bank"]["acc_bank_account_id"],
             "show": bool(bank_in.get("show", defaults["bank"]["show"])),
-            "bank_name": str(bank_in.get("bank_name") if "bank_name" in bank_in else defaults["bank"]["bank_name"]).strip()[:120],
+            "bank_name": str(bank_in.get("bank_name") if "bank_name" in bank_in else defaults["bank"]["bank_name"]).strip()[:150],
             "account_no": str(bank_in.get("account_no") if "account_no" in bank_in else defaults["bank"]["account_no"]).strip()[:60],
             "ifsc": str(bank_in.get("ifsc") if "ifsc" in bank_in else defaults["bank"]["ifsc"]).strip()[:30],
-            "branch": str(bank_in.get("branch") if "branch" in bank_in else defaults["bank"]["branch"]).strip()[:120],
-            "beneficiary": str(bank_in.get("beneficiary") if "beneficiary" in bank_in else defaults["bank"]["beneficiary"]).strip()[:120],
+            "branch": str(bank_in.get("branch") if "branch" in bank_in else defaults["bank"]["branch"]).strip()[:150],
+            "beneficiary": str(bank_in.get("beneficiary") if "beneficiary" in bank_in else defaults["bank"]["beneficiary"]).strip()[:150],
+            "account_type": str(bank_in.get("account_type") if "account_type" in bank_in else defaults["bank"]["account_type"]).strip()[:40] or "Current",
         },
         "upi": {
-            "show": bool(upi_in.get("show", False)),
-            "upi_id": str(upi_in.get("upi_id") or "").strip()[:120],
-            "let_pay_any_amount": bool(upi_in.get("let_pay_any_amount", True)),
+            "acc_upi_account_id": int(upi_in["acc_upi_account_id"]) if str(upi_in.get("acc_upi_account_id") or "").isdigit() else defaults["upi"]["acc_upi_account_id"],
+            "show": bool(upi_in.get("show", defaults["upi"]["show"])),
+            "upi_id": str(upi_in.get("upi_id") if "upi_id" in upi_in else defaults["upi"]["upi_id"]).strip()[:120],
+            "label": str(upi_in.get("label") if "label" in upi_in else defaults["upi"]["label"]).strip()[:120],
+            "let_pay_any_amount": bool(upi_in.get("let_pay_any_amount", defaults["upi"]["let_pay_any_amount"])),
         },
         "summary_visible": bool(parsed.get("summary_visible", True)),
         "summary_custom_fields": _clean_kv_list(parsed.get("summary_custom_fields")),

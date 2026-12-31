@@ -2665,94 +2665,370 @@
         });
     }
 
-    // 6. Bank & UPI Toggle Cards
+    // 6. Bank & UPI DB-backed Payment Account Cards & Modals
+    var bankEmpty = document.getElementById("qt-bank-empty");
+    var bankActive = document.getElementById("qt-bank-active");
     var bankToggle = document.getElementById("qt-bank-toggle");
     var bankInner = document.getElementById("qt-bank-inner");
-    var bankEditBtn = document.getElementById("qt-btn-edit-bank");
-    var bankDrawer = document.getElementById("qt-bank-edit-drawer");
-    var bankDone = document.getElementById("qt-bank-edit-done");
-    function syncBankCfg() {
-        var bn = ((document.getElementById("qt-bank-name") || {}).value || "").trim();
-        var ba = ((document.getElementById("qt-bank-acc") || {}).value || "").trim();
-        var bi = ((document.getElementById("qt-bank-ifsc") || {}).value || "").trim();
-        var bben = ((document.getElementById("qt-bank-ben") || {}).value || "").trim();
+    var bankSelect = document.getElementById("qt-bank-select");
+    var bankModal = document.getElementById("qt-bank-modal-backdrop");
+    var bankModalTitle = document.getElementById("qt-bank-modal-title");
+    var bankErr = document.getElementById("qt-bank-error");
+    var bankEditId = document.getElementById("qt-bank-edit-id");
+    var bankNameInp = document.getElementById("qt-bank-name");
+    var bankAccInp = document.getElementById("qt-bank-acc");
+    var bankIfscInp = document.getElementById("qt-bank-ifsc");
+    var bankBranchInp = document.getElementById("qt-bank-branch");
+    var bankBenInp = document.getElementById("qt-bank-ben");
+    var bankTypeSel = document.getElementById("qt-bank-type");
+    var bankDefChk = document.getElementById("qt-bank-default-chk");
+
+    function applyBankDisplayFromObj(bObj, showFlag) {
         var dispBen = document.getElementById("qt-bank-disp-ben");
+        var dispType = document.getElementById("qt-bank-disp-type");
         var dispMeta = document.getElementById("qt-bank-disp-meta");
-        if (dispBen && bben) dispBen.textContent = bben;
+        var bn = (bObj.bank_name || "").trim();
+        var ba = (bObj.account_no || bObj.account_number || "").trim();
+        var bi = (bObj.ifsc || bObj.ifsc_code || "").trim();
+        var bbr = (bObj.branch || "").trim();
+        var bben = (bObj.beneficiary || bObj.beneficiary_name || "").trim();
+        var bty = (bObj.account_type || "Current").trim();
+        if (dispBen) dispBen.textContent = bben || "Account Holder";
+        if (dispType) dispType.textContent = bty;
         if (dispMeta) {
-            dispMeta.textContent = "Bank: " + (bn || "Not configured") + (ba ? (" · Acc. No: " + ba) : "") + (bi ? (" · IFSC: " + bi) : "");
+            dispMeta.textContent = "Bank: " + (bn || "Not configured") +
+                (bbr ? (" (" + bbr + ")") : "") +
+                (ba ? (" · A/C No: " + ba) : "") +
+                (bi ? (" · IFSC: " + bi) : "");
         }
         saveStudioConfig(function (c) {
-            c.bank = Object.assign({}, c.bank || {}, {
-                show: !!(bankToggle && bankToggle.checked),
+            c.bank = {
+                acc_bank_account_id: bObj.id ? Number(bObj.id) : null,
+                show: typeof showFlag === "boolean" ? showFlag : !!(bankToggle && bankToggle.checked),
                 bank_name: bn,
                 account_no: ba,
                 ifsc: bi,
+                branch: bbr,
                 beneficiary: bben,
-            });
-        });
-    }
-    if (bankToggle && bankInner) {
-        bankToggle.addEventListener("change", function () {
-            bankInner.style.display = bankToggle.checked ? "block" : "none";
-            syncBankCfg();
-        });
-    }
-    if (bankEditBtn && bankDrawer) {
-        bankEditBtn.addEventListener("click", function () { bankDrawer.classList.toggle("is-open"); });
-    }
-    if (bankDone && bankDrawer) {
-        bankDone.addEventListener("click", function () { syncBankCfg(); bankDrawer.classList.remove("is-open"); });
-    }
-
-    var upiToggle = document.getElementById("qt-upi-toggle");
-    var upiInner = document.getElementById("qt-upi-inner");
-    var upiAnyAmt = document.getElementById("qt-upi-any-amt");
-    var upiEditBtn = document.getElementById("qt-btn-edit-upi");
-    var upiDrawer = document.getElementById("qt-upi-edit-drawer");
-    var upiDone = document.getElementById("qt-upi-edit-done");
-    function syncUpiCfg() {
-        var uid = ((document.getElementById("qt-upi-id-inp") || {}).value || "").trim();
-        var dispId = document.getElementById("qt-upi-disp-id");
-        if (dispId) dispId.textContent = uid || "Not set — click Edit";
-        saveStudioConfig(function (c) {
-            c.upi = {
-                show: !!(upiToggle && upiToggle.checked),
-                upi_id: uid,
-                let_pay_any_amount: !!(upiAnyAmt && upiAnyAmt.checked),
+                account_type: bty,
             };
         });
     }
+
+    function openBankModal(isEdit) {
+        if (!bankModal) return;
+        if (bankErr) { bankErr.textContent = ""; bankErr.classList.add("qt-col-hidden"); }
+        var cur = (getTaxConfig().bank) || {};
+        if (isEdit && (cur.bank_name || cur.account_no)) {
+            if (bankModalTitle) bankModalTitle.textContent = "Edit Bank Account";
+            if (bankEditId) bankEditId.value = cur.acc_bank_account_id ? String(cur.acc_bank_account_id) : "";
+            if (bankNameInp) bankNameInp.value = cur.bank_name || "";
+            if (bankAccInp) bankAccInp.value = cur.account_no || "";
+            if (bankIfscInp) bankIfscInp.value = cur.ifsc || "";
+            if (bankBranchInp) bankBranchInp.value = cur.branch || "";
+            if (bankBenInp) bankBenInp.value = cur.beneficiary || "";
+            if (bankTypeSel) bankTypeSel.value = cur.account_type || "Current";
+        } else {
+            if (bankModalTitle) bankModalTitle.textContent = "Add Bank Account";
+            if (bankEditId) bankEditId.value = "";
+            if (bankNameInp) bankNameInp.value = "";
+            if (bankAccInp) bankAccInp.value = "";
+            if (bankIfscInp) bankIfscInp.value = "";
+            if (bankBranchInp) bankBranchInp.value = "";
+            if (bankBenInp) bankBenInp.value = "";
+            if (bankTypeSel) bankTypeSel.value = "Current";
+        }
+        if (bankDefChk) bankDefChk.checked = true;
+        bankModal.classList.add("is-open");
+    }
+
+    if (bankToggle && bankInner) {
+        bankToggle.addEventListener("change", function () {
+            bankInner.style.display = bankToggle.checked ? "block" : "none";
+            var cur = (getTaxConfig().bank) || {};
+            saveStudioConfig(function (c) {
+                c.bank = Object.assign({}, cur, { show: !!bankToggle.checked });
+            });
+        });
+    }
+    if (bankSelect) {
+        bankSelect.addEventListener("change", function () {
+            var opt = bankSelect.options[bankSelect.selectedIndex];
+            if (!opt) return;
+            applyBankDisplayFromObj({
+                id: opt.value || null,
+                bank_name: opt.getAttribute("data-bank-name") || "",
+                account_number: opt.getAttribute("data-account-number") || "",
+                ifsc_code: opt.getAttribute("data-ifsc") || "",
+                branch: opt.getAttribute("data-branch") || "",
+                beneficiary_name: opt.getAttribute("data-beneficiary") || "",
+                account_type: opt.getAttribute("data-account-type") || "Current",
+            }, true);
+            if (bankToggle) bankToggle.checked = true;
+            if (bankInner) bankInner.style.display = "block";
+        });
+    }
+    ["qt-btn-open-bank-modal", "qt-btn-add-bank-new"].forEach(function (id) {
+        var btn = document.getElementById(id);
+        if (btn) btn.addEventListener("click", function () { openBankModal(false); });
+    });
+    var bankEditBtn = document.getElementById("qt-btn-edit-bank");
+    if (bankEditBtn) bankEditBtn.addEventListener("click", function () { openBankModal(true); });
+    ["qt-bank-modal-close", "qt-bank-modal-cancel"].forEach(function (id) {
+        var b = document.getElementById(id);
+        if (b && bankModal) b.addEventListener("click", function () { bankModal.classList.remove("is-open"); });
+    });
+    if (bankModal) {
+        bankModal.addEventListener("click", function (ev) {
+            if (ev.target === bankModal) bankModal.classList.remove("is-open");
+        });
+    }
+    var bankSaveBtn = document.getElementById("qt-bank-modal-save");
+    if (bankSaveBtn && bankModal) {
+        bankSaveBtn.addEventListener("click", function () {
+            var bn = (bankNameInp ? bankNameInp.value : "").trim();
+            var ba = (bankAccInp ? bankAccInp.value : "").trim();
+            if (!bn || !ba) {
+                if (bankErr) { bankErr.textContent = "Bank Name and Account Number are required."; bankErr.classList.remove("qt-col-hidden"); }
+                return;
+            }
+            bankSaveBtn.disabled = true;
+            fetch(bankModal.getAttribute("data-save-url"), {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "X-CSRFToken": bankModal.getAttribute("data-csrf") || "",
+                },
+                body: JSON.stringify({
+                    id: bankEditId ? bankEditId.value : "",
+                    bank_name: bn,
+                    account_number: ba,
+                    ifsc_code: bankIfscInp ? bankIfscInp.value.trim() : "",
+                    branch: bankBranchInp ? bankBranchInp.value.trim() : "",
+                    beneficiary_name: bankBenInp ? bankBenInp.value.trim() : "",
+                    account_type: bankTypeSel ? bankTypeSel.value : "Current",
+                    is_default: !!(bankDefChk && bankDefChk.checked),
+                }),
+            }).then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); })
+              .then(function (res) {
+                  bankSaveBtn.disabled = false;
+                  if (!res.ok || !res.data || !res.data.success) {
+                      if (bankErr) { bankErr.textContent = (res.data && res.data.error) || "Could not save bank account."; bankErr.classList.remove("qt-col-hidden"); }
+                      return;
+                  }
+                  var saved = res.data.bank_account;
+                  if (bankSelect && Array.isArray(res.data.bank_accounts)) {
+                      bankSelect.innerHTML = "";
+                      res.data.bank_accounts.forEach(function (item) {
+                          var op = document.createElement("option");
+                          op.value = String(item.id);
+                          op.setAttribute("data-bank-name", item.bank_name || "");
+                          op.setAttribute("data-account-number", item.account_number || "");
+                          op.setAttribute("data-ifsc", item.ifsc_code || "");
+                          op.setAttribute("data-branch", item.branch || "");
+                          op.setAttribute("data-beneficiary", item.beneficiary_name || "");
+                          op.setAttribute("data-account-type", item.account_type || "Current");
+                          var tail = (item.account_number && item.account_number.length >= 4) ? (" (••" + item.account_number.slice(-4) + ")") : "";
+                          op.textContent = (item.bank_name || "Bank") + tail + (item.is_default ? " — Default" : "");
+                          if (item.id === saved.id) op.selected = true;
+                          bankSelect.appendChild(op);
+                      });
+                  }
+                  if (bankEmpty) bankEmpty.classList.add("qt-col-hidden");
+                  if (bankActive) bankActive.classList.remove("qt-col-hidden");
+                  if (bankToggle) bankToggle.checked = true;
+                  if (bankInner) bankInner.style.display = "block";
+                  applyBankDisplayFromObj(saved, true);
+                  bankModal.classList.remove("is-open");
+              }).catch(function () {
+                  bankSaveBtn.disabled = false;
+                  if (bankErr) { bankErr.textContent = "Network error while saving bank account."; bankErr.classList.remove("qt-col-hidden"); }
+              });
+        });
+    }
+
+    var upiEmpty = document.getElementById("qt-upi-empty");
+    var upiActive = document.getElementById("qt-upi-active");
+    var upiToggle = document.getElementById("qt-upi-toggle");
+    var upiInner = document.getElementById("qt-upi-inner");
+    var upiAnyAmt = document.getElementById("qt-upi-any-amt");
+    var upiSelect = document.getElementById("qt-upi-select");
+    var upiModal = document.getElementById("qt-upi-modal-backdrop");
+    var upiModalTitle = document.getElementById("qt-upi-modal-title");
+    var upiErr = document.getElementById("qt-upi-error");
+    var upiEditId = document.getElementById("qt-upi-edit-id");
+    var upiIdInp = document.getElementById("qt-upi-id-inp");
+    var upiLabelInp = document.getElementById("qt-upi-label-inp");
+    var upiModalAnyAmt = document.getElementById("qt-upi-modal-any-amt");
+    var upiDefChk = document.getElementById("qt-upi-default-chk");
+
+    function applyUpiDisplayFromObj(uObj, showFlag) {
+        var dispId = document.getElementById("qt-upi-disp-id");
+        var dispLbl = document.getElementById("qt-upi-disp-label");
+        var uid = (uObj.upi_id || "").trim();
+        var ulbl = (uObj.label || "").trim();
+        var anyAmt = typeof uObj.let_pay_any_amount === "boolean" ? uObj.let_pay_any_amount : !!(upiAnyAmt && upiAnyAmt.checked);
+        if (dispId) dispId.textContent = uid || "Not set — click Add UPI ID";
+        if (dispLbl) dispLbl.textContent = ulbl;
+        if (upiAnyAmt) upiAnyAmt.checked = anyAmt;
+        saveStudioConfig(function (c) {
+            c.upi = {
+                acc_upi_account_id: uObj.id ? Number(uObj.id) : null,
+                show: typeof showFlag === "boolean" ? showFlag : !!(upiToggle && upiToggle.checked),
+                upi_id: uid,
+                label: ulbl,
+                let_pay_any_amount: anyAmt,
+            };
+        });
+    }
+
+    function openUpiModal(isEdit) {
+        if (!upiModal) return;
+        if (upiErr) { upiErr.textContent = ""; upiErr.classList.add("qt-col-hidden"); }
+        var cur = (getTaxConfig().upi) || {};
+        if (isEdit && cur.upi_id) {
+            if (upiModalTitle) upiModalTitle.textContent = "Edit UPI Details";
+            if (upiEditId) upiEditId.value = cur.acc_upi_account_id ? String(cur.acc_upi_account_id) : "";
+            if (upiIdInp) upiIdInp.value = cur.upi_id || "";
+            if (upiLabelInp) upiLabelInp.value = cur.label || "";
+            if (upiModalAnyAmt) upiModalAnyAmt.checked = cur.let_pay_any_amount !== false;
+        } else {
+            if (upiModalTitle) upiModalTitle.textContent = "Add UPI ID";
+            if (upiEditId) upiEditId.value = "";
+            if (upiIdInp) upiIdInp.value = "";
+            if (upiLabelInp) upiLabelInp.value = "";
+            if (upiModalAnyAmt) upiModalAnyAmt.checked = true;
+        }
+        if (upiDefChk) upiDefChk.checked = true;
+        upiModal.classList.add("is-open");
+    }
+
     if (upiToggle && upiInner) {
         upiToggle.addEventListener("change", function () {
             upiInner.style.display = upiToggle.checked ? "block" : "none";
-            syncUpiCfg();
+            var cur = (getTaxConfig().upi) || {};
+            saveStudioConfig(function (c) {
+                c.upi = Object.assign({}, cur, { show: !!upiToggle.checked });
+            });
         });
     }
-    if (upiAnyAmt) upiAnyAmt.addEventListener("change", syncUpiCfg);
-    if (upiEditBtn && upiDrawer) upiEditBtn.addEventListener("click", function () { upiDrawer.classList.toggle("is-open"); });
-    if (upiDone && upiDrawer) upiDone.addEventListener("click", function () { syncUpiCfg(); upiDrawer.classList.remove("is-open"); });
+    if (upiAnyAmt) {
+        upiAnyAmt.addEventListener("change", function () {
+            var cur = (getTaxConfig().upi) || {};
+            saveStudioConfig(function (c) {
+                c.upi = Object.assign({}, cur, { let_pay_any_amount: !!upiAnyAmt.checked });
+            });
+        });
+    }
+    if (upiSelect) {
+        upiSelect.addEventListener("change", function () {
+            var opt = upiSelect.options[upiSelect.selectedIndex];
+            if (!opt) return;
+            applyUpiDisplayFromObj({
+                id: opt.value || null,
+                upi_id: opt.getAttribute("data-upi-id") || "",
+                label: opt.getAttribute("data-label") || "",
+                let_pay_any_amount: opt.getAttribute("data-any-amt") !== "0",
+            }, true);
+            if (upiToggle) upiToggle.checked = true;
+            if (upiInner) upiInner.style.display = "block";
+        });
+    }
+    ["qt-btn-open-upi-modal", "qt-btn-add-upi-new"].forEach(function (id) {
+        var btn = document.getElementById(id);
+        if (btn) btn.addEventListener("click", function () { openUpiModal(false); });
+    });
+    var upiEditBtn = document.getElementById("qt-btn-edit-upi");
+    if (upiEditBtn) upiEditBtn.addEventListener("click", function () { openUpiModal(true); });
+    ["qt-upi-modal-close", "qt-upi-modal-cancel"].forEach(function (id) {
+        var b = document.getElementById(id);
+        if (b && upiModal) b.addEventListener("click", function () { upiModal.classList.remove("is-open"); });
+    });
+    if (upiModal) {
+        upiModal.addEventListener("click", function (ev) {
+            if (ev.target === upiModal) upiModal.classList.remove("is-open");
+        });
+    }
+    var upiSaveBtn = document.getElementById("qt-upi-modal-save");
+    if (upiSaveBtn && upiModal) {
+        upiSaveBtn.addEventListener("click", function () {
+            var uid = (upiIdInp ? upiIdInp.value : "").trim();
+            if (!uid || uid.indexOf("@") === -1) {
+                if (upiErr) { upiErr.textContent = "Please enter a valid UPI ID (e.g. business@okicici)."; upiErr.classList.remove("qt-col-hidden"); }
+                return;
+            }
+            upiSaveBtn.disabled = true;
+            fetch(upiModal.getAttribute("data-save-url"), {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "X-CSRFToken": upiModal.getAttribute("data-csrf") || "",
+                },
+                body: JSON.stringify({
+                    id: upiEditId ? upiEditId.value : "",
+                    upi_id: uid,
+                    label: upiLabelInp ? upiLabelInp.value.trim() : "",
+                    let_pay_any_amount: !!(upiModalAnyAmt && upiModalAnyAmt.checked),
+                    is_default: !!(upiDefChk && upiDefChk.checked),
+                }),
+            }).then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); })
+              .then(function (res) {
+                  upiSaveBtn.disabled = false;
+                  if (!res.ok || !res.data || !res.data.success) {
+                      if (upiErr) { upiErr.textContent = (res.data && res.data.error) || "Could not save UPI ID."; upiErr.classList.remove("qt-col-hidden"); }
+                      return;
+                  }
+                  var saved = res.data.upi_account;
+                  if (upiSelect && Array.isArray(res.data.upi_accounts)) {
+                      upiSelect.innerHTML = "";
+                      res.data.upi_accounts.forEach(function (item) {
+                          var op = document.createElement("option");
+                          op.value = String(item.id);
+                          op.setAttribute("data-upi-id", item.upi_id || "");
+                          op.setAttribute("data-label", item.label || "");
+                          op.setAttribute("data-any-amt", item.let_pay_any_amount ? "1" : "0");
+                          op.textContent = item.upi_id + (item.label ? (" (" + item.label + ")") : "") + (item.is_default ? " — Default" : "");
+                          if (item.id === saved.id) op.selected = true;
+                          upiSelect.appendChild(op);
+                      });
+                  }
+                  if (upiEmpty) upiEmpty.classList.add("qt-col-hidden");
+                  if (upiActive) upiActive.classList.remove("qt-col-hidden");
+                  if (upiToggle) upiToggle.checked = true;
+                  if (upiInner) upiInner.style.display = "block";
+                  applyUpiDisplayFromObj(saved, true);
+                  upiModal.classList.remove("is-open");
+              }).catch(function () {
+                  upiSaveBtn.disabled = false;
+                  if (upiErr) { upiErr.textContent = "Network error while saving UPI ID."; upiErr.classList.remove("qt-col-hidden"); }
+              });
+        });
+    }
 
     // 7. Summary & Total in Words Visibility Toggles
     var sumVisBtn = document.getElementById("qt-sum-toggle-vis");
+    var sumVisLbl = document.getElementById("qt-sum-toggle-lbl");
     var sumVisStatus = document.getElementById("qt-sum-vis-status");
     if (sumVisBtn && sumVisStatus) {
         sumVisBtn.addEventListener("click", function () {
             var cur = getTaxConfig().summary_visible !== false;
             var next = !cur;
             sumVisStatus.textContent = next ? "Visible in Quotation" : "Hidden in Quotation";
-            sumVisBtn.textContent = next ? "Hide" : "Show";
+            if (sumVisLbl) sumVisLbl.textContent = next ? "Hide" : "Show";
+            else sumVisBtn.textContent = next ? "Hide" : "Show";
             saveStudioConfig(function (c) { c.summary_visible = next; });
         });
     }
     var wordsVisBtn = document.getElementById("qt-words-toggle-vis");
+    var wordsVisLbl = document.getElementById("qt-words-toggle-lbl");
     var wordsVisStatus = document.getElementById("qt-words-vis-status");
     if (wordsVisBtn && wordsVisStatus) {
         wordsVisBtn.addEventListener("click", function () {
             var cur = getTaxConfig().words_visible !== false;
             var next = !cur;
             wordsVisStatus.textContent = next ? "Visible in Quotation" : "Hidden in Quotation";
-            wordsVisBtn.textContent = next ? "Hide" : "Show";
+            if (wordsVisLbl) wordsVisLbl.textContent = next ? "Hide" : "Show";
+            else wordsVisBtn.textContent = next ? "Hide" : "Show";
             saveStudioConfig(function (c) { c.words_visible = next; });
         });
     }
@@ -2818,13 +3094,21 @@
     });
 
     // 10. Signature Mode, Reset, Upload & Interactive Signature Pad Canvas
+    var sigCollapsedBtn = document.getElementById("qt-sig-collapsed-btn");
+    var sigCard = document.getElementById("qt-sig-card");
     var sigToggleVis = document.getElementById("qt-sig-toggle-vis");
-    var sigCardBody = document.getElementById("qt-sig-card-body");
-    if (sigToggleVis && sigCardBody) {
+    if (sigCollapsedBtn && sigCard) {
+        sigCollapsedBtn.addEventListener("click", function () {
+            sigCollapsedBtn.classList.add("qt-col-hidden");
+            sigCard.classList.remove("qt-col-hidden");
+            saveStudioConfig(function (c) { c.signature_visible = true; });
+        });
+    }
+    if (sigToggleVis && sigCard) {
         sigToggleVis.addEventListener("click", function () {
-            var show = sigCardBody.style.display === "none";
-            sigCardBody.style.display = show ? "block" : "none";
-            saveStudioConfig(function (c) { c.signature_visible = show; });
+            sigCard.classList.add("qt-col-hidden");
+            if (sigCollapsedBtn) sigCollapsedBtn.classList.remove("qt-col-hidden");
+            saveStudioConfig(function (c) { c.signature_visible = false; });
         });
     }
     document.querySelectorAll('input[name="qt_sig_mode"]').forEach(function (r) {
