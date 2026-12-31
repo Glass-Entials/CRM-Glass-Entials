@@ -1602,6 +1602,23 @@ class AccountsFinanceMigrationTests(unittest.TestCase):
         self.assertTrue(media_resp.data.startswith(b"\x89PNG"))
         media_resp.close()
 
+    def test_11_sidebar_default_open_and_auto_collapsed_on_document_creation(self):
+        client = self._acc_client(self.acc_u_owner, self.acc_org1)
+
+        # Normal workspace pages keep sidebar expanded by default
+        for open_url in ("/dashboard", "/quotations/", "/invoices/", "/expenses/"):
+            html = client.get(open_url).get_data(as_text=True)
+            self.assertIn('data-default-collapsed="false"', html, open_url)
+            self.assertIn('data-sidebar-collapse', html, open_url)
+            self.assertNotIn('class="ws-sidebar is-collapsed"', html, open_url)
+
+        # Document creation & edit pages auto-collapse sidebar into narrow icon rail
+        for doc_url in ("/quotations/new", "/invoices/new", "/payments/add", "/expenses/add"):
+            html = client.get(doc_url).get_data(as_text=True)
+            self.assertIn('data-default-collapsed="true"', html, doc_url)
+            self.assertIn('class="ws-sidebar is-collapsed"', html, doc_url)
+            self.assertIn('data-sidebar-collapse', html, doc_url)
+
 
 if __name__ == "__main__":
     unittest.main()

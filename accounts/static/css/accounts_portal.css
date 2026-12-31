@@ -91,16 +91,96 @@ body {
     height: 100vh;
     overflow-y: auto;
     z-index: 40;
+    transition: width 0.18s ease;
 }
 
 .ws-sidebar-brand {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem;
-    padding: 0.72rem 1rem;
+    justify-content: flex-start;
+    gap: 0.55rem;
+    padding: 0.72rem 0.85rem;
     border-bottom: 1px solid var(--lc-border);
     overflow: hidden;
+    min-height: 54px;
+}
+
+.ws-collapse-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    flex-shrink: 0;
+    border-radius: 8px;
+    border: 1px solid var(--lc-border-strong);
+    background: var(--lc-surface);
+    color: var(--lc-heading);
+    font-size: 16px;
+    line-height: 1;
+    cursor: pointer;
+    transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.ws-collapse-toggle:hover {
+    background: var(--lc-surface-alt);
+    border-color: var(--lc-primary-border);
+    color: var(--lc-primary);
+}
+
+.ws-sidebar.is-collapsed {
+    width: 68px;
+    overflow-x: hidden;
+}
+
+.ws-sidebar.is-collapsed .ws-sidebar-brand {
+    justify-content: center;
+    padding: 0.72rem 0.45rem;
+}
+
+.ws-sidebar.is-collapsed .ws-brand {
+    display: none;
+}
+
+.ws-sidebar.is-collapsed .ws-org-card {
+    margin: 0.65rem 0.45rem 0.35rem;
+    padding: 0.35rem;
+    background: transparent;
+    border-color: transparent;
+}
+
+.ws-sidebar.is-collapsed .ws-org-card-top {
+    justify-content: center;
+}
+
+.ws-sidebar.is-collapsed .ws-org-summary {
+    display: none;
+}
+
+.ws-sidebar.is-collapsed .ws-side-nav {
+    padding: 0.4rem 0.5rem 1.35rem;
+}
+
+.ws-sidebar.is-collapsed .ws-nav-item {
+    justify-content: center;
+    padding: 0.55rem 0;
+}
+
+.ws-sidebar.is-collapsed .ws-nav-left {
+    justify-content: center;
+    flex: 0 0 auto;
+    gap: 0;
+}
+
+.ws-sidebar.is-collapsed .ws-nav-icon {
+    width: 18px;
+    height: 18px;
+}
+
+.ws-sidebar.is-collapsed .ws-nav-label,
+.ws-sidebar.is-collapsed .ws-nav-chevron,
+.ws-sidebar.is-collapsed .ws-nav-sub {
+    display: none !important;
 }
 
 .ws-brand {
@@ -1234,13 +1314,39 @@ a.lc-summary-cell:hover {
         display: inline-flex;
     }
 
-    .ws-sidebar {
+    .ws-collapse-toggle {
+        display: none;
+    }
+
+    .ws-sidebar,
+    .ws-sidebar.is-collapsed {
         position: fixed;
         left: 0;
         top: 0;
+        width: 244px;
         transform: translateX(-105%);
         transition: transform 0.2s ease;
         box-shadow: 0 20px 45px rgba(15, 23, 42, 0.16);
+    }
+
+    .ws-sidebar.is-collapsed .ws-sidebar-brand {
+        justify-content: space-between;
+        padding: 0.72rem 1rem;
+    }
+
+    .ws-sidebar.is-collapsed .ws-brand,
+    .ws-sidebar.is-collapsed .ws-org-summary,
+    .ws-sidebar.is-collapsed .ws-nav-label,
+    .ws-sidebar.is-collapsed .ws-nav-chevron {
+        display: initial;
+    }
+
+    .ws-sidebar.is-collapsed .ws-brand {
+        display: inline-flex;
+    }
+
+    .ws-sidebar.is-collapsed .ws-nav-group.is-open > .ws-nav-sub {
+        display: flex !important;
     }
 
     .ws-sidebar.is-open {

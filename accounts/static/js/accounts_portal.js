@@ -16,6 +16,7 @@ document.addEventListener("DOMContentLoaded", function () {
     var sidebar = document.getElementById("wsSidebar");
     var backdrop = document.getElementById("wsSidebarBackdrop");
     var toggleButtons = document.querySelectorAll("[data-sidebar-toggle]");
+    var collapseButtons = document.querySelectorAll("[data-sidebar-collapse]");
 
     function setSidebarOpen(isOpen) {
         if (!sidebar) {
@@ -34,10 +35,29 @@ document.addEventListener("DOMContentLoaded", function () {
         }
     }
 
+    function setSidebarCollapsed(isCollapsed) {
+        if (!sidebar) {
+            return;
+        }
+        sidebar.classList.toggle("is-collapsed", Boolean(isCollapsed));
+        collapseButtons.forEach(function (btn) {
+            btn.setAttribute("aria-expanded", isCollapsed ? "false" : "true");
+        });
+    }
+
     toggleButtons.forEach(function (btn) {
         btn.addEventListener("click", function () {
             var openNow = sidebar && !sidebar.classList.contains("is-open");
             setSidebarOpen(Boolean(openNow));
+        });
+    });
+
+    collapseButtons.forEach(function (btn) {
+        btn.addEventListener("click", function () {
+            if (!sidebar) {
+                return;
+            }
+            setSidebarCollapsed(!sidebar.classList.contains("is-collapsed"));
         });
     });
 
@@ -47,11 +67,17 @@ document.addEventListener("DOMContentLoaded", function () {
         });
     }
 
-    /* Accordion Sidebar Navigation */
+    /* Accordion Sidebar Navigation (auto-expand icon rail when clicking a group) */
     document.querySelectorAll("[data-nav-toggle]").forEach(function (trigger) {
         trigger.addEventListener("click", function () {
             var group = trigger.closest("[data-nav-group]");
             if (!group) {
+                return;
+            }
+            if (sidebar && sidebar.classList.contains("is-collapsed")) {
+                setSidebarCollapsed(false);
+                group.classList.add("is-open");
+                trigger.setAttribute("aria-expanded", "true");
                 return;
             }
             var willOpen = !group.classList.contains("is-open");
