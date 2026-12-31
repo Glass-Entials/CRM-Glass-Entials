@@ -65,6 +65,7 @@ from services.finance.quotations_service import (
     WORLD_CURRENCIES,
     advance_counter_if_matching,
     build_header_field_catalog,
+    build_quotation_display_columns,
     build_quotation_term_sections,
     calc_quotation_totals,
     convert_quotation_to_invoice,
@@ -526,6 +527,7 @@ def view_quotation(quotation_id: int):
     else:
         discount_amount_display = raw_disc
 
+    resolved_tax_cfg = parse_quotation_tax_config(quotation, settings.company_state or "", settings=settings)
     return render_template(
         "finance/quotation_view.html",
         org=acc_org,
@@ -537,7 +539,8 @@ def view_quotation(quotation_id: int):
         linked_invoice=linked_invoice,
         customers=customers,
         discount_amount_display=discount_amount_display,
-        tax_cfg=parse_quotation_tax_config(quotation, settings.company_state or "", settings=settings),
+        tax_cfg=resolved_tax_cfg,
+        display_cols=build_quotation_display_columns(resolved_tax_cfg),
     )
 
 

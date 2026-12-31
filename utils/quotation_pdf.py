@@ -34,6 +34,7 @@ def render_quotation_pdf(quotation, settings, term_sections, signature):
         autoescape=select_autoescape(["html", "xml"]),
     )
     from services.finance.quotations_service import (
+        build_quotation_display_columns,
         format_formatted_money,
         parse_quotation_tax_config,
     )
@@ -54,6 +55,7 @@ def render_quotation_pdf(quotation, settings, term_sections, signature):
         term_sections=term_sections,
         signature=signature,
         tax_cfg=tax_cfg,
+        display_cols=build_quotation_display_columns(tax_cfg),
     )
 
     # Convert to PDF

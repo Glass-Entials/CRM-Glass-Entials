@@ -211,56 +211,97 @@
         </div>
         {% endif %}
 
+        {% set public_cols = display_cols if display_cols else [
+            {'key': 'desc', 'label': 'Item & Description', 'type': 'TEXT', 'is_custom': false},
+            {'key': 'hsn', 'label': 'HSN/SAC', 'type': 'TEXT', 'is_custom': false},
+            {'key': 'cunit', 'label': 'Qty', 'type': 'NUMBER', 'is_custom': false},
+            {'key': 'rate', 'label': 'Rate', 'type': 'CURRENCY', 'is_custom': false},
+            {'key': 'disc', 'label': 'Discount', 'type': 'CURRENCY', 'is_custom': false},
+            {'key': 'amt', 'label': 'Taxable', 'type': 'CURRENCY', 'is_custom': false},
+            {'key': 'gst', 'label': 'GST %', 'type': 'NUMBER', 'is_custom': false},
+            {'key': 'tot', 'label': 'Line Total', 'type': 'CURRENCY', 'is_custom': false},
+        ] %}
+        {% set custom_rows = tax_cfg.item_custom_rows if (tax_cfg and tax_cfg.item_custom_rows) else [] %}
         <div class="ws-table-wrap">
             <table class="fin-items-table">
                 <thead>
                     <tr>
                         <th>#</th>
-                        <th>Item &amp; Description</th>
-                        <th>HSN/SAC</th>
-                        <th>Qty</th>
-                        <th class="text-right">Rate</th>
-                        <th class="text-right">Discount</th>
-                        <th class="text-right">Taxable</th>
-                        <th class="text-right">GST %</th>
-                        <th class="text-right">Line Total</th>
+                        {% for col in public_cols %}
+                            <th{% if col.type in ('NUMBER', 'CURRENCY', 'FORMULA') %} class="text-right"{% endif %}>{{ col.label }}</th>
+                        {% endfor %}
                     </tr>
                 </thead>
                 <tbody>
                     {% for item in quotation.items %}
+                    {% set row_cust = custom_rows[loop.index0] if loop.index0 < custom_rows|length else {} %}
                     {% if item.group_name and (loop.first or item.group_name != loop.previtem.group_name) %}
                         <tr>
-                            <td colspan="9" style="background: var(--lc-primary-soft); color: var(--lc-primary); font-weight: 700; font-size: 12.5px;">
+                            <td colspan="{{ public_cols|length + 1 }}" style="background: var(--lc-primary-soft); color: var(--lc-primary); font-weight: 700; font-size: 12.5px;">
                                 {{ item.group_name }}
                             </td>
                         </tr>
                     {% endif %}
                     <tr>
                         <td>{{ loop.index }}</td>
-                        <td>
-                            <div style="display:flex; gap:0.55rem; align-items:flex-start;">
-                                {% if item.image %}
-                                    <img class="qt-ref-img-thumb" src="{{ url_for('static', filename='uploads/quotation_items/' + item.image) }}" alt="{{ item.item_name }}">
+                        {% for col in public_cols %}
+                            {% set ck = col.key %}
+                            {% if ck == 'desc' %}
+                                <td>
+                                    <div style="display:flex; gap:0.55rem; align-items:flex-start;">
+                                        {% if item.image %}
+                                            <img class="qt-ref-img-thumb" src="{{ url_for('static', filename='uploads/quotation_items/' + item.image) }}" alt="{{ item.item_name }}">
+                                        {% endif %}
+                                        <div>
+                                            <strong>{{ item.item_name }}</strong>
+                                            {% if item.description %}<div class="ws-muted">{{ item.description }}</div>{% endif %}
+                                            {% if item.width and item.height %}<div class="ws-muted">Dimensions: {{ item.width }} &times; {{ item.height }} {{ item.dimensions or 'Inch' }} ({{ item.unit }})</div>{% endif %}
+                                        </div>
+                                    </div>
+                                </td>
+                            {% elif ck == 'w' %}
+                                <td class="text-right ws-num">{{ item.width or 0 }}</td>
+                            {% elif ck == 'h' %}
+                                <td class="text-right ws-num">{{ item.height or 0 }}</td>
+                            {% elif ck == 'carea' %}
+                                {% set qv = item.quantity or 1 %}
+                                <td class="text-right ws-num">{{ ((item.chargeable_quantity / qv) | round(2)) if (item.chargeable_quantity and qv) else 0 }}</td>
+                            {% elif ck == 'qty' %}
+                                <td class="text-right ws-num">{{ item.quantity or 0 }}</td>
+                            {% elif ck == 'cunit' %}
+                                <td class="text-right ws-num">
+                                    {{ item.chargeable_quantity or item.quantity }} {{ item.unit }}
+                                    {% if item.chargeable_quantity and item.quantity and item.chargeable_quantity != item.quantity %}
+                                        <div class="ws-muted" style="font-size:11px;">({{ item.quantity }} qty)</div>
+                                    {% endif %}
+                                </td>
+                            {% elif ck == 'unit' %}
+                                <td>{{ item.unit or '—' }}</td>
+                            {% elif ck == 'uom' %}
+                                <td>{{ item.dimensions or '—' }}</td>
+                            {% elif ck == 'hsn' %}
+                                <td>{{ item.hsn_sac or '—' }}</td>
+                            {% elif ck == 'disc' %}
+                                <td class="text-right ws-num">{% if item.discount_type == 'percent' %}{{ item.discount or 0 }}%{% else %}{{ item.discount | qmoney(cur_code, true, tax_cfg) }}{% endif %}</td>
+                            {% elif ck == 'rate' %}
+                                <td class="text-right ws-num">{{ item.rate | qmoney(cur_code, true, tax_cfg) }}</td>
+                            {% elif ck == 'amt' %}
+                                <td class="text-right ws-num">{{ item.amount | qmoney(cur_code, true, tax_cfg) }}</td>
+                            {% elif ck == 'gst' %}
+                                <td class="text-right ws-num">{{ item.gst_percentage or 0 }}%</td>
+                            {% elif ck == 'tot' %}
+                                <td class="text-right ws-num"><strong>{{ item.total | qmoney(cur_code, true, tax_cfg) }}</strong></td>
+                            {% elif col.is_custom %}
+                                {% set cv = row_cust.get(ck, '') %}
+                                {% if col.type == 'CURRENCY' and cv %}
+                                    <td class="text-right ws-num">{{ cv | qmoney(cur_code, true, tax_cfg) }}</td>
+                                {% elif col.type in ('NUMBER', 'FORMULA') %}
+                                    <td class="text-right ws-num">{{ cv or '0' }}</td>
+                                {% else %}
+                                    <td>{{ cv or '—' }}</td>
                                 {% endif %}
-                                <div>
-                                    <strong>{{ item.item_name }}</strong>
-                                    {% if item.description %}<div class="ws-muted">{{ item.description }}</div>{% endif %}
-                                    {% if item.width and item.height %}<div class="ws-muted">Dimensions: {{ item.width }} &times; {{ item.height }} {{ item.dimensions or 'Inch' }} ({{ item.unit }})</div>{% endif %}
-                                </div>
-                            </div>
-                        </td>
-                        <td>{{ item.hsn_sac or '—' }}</td>
-                        <td class="ws-num">
-                            {{ item.chargeable_quantity or item.quantity }} {{ item.unit }}
-                            {% if item.chargeable_quantity and item.quantity and item.chargeable_quantity != item.quantity %}
-                                <div class="ws-muted" style="font-size:11px;">({{ item.quantity }} qty)</div>
                             {% endif %}
-                        </td>
-                        <td class="text-right ws-num">{{ item.rate | qmoney(cur_code, true, tax_cfg) }}</td>
-                        <td class="text-right ws-num">{% if item.discount_type == 'percent' %}{{ item.discount or 0 }}%{% else %}{{ item.discount | qmoney(cur_code, true, tax_cfg) }}{% endif %}</td>
-                        <td class="text-right ws-num">{{ item.amount | qmoney(cur_code, true, tax_cfg) }}</td>
-                        <td class="text-right ws-num">{{ item.gst_percentage or 0 }}%</td>
-                        <td class="text-right ws-num"><strong>{{ item.total | qmoney(cur_code, true, tax_cfg) }}</strong></td>
+                        {% endfor %}
                     </tr>
                     {% endfor %}
                 </tbody>

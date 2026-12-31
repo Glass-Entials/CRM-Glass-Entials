@@ -1432,6 +1432,111 @@ class AccountsFinanceMigrationTests(unittest.TestCase):
         self.assertEqual(pdf_resp.status_code, 200)
         self.assertTrue(pdf_resp.data.startswith(b"%PDF"))
 
+    def test_09_customize_columns_and_formulas_full_customization(self):
+        import json
+
+        from services.finance.quotations_service import (
+            _safe_eval_formula,
+            build_quotation_display_columns,
+            parse_quotation_tax_config,
+        )
+
+        # Safe arithmetic evaluator works and blocks unsafe expressions
+        self.assertAlmostEqual(_safe_eval_formula("width * height + col_pkg", {"width": 12, "height": 10, "col_pkg": 5}), 125.0)
+        self.assertAlmostEqual(_safe_eval_formula("__import__('os').system('echo x')", {"width": 12}), 0.0)
+
+        client = self._acc_client(self.acc_u_owner, self.acc_org1)
+        form_get = client.get("/quotations/new")
+        self.assertEqual(form_get.status_code, 200)
+        form_html = form_get.get_data(as_text=True)
+        for marker in (
+            "qt-cols-modal-backdrop",
+            "Customize Columns &amp; Formulas",
+            "+ Add New Column",
+            "Column Name",
+            "Column Type",
+            "Reset to Default",
+            "qt-ref-table-header",
+            "item_custom_values[]",
+        ):
+            self.assertIn(marker, form_html)
+
+        custom_schema = [
+            {"key": "desc", "label": "Glass Spec", "type": "TEXT", "visible": True, "private": False, "is_custom": False, "formula": "", "pinned": True},
+            {"key": "w", "label": "Width", "type": "NUMBER", "visible": True, "private": False, "is_custom": False, "formula": ""},
+            {"key": "h", "label": "Height", "type": "NUMBER", "visible": True, "private": False, "is_custom": False, "formula": ""},
+            {"key": "uom", "label": "Unit of Measure", "type": "TEXT", "visible": False, "private": False, "is_custom": False, "formula": ""},
+            {"key": "col_pkg", "label": "Packs", "type": "NUMBER", "visible": True, "private": False, "is_custom": True, "formula": ""},
+            {"key": "col_score", "label": "Surface Score", "type": "FORMULA", "visible": True, "private": False, "is_custom": True, "formula": "width * height + col_pkg"},
+            {"key": "col_cost", "label": "Internal Cost", "type": "CURRENCY", "visible": True, "private": True, "is_custom": True, "formula": ""},
+            {"key": "qty", "label": "Quantity", "type": "NUMBER", "visible": True, "private": False, "is_custom": False, "formula": ""},
+            {"key": "rate", "label": "Unit Price", "type": "CURRENCY", "visible": True, "private": False, "is_custom": False, "formula": ""},
+            {"key": "gst", "label": "GST Rate", "type": "NUMBER", "visible": True, "private": False, "is_custom": False, "formula": ""},
+            {"key": "amt", "label": "Amount", "type": "FORMULA", "visible": True, "private": False, "is_custom": False, "formula": ""},
+            {"key": "tot", "label": "Total", "type": "FORMULA", "visible": True, "private": False, "is_custom": False, "formula": ""},
+        ]
+        cfg_json = json.dumps(
+            {
+                "currency": "INR",
+                "tax_type": "GST (India)",
+                "area_formula": "minimal_1",
+                "columns_schema": custom_schema,
+                "is_configured": True,
+            }
+        )
+        post_resp = client.post(
+            "/quotations/new",
+            data={
+                "quotation_title": "Custom Goods Quote",
+                "doc_type": "Quotation",
+                "issue_date": "2026-12-31",
+                "customer_id": str(self.cust1.id),
+                "additional_info": cfg_json,
+                "item_name[]": ["Laminated Acoustic Glass"],
+                "width[]": ["12"],
+                "height[]": ["10"],
+                "quantity[]": ["2"],
+                "rate[]": ["500"],
+                "gst_rate[]": ["18"],
+                "item_custom_values[]": [json.dumps({"col_pkg": "5", "col_cost": "220"})],
+                "status": "Draft",
+            },
+            follow_redirects=False,
+        )
+        self.assertEqual(post_resp.status_code, 302, post_resp.get_data(as_text=True)[:1000])
+        q_custom = Quotation.query.filter_by(
+            organization_id=self.crm_org1.id, quotation_title="Custom Goods Quote"
+        ).first()
+        self.assertIsNotNone(q_custom)
+
+        parsed_cfg = parse_quotation_tax_config(q_custom)
+        self.assertEqual(parsed_cfg["area_formula"], "minimal_1")
+        self.assertEqual(parsed_cfg["item_custom_rows"][0]["col_pkg"], "5")
+        self.assertEqual(parsed_cfg["item_custom_rows"][0]["col_score"], "125.00")
+        self.assertEqual(parsed_cfg["item_custom_rows"][0]["col_cost"], "220")
+
+        pub_keys = [c["key"] for c in build_quotation_display_columns(parsed_cfg)]
+        self.assertIn("col_pkg", pub_keys)
+        self.assertIn("col_score", pub_keys)
+        self.assertNotIn("col_cost", pub_keys)  # private excluded
+        self.assertNotIn("uom", pub_keys)       # hidden excluded
+
+        # View shows custom public columns + renamed headers, hides private/hidden columns
+        view_html = client.get(f"/quotations/{q_custom.id}").get_data(as_text=True)
+        for v_mark in ("Glass Spec", "Unit Price", "Packs", "Surface Score", "125.00"):
+            self.assertIn(v_mark, view_html)
+        self.assertNotIn("Internal Cost", view_html)
+
+        # Edit page retains private column & formula schema for internal team editing
+        edit_html = client.get(f"/quotations/{q_custom.id}/edit").get_data(as_text=True)
+        self.assertIn("Internal Cost", edit_html)
+        self.assertIn("Surface Score", edit_html)
+
+        # PDF generation succeeds cleanly with custom columns
+        pdf_resp = client.get(f"/quotations/{q_custom.id}/pdf")
+        self.assertEqual(pdf_resp.status_code, 200)
+        self.assertTrue(pdf_resp.data.startswith(b"%PDF"))
+
 
 if __name__ == "__main__":
     unittest.main()

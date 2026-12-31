@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import ast
 import datetime
 import json
 import os
+import re
 import uuid
 from collections import defaultdict
 from typing import Optional
@@ -429,6 +431,153 @@ DEFAULT_ADVANCED_OPTIONS = {
     "show_batch_details": False,
 }
 
+GOODS_COLUMN_TYPES = ("TEXT", "NUMBER", "DATE", "CURRENCY", "FORMULA")
+
+DEFAULT_GOODS_COLUMNS = (
+    {"key": "desc", "label": "Description of Goods", "type": "TEXT", "visible": True, "private": False, "is_custom": False, "formula": "", "pinned": True},
+    {"key": "w", "label": "Width", "type": "NUMBER", "visible": True, "private": False, "is_custom": False, "formula": "", "pinned": False},
+    {"key": "h", "label": "Height", "type": "NUMBER", "visible": True, "private": False, "is_custom": False, "formula": "", "pinned": False},
+    {"key": "carea", "label": "Chargeable Area", "type": "FORMULA", "visible": True, "private": False, "is_custom": False, "formula": "", "pinned": False},
+    {"key": "qty", "label": "Quantity", "type": "NUMBER", "visible": True, "private": False, "is_custom": False, "formula": "", "pinned": False},
+    {"key": "gst", "label": "GST Rate", "type": "NUMBER", "visible": True, "private": False, "is_custom": False, "formula": "", "pinned": False},
+    {"key": "cunit", "label": "Charged Unit", "type": "FORMULA", "visible": True, "private": False, "is_custom": False, "formula": "", "pinned": False},
+    {"key": "unit", "label": "Unit", "type": "TEXT", "visible": True, "private": False, "is_custom": False, "formula": "", "pinned": False},
+    {"key": "uom", "label": "Unit of Measure", "type": "TEXT", "visible": True, "private": False, "is_custom": False, "formula": "", "pinned": False},
+    {"key": "hsn", "label": "HSN/SAC", "type": "TEXT", "visible": False, "private": False, "is_custom": False, "formula": "", "pinned": False},
+    {"key": "disc", "label": "Discount", "type": "CURRENCY", "visible": False, "private": False, "is_custom": False, "formula": "", "pinned": False},
+    {"key": "rate", "label": "Rate", "type": "CURRENCY", "visible": True, "private": False, "is_custom": False, "formula": "", "pinned": False},
+    {"key": "amt", "label": "Amount", "type": "FORMULA", "visible": True, "private": False, "is_custom": False, "formula": "", "pinned": False},
+    {"key": "tot", "label": "Total", "type": "FORMULA", "visible": True, "private": False, "is_custom": False, "formula": "", "pinned": False},
+)
+
+BUILTIN_GOODS_COLUMN_MAP = {c["key"]: c for c in DEFAULT_GOODS_COLUMNS}
+
+
+def default_goods_columns() -> list[dict]:
+    """Return a fresh mutable list of default Goods table column definitions."""
+    return [dict(c) for c in DEFAULT_GOODS_COLUMNS]
+
+
+def clean_goods_columns_schema(raw_list) -> list[dict]:
+    """Validate and normalize customizable Goods table columns, keeping built-in integrity."""
+    if not isinstance(raw_list, list) or not raw_list:
+        return default_goods_columns()
+
+    out = []
+    seen_keys = set()
+    for idx, entry in enumerate(raw_list[:35]):
+        if not isinstance(entry, dict):
+            continue
+        raw_key = str(entry.get("key") or "").strip()
+        key = re.sub(r"[^a-zA-Z0-9_]", "", raw_key)[:40]
+        if not key or key in seen_keys:
+            continue
+        builtin = BUILTIN_GOODS_COLUMN_MAP.get(key)
+        is_custom = builtin is None
+        if is_custom and not key.startswith("col_"):
+            key = f"col_{key}"[:40]
+            if key in seen_keys:
+                continue
+
+        default_lbl = builtin["label"] if builtin else f"Column {idx + 1}"
+        lbl = str(entry.get("label") or "").strip()[:60] or default_lbl
+        if builtin:
+            col_type = builtin["type"]
+        else:
+            t_up = str(entry.get("type") or "TEXT").strip().upper()
+            col_type = t_up if t_up in GOODS_COLUMN_TYPES else "TEXT"
+
+        pinned = bool(builtin and builtin.get("pinned"))
+        visible = True if pinned else bool(entry.get("visible", True))
+        private = False if pinned else bool(entry.get("private", False))
+        formula = ""
+        if col_type == "FORMULA" and is_custom:
+            formula = str(entry.get("formula") or "").strip()[:160]
+
+        seen_keys.add(key)
+        out.append(
+            {
+                "key": key,
+                "label": lbl,
+                "type": col_type,
+                "visible": visible,
+                "private": private,
+                "is_custom": is_custom,
+                "formula": formula,
+                "pinned": pinned,
+            }
+        )
+
+    if "desc" not in seen_keys:
+        out.insert(0, dict(BUILTIN_GOODS_COLUMN_MAP["desc"]))
+
+    for b in DEFAULT_GOODS_COLUMNS:
+        if b["key"] not in seen_keys:
+            out.append(dict(b))
+
+    return out
+
+
+def build_quotation_display_columns(tax_cfg: Optional[dict]) -> list[dict]:
+    """Return ordered list of visible, non-private columns for Client View and PDF."""
+    cfg = tax_cfg if isinstance(tax_cfg, dict) else {}
+    schema = clean_goods_columns_schema(cfg.get("columns_schema"))
+    return [
+        dict(col)
+        for col in schema
+        if col.get("visible", True) and not col.get("private", False)
+    ]
+
+
+def _safe_eval_formula(expr: str, row_vars: dict[str, float], _depth: int = 0) -> float:
+    """Safely evaluate basic arithmetic formulas (+, -, *, /, %) against numeric variables."""
+    if not expr or _depth > 20:
+        return 0.0
+    try:
+        tree = ast.parse(expr.strip()[:160], mode="eval")
+    except SyntaxError:
+        return 0.0
+
+    def _eval(node, depth: int) -> float:
+        if depth > 20:
+            raise ValueError("Formula too deep")
+        if isinstance(node, ast.Expression):
+            return _eval(node.body, depth + 1)
+        if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)) and not isinstance(node.value, bool):
+            return float(node.value)
+        if isinstance(node, ast.Name):
+            return float(row_vars.get(node.id.lower(), 0.0))
+        if isinstance(node, ast.UnaryOp):
+            operand = _eval(node.operand, depth + 1)
+            if isinstance(node.op, ast.UAdd):
+                return +operand
+            if isinstance(node.op, ast.USub):
+                return -operand
+            raise ValueError("Unsupported unary operator")
+        if isinstance(node, ast.BinOp):
+            left = _eval(node.left, depth + 1)
+            right = _eval(node.right, depth + 1)
+            if isinstance(node.op, ast.Add):
+                return left + right
+            if isinstance(node.op, ast.Sub):
+                return left - right
+            if isinstance(node.op, ast.Mult):
+                return left * right
+            if isinstance(node.op, ast.Div):
+                return left / right if right != 0 else 0.0
+            if isinstance(node.op, ast.Mod):
+                return left % right if right != 0 else 0.0
+            raise ValueError("Unsupported binary operator")
+        raise ValueError("Unsupported formula syntax")
+
+    try:
+        val = _eval(tree, 0)
+        if not (val == val and abs(val) != float("inf")):
+            return 0.0
+        return float(val)
+    except Exception:
+        return 0.0
+
 
 def parse_quotation_tax_config(source=None, default_state: str = "", settings=None) -> dict:
     """Parse structured tax & Refrens studio metadata stored in Quotation.additional_info JSON."""
@@ -480,6 +629,9 @@ def parse_quotation_tax_config(source=None, default_state: str = "", settings=No
         },
         "extra_info_items": [],
         "advanced": dict(DEFAULT_ADVANCED_OPTIONS),
+        "columns_schema": default_goods_columns(),
+        "area_formula": "standard",
+        "item_custom_rows": [],
     }
     raw = source.additional_info if hasattr(source, "additional_info") else source
     if not raw or not isinstance(raw, str):
@@ -543,6 +695,23 @@ def parse_quotation_tax_config(source=None, default_state: str = "", settings=No
         if k in adv_in:
             adv_merged[k] = bool(adv_in[k]) if isinstance(dv, bool) else str(adv_in[k] or dv)[:40]
 
+    columns_schema = clean_goods_columns_schema(parsed.get("columns_schema"))
+    raw_area_formula = str(parsed.get("area_formula") or "standard").strip()
+    area_formula = raw_area_formula if raw_area_formula in ("standard", "minimal_1", "round_05") else "standard"
+    raw_custom_rows = parsed.get("item_custom_rows")
+    item_custom_rows = []
+    if isinstance(raw_custom_rows, list):
+        for r_dict in raw_custom_rows[:200]:
+            if isinstance(r_dict, dict):
+                cleaned_row = {}
+                for rk, rv in list(r_dict.items())[:30]:
+                    sk = re.sub(r"[^a-zA-Z0-9_]", "", str(rk or ""))[:40]
+                    if sk:
+                        cleaned_row[sk] = str(rv if rv is not None else "")[:300]
+                item_custom_rows.append(cleaned_row)
+            else:
+                item_custom_rows.append({})
+
     return {
         "currency": cur_meta["code"],
         "currency_symbol": custom_sym or cur_meta["symbol"],
@@ -594,6 +763,9 @@ def parse_quotation_tax_config(source=None, default_state: str = "", settings=No
         },
         "extra_info_items": _clean_kv_list(parsed.get("extra_info_items")),
         "advanced": adv_merged,
+        "columns_schema": columns_schema,
+        "area_formula": area_formula,
+        "item_custom_rows": item_custom_rows,
     }
 
 
@@ -1008,14 +1180,29 @@ def save_quotation_from_form(
     hsn_sacs = form.getlist("hsn_sac[]")
     existing_images = form.getlist("existing_item_image[]")
     uploaded_item_images = files.getlist("item_image[]") if files is not None else []
+    raw_custom_vals_list = form.getlist("item_custom_values[]")
     item_img_dir = static_uploads_dir("quotation_items") if files is not None else None
 
     items_data = []
+    parsed_custom_rows_raw = []
     for i in range(len(item_names)):
         name = item_names[i].strip() if i < len(item_names) else ""
         desc = descriptions[i].strip() if i < len(descriptions) else ""
         if not name and not desc:
             continue
+        raw_cv = raw_custom_vals_list[i] if i < len(raw_custom_vals_list) else ""
+        row_custom_dict = {}
+        if raw_cv and isinstance(raw_cv, str) and raw_cv.strip().startswith("{"):
+            try:
+                cv_parsed = json.loads(raw_cv)
+                if isinstance(cv_parsed, dict):
+                    for ck, cv in list(cv_parsed.items())[:30]:
+                        sk = re.sub(r"[^a-zA-Z0-9_]", "", str(ck or ""))[:40]
+                        if sk:
+                            row_custom_dict[sk] = str(cv if cv is not None else "")[:300]
+            except (ValueError, TypeError):
+                pass
+        parsed_custom_rows_raw.append(row_custom_dict)
         c_qty_val = None
         if i < len(chargeable_qtys) and str(chargeable_qtys[i]).strip() != "":
             c_qty_val = float(chargeable_qtys[i])
@@ -1095,6 +1282,64 @@ def save_quotation_from_form(
         round_quantity=bool(tax_cfg.get("round_quantity")),
         round_rate=bool(tax_cfg.get("round_rate")),
     )
+    cols_schema = clean_goods_columns_schema(tax_cfg.get("columns_schema"))
+    has_custom_cols = any(c.get("is_custom") for c in cols_schema)
+    final_custom_rows = []
+    if has_custom_cols or any(parsed_custom_rows_raw):
+        dec_places = int(tax_cfg.get("decimals", 2))
+        for idx, it_out in enumerate(totals["items"]):
+            base_dict = dict(parsed_custom_rows_raw[idx]) if idx < len(parsed_custom_rows_raw) else {}
+            w_val = float(it_out.get("width") or 0.0)
+            h_val = float(it_out.get("height") or 0.0)
+            q_val = float(it_out.get("quantity") or 0.0)
+            cq_val = float(it_out.get("chargeable_quantity") if it_out.get("chargeable_quantity") is not None else q_val)
+            c_area_val = (cq_val / q_val) if q_val > 0 else 0.0
+            row_vars = {
+                "width": w_val,
+                "w": w_val,
+                "height": h_val,
+                "h": h_val,
+                "quantity": q_val,
+                "qty": q_val,
+                "chargeable_area": c_area_val,
+                "carea": c_area_val,
+                "charged_unit": cq_val,
+                "chargeable_quantity": cq_val,
+                "cunit": cq_val,
+                "rate": float(it_out.get("rate") or 0.0),
+                "discount": float(it_out.get("discount") or 0.0),
+                "gst_rate": float(it_out.get("gst_percentage") or 0.0),
+                "gst": float(it_out.get("gst_percentage") or 0.0),
+                "amount": float(it_out.get("amount") or 0.0),
+                "amt": float(it_out.get("amount") or 0.0),
+                "total": float(it_out.get("total") or 0.0),
+                "tot": float(it_out.get("total") or 0.0),
+            }
+            for col in cols_schema:
+                if col.get("is_custom") and col.get("type") in ("NUMBER", "CURRENCY"):
+                    raw_num = str(base_dict.get(col["key"]) or "0").replace(",", "").strip()
+                    try:
+                        num_v = float(raw_num or 0.0)
+                    except (ValueError, TypeError):
+                        num_v = 0.0
+                    row_vars[col["key"].lower()] = num_v
+                    slug_name = re.sub(r"[^a-zA-Z0-9]+", "_", col["label"].lower()).strip("_")
+                    if slug_name and slug_name not in row_vars:
+                        row_vars[slug_name] = num_v
+            for col in cols_schema:
+                if col.get("is_custom") and col.get("type") == "FORMULA":
+                    res_val = _safe_eval_formula(col.get("formula") or "", row_vars)
+                    base_dict[col["key"]] = f"{res_val:.{dec_places}f}"
+                    row_vars[col["key"].lower()] = res_val
+                    slug_name = re.sub(r"[^a-zA-Z0-9]+", "_", col["label"].lower()).strip("_")
+                    if slug_name and slug_name not in row_vars:
+                        row_vars[slug_name] = res_val
+            final_custom_rows.append(base_dict)
+        tax_cfg["item_custom_rows"] = final_custom_rows
+        tax_cfg["is_configured"] = True
+    else:
+        tax_cfg["item_custom_rows"] = []
+
     if tax_cfg.get("is_configured") or tax_cfg.get("currency", "INR") != "INR":
         tax_cfg["is_configured"] = True
         tax_cfg["cess_amount"] = round(float(totals.get("cess_amount") or 0.0), 2)

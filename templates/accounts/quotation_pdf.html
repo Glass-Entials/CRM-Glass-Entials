@@ -225,27 +225,34 @@
   {% endif %}
 
 
+  {% set pdf_cur = tax_cfg.currency if (tax_cfg and tax_cfg.currency) else 'INR' %}
+  {% set pdf_sym = tax_cfg.currency_symbol if (tax_cfg and tax_cfg.currency_symbol) else '₹' %}
+  {% set pdf_cols = display_cols if display_cols else [
+      {'key': 'desc', 'label': 'Description', 'type': 'TEXT', 'is_custom': false},
+      {'key': 'qty', 'label': 'Qty', 'type': 'NUMBER', 'is_custom': false},
+      {'key': 'cunit', 'label': 'Ch. Qty', 'type': 'NUMBER', 'is_custom': false},
+      {'key': 'unit', 'label': 'Unit', 'type': 'TEXT', 'is_custom': false},
+      {'key': 'rate', 'label': 'Rate', 'type': 'CURRENCY', 'is_custom': false},
+      {'key': 'gst', 'label': 'GST%', 'type': 'NUMBER', 'is_custom': false},
+      {'key': 'tot', 'label': 'Amount', 'type': 'CURRENCY', 'is_custom': false},
+  ] %}
+  {% set pdf_custom_rows = tax_cfg.item_custom_rows if (tax_cfg and tax_cfg.item_custom_rows) else [] %}
   <table class="items-table">
     <thead>
       <tr>
         <th width="5%" class="text-center">#</th>
-        <th width="28%">Description</th>
-        <th width="12%" class="text-center">W x H</th>
-        <th width="8%" class="text-center">Qty</th>
-        <th width="10%" class="text-center">Ch. Qty</th>
-        <th width="7%" class="text-center">Unit</th>
-        <th width="10%" class="text-right">Rate</th>
-        <th width="8%" class="text-center">GST%</th>
-        <th width="12%" class="text-right">Amount</th>
+        {% for col in pdf_cols %}
+          <th class="{% if col.type in ('NUMBER', 'CURRENCY', 'FORMULA') %}text-right{% elif col.key in ('w', 'h', 'unit', 'uom', 'hsn', 'gst') %}text-center{% endif %}">{{ col.label }}</th>
+        {% endfor %}
       </tr>
     </thead>
     <tbody>
       {% for item in quotation.items %}
-      
+      {% set p_cust = pdf_custom_rows[loop.index0] if loop.index0 < pdf_custom_rows|length else {} %}
       {% if loop.first or item.group_name != loop.previtem.group_name %}
         {% if item.group_name %}
         <tr>
-           <td colspan="9" style="background-color: #e2e8f0; border-bottom: 2px solid #cbd5e1; font-weight: bold; padding: 6px 10px; color: #1e293b;">
+           <td colspan="{{ pdf_cols|length + 1 }}" style="background-color: #e2e8f0; border-bottom: 2px solid #cbd5e1; font-weight: bold; padding: 6px 10px; color: #1e293b;">
               {{ item.group_name }}
            </td>
         </tr>
@@ -254,25 +261,52 @@
 
       <tr>
         <td class="text-center">{{ loop.index }}</td>
-        <td>
-          <div class="item-name">{{ item.item_name or item.description or 'Item' }}</div>
-          {% if item.item_name and item.description %}<div class="item-desc">{{ item.description }}</div>{% endif %}
-        </td>
-        <td class="text-center">
-          {% if item.width and item.height %}
-            {{ item.width }} x {{ item.height }}
-          {% else %}
-            -
+        {% for col in pdf_cols %}
+          {% set ck = col.key %}
+          {% if ck == 'desc' %}
+            <td>
+              <div class="item-name">{{ item.item_name or item.description or 'Item' }}</div>
+              {% if item.item_name and item.description %}<div class="item-desc">{{ item.description }}</div>{% endif %}
+              {% if item.width and item.height %}<div class="item-desc">{{ item.width }} x {{ item.height }} {{ item.dimensions or '' }}</div>{% endif %}
+            </td>
+          {% elif ck == 'w' %}
+            <td class="text-center">{{ item.width if item.width else '-' }}</td>
+          {% elif ck == 'h' %}
+            <td class="text-center">{{ item.height if item.height else '-' }}</td>
+          {% elif ck == 'carea' %}
+            {% set qv = item.quantity or 1 %}
+            <td class="text-right">{{ ((item.chargeable_quantity / qv) | round(2)) if (item.chargeable_quantity and qv) else '-' }}</td>
+          {% elif ck == 'qty' %}
+            <td class="text-center">{{ item.quantity }}</td>
+          {% elif ck == 'cunit' %}
+            <td class="text-center">{{ item.chargeable_quantity or '-' }}</td>
+          {% elif ck == 'unit' %}
+            <td class="text-center">{{ item.unit }}</td>
+          {% elif ck == 'uom' %}
+            <td class="text-center">{{ item.dimensions or '-' }}</td>
+          {% elif ck == 'hsn' %}
+            <td class="text-center">{{ item.hsn_sac or '-' }}</td>
+          {% elif ck == 'disc' %}
+            <td class="text-right">{% if item.discount_type == 'percent' %}{{ item.discount or 0 }}%{% else %}{{ item.discount | qmoney(pdf_cur, false, tax_cfg) }}{% endif %}</td>
+          {% elif ck == 'rate' %}
+            <td class="text-right">{{ item.rate | qmoney(pdf_cur, false, tax_cfg) }}</td>
+          {% elif ck == 'amt' %}
+            <td class="text-right">{{ item.amount | qmoney(pdf_cur, false, tax_cfg) }}</td>
+          {% elif ck == 'gst' %}
+            <td class="text-center">{{ item.gst_percentage|int }}%</td>
+          {% elif ck == 'tot' %}
+            <td class="text-right">{{ item.total | qmoney(pdf_cur, false, tax_cfg) }}</td>
+          {% elif col.is_custom %}
+            {% set cv = p_cust.get(ck, '') %}
+            {% if col.type == 'CURRENCY' and cv %}
+              <td class="text-right">{{ cv | qmoney(pdf_cur, false, tax_cfg) }}</td>
+            {% elif col.type in ('NUMBER', 'FORMULA') %}
+              <td class="text-right">{{ cv or '0' }}</td>
+            {% else %}
+              <td>{{ cv or '-' }}</td>
+            {% endif %}
           {% endif %}
-        </td>
-        <td class="text-center">{{ item.quantity }}</td>
-        <td class="text-center">{{ item.chargeable_quantity or '-' }}</td>
-        <td class="text-center">{{ item.unit }}</td>
-        {% set pdf_cur = tax_cfg.currency if (tax_cfg and tax_cfg.currency) else 'INR' %}
-        {% set pdf_sym = tax_cfg.currency_symbol if (tax_cfg and tax_cfg.currency_symbol) else '₹' %}
-        <td class="text-right">{{ item.rate | qmoney(pdf_cur, false, tax_cfg) }}</td>
-        <td class="text-center">{{ item.gst_percentage|int }}%</td>
-        <td class="text-right">{{ item.total | qmoney(pdf_cur, false, tax_cfg) }}</td>
+        {% endfor %}
       </tr>
       {% endfor %}
     </tbody>

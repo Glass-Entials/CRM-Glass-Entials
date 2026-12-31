@@ -321,6 +321,28 @@
         if (amtDisp) amtDisp.value = formatLocaleNumber(taxable, numPrefs.numberFormat, qtDecimals);
         var totDisp = tr.querySelector(".qt-tot-disp");
         if (totDisp) totDisp.value = formatLocaleNumber(lineTotal, numPrefs.numberFormat, qtDecimals);
+
+        syncRowCustomValues(tr, {
+            width: w,
+            w: w,
+            height: h,
+            h: h,
+            quantity: qty,
+            qty: qty,
+            chargeable_area: chAreaVal || 0,
+            carea: chAreaVal || 0,
+            charged_unit: effQty,
+            chargeable_quantity: effQty,
+            cunit: effQty,
+            rate: rateVal,
+            discount: disc,
+            gst_rate: gstRate,
+            gst: gstRate,
+            amount: taxable,
+            amt: taxable,
+            total: lineTotal,
+            tot: lineTotal,
+        }, qtDecimals);
         return { taxable: taxable, gst: gstAmt, gstRate: gstRate, total: lineTotal };
     }
 
@@ -483,23 +505,270 @@
         if (balDispEl) balDispEl.textContent = fmtMoney(balVal);
     }
 
-    function applySavedColVisibilityToDoc() {
-        var colCheckboxes = document.querySelectorAll("[data-qt-col-toggle]");
-        if (!colCheckboxes.length) return;
-        var saved = {};
-        try { saved = JSON.parse(localStorage.getItem("qt_ref_col_vis") || "{}"); } catch (_e) {}
-        colCheckboxes.forEach(function (cb) {
-            var key = cb.getAttribute("data-qt-col-toggle");
-            if (Object.prototype.hasOwnProperty.call(saved, key)) {
-                cb.checked = !!saved[key];
-            }
-            var show = cb.checked;
-            key.split(",").forEach(function (cls) {
-                document.querySelectorAll("." + cls.trim()).forEach(function (el) {
-                    el.classList.toggle("qt-col-hidden", !show);
-                });
-            });
+    var DEFAULT_GOODS_COLUMNS = [
+        { key: "desc", label: "Description of Goods", type: "TEXT", visible: true, private: false, is_custom: false, formula: "", pinned: true },
+        { key: "w", label: "Width", type: "NUMBER", visible: true, private: false, is_custom: false, formula: "", pinned: false },
+        { key: "h", label: "Height", type: "NUMBER", visible: true, private: false, is_custom: false, formula: "", pinned: false },
+        { key: "carea", label: "Chargeable Area", type: "FORMULA", visible: true, private: false, is_custom: false, formula: "", pinned: false },
+        { key: "qty", label: "Quantity", type: "NUMBER", visible: true, private: false, is_custom: false, formula: "", pinned: false },
+        { key: "gst", label: "GST Rate", type: "NUMBER", visible: true, private: false, is_custom: false, formula: "", pinned: false },
+        { key: "cunit", label: "Charged Unit", type: "FORMULA", visible: true, private: false, is_custom: false, formula: "", pinned: false },
+        { key: "unit", label: "Unit", type: "TEXT", visible: true, private: false, is_custom: false, formula: "", pinned: false },
+        { key: "uom", label: "Unit of Measure", type: "TEXT", visible: true, private: false, is_custom: false, formula: "", pinned: false },
+        { key: "hsn", label: "HSN/SAC", type: "TEXT", visible: false, private: false, is_custom: false, formula: "", pinned: false },
+        { key: "disc", label: "Discount", type: "CURRENCY", visible: false, private: false, is_custom: false, formula: "", pinned: false },
+        { key: "rate", label: "Rate", type: "CURRENCY", visible: true, private: false, is_custom: false, formula: "", pinned: false },
+        { key: "amt", label: "Amount", type: "FORMULA", visible: true, private: false, is_custom: false, formula: "", pinned: false },
+        { key: "tot", label: "Total", type: "FORMULA", visible: true, private: false, is_custom: false, formula: "", pinned: false }
+    ];
+
+    function cloneDefaultCols() {
+        return DEFAULT_GOODS_COLUMNS.map(function (c) {
+            return Object.assign({}, c);
         });
+    }
+
+    function getActiveColumnsSchema() {
+        var cfg = getTaxConfig();
+        if (Array.isArray(cfg.columns_schema) && cfg.columns_schema.length) {
+            return cfg.columns_schema.map(function (c) { return Object.assign({}, c); });
+        }
+        return cloneDefaultCols();
+    }
+
+    function evalCustomFormula(expr, varsMap) {
+        var src = String(expr || "").trim();
+        if (!src) return 0;
+        var tokens = [];
+        var i = 0;
+        while (i < src.length) {
+            var ch = src[i];
+            if (/\s/.test(ch)) { i += 1; continue; }
+            if ("+-*/%()".indexOf(ch) !== -1) {
+                tokens.push({ t: "op", v: ch });
+                i += 1;
+                continue;
+            }
+            if (/[0-9.]/.test(ch)) {
+                var numStr = "";
+                while (i < src.length && /[0-9.]/.test(src[i])) { numStr += src[i]; i += 1; }
+                tokens.push({ t: "num", v: parseFloat(numStr) || 0 });
+                continue;
+            }
+            if (/[a-zA-Z_]/.test(ch)) {
+                var id = "";
+                while (i < src.length && /[a-zA-Z0-9_]/.test(src[i])) { id += src[i]; i += 1; }
+                tokens.push({ t: "id", v: id.toLowerCase() });
+                continue;
+            }
+            return 0;
+        }
+        var pos = 0;
+        function parseExpr() {
+            var left = parseTerm();
+            while (pos < tokens.length && tokens[pos].t === "op" && (tokens[pos].v === "+" || tokens[pos].v === "-")) {
+                var op = tokens[pos++].v;
+                var right = parseTerm();
+                left = op === "+" ? (left + right) : (left - right);
+            }
+            return left;
+        }
+        function parseTerm() {
+            var left = parseUnary();
+            while (pos < tokens.length && tokens[pos].t === "op" && (tokens[pos].v === "*" || tokens[pos].v === "/" || tokens[pos].v === "%")) {
+                var op = tokens[pos++].v;
+                var right = parseUnary();
+                if (op === "*") left = left * right;
+                else if (op === "/") left = right !== 0 ? (left / right) : 0;
+                else left = right !== 0 ? (left % right) : 0;
+            }
+            return left;
+        }
+        function parseUnary() {
+            if (pos < tokens.length && tokens[pos].t === "op" && (tokens[pos].v === "+" || tokens[pos].v === "-")) {
+                var op = tokens[pos++].v;
+                var val = parseUnary();
+                return op === "-" ? -val : val;
+            }
+            return parsePrimary();
+        }
+        function parsePrimary() {
+            if (pos >= tokens.length) return 0;
+            var tok = tokens[pos];
+            if (tok.t === "num") { pos += 1; return tok.v; }
+            if (tok.t === "id") { pos += 1; return Object.prototype.hasOwnProperty.call(varsMap, tok.v) ? num(varsMap[tok.v], 0) : 0; }
+            if (tok.t === "op" && tok.v === "(") {
+                pos += 1;
+                var inner = parseExpr();
+                if (pos < tokens.length && tokens[pos].t === "op" && tokens[pos].v === ")") pos += 1;
+                return inner;
+            }
+            return 0;
+        }
+        var out = parseExpr();
+        return Number.isFinite(out) ? out : 0;
+    }
+
+    function syncRowCustomValues(tr, baseVars, decPlaces) {
+        if (!tr) return;
+        var hiddenInp = tr.querySelector(".qt-row-custom-vals");
+        if (!hiddenInp) return;
+        var schema = getActiveColumnsSchema();
+        var dataMap = {};
+        try {
+            var existing = JSON.parse(hiddenInp.value || "{}");
+            if (existing && typeof existing === "object") dataMap = existing;
+        } catch (_e) {}
+
+        var vars = Object.assign({}, baseVars || {});
+        schema.forEach(function (col) {
+            if (!col.is_custom) return;
+            var cellInp = tr.querySelector('.qt-custom-cell-inp[data-qt-custom-key="' + col.key + '"]');
+            if (cellInp && col.type !== "FORMULA") {
+                dataMap[col.key] = cellInp.value;
+            }
+            if (col.type === "NUMBER" || col.type === "CURRENCY") {
+                var nv = num(dataMap[col.key], 0);
+                vars[col.key.toLowerCase()] = nv;
+                var slug = String(col.label || "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+                if (slug && !Object.prototype.hasOwnProperty.call(vars, slug)) vars[slug] = nv;
+            }
+        });
+        schema.forEach(function (col) {
+            if (!col.is_custom || col.type !== "FORMULA") return;
+            var fv = evalCustomFormula(col.formula || "", vars);
+            var formatted = fv.toFixed(typeof decPlaces === "number" ? decPlaces : 2);
+            dataMap[col.key] = formatted;
+            var cellInp = tr.querySelector('.qt-custom-cell-inp[data-qt-custom-key="' + col.key + '"]');
+            if (cellInp) cellInp.value = formatted;
+            vars[col.key.toLowerCase()] = fv;
+            var slug = String(col.label || "").toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+            if (slug && !Object.prototype.hasOwnProperty.call(vars, slug)) vars[slug] = fv;
+        });
+        hiddenInp.value = JSON.stringify(dataMap);
+    }
+
+    function syncRowCustomCellsForContainer(fieldsBox, customDataMap, schema) {
+        if (!fieldsBox) return;
+        var customKeys = {};
+        schema.forEach(function (col) {
+            if (col.is_custom) customKeys[col.key] = col;
+        });
+        Array.from(fieldsBox.querySelectorAll(".qt-col-custom")).forEach(function (el) {
+            var k = el.getAttribute("data-qt-col-key");
+            if (!customKeys[k]) el.remove();
+        });
+        schema.forEach(function (col) {
+            var cell = fieldsBox.querySelector('[data-qt-col-key="' + col.key + '"]');
+            if (!cell && col.is_custom) {
+                cell = document.createElement("div");
+                cell.className = "qt-col-custom";
+                cell.setAttribute("data-qt-col-key", col.key);
+                var inp = document.createElement("input");
+                inp.className = "fin-input qt-custom-cell-inp";
+                inp.setAttribute("data-qt-custom-key", col.key);
+                inp.setAttribute("aria-label", col.label || col.key);
+                if (col.type === "NUMBER" || col.type === "CURRENCY") {
+                    inp.type = "number";
+                    inp.step = "0.01";
+                    inp.placeholder = "0";
+                } else if (col.type === "DATE") {
+                    inp.type = "date";
+                } else if (col.type === "FORMULA") {
+                    inp.type = "text";
+                    inp.readOnly = true;
+                    inp.value = "0.00";
+                } else {
+                    inp.type = "text";
+                    inp.placeholder = col.label || "";
+                }
+                if (Object.prototype.hasOwnProperty.call(customDataMap, col.key)) {
+                    inp.value = customDataMap[col.key];
+                }
+                if (fieldsBox.closest("#fin-items-tbody")) {
+                    inp.addEventListener("input", recalcDocTotals);
+                    inp.addEventListener("change", recalcDocTotals);
+                }
+                cell.appendChild(inp);
+                fieldsBox.appendChild(cell);
+            } else if (cell && col.is_custom) {
+                var existingInp = cell.querySelector(".qt-custom-cell-inp");
+                if (existingInp) {
+                    if (col.type === "NUMBER" || col.type === "CURRENCY") {
+                        existingInp.type = "number";
+                        existingInp.step = "0.01";
+                        existingInp.readOnly = false;
+                    } else if (col.type === "DATE") {
+                        existingInp.type = "date";
+                        existingInp.readOnly = false;
+                    } else if (col.type === "FORMULA") {
+                        existingInp.type = "text";
+                        existingInp.readOnly = true;
+                    } else {
+                        existingInp.type = "text";
+                        existingInp.readOnly = false;
+                    }
+                    existingInp.setAttribute("aria-label", col.label || col.key);
+                }
+            }
+            if (cell) {
+                cell.classList.toggle("qt-col-hidden", !col.visible);
+                fieldsBox.appendChild(cell);
+            }
+        });
+    }
+
+    function applySavedColVisibilityToDoc() {
+        var headerRow = document.getElementById("qt-ref-table-header");
+        if (!headerRow) return;
+        var schema = getActiveColumnsSchema();
+        var customKeys = {};
+        schema.forEach(function (c) {
+            if (c.is_custom) customKeys[c.key] = c;
+        });
+
+        Array.from(headerRow.querySelectorAll(".qt-col-custom")).forEach(function (el) {
+            var k = el.getAttribute("data-qt-col-key");
+            if (!customKeys[k]) el.remove();
+        });
+
+        schema.forEach(function (col) {
+            var hCell = headerRow.querySelector('[data-qt-col-key="' + col.key + '"]');
+            if (!hCell && col.is_custom) {
+                hCell = document.createElement("div");
+                hCell.className = "qt-col-custom";
+                hCell.setAttribute("data-qt-col-key", col.key);
+                headerRow.appendChild(hCell);
+            }
+            if (hCell) {
+                hCell.textContent = col.label || col.key;
+                if (col.private && !col.pinned) {
+                    var badge = document.createElement("span");
+                    badge.className = "qt-hdr-priv-badge";
+                    badge.textContent = "Private";
+                    badge.title = "Hidden from client view and PDF";
+                    hCell.appendChild(badge);
+                }
+                hCell.classList.toggle("qt-col-hidden", !col.visible);
+                headerRow.appendChild(hCell);
+            }
+        });
+
+        if (itemsTbody) {
+            itemsTbody.querySelectorAll(".fin-item-row").forEach(function (row) {
+                var fb = row.querySelector(".qt-ref-card-fields");
+                var hid = row.querySelector(".qt-row-custom-vals");
+                var map = {};
+                if (hid) {
+                    try { map = JSON.parse(hid.value || "{}") || {}; } catch (_e) { map = {}; }
+                }
+                syncRowCustomCellsForContainer(fb, map, schema);
+            });
+        }
+        if (templateRow && templateRow.content) {
+            var tmplFields = templateRow.content.querySelector(".qt-ref-card-fields");
+            syncRowCustomCellsForContainer(tmplFields, {}, schema);
+        }
     }
 
     function bindGroupBannerEvents(banner) {
@@ -682,34 +951,9 @@
         });
     }
 
-    [
-        ["qt-btn-cfg-gst", "qt-drawer-gst"],
-        ["qt-btn-cfg-cols", "qt-drawer-cols"],
-    ].forEach(function (pair) {
-        var btn = document.getElementById(pair[0]);
-        var drw = document.getElementById(pair[1]);
-        if (btn && drw) {
-            btn.addEventListener("click", function () {
-                var wasOpen = drw.classList.contains("is-open");
-                document.querySelectorAll(".qt-ref-config-drawer").forEach(function (d) { d.classList.remove("is-open"); });
-                document.querySelectorAll(".qt-ref-tool-btn").forEach(function (b) { b.classList.remove("is-active"); });
-                if (!wasOpen) {
-                    drw.classList.add("is-open");
-                    btn.classList.add("is-active");
-                }
-            });
-        }
-    });
-
-    var applyGstAllBtn = document.getElementById("qt-apply-gst-all");
-    var defGstApplySel = document.getElementById("qt-default-gst-apply");
-    if (applyGstAllBtn && defGstApplySel && itemsTbody) {
-        applyGstAllBtn.addEventListener("click", function () {
-            itemsTbody.querySelectorAll(".fin-gst").forEach(function (inp) {
-                inp.value = defGstApplySel.value;
-            });
-            recalcDocTotals();
-        });
+    var cfgAreaFormulaCfg = getTaxConfig().area_formula;
+    if (cfgFormulaSel && cfgAreaFormulaCfg) {
+        cfgFormulaSel.value = cfgAreaFormulaCfg;
     }
 
     if (cfgFormulaSel) {
@@ -717,20 +961,288 @@
             if (itemsTbody) {
                 itemsTbody.querySelectorAll(".qt-ch-area").forEach(function (ca) { delete ca.dataset.manual; });
             }
+            saveStudioConfig(function (c) { c.area_formula = cfgFormulaSel.value || "standard"; });
             recalcDocTotals();
         });
     }
 
-    document.querySelectorAll("[data-qt-col-toggle]").forEach(function (cb) {
-        cb.addEventListener("change", function () {
-            var state = {};
-            document.querySelectorAll("[data-qt-col-toggle]").forEach(function (box) {
-                state[box.getAttribute("data-qt-col-toggle")] = !!box.checked;
+    // Customize Columns & Formulas Modal (#qt-cols-modal-backdrop)
+    (function () {
+        var colsBtn = document.getElementById("qt-btn-cfg-cols");
+        var colsBackdrop = document.getElementById("qt-cols-modal-backdrop");
+        var colsCloseBtn = document.getElementById("qt-cols-modal-close");
+        var colsCancelBtn = document.getElementById("qt-cols-modal-cancel");
+        var colsResetBtn = document.getElementById("qt-cols-modal-reset");
+        var colsSaveBtn = document.getElementById("qt-cols-modal-save");
+        var colsAddBtn = document.getElementById("qt-cols-add-btn");
+        var colsList = document.getElementById("qt-cols-list");
+        if (!colsBackdrop || !colsList) return;
+
+        var draftCols = [];
+        var dragSrcIdx = null;
+
+        function renderColsModalList() {
+            colsList.innerHTML = "";
+            draftCols.forEach(function (col, idx) {
+                var row = document.createElement("div");
+                row.className = "qt-cols-row" + (col.pinned ? " is-pinned" : "") + (!col.visible ? " is-hidden-col" : "");
+                if (!col.pinned) {
+                    row.draggable = true;
+                    row.addEventListener("dragstart", function (ev) {
+                        dragSrcIdx = idx;
+                        row.classList.add("is-dragging");
+                        if (ev.dataTransfer) {
+                            ev.dataTransfer.effectAllowed = "move";
+                            ev.dataTransfer.setData("text/plain", String(idx));
+                        }
+                    });
+                    row.addEventListener("dragend", function () {
+                        row.classList.remove("is-dragging");
+                        colsList.querySelectorAll(".qt-cols-row").forEach(function (r) { r.classList.remove("is-dragover"); });
+                    });
+                    row.addEventListener("dragover", function (ev) {
+                        ev.preventDefault();
+                        if (dragSrcIdx === null || dragSrcIdx === idx) return;
+                        row.classList.add("is-dragover");
+                    });
+                    row.addEventListener("dragleave", function () {
+                        row.classList.remove("is-dragover");
+                    });
+                    row.addEventListener("drop", function (ev) {
+                        ev.preventDefault();
+                        row.classList.remove("is-dragover");
+                        if (dragSrcIdx === null || dragSrcIdx === idx || idx === 0) return;
+                        var moved = draftCols.splice(dragSrcIdx, 1)[0];
+                        draftCols.splice(idx, 0, moved);
+                        dragSrcIdx = null;
+                        renderColsModalList();
+                    });
+                }
+
+                var mainRow = document.createElement("div");
+                mainRow.className = "qt-cols-row-main";
+
+                var dragHandle = document.createElement("span");
+                dragHandle.className = "qt-cols-drag";
+                dragHandle.title = col.pinned ? "Primary column" : "Drag to reorder";
+                dragHandle.textContent = col.pinned ? "" : "⋮⋮";
+
+                var nameInp = document.createElement("input");
+                nameInp.type = "text";
+                nameInp.className = "fin-input qt-compact-input";
+                nameInp.value = col.label || "";
+                nameInp.maxLength = 60;
+                nameInp.placeholder = "Column Name";
+                nameInp.addEventListener("input", function () {
+                    col.label = nameInp.value;
+                });
+
+                var typeSel = document.createElement("select");
+                typeSel.className = "fin-select qt-compact-input";
+                ["TEXT", "NUMBER", "DATE", "CURRENCY", "FORMULA"].forEach(function (tOpt) {
+                    var o = document.createElement("option");
+                    o.value = tOpt;
+                    o.textContent = tOpt;
+                    if (String(col.type || "TEXT").toUpperCase() === tOpt) o.selected = true;
+                    typeSel.appendChild(o);
+                });
+                typeSel.disabled = !col.is_custom;
+                typeSel.addEventListener("change", function () {
+                    col.type = typeSel.value;
+                    if (col.type !== "FORMULA") col.formula = "";
+                    renderColsModalList();
+                });
+
+                var actionsWrap = document.createElement("div");
+                actionsWrap.className = "qt-cols-actions";
+
+                if (!col.pinned) {
+                    var visBtn = document.createElement("button");
+                    visBtn.type = "button";
+                    visBtn.className = "qt-cols-action-btn" + (col.visible ? "" : " is-off");
+                    visBtn.title = col.visible ? "Hide column" : "Show column";
+                    visBtn.innerHTML = col.visible ? "&#128065;" : "&#128683;";
+                    visBtn.addEventListener("click", function () {
+                        col.visible = !col.visible;
+                        renderColsModalList();
+                    });
+                    actionsWrap.appendChild(visBtn);
+
+                    if (col.is_custom) {
+                        var dupBtn = document.createElement("button");
+                        dupBtn.type = "button";
+                        dupBtn.className = "qt-cols-action-btn";
+                        dupBtn.title = "Duplicate column";
+                        dupBtn.innerHTML = "&#10697;";
+                        dupBtn.addEventListener("click", function () {
+                            var copyCol = Object.assign({}, col, {
+                                key: "col_" + Date.now().toString(36) + "_" + Math.floor(Math.random() * 1000),
+                                label: (col.label || "Column") + " Copy",
+                            });
+                            draftCols.splice(idx + 1, 0, copyCol);
+                            renderColsModalList();
+                        });
+                        actionsWrap.appendChild(dupBtn);
+
+                        var delBtn = document.createElement("button");
+                        delBtn.type = "button";
+                        delBtn.className = "qt-cols-action-btn qt-cols-action-btn--danger";
+                        delBtn.title = "Delete column";
+                        delBtn.innerHTML = "&#128465;";
+                        delBtn.addEventListener("click", function () {
+                            draftCols.splice(idx, 1);
+                            renderColsModalList();
+                        });
+                        actionsWrap.appendChild(delBtn);
+                    }
+                }
+
+                mainRow.appendChild(dragHandle);
+                mainRow.appendChild(nameInp);
+                mainRow.appendChild(typeSel);
+                mainRow.appendChild(actionsWrap);
+                row.appendChild(mainRow);
+
+                if (!col.pinned) {
+                    var subOpts = document.createElement("div");
+                    subOpts.className = "qt-cols-sub-opts";
+
+                    var privLbl = document.createElement("label");
+                    privLbl.className = "qt-cols-private-lbl";
+                    var privChk = document.createElement("input");
+                    privChk.type = "checkbox";
+                    privChk.checked = !!col.private;
+                    privChk.addEventListener("change", function () {
+                        col.private = !!privChk.checked;
+                    });
+                    var privTxt = document.createElement("span");
+                    privTxt.textContent = "Make private?";
+                    var infoDot = document.createElement("span");
+                    infoDot.className = "qt-cols-info-dot";
+                    infoDot.textContent = "i";
+                    infoDot.title = "Private columns are visible to your team in Create/Edit, and hidden from Client View & PDF.";
+                    privLbl.appendChild(privChk);
+                    privLbl.appendChild(privTxt);
+                    privLbl.appendChild(infoDot);
+                    subOpts.appendChild(privLbl);
+
+                    if (col.is_custom && col.key) {
+                        var varTag = document.createElement("span");
+                        varTag.className = "qt-cols-formula-hint";
+                        varTag.textContent = "Token: " + col.key;
+                        subOpts.appendChild(varTag);
+                    }
+                    row.appendChild(subOpts);
+
+                    if (col.is_custom && col.type === "FORMULA") {
+                        var fWrap = document.createElement("div");
+                        fWrap.className = "qt-cols-formula-row";
+                        var fInp = document.createElement("input");
+                        fInp.type = "text";
+                        fInp.className = "fin-input qt-compact-input";
+                        fInp.value = col.formula || "";
+                        fInp.maxLength = 160;
+                        fInp.placeholder = "Formula (e.g. width * height or quantity * rate)";
+                        fInp.addEventListener("input", function () {
+                            col.formula = fInp.value;
+                        });
+                        var fHint = document.createElement("div");
+                        fHint.className = "qt-cols-formula-hint";
+                        fHint.textContent = "Variables: width, height, chargeable_area, quantity, charged_unit, rate, discount, gst_rate, amount, total";
+                        fWrap.appendChild(fInp);
+                        fWrap.appendChild(fHint);
+                        row.appendChild(fWrap);
+                    }
+                }
+
+                colsList.appendChild(row);
             });
-            try { localStorage.setItem("qt_ref_col_vis", JSON.stringify(state)); } catch (_e) {}
-            applySavedColVisibilityToDoc();
+        }
+
+        function openColsModal() {
+            draftCols = getActiveColumnsSchema();
+            var cfg = getTaxConfig();
+            if (cfgFormulaSel && cfg.area_formula) {
+                cfgFormulaSel.value = cfg.area_formula;
+            }
+            renderColsModalList();
+            colsBackdrop.classList.add("is-open");
+        }
+
+        function closeColsModal() {
+            colsBackdrop.classList.remove("is-open");
+        }
+
+        if (colsBtn) colsBtn.addEventListener("click", openColsModal);
+        if (colsCloseBtn) colsCloseBtn.addEventListener("click", closeColsModal);
+        if (colsCancelBtn) colsCancelBtn.addEventListener("click", closeColsModal);
+        colsBackdrop.addEventListener("click", function (ev) {
+            if (ev.target === colsBackdrop) closeColsModal();
         });
-    });
+        document.addEventListener("keydown", function (ev) {
+            if (ev.key === "Escape" && colsBackdrop.classList.contains("is-open")) {
+                closeColsModal();
+            }
+        });
+
+        if (colsAddBtn) {
+            colsAddBtn.addEventListener("click", function () {
+                var customCount = draftCols.filter(function (c) { return c.is_custom; }).length + 1;
+                var newKey = "col_" + Date.now().toString(36) + "_" + customCount;
+                draftCols.push({
+                    key: newKey,
+                    label: "Column " + customCount,
+                    type: "TEXT",
+                    visible: true,
+                    private: false,
+                    is_custom: true,
+                    formula: "",
+                    pinned: false,
+                });
+                renderColsModalList();
+                colsList.scrollTop = colsList.scrollHeight;
+            });
+        }
+
+        if (colsResetBtn) {
+            colsResetBtn.addEventListener("click", function () {
+                draftCols = cloneDefaultCols();
+                if (cfgFormulaSel) cfgFormulaSel.value = "standard";
+                renderColsModalList();
+            });
+        }
+
+        if (colsSaveBtn) {
+            colsSaveBtn.addEventListener("click", function () {
+                var cleaned = draftCols.map(function (c, i) {
+                    var lbl = String(c.label || "").trim() || ("Column " + (i + 1));
+                    return {
+                        key: c.key,
+                        label: lbl.slice(0, 60),
+                        type: String(c.type || "TEXT").toUpperCase(),
+                        visible: c.pinned ? true : !!c.visible,
+                        private: c.pinned ? false : !!c.private,
+                        is_custom: !!c.is_custom,
+                        formula: c.type === "FORMULA" && c.is_custom ? String(c.formula || "").trim().slice(0, 160) : "",
+                        pinned: !!c.pinned,
+                    };
+                });
+                saveStudioConfig(function (c) {
+                    c.columns_schema = cleaned;
+                    c.area_formula = cfgFormulaSel ? (cfgFormulaSel.value || "standard") : "standard";
+                });
+                applySavedColVisibilityToDoc();
+                recalcDocTotals();
+                closeColsModal();
+            });
+        }
+    })();
+
+    if (docForm) {
+        docForm.addEventListener("submit", function () {
+            if (itemsTbody) recalcDocTotals();
+        });
+    }
     if (docForm) {
         ["fin-total-discount", "fin-total-discount-type", "fin-additional-charges", "qt-chg-raw-input", "qt-chg-type-sel", "fin-additional-taxable", "fin-is-igst", "advance_payment"].forEach(function (id) {
             var el = document.getElementById(id);
