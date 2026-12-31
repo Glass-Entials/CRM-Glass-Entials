@@ -1793,8 +1793,7 @@
     border: 1px solid var(--lc-border-strong);
     border-radius: 14px;
     padding: 1.15rem 1.25rem;
-    position: sticky;
-    top: 130px;
+    position: static;
     box-shadow: var(--shadow-sm);
     font-variant-numeric: tabular-nums;
 }
