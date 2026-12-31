@@ -1592,22 +1592,34 @@
 }
 
 .qt-ref-board {
-    min-width: 1040px;
+    min-width: 100%;
+    width: max-content;
 }
 
 .qt-ref-header {
     display: flex;
-    align-items: center;
-    gap: 0.42rem;
+    align-items: stretch;
+    gap: 0;
     background: linear-gradient(135deg, #1d4ed8 0%, #2563eb 100%);
     color: #ffffff;
+    border: 1px solid transparent;
     border-radius: 12px;
-    padding: 0.72rem 0.9rem;
+    padding: 0.56rem 0.65rem;
     font-size: 11.5px;
     font-weight: 600;
     line-height: 1.25;
     margin-bottom: 0.65rem;
     box-shadow: 0 4px 12px rgba(29, 78, 216, 0.16);
+}
+
+.qt-ref-header > [data-qt-col-key] {
+    display: block;
+    padding: 0.12rem 0.44rem;
+    min-width: 0;
+}
+
+.qt-ref-header > [data-qt-col-key]:not(.qt-col-hidden) ~ [data-qt-col-key]:not(.qt-col-hidden) {
+    border-left: 1px solid rgba(255, 255, 255, 0.32);
 }
 
 .qt-ref-cards {
@@ -1638,7 +1650,7 @@
     background: #f8fafc;
     border: 1px solid var(--lc-border-strong);
     border-radius: 12px;
-    padding: 0.65rem 0.9rem 0.75rem;
+    padding: 0.65rem 0.65rem 0.75rem;
     transition: border-color 0.14s ease, box-shadow 0.14s ease;
 }
 
@@ -1666,24 +1678,46 @@
 
 .qt-ref-card-fields {
     display: flex;
-    align-items: center;
-    gap: 0.42rem;
+    align-items: stretch;
+    gap: 0;
 }
 
-.qt-col-desc { flex: 1 1 200px; min-width: 175px; }
-.qt-col-w { flex: 0 0 64px; }
-.qt-col-h { flex: 0 0 64px; }
-.qt-col-carea { flex: 0 0 82px; }
-.qt-col-qty { flex: 0 0 68px; }
-.qt-col-gst { flex: 0 0 64px; }
-.qt-col-cunit { flex: 0 0 74px; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; }
-.qt-col-unit { flex: 0 0 86px; }
-.qt-col-uom { flex: 0 0 82px; }
-.qt-col-hsn { flex: 0 0 76px; }
-.qt-col-disc { flex: 0 0 96px; }
-.qt-col-rate { flex: 0 0 82px; }
-.qt-col-amt { flex: 0 0 84px; }
-.qt-col-tot { flex: 0 0 88px; }
+.qt-ref-card-fields > [data-qt-col-key] {
+    display: flex;
+    align-items: center;
+    padding: 0.12rem 0.44rem;
+    min-width: 0;
+}
+
+.qt-ref-card-fields > [data-qt-col-key] > input,
+.qt-ref-card-fields > [data-qt-col-key] > select,
+.qt-ref-card-fields > [data-qt-col-key] > div {
+    width: 100%;
+    min-width: 0;
+}
+
+.qt-ref-card-fields > [data-qt-col-key]:not(.qt-col-hidden) ~ [data-qt-col-key]:not(.qt-col-hidden) {
+    border-left: 1px solid #cbd5e1;
+}
+
+.qt-ref-card-fields > .qt-col-cunit {
+    justify-content: center;
+}
+
+.qt-col-desc { flex: 1 1 220px; min-width: 190px; }
+.qt-col-w { flex: 0 0 74px; }
+.qt-col-h { flex: 0 0 74px; }
+.qt-col-carea { flex: 0 0 92px; }
+.qt-col-qty { flex: 0 0 76px; }
+.qt-col-gst { flex: 0 0 72px; }
+.qt-col-cunit { flex: 0 0 84px; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; }
+.qt-col-unit { flex: 0 0 94px; }
+.qt-col-uom { flex: 0 0 90px; }
+.qt-col-hsn { flex: 0 0 86px; }
+.qt-col-disc { flex: 0 0 108px; }
+.qt-col-rate { flex: 0 0 90px; }
+.qt-col-amt { flex: 0 0 92px; }
+.qt-col-tot { flex: 0 0 96px; }
 
 .qt-ref-card-fields .fin-input,
 .qt-ref-card-fields .fin-select {
@@ -2546,8 +2580,8 @@
 }
 
 .qt-col-custom {
-    flex: 0 0 110px;
-    min-width: 96px;
+    flex: 0 0 116px;
+    min-width: 102px;
 }
 
 .qt-hdr-priv-badge {
