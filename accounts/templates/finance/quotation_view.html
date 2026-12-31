@@ -106,9 +106,14 @@
         <img src="{{ url_for('static', filename='img/invoice-quotation-header.png') }}" alt="GlassEntials Banner">
     </div>
     <div class="fin-doc-body">
+        {% set view_logo = '' if (tax_cfg and tax_cfg.hide_logo) else ((tax_cfg.logo_path if (tax_cfg and tax_cfg.logo_path) else '') or (settings.company_logo or '')) %}
         <div class="fin-header-bar">
-            <div>
-                <h2 class="fin-doc-title">{{ quotation.quotation_title or quotation.doc_type_display }}</h2>
+            <div style="display:flex; gap:1rem; align-items:flex-start;">
+                {% if view_logo %}
+                    <img src="{{ url_for('acc_finance.finance_media', folder='logos', filename=view_logo) }}" alt="Business Logo" style="max-height:64px; max-width:140px; object-fit:contain; border-radius:8px;">
+                {% endif %}
+                <div>
+                    <h2 class="fin-doc-title">{{ quotation.quotation_title or quotation.doc_type_display }}</h2>
                 {% if tax_cfg and tax_cfg.subtitle %}<div class="ws-muted" style="font-size:13.5px; margin-bottom:0.2rem;">{{ tax_cfg.subtitle }}</div>{% endif %}
                 <div class="ws-muted">No: <strong>{{ quotation.quotation_number }}</strong></div>
                 {% if quotation.references %}<div class="ws-muted">Ref: {{ quotation.references }}</div>{% endif %}
@@ -117,6 +122,7 @@
                         <div class="ws-muted">{{ hf.label }}: <strong>{{ hf.value }}</strong></div>
                     {% endfor %}
                 {% endif %}
+                </div>
             </div>
             <div class="text-right">
                 <div>Issue Date: <strong>{{ quotation.issue_date | std_date }}</strong></div>
@@ -250,7 +256,7 @@
                                 <td>
                                     <div style="display:flex; gap:0.55rem; align-items:flex-start;">
                                         {% if item.image %}
-                                            <img class="qt-ref-img-thumb" src="{{ url_for('static', filename='uploads/quotation_items/' + item.image) }}" alt="{{ item.item_name }}">
+                                            <img class="qt-ref-img-thumb" src="{{ url_for('acc_finance.finance_media', folder='quotation_items', filename=item.image) }}" alt="{{ item.item_name }}">
                                         {% endif %}
                                         <div>
                                             <strong>{{ item.item_name }}</strong>
@@ -428,7 +434,7 @@
                 {% if not tax_cfg or tax_cfg.signature_visible %}
                 <div class="text-right mt-4" style="padding-top:1.5rem;">
                     {% if signature and signature.image_path %}
-                        <img class="qt-sig-preview-img" src="{{ url_for('static', filename='uploads/signatures/' + signature.image_path) }}" alt="Signature">
+                        <img class="qt-sig-preview-img" src="{{ url_for('acc_finance.finance_media', folder='signatures', filename=signature.image_path) }}" alt="Signature">
                     {% elif signature and signature.pad_data %}
                         <img class="qt-sig-preview-img" src="{{ signature.pad_data }}" alt="Drawn Signature">
                     {% endif %}

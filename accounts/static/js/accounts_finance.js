@@ -919,6 +919,7 @@
                 var f = imgInp.files && imgInp.files[0];
                 if (f && f.type && f.type.indexOf("image/") === 0) {
                     imgThumb.src = URL.createObjectURL(f);
+                    imgThumb.classList.remove("qt-col-hidden");
                     imgThumb.style.display = "inline-block";
                     var drawer = tr.querySelector(".qt-ref-extra-drawer");
                     if (drawer) drawer.classList.add("is-open");
@@ -2422,8 +2423,12 @@
             var f = logoInp.files && logoInp.files[0];
             if (f && f.type && f.type.indexOf("image/") === 0) {
                 logoImg.src = URL.createObjectURL(f);
+                logoImg.classList.remove("qt-col-hidden");
                 logoImg.style.display = "block";
-                if (logoEmpty) logoEmpty.style.display = "none";
+                if (logoEmpty) {
+                    logoEmpty.classList.add("qt-col-hidden");
+                    logoEmpty.style.display = "none";
+                }
                 saveStudioConfig(function (c) { c.hide_logo = false; });
             }
         });
@@ -2431,8 +2436,16 @@
     if (logoRmBtn) {
         logoRmBtn.addEventListener("click", function () {
             if (logoInp) logoInp.value = "";
-            if (logoImg) { logoImg.removeAttribute("src"); logoImg.style.display = "none"; }
-            if (logoEmpty) { logoEmpty.textContent = "Logo Hidden"; logoEmpty.style.display = "block"; }
+            if (logoImg) {
+                logoImg.removeAttribute("src");
+                logoImg.classList.add("qt-col-hidden");
+                logoImg.style.display = "none";
+            }
+            if (logoEmpty) {
+                logoEmpty.textContent = "Logo Hidden";
+                logoEmpty.classList.remove("qt-col-hidden");
+                logoEmpty.style.display = "block";
+            }
             saveStudioConfig(function (c) { c.hide_logo = true; c.logo_path = ""; });
         });
     }
@@ -2948,8 +2961,12 @@
             var f = sigUploadInp.files && sigUploadInp.files[0];
             if (f && f.type && f.type.indexOf("image/") === 0) {
                 sigPreviewImg.src = URL.createObjectURL(f);
+                sigPreviewImg.classList.remove("qt-col-hidden");
                 sigPreviewImg.style.display = "inline-block";
-                if (sigEmptyTxt) sigEmptyTxt.style.display = "none";
+                if (sigEmptyTxt) {
+                    sigEmptyTxt.classList.add("qt-col-hidden");
+                    sigEmptyTxt.style.display = "none";
+                }
                 if (sigPadHidden) sigPadHidden.value = "";
                 if (sigResetHidden) sigResetHidden.value = "0";
             }
@@ -2960,8 +2977,15 @@
             if (sigUploadInp) sigUploadInp.value = "";
             if (sigPadHidden) sigPadHidden.value = "";
             if (sigResetHidden) sigResetHidden.value = "1";
-            if (sigPreviewImg) { sigPreviewImg.removeAttribute("src"); sigPreviewImg.style.display = "none"; }
-            if (sigEmptyTxt) sigEmptyTxt.style.display = "inline";
+            if (sigPreviewImg) {
+                sigPreviewImg.removeAttribute("src");
+                sigPreviewImg.classList.add("qt-col-hidden");
+                sigPreviewImg.style.display = "none";
+            }
+            if (sigEmptyTxt) {
+                sigEmptyTxt.classList.remove("qt-col-hidden");
+                sigEmptyTxt.style.display = "inline";
+            }
         });
     }
 
@@ -3021,9 +3045,13 @@
             if (sigResetHidden) sigResetHidden.value = "0";
             if (sigPreviewImg) {
                 sigPreviewImg.src = dataUrl;
+                sigPreviewImg.classList.remove("qt-col-hidden");
                 sigPreviewImg.style.display = "inline-block";
             }
-            if (sigEmptyTxt) sigEmptyTxt.style.display = "none";
+            if (sigEmptyTxt) {
+                sigEmptyTxt.classList.add("qt-col-hidden");
+                sigEmptyTxt.style.display = "none";
+            }
             var sigTypeInp = document.getElementById("sig_type_input");
             if (sigTypeInp) sigTypeInp.value = "pad";
             sigPadModal.classList.remove("is-open");

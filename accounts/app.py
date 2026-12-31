@@ -126,7 +126,7 @@ def create_app(test_config: dict | None = None) -> Flask:
         frame_options="DENY",
         content_security_policy={
             "default-src": "'self'",
-            "img-src": ["'self'", "data:"],
+            "img-src": ["'self'", "data:", "blob:"],
             "style-src": ["'self'", "https://fonts.googleapis.com"],
             "font-src": ["'self'", "https://fonts.gstatic.com"],
             "script-src": ["'self'"],

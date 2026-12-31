@@ -101,9 +101,10 @@
   <table class="doc-header" width="100%">
     <tr>
       <td style="text-align: center;">
-        {% if settings.company_logo %}
-        <img src="{{ request.url_root.rstrip('/') + url_for('static', filename='uploads/logos/' + settings.company_logo) }}" 
-             style="height: 300px; width: auto; margin-bottom: 5px;">
+        {% set pdf_logo = '' if (tax_cfg and tax_cfg.hide_logo) else ((tax_cfg.logo_path if (tax_cfg and tax_cfg.logo_path) else '') or (settings.company_logo or '')) %}
+        {% if pdf_logo %}
+        <img src="uploads/logos/{{ pdf_logo }}"
+             style="max-height: 120px; width: auto; margin-bottom: 5px;">
         {% else %}
         <h1 style="color: #2563eb; font-size: 28pt; font-weight: bold; margin-bottom: 20px;">
           {{ settings.company_name or 'GlassEntials' }}

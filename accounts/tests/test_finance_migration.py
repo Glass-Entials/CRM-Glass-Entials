@@ -1539,6 +1539,62 @@ class AccountsFinanceMigrationTests(unittest.TestCase):
         self.assertEqual(pdf_resp.status_code, 200)
         self.assertTrue(pdf_resp.data.startswith(b"%PDF"))
 
+    def test_10_quotation_logo_upload_csp_blob_and_media_serving(self):
+        import io
+        from PIL import Image
+
+        client = self._acc_client(self.acc_u_owner, self.acc_org1)
+        new_resp = client.get("/quotations/new")
+        self.assertEqual(new_resp.status_code, 200)
+        csp = new_resp.headers.get("Content-Security-Policy", "")
+        self.assertIn("blob:", csp)
+        new_html = new_resp.get_data(as_text=True)
+        self.assertIn('id="qt-header-logo-inp" class="qt-col-hidden"', new_html)
+
+        img_buf = io.BytesIO()
+        Image.new("RGBA", (32, 32), (37, 99, 235, 255)).save(img_buf, format="PNG")
+        img_buf.seek(0)
+
+        post_resp = client.post(
+            "/quotations/new",
+            data={
+                "quotation_title": "Logo Preview Quote",
+                "doc_type": "Quotation",
+                "issue_date": "2026-12-31",
+                "customer_id": str(self.cust1.id),
+                "header_logo": (img_buf, "company_logo.png"),
+                "item_name[]": ["Clear Glass"],
+                "quantity[]": ["1"],
+                "rate[]": ["100"],
+                "gst_rate[]": ["18"],
+                "status": "Draft",
+            },
+            content_type="multipart/form-data",
+            follow_redirects=False,
+        )
+        self.assertEqual(post_resp.status_code, 302, post_resp.get_data(as_text=True)[:1000])
+        q_logo = Quotation.query.filter_by(
+            organization_id=self.crm_org1.id, quotation_title="Logo Preview Quote"
+        ).first()
+        self.assertIsNotNone(q_logo)
+
+        from services.finance.quotations_service import parse_quotation_tax_config
+
+        cfg = parse_quotation_tax_config(q_logo)
+        self.assertTrue(cfg["logo_path"].startswith("qlogo_"))
+
+        # Edit and View both reference /finance-media/logos/<file> and serve the uploaded image cleanly
+        edit_html = client.get(f"/quotations/{q_logo.id}/edit").get_data(as_text=True)
+        self.assertIn(f"/finance-media/logos/{cfg['logo_path']}", edit_html)
+
+        view_html = client.get(f"/quotations/{q_logo.id}").get_data(as_text=True)
+        self.assertIn(f"/finance-media/logos/{cfg['logo_path']}", view_html)
+
+        media_resp = client.get(f"/finance-media/logos/{cfg['logo_path']}")
+        self.assertEqual(media_resp.status_code, 200)
+        self.assertTrue(media_resp.data.startswith(b"\x89PNG"))
+        media_resp.close()
+
 
 if __name__ == "__main__":
     unittest.main()

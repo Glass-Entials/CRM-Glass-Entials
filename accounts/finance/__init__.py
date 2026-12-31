@@ -41,7 +41,7 @@ def render_crm_link_required_page(module_name: str):
 @require_acc_permissions("records.view")
 def finance_media(folder: str, filename: str):
     """Serve Finance logos/signatures safely from repo static/uploads with traversal guards."""
-    allowed_folders = {"logos", "signatures"}
+    allowed_folders = {"logos", "signatures", "quotation_items"}
     if folder not in allowed_folders:
         return ("Not found", 404)
     cleaned = str(filename or "").strip()

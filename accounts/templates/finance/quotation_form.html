@@ -157,14 +157,14 @@
                 <div class="qt-logo-card">
                     <div class="qt-logo-preview-box" id="qt-logo-preview-box">
                         {% if active_logo and not (tax_cfg and tax_cfg.hide_logo) %}
-                            <img id="qt-logo-img" src="{{ url_for('static', filename='uploads/logos/' + active_logo) }}" alt="Business Logo">
-                            <span id="qt-logo-empty" style="display:none; font-size:12px; color:var(--lc-muted);">No Logo</span>
+                            <img id="qt-logo-img" src="{{ url_for('acc_finance.finance_media', folder='logos', filename=active_logo) }}" alt="Business Logo">
+                            <span id="qt-logo-empty" class="qt-col-hidden" style="font-size:12px; color:var(--lc-muted);">No Logo</span>
                         {% else %}
-                            <img id="qt-logo-img" style="display:none;" alt="Business Logo">
+                            <img id="qt-logo-img" class="qt-col-hidden" alt="Business Logo">
                             <span id="qt-logo-empty" style="font-size:12px; color:var(--lc-muted);">{{ 'Logo Hidden' if (tax_cfg and tax_cfg.hide_logo) else 'Add Business Logo' }}</span>
                         {% endif %}
                     </div>
-                    <input type="file" id="qt-header-logo-inp" name="header_logo" accept=".png,.jpg,.jpeg,.gif,.webp" style="display:none;">
+                    <input type="file" id="qt-header-logo-inp" class="qt-col-hidden" name="header_logo" accept=".png,.jpg,.jpeg,.gif,.webp">
                     <div class="qt-logo-actions">
                         <button type="button" class="qt-logo-action-btn" id="qt-logo-remove-btn">&times; Remove</button>
                         <label class="qt-logo-action-btn" for="qt-header-logo-inp">&#9998; change</label>
@@ -515,16 +515,16 @@
                                 <button type="button" class="qt-ref-link-btn" data-qt-toggle-desc>+ Add Description</button>
                                 <label class="qt-ref-link-btn">
                                     <span>+ Add Image</span>
-                                    <input type="file" name="item_image[]" class="qt-item-img-input" accept="image/*" style="display:none;">
+                                    <input type="file" name="item_image[]" class="qt-item-img-input qt-col-hidden" accept="image/*">
                                 </label>
                             </div>
                             <div class="qt-ref-extra-drawer {% if it and (it.description or it.image) %}is-open{% endif %}">
                                 <input class="fin-input qt-compact-input qt-item-desc-inp" style="flex:1 1 280px; {% if not (it and it.description) %}display:none;{% endif %}"
                                        name="description[]" placeholder="Item specifications, thickness, edge polish, hardware notes..." value="{{ it.description if it else '' }}">
                                 {% if it and it.image %}
-                                    <img class="qt-ref-img-thumb" src="{{ url_for('static', filename='uploads/quotation_items/' + it.image) }}" alt="Item image">
+                                    <img class="qt-ref-img-thumb" src="{{ url_for('acc_finance.finance_media', folder='quotation_items', filename=it.image) }}" alt="Item image">
                                 {% else %}
-                                    <img class="qt-ref-img-thumb" style="display:none;" alt="Item image">
+                                    <img class="qt-ref-img-thumb qt-col-hidden" alt="Item image">
                                 {% endif %}
                             </div>
                         </div>
@@ -608,12 +608,12 @@
                         <button type="button" class="qt-ref-link-btn" data-qt-toggle-desc>+ Add Description</button>
                         <label class="qt-ref-link-btn">
                             <span>+ Add Image</span>
-                            <input type="file" name="item_image[]" class="qt-item-img-input" accept="image/*" style="display:none;">
+                            <input type="file" name="item_image[]" class="qt-item-img-input qt-col-hidden" accept="image/*">
                         </label>
                     </div>
                     <div class="qt-ref-extra-drawer">
                         <input class="fin-input qt-compact-input qt-item-desc-inp" style="flex:1 1 280px; display:none;" name="description[]" placeholder="Item specifications, thickness, edge polish, hardware notes...">
-                        <img class="qt-ref-img-thumb" style="display:none;" alt="Item image">
+                        <img class="qt-ref-img-thumb qt-col-hidden" alt="Item image">
                     </div>
                 </div>
             </template>
@@ -854,20 +854,20 @@
                             </div>
                             <div class="qt-sig-preview-box">
                                 {% if existing_signature and existing_signature.image_path %}
-                                    <img id="qt-sig-preview" class="qt-sig-preview-img" src="{{ url_for('static', filename='uploads/signatures/' + existing_signature.image_path) }}" alt="Signature preview">
+                                    <img id="qt-sig-preview" class="qt-sig-preview-img" src="{{ url_for('acc_finance.finance_media', folder='signatures', filename=existing_signature.image_path) }}" alt="Signature preview">
                                 {% elif existing_signature and existing_signature.pad_data %}
                                     <img id="qt-sig-preview" class="qt-sig-preview-img" src="{{ existing_signature.pad_data }}" alt="Drawn signature preview">
                                 {% else %}
-                                    <img id="qt-sig-preview" class="qt-sig-preview-img" style="display:none;" alt="Signature preview">
+                                    <img id="qt-sig-preview" class="qt-sig-preview-img qt-col-hidden" alt="Signature preview">
                                 {% endif %}
-                                <span id="qt-sig-empty-txt" class="ws-muted" style="font-size:12px; {% if existing_signature and (existing_signature.image_path or existing_signature.pad_data) %}display:none;{% endif %}">No signature selected</span>
+                                <span id="qt-sig-empty-txt" class="ws-muted {% if existing_signature and (existing_signature.image_path or existing_signature.pad_data) %}qt-col-hidden{% endif %}" style="font-size:12px;">No signature selected</span>
                             </div>
                             <div style="text-align:center; margin-bottom:0.5rem;">
                                 <button type="button" class="qt-logo-action-btn" id="qt-sig-reset-btn">&#128465; Reset</button>
                             </div>
                             <div style="display:grid; gap:0.45rem; margin-bottom:0.65rem;">
                                 <label class="qt-dashed-pill-btn" for="sig_upload" style="height:36px;">&#8679; Upload Signature</label>
-                                <input id="sig_upload" name="sig_upload" type="file" accept=".png,.jpg,.jpeg,.gif,.webp" style="display:none;">
+                                <input id="sig_upload" class="qt-col-hidden" name="sig_upload" type="file" accept=".png,.jpg,.jpeg,.gif,.webp">
                                 <button type="button" class="qt-dashed-pill-btn" id="qt-btn-open-sigpad" style="height:36px;">&#9998; Use Signature Pad</button>
                             </div>
                             <div style="font-size:12px; font-weight:600; margin-bottom:0.25rem;">Add signature label</div>
