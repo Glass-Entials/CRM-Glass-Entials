@@ -595,6 +595,8 @@ def parse_quotation_tax_config(source=None, default_state: str = "", settings=No
         "reverse_charge": False,
         "is_configured": False,
         "subtitle": "",
+        "hide_banner": False,
+        "banner_path": "",
         "hide_logo": False,
         "logo_path": "",
         "custom_header_fields": [],
@@ -726,6 +728,8 @@ def parse_quotation_tax_config(source=None, default_state: str = "", settings=No
         "reverse_charge": bool(parsed.get("reverse_charge")),
         "is_configured": True,
         "subtitle": str(parsed.get("subtitle") or "").strip()[:200],
+        "hide_banner": bool(parsed.get("hide_banner")),
+        "banner_path": str(parsed.get("banner_path") or "").strip()[:200],
         "hide_logo": bool(parsed.get("hide_logo")),
         "logo_path": str(parsed.get("logo_path") or "").strip()[:200],
         "custom_header_fields": _clean_kv_list(parsed.get("custom_header_fields")),
@@ -1406,6 +1410,17 @@ def save_quotation_from_form(
         )
 
     if files is not None:
+        header_banner_file = files.get("header_banner")
+        if header_banner_file and getattr(header_banner_file, "filename", ""):
+            _, ext, _ = validate_upload(header_banner_file, IMAGE_EXTENSIONS)
+            banner_fname = f"qbanner_{uuid.uuid4().hex}.{ext}"
+            header_banner_file.save(os.path.join(static_uploads_dir("logos"), banner_fname))
+            tax_cfg = parse_quotation_tax_config(quotation.additional_info)
+            tax_cfg["banner_path"] = banner_fname
+            tax_cfg["hide_banner"] = False
+            tax_cfg["is_configured"] = True
+            quotation.additional_info = json.dumps(tax_cfg)
+
         header_logo_file = files.get("header_logo")
         if header_logo_file and getattr(header_logo_file, "filename", ""):
             _, ext, _ = validate_upload(header_logo_file, IMAGE_EXTENSIONS)

@@ -1554,6 +1554,9 @@ class AccountsFinanceMigrationTests(unittest.TestCase):
         img_buf = io.BytesIO()
         Image.new("RGBA", (32, 32), (37, 99, 235, 255)).save(img_buf, format="PNG")
         img_buf.seek(0)
+        banner_buf = io.BytesIO()
+        Image.new("RGBA", (120, 32), (15, 23, 42, 255)).save(banner_buf, format="PNG")
+        banner_buf.seek(0)
 
         post_resp = client.post(
             "/quotations/new",
@@ -1562,6 +1565,7 @@ class AccountsFinanceMigrationTests(unittest.TestCase):
                 "doc_type": "Quotation",
                 "issue_date": "2026-12-31",
                 "customer_id": str(self.cust1.id),
+                "header_banner": (banner_buf, "company_banner.png"),
                 "header_logo": (img_buf, "company_logo.png"),
                 "item_name[]": ["Clear Glass"],
                 "quantity[]": ["1"],
@@ -1581,13 +1585,16 @@ class AccountsFinanceMigrationTests(unittest.TestCase):
         from services.finance.quotations_service import parse_quotation_tax_config
 
         cfg = parse_quotation_tax_config(q_logo)
+        self.assertTrue(cfg["banner_path"].startswith("qbanner_"))
         self.assertTrue(cfg["logo_path"].startswith("qlogo_"))
 
-        # Edit and View both reference /finance-media/logos/<file> and serve the uploaded image cleanly
+        # Edit and View both render separate Header Banner & Business Logo via /finance-media/logos/<file>
         edit_html = client.get(f"/quotations/{q_logo.id}/edit").get_data(as_text=True)
+        self.assertIn(f"/finance-media/logos/{cfg['banner_path']}", edit_html)
         self.assertIn(f"/finance-media/logos/{cfg['logo_path']}", edit_html)
 
         view_html = client.get(f"/quotations/{q_logo.id}").get_data(as_text=True)
+        self.assertIn(f"/finance-media/logos/{cfg['banner_path']}", view_html)
         self.assertIn(f"/finance-media/logos/{cfg['logo_path']}", view_html)
 
         media_resp = client.get(f"/finance-media/logos/{cfg['logo_path']}")

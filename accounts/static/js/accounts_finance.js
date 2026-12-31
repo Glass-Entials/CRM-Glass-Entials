@@ -2413,7 +2413,43 @@
         });
     })();
 
-    // 2. Business Logo Preview & Remove
+    // 2. Header Banner & Business Logo Preview & Remove
+    var bannerInp = document.getElementById("qt-header-banner-inp");
+    var bannerImg = document.getElementById("qt-banner-img");
+    var bannerEmpty = document.getElementById("qt-banner-empty");
+    var bannerRmBtn = document.getElementById("qt-banner-remove-btn");
+    if (bannerInp && bannerImg) {
+        bannerInp.addEventListener("change", function () {
+            var f = bannerInp.files && bannerInp.files[0];
+            if (f && f.type && f.type.indexOf("image/") === 0) {
+                bannerImg.src = URL.createObjectURL(f);
+                bannerImg.classList.remove("qt-col-hidden");
+                bannerImg.style.display = "block";
+                if (bannerEmpty) {
+                    bannerEmpty.classList.add("qt-col-hidden");
+                    bannerEmpty.style.display = "none";
+                }
+                saveStudioConfig(function (c) { c.hide_banner = false; });
+            }
+        });
+    }
+    if (bannerRmBtn) {
+        bannerRmBtn.addEventListener("click", function () {
+            if (bannerInp) bannerInp.value = "";
+            if (bannerImg) {
+                bannerImg.removeAttribute("src");
+                bannerImg.classList.add("qt-col-hidden");
+                bannerImg.style.display = "none";
+            }
+            if (bannerEmpty) {
+                bannerEmpty.textContent = "Header Banner Hidden";
+                bannerEmpty.classList.remove("qt-col-hidden");
+                bannerEmpty.style.display = "block";
+            }
+            saveStudioConfig(function (c) { c.hide_banner = true; c.banner_path = ""; });
+        });
+    }
+
     var logoInp = document.getElementById("qt-header-logo-inp");
     var logoImg = document.getElementById("qt-logo-img");
     var logoEmpty = document.getElementById("qt-logo-empty");

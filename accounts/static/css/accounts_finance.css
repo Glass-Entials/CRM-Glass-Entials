@@ -2711,6 +2711,40 @@
     text-align: center;
 }
 
+.qt-banner-card {
+    background: var(--lc-bg);
+    border: 1px solid var(--lc-border-strong);
+    border-radius: 12px;
+    padding: 0.7rem 0.85rem;
+    margin-bottom: 1.15rem;
+}
+
+.qt-banner-preview-box {
+    min-height: 76px;
+    max-height: 125px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #ffffff;
+    border: 1px dashed var(--lc-border-strong);
+    border-radius: 8px;
+    overflow: hidden;
+    margin-bottom: 0.5rem;
+}
+
+.qt-banner-preview-box img {
+    width: 100%;
+    max-height: 118px;
+    object-fit: contain;
+}
+
+.qt-banner-bar-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+}
+
 .qt-logo-preview-box {
     height: 112px;
     display: flex;

@@ -40,7 +40,8 @@
         {% set biz_state = from_ov.get('state') or settings.company_state or org.state_name or '' %}
         {% set biz_email = from_ov.get('email') or settings.company_email or '' %}
         {% set biz_phone = from_ov.get('phone') or settings.company_phone or '' %}
-        {% set active_logo = (tax_cfg.logo_path if (tax_cfg and tax_cfg.logo_path) else settings.company_logo) %}
+        {% set active_banner = '' if (tax_cfg and tax_cfg.hide_banner) else ((tax_cfg.banner_path if (tax_cfg and tax_cfg.banner_path) else '') or (settings.company_logo or '')) %}
+        {% set active_logo = '' if (tax_cfg and tax_cfg.hide_logo) else (tax_cfg.logo_path if (tax_cfg and tax_cfg.logo_path) else '') %}
 
         <!-- Refrens Document Sheet Canvas -->
         <div class="qt-paper">
@@ -50,6 +51,27 @@
                 <div class="qt-restore-actions">
                     <button type="button" class="ws-btn ws-btn--sm ws-btn--primary" id="qt-draft-continue">Continue</button>
                     <button type="button" class="ws-btn ws-btn--sm" id="qt-draft-discard">Discard &amp; Start Fresh</button>
+                </div>
+            </div>
+
+            <!-- Separate Header Banner Card -->
+            <div class="qt-banner-card">
+                <div class="qt-banner-preview-box" id="qt-banner-preview-box">
+                    {% if active_banner %}
+                        <img id="qt-banner-img" src="{{ url_for('acc_finance.finance_media', folder='logos', filename=active_banner) }}" alt="Header Banner">
+                        <span id="qt-banner-empty" class="qt-col-hidden" style="font-size:12px; color:var(--lc-muted);">No Banner</span>
+                    {% else %}
+                        <img id="qt-banner-img" class="qt-col-hidden" alt="Header Banner">
+                        <span id="qt-banner-empty" style="font-size:12px; color:var(--lc-muted);">{{ 'Header Banner Hidden' if (tax_cfg and tax_cfg.hide_banner) else 'Add Header Banner Image (Full Width)' }}</span>
+                    {% endif %}
+                </div>
+                <input type="file" id="qt-header-banner-inp" class="qt-col-hidden" name="header_banner" accept=".png,.jpg,.jpeg,.gif,.webp">
+                <div class="qt-banner-bar-meta">
+                    <span class="ws-muted" style="font-size:11.5px; font-weight:600;">Header Banner</span>
+                    <div class="qt-logo-actions">
+                        <button type="button" class="qt-logo-action-btn" id="qt-banner-remove-btn">&times; Remove</button>
+                        <label class="qt-logo-action-btn" for="qt-header-banner-inp">&#9998; Change Banner</label>
+                    </div>
                 </div>
             </div>
 
@@ -156,7 +178,7 @@
                 <!-- Right Logo Upload / Preview Box -->
                 <div class="qt-logo-card">
                     <div class="qt-logo-preview-box" id="qt-logo-preview-box">
-                        {% if active_logo and not (tax_cfg and tax_cfg.hide_logo) %}
+                        {% if active_logo %}
                             <img id="qt-logo-img" src="{{ url_for('acc_finance.finance_media', folder='logos', filename=active_logo) }}" alt="Business Logo">
                             <span id="qt-logo-empty" class="qt-col-hidden" style="font-size:12px; color:var(--lc-muted);">No Logo</span>
                         {% else %}
@@ -167,7 +189,7 @@
                     <input type="file" id="qt-header-logo-inp" class="qt-col-hidden" name="header_logo" accept=".png,.jpg,.jpeg,.gif,.webp">
                     <div class="qt-logo-actions">
                         <button type="button" class="qt-logo-action-btn" id="qt-logo-remove-btn">&times; Remove</button>
-                        <label class="qt-logo-action-btn" for="qt-header-logo-inp">&#9998; change</label>
+                        <label class="qt-logo-action-btn" for="qt-header-logo-inp">&#9998; Change Logo</label>
                     </div>
                 </div>
             </div>

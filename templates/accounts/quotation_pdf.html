@@ -100,10 +100,11 @@
 
   <table class="doc-header" width="100%">
     <tr>
-      <td style="text-align: center;">
-        {% set pdf_logo = '' if (tax_cfg and tax_cfg.hide_logo) else ((tax_cfg.logo_path if (tax_cfg and tax_cfg.logo_path) else '') or (settings.company_logo or '')) %}
-        {% if pdf_logo %}
-        <img src="uploads/logos/{{ pdf_logo }}"
+      <td colspan="2" style="text-align: center;">
+        {% set pdf_banner = '' if (tax_cfg and tax_cfg.hide_banner) else ((tax_cfg.banner_path if (tax_cfg and tax_cfg.banner_path) else '') or (settings.company_logo or '')) %}
+        {% set pdf_logo = '' if (tax_cfg and tax_cfg.hide_logo) else (tax_cfg.logo_path if (tax_cfg and tax_cfg.logo_path) else '') %}
+        {% if pdf_banner %}
+        <img src="uploads/logos/{{ pdf_banner }}"
              style="max-height: 120px; width: auto; margin-bottom: 5px;">
         {% else %}
         <h1 style="color: #2563eb; font-size: 28pt; font-weight: bold; margin-bottom: 20px;">
@@ -113,7 +114,13 @@
       </td>
     </tr>
     <tr>
-      <td style="text-align: right; padding-top: 10px;">
+      <td style="text-align: left; vertical-align: middle; width: 35%;">
+        {% if pdf_logo %}
+        <img src="uploads/logos/{{ pdf_logo }}"
+             style="max-height: 68px; max-width: 140px; width: auto;">
+        {% endif %}
+      </td>
+      <td style="text-align: right; padding-top: 10px; width: 65%;">
         <h2 style="font-size: 14pt; color: #1e3a8a; text-transform: uppercase; margin-bottom: 4px;">
           {{ quotation.quotation_title or quotation.doc_type_display }}
         </h2>
