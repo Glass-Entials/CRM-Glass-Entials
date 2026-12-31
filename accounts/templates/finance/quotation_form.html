@@ -555,7 +555,7 @@
                 </div>
             </div>
 
-            <div class="qt-ref-add-row" style="margin-bottom:1.35rem;">
+            <div class="qt-ref-add-row">
                 <button type="button" class="qt-ref-dashed-btn" id="fin-btn-add-row">+ Add New Line</button>
                 <button type="button" class="qt-ref-dashed-btn" id="qt-btn-add-group">+ Add New Group</button>
             </div>
@@ -642,7 +642,7 @@
 
             <!-- Two-Column Lower Split: Left Bank & UPI Cards | Right Summary, Total in Words & Signature -->
             <div class="qt-bottom-grid">
-                <div>
+                <div class="qt-bottom-col">
                     <!-- Bank Account Details Card (DB-backed: acc_bank_account) -->
                     {% set bank_cfg = tax_cfg.bank if (tax_cfg and tax_cfg.bank) else {} %}
                     {% set has_bank_data = (bank_accounts and bank_accounts|length > 0) or bank_cfg.get('bank_name') or bank_cfg.get('account_no') %}
@@ -663,8 +663,8 @@
                                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10h18"/><path d="M5 10v8"/><path d="M9 10v8"/><path d="M15 10v8"/><path d="M19 10v8"/><path d="M2 20h20"/><path d="M12 3L2 8h20L12 3z"/></svg>
                                     </span>
                                     <div>
-                                        <div style="font-weight:700; font-size:14px; color:var(--lc-text);">Bank Account Details</div>
-                                        <div class="ws-muted" style="font-size:11.5px;">NEFT, IMPS, RTGS &middot; Stored in Accounts DB</div>
+                                        <div class="qt-pay-title">Bank Account Details</div>
+                                        <div class="qt-pay-sub">NEFT, IMPS, RTGS &middot; Stored in Accounts DB</div>
                                     </div>
                                 </div>
                                 <label class="qt-switch" title="Show Bank Details on Quotation">
@@ -672,9 +672,9 @@
                                     <span class="qt-switch-slider"></span>
                                 </label>
                             </div>
-                            <div class="qt-toggle-inner" id="qt-bank-inner" {% if not bank_cfg.get('show', true) %}style="display:none;"{% endif %}>
-                                <div style="display:flex; align-items:center; justify-content:space-between; gap:0.5rem; margin-bottom:0.55rem; flex-wrap:wrap;">
-                                    <select class="fin-select qt-compact-input" id="qt-bank-select" style="flex:1 1 200px;" aria-label="Select saved bank account">
+                            <div class="qt-toggle-inner {% if not bank_cfg.get('show', true) %}qt-col-hidden{% endif %}" id="qt-bank-inner">
+                                <div class="qt-pay-toolbar">
+                                    <select class="fin-select qt-compact-input qt-pay-select" id="qt-bank-select" aria-label="Select saved bank account">
                                         {% for ba in bank_accounts %}
                                             <option value="{{ ba.id or '' }}"
                                                     data-bank-name="{{ ba.bank_name }}"
@@ -688,17 +688,17 @@
                                             </option>
                                         {% endfor %}
                                     </select>
-                                    <div style="display:flex; gap:0.45rem; align-items:center;">
+                                    <div class="qt-pay-actions">
                                         <button type="button" class="qt-tax-link-action" id="qt-btn-edit-bank">&#9998; Edit</button>
                                         <button type="button" class="qt-tax-link-action" id="qt-btn-add-bank-new">+ Add New</button>
                                     </div>
                                 </div>
                                 <div class="qt-pay-detail-box">
-                                    <div style="display:flex; align-items:center; justify-content:space-between; gap:0.4rem;">
-                                        <strong style="font-size:13.5px; color:var(--lc-text);" id="qt-bank-disp-ben">{{ bank_cfg.get('beneficiary') or biz_name }}</strong>
+                                    <div class="qt-pay-detail-top">
+                                        <strong class="qt-pay-detail-name" id="qt-bank-disp-ben">{{ bank_cfg.get('beneficiary') or biz_name }}</strong>
                                         <span class="ws-badge ws-badge--info" id="qt-bank-disp-type">{{ bank_cfg.get('account_type') or 'Current' }}</span>
                                     </div>
-                                    <div class="ws-muted" style="font-size:12.5px; margin-top:0.2rem; line-height:1.5;" id="qt-bank-disp-meta">
+                                    <div class="qt-pay-detail-meta" id="qt-bank-disp-meta">
                                         Bank: {{ bank_cfg.get('bank_name') or 'Not configured' }}
                                         {% if bank_cfg.get('branch') %} ({{ bank_cfg.get('branch') }}){% endif %}
                                         {% if bank_cfg.get('account_no') %} &middot; A/C No: <strong>{{ bank_cfg.get('account_no') }}</strong>{% endif %}
@@ -729,8 +729,8 @@
                                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3z"/><path d="M20 14v7h-3"/><path d="M14 20h1"/></svg>
                                     </span>
                                     <div>
-                                        <div style="font-weight:700; font-size:14px; color:var(--lc-text);">UPI Details</div>
-                                        <div class="ws-muted" style="font-size:11.5px;">Google Pay, PhonePe, PayTM &middot; Stored in Accounts DB</div>
+                                        <div class="qt-pay-title">UPI Details</div>
+                                        <div class="qt-pay-sub">Google Pay, PhonePe, PayTM &middot; Stored in Accounts DB</div>
                                     </div>
                                 </div>
                                 <label class="qt-switch" title="Show UPI Details on Quotation">
@@ -738,9 +738,9 @@
                                     <span class="qt-switch-slider"></span>
                                 </label>
                             </div>
-                            <div class="qt-toggle-inner" id="qt-upi-inner" {% if not upi_cfg.get('show') %}style="display:none;"{% endif %}>
-                                <div style="display:flex; align-items:center; justify-content:space-between; gap:0.5rem; margin-bottom:0.55rem; flex-wrap:wrap;">
-                                    <select class="fin-select qt-compact-input" id="qt-upi-select" style="flex:1 1 200px;" aria-label="Select saved UPI ID">
+                            <div class="qt-toggle-inner {% if not upi_cfg.get('show') %}qt-col-hidden{% endif %}" id="qt-upi-inner">
+                                <div class="qt-pay-toolbar">
+                                    <select class="fin-select qt-compact-input qt-pay-select" id="qt-upi-select" aria-label="Select saved UPI ID">
                                         {% for ua in upi_accounts %}
                                             <option value="{{ ua.id }}"
                                                     data-upi-id="{{ ua.upi_id }}"
@@ -751,21 +751,21 @@
                                             </option>
                                         {% endfor %}
                                     </select>
-                                    <div style="display:flex; gap:0.45rem; align-items:center;">
+                                    <div class="qt-pay-actions">
                                         <button type="button" class="qt-tax-link-action" id="qt-btn-edit-upi">&#9998; Edit</button>
                                         <button type="button" class="qt-tax-link-action" id="qt-btn-add-upi-new">+ Add UPI ID</button>
                                     </div>
                                 </div>
                                 <div class="qt-pay-detail-box">
-                                    <div style="display:flex; align-items:center; justify-content:space-between; gap:0.5rem;">
+                                    <div class="qt-pay-detail-top">
                                         <div>
-                                            <div class="ws-muted" style="font-size:11px; text-transform:uppercase;">UPI ID / VPA</div>
-                                            <strong style="font-size:13.5px; color:var(--lc-text);" id="qt-upi-disp-id">{{ upi_cfg.get('upi_id') or 'Not set — click Add UPI ID' }}</strong>
+                                            <div class="qt-pay-upi-kicker">UPI ID / VPA</div>
+                                            <strong class="qt-pay-detail-name" id="qt-upi-disp-id">{{ upi_cfg.get('upi_id') or 'Not set — click Add UPI ID' }}</strong>
                                         </div>
-                                        <span class="ws-muted" style="font-size:11.5px;" id="qt-upi-disp-label">{{ upi_cfg.get('label') or '' }}</span>
+                                        <span class="qt-pay-upi-lbl" id="qt-upi-disp-label">{{ upi_cfg.get('label') or '' }}</span>
                                     </div>
-                                    <div style="display:flex; align-items:center; justify-content:space-between; margin-top:0.55rem; padding-top:0.5rem; border-top:1px dashed var(--lc-border);">
-                                        <span style="font-size:12.5px; font-weight:500;">Let Customer Pay Any Amount</span>
+                                    <div class="qt-pay-switch-row">
+                                        <span class="qt-pay-switch-lbl">Let Customer Pay Any Amount</span>
                                         <label class="qt-switch">
                                             <input type="checkbox" id="qt-upi-any-amt" {% if upi_cfg.get('let_pay_any_amount', true) %}checked{% endif %}>
                                             <span class="qt-switch-slider"></span>
@@ -778,7 +778,7 @@
                 </div>
 
                 <!-- Right Column: Summary + Total (in words) + Signature -->
-                <div>
+                <div class="qt-bottom-col">
                     <aside class="qt-sum-card">
                         {% set has_disc = quotation and quotation.total_discount and quotation.total_discount > 0 %}
                         {% set has_chg = quotation and quotation.additional_charges and quotation.additional_charges > 0 %}
@@ -903,15 +903,15 @@
 
                     <!-- Total (in words) Card -->
                     <div class="qt-words-card">
-                        <div class="qt-sum-top-meta" style="margin-bottom:0.45rem;">
+                        <div class="qt-sum-top-meta">
                             <span id="qt-words-vis-status">{{ 'Visible in Quotation' if (not tax_cfg or tax_cfg.words_visible) else 'Hidden in Quotation' }}</span>
                             <button type="button" class="qt-sum-hide-btn qt-eye-btn" id="qt-words-toggle-vis">
                                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
                                 <span id="qt-words-toggle-lbl">{{ 'Hide' if (not tax_cfg or tax_cfg.words_visible) else 'Show' }}</span>
                             </button>
                         </div>
-                        <div class="qt-dashed-ul" style="font-size:12.5px; color:var(--lc-muted); width:fit-content; margin-bottom:0.35rem;">Total (in words)</div>
-                        <div class="qt-dashed-ul" style="font-size:13.5px; font-weight:600; color:var(--lc-text); width:fit-content;" id="qt-words-text">{{ quotation.total_in_words if (quotation and quotation.total_in_words) else 'Zero Rupees Only' }}</div>
+                        <div class="qt-dashed-ul qt-words-label">Total (in words)</div>
+                        <div class="qt-dashed-ul qt-words-value" id="qt-words-text">{{ quotation.total_in_words if (quotation and quotation.total_in_words) else 'Zero Rupees Only' }}</div>
                     </div>
 
                     <!-- Signature Section (Collapsed "+ Add Signature" button or Expanded Signature Card) -->
@@ -922,13 +922,13 @@
                         <span>Add Signature</span>
                     </button>
                     <div class="qt-sig-card {% if not sig_open %}qt-col-hidden{% endif %}" id="qt-sig-card">
-                        <div style="display:flex; align-items:center; justify-content:space-between;">
-                            <strong style="font-size:14px;">Signature</strong>
+                        <div class="qt-sig-head">
+                            <strong class="qt-pay-title">Signature</strong>
                             <button type="button" class="qt-sum-rm-btn" id="qt-sig-toggle-vis" title="Hide Signature">&times;</button>
                         </div>
                         <div id="qt-sig-card-body">
-                            <div class="qt-tax-radio-row" style="margin:0.55rem 0;">
-                                <span style="font-size:13px; font-weight:500;">Signature Type</span>
+                            <div class="qt-tax-radio-row">
+                                <span class="qt-pay-switch-lbl">Signature Type</span>
                                 <label class="qt-tax-radio-opt">
                                     <input type="radio" name="qt_sig_mode" value="Simple" {% if sig_mode != 'Digital' %}checked{% endif %}>
                                     <span>Simple</span>
@@ -946,18 +946,18 @@
                                 {% else %}
                                     <img id="qt-sig-preview" class="qt-sig-preview-img qt-col-hidden" alt="Signature preview">
                                 {% endif %}
-                                <span id="qt-sig-empty-txt" class="ws-muted {% if existing_signature and (existing_signature.image_path or existing_signature.pad_data) %}qt-col-hidden{% endif %}" style="font-size:12px;">No signature selected</span>
+                                <span id="qt-sig-empty-txt" class="ws-muted {% if existing_signature and (existing_signature.image_path or existing_signature.pad_data) %}qt-col-hidden{% endif %}">No signature selected</span>
                             </div>
-                            <div style="text-align:center; margin-bottom:0.5rem;">
+                            <div class="qt-sig-reset-wrap">
                                 <button type="button" class="qt-logo-action-btn" id="qt-sig-reset-btn">&#128465; Reset</button>
                             </div>
-                            <div style="display:grid; gap:0.45rem; margin-bottom:0.65rem;">
-                                <label class="qt-dashed-pill-btn" for="sig_upload" style="height:36px;">&#8679; Upload Signature</label>
+                            <div class="qt-sig-actions-stack">
+                                <label class="qt-dashed-pill-btn" for="sig_upload">&#8679; Upload Signature</label>
                                 <input id="sig_upload" class="qt-col-hidden" name="sig_upload" type="file" accept=".png,.jpg,.jpeg,.gif,.webp">
-                                <button type="button" class="qt-dashed-pill-btn" id="qt-btn-open-sigpad" style="height:36px;">&#9998; Use Signature Pad</button>
+                                <button type="button" class="qt-dashed-pill-btn" id="qt-btn-open-sigpad">&#9998; Use Signature Pad</button>
                             </div>
-                            <div style="font-size:12px; font-weight:600; margin-bottom:0.25rem;">Add signature label</div>
-                            <div style="display:flex; align-items:center; gap:0.35rem;">
+                            <div class="qt-pay-switch-lbl">Add signature label</div>
+                            <div class="qt-sig-label-row">
                                 <input class="fin-input qt-compact-input" id="signature_label" name="signature_label" value="{{ quotation.signature_label if (quotation and quotation.signature_label) else (settings.default_signature_label or 'Authorised Signatory') }}">
                                 <button type="button" class="qt-sum-rm-btn" data-qt-clear-input="signature_label" title="Clear label">&times;</button>
                             </div>

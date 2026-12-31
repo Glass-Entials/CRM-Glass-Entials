@@ -2744,7 +2744,7 @@
 
     if (bankToggle && bankInner) {
         bankToggle.addEventListener("change", function () {
-            bankInner.style.display = bankToggle.checked ? "block" : "none";
+            bankInner.classList.toggle("qt-col-hidden", !bankToggle.checked);
             var cur = (getTaxConfig().bank) || {};
             saveStudioConfig(function (c) {
                 c.bank = Object.assign({}, cur, { show: !!bankToggle.checked });
@@ -2765,7 +2765,7 @@
                 account_type: opt.getAttribute("data-account-type") || "Current",
             }, true);
             if (bankToggle) bankToggle.checked = true;
-            if (bankInner) bankInner.style.display = "block";
+            if (bankInner) bankInner.classList.remove("qt-col-hidden");
         });
     }
     ["qt-btn-open-bank-modal", "qt-btn-add-bank-new"].forEach(function (id) {
@@ -2837,7 +2837,7 @@
                   if (bankEmpty) bankEmpty.classList.add("qt-col-hidden");
                   if (bankActive) bankActive.classList.remove("qt-col-hidden");
                   if (bankToggle) bankToggle.checked = true;
-                  if (bankInner) bankInner.style.display = "block";
+                  if (bankInner) bankInner.classList.remove("qt-col-hidden");
                   applyBankDisplayFromObj(saved, true);
                   bankModal.classList.remove("is-open");
               }).catch(function () {
@@ -2905,7 +2905,7 @@
 
     if (upiToggle && upiInner) {
         upiToggle.addEventListener("change", function () {
-            upiInner.style.display = upiToggle.checked ? "block" : "none";
+            upiInner.classList.toggle("qt-col-hidden", !upiToggle.checked);
             var cur = (getTaxConfig().upi) || {};
             saveStudioConfig(function (c) {
                 c.upi = Object.assign({}, cur, { show: !!upiToggle.checked });
@@ -2931,7 +2931,7 @@
                 let_pay_any_amount: opt.getAttribute("data-any-amt") !== "0",
             }, true);
             if (upiToggle) upiToggle.checked = true;
-            if (upiInner) upiInner.style.display = "block";
+            if (upiInner) upiInner.classList.remove("qt-col-hidden");
         });
     }
     ["qt-btn-open-upi-modal", "qt-btn-add-upi-new"].forEach(function (id) {
@@ -2995,7 +2995,7 @@
                   if (upiEmpty) upiEmpty.classList.add("qt-col-hidden");
                   if (upiActive) upiActive.classList.remove("qt-col-hidden");
                   if (upiToggle) upiToggle.checked = true;
-                  if (upiInner) upiInner.style.display = "block";
+                  if (upiInner) upiInner.classList.remove("qt-col-hidden");
                   applyUpiDisplayFromObj(saved, true);
                   upiModal.classList.remove("is-open");
               }).catch(function () {
