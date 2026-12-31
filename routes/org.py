@@ -90,10 +90,8 @@ def organization_settings():
         emp_rec = getattr(current_user, "employee", None)
         emp_not_deleted = not bool(emp_rec and getattr(emp_rec, "is_deleted", False))
         acc_can_launch_sso = bool(
-            crm_org_member
+            _crm_user_eligible_for_sso(active_org, current_user)
             and emp_not_deleted
-            and bool(getattr(current_user, "is_active", False))
-            and active_org.has_crm_access
             and acc_linked_org is not None
             and acc_linked_org.status.value == "active"
         )
@@ -147,6 +145,40 @@ def _require_authorized_crm_accounts_admin():
     return active_org, member
 
 
+def _crm_user_eligible_for_sso(active_org, user) -> bool:
+    """Verify active CRM membership (OrganizationMember or legacy/OAuth User/Employee link) and non-deleted employee."""
+    from model import Employee
+
+    if not active_org or not active_org.has_crm_access:
+        return False
+    if not getattr(user, "is_authenticated", False) or not bool(getattr(user, "is_active", False)):
+        return False
+
+    member_row = OrganizationMember.query.filter_by(
+        organization_id=active_org.id,
+        user_id=user.id,
+    ).first()
+    if member_row is not None:
+        if str(member_row.status or "").strip().lower() != "active":
+            return False
+    else:
+        emp_for_org = Employee.query.filter_by(
+            user_id=user.id,
+            organization_id=active_org.id,
+        ).first()
+        user_org_id = getattr(user, "organization_id", None)
+        if (user_org_id is None or int(user_org_id) != int(active_org.id)) and emp_for_org is None:
+            return False
+
+    emp_rec = Employee.query.filter_by(
+        user_id=user.id,
+        organization_id=active_org.id,
+    ).first()
+    if emp_rec is not None and bool(emp_rec.is_deleted):
+        return False
+    return True
+
+
 def _accounts_public_base_url() -> str:
     raw = str(current_app.config.get("ACCOUNTS_PUBLIC_BASE_URL") or "").strip().rstrip("/")
     return raw or "https://accounts.glassentials.in"
@@ -178,26 +210,10 @@ def initiate_accounts_activation():
 @org_bp.route("/accounts/sso", methods=["GET", "POST"])
 @login_required
 def launch_accounts_sso():
-    from model import Employee
     from utils.accounts_handoff import sign_crm_accounts_handoff
 
-    if not current_user.is_authenticated or not bool(getattr(current_user, "is_active", False)):
-        abort(403)
     active_org = get_active_org()
-    if not active_org or not active_org.has_crm_access:
-        abort(403)
-    member = OrganizationMember.query.filter_by(
-        organization_id=active_org.id,
-        user_id=current_user.id,
-        status="active",
-    ).first()
-    if not member:
-        abort(403)
-    emp_rec = Employee.query.filter_by(
-        user_id=current_user.id,
-        organization_id=active_org.id,
-    ).first()
-    if emp_rec is not None and bool(emp_rec.is_deleted):
+    if not _crm_user_eligible_for_sso(active_org, current_user):
         abort(403)
 
     insp = sa_inspect(db.engine)

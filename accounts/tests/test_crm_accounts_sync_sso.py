@@ -870,6 +870,99 @@ class CRMAccountsSyncAndSSOTests(unittest.TestCase):
         self.assertEqual(sw_a.status_code, 403)
         self.assertEqual(c_multi_acc.get("/dashboard").status_code, 200)
 
+    def test_06_oauth_or_legacy_crm_user_without_org_member_row_can_launch_sso(self):
+        seeded = self._seed_crm_org(
+            code="SSOFB1",
+            owner_email="owner-fb@example.com",
+            admin_email="admin-fb@example.com",
+            staff_email="staff-fb@example.com",
+        )
+        acc_org_id = self._activate_via_owner_path_a(seeded["org_id"], seeded["owner_id"])
+
+        # Seed a CRM user linked via User.organization_id + Employee WITHOUT an OrganizationMember row,
+        # pre-linked to an Active AccOrgMember (mirrors Admin-linked CRM user like Ketan Shukla)
+        with self.crm_app.app_context():
+            crm_fb = User(
+                username="ketan_shukla",
+                password="x",
+                email="ketan-fb@example.com",
+                role=UserRole.EMPLOYEE,
+                is_active=True,
+                organization_id=seeded["org_id"],
+            )
+            db.session.add(crm_fb)
+            db.session.flush()
+            db.session.add(
+                Employee(
+                    user_id=crm_fb.id,
+                    name="Ketan Shukla",
+                    email="ketan-fb@example.com",
+                    organization_id=seeded["org_id"],
+                    is_deleted=False,
+                )
+            )
+            db.session.commit()
+            crm_fb_id = int(crm_fb.id)
+
+        with self.app.app_context():
+            acc_fb = AccUser(
+                full_name="Ketan Shukla",
+                email="ketan-fb@example.com",
+                password_hash=hash_password("StrongPass!9"),
+                email_verified_at=datetime.datetime.utcnow(),
+                is_active=True,
+                token_version=1,
+                crm_user_id=crm_fb_id,
+            )
+            db.session.add(acc_fb)
+            db.session.flush()
+            db.session.add(
+                AccOrgMember(
+                    acc_organization_id=acc_org_id,
+                    acc_user_id=acc_fb.id,
+                    role=AccOrgRole.ADMIN,
+                    status=AccMemberStatus.ACTIVE,
+                    active_slot_sentinel=1,
+                )
+            )
+            db.session.commit()
+
+        c_fb = self.crm_app.test_client()
+        c_fb.get(f"/_test/crm-login/{crm_fb_id}")
+        fb_settings = c_fb.get("/org/settings").get_data(as_text=True)
+        sso_redir = c_fb.post(
+            "/org/accounts/sso",
+            data={"csrf_token": _extract_csrf(fb_settings)},
+            follow_redirects=False,
+        )
+        self.assertEqual(sso_redir.status_code, 302)
+        self.assertIn("/auth/sso?token=", sso_redir.headers["Location"])
+
+        sso_tok = parse_qs(urlparse(sso_redir.headers["Location"]).query)["token"][0]
+        c_acc_fb = self.app.test_client()
+        land_resp = c_acc_fb.get(f"/auth/sso?token={sso_tok}", follow_redirects=False)
+        self.assertEqual(land_resp.status_code, 302)
+        self.assertTrue(land_resp.headers["Location"].endswith("/dashboard"))
+        self.assertEqual(c_acc_fb.get("/dashboard").status_code, 200)
+
+        # Suspended OrganizationMember MUST still get 403 even if User.organization_id matches
+        with self.crm_app.app_context():
+            db.session.add(
+                OrganizationMember(
+                    organization_id=seeded["org_id"],
+                    user_id=crm_fb_id,
+                    role=OrgMemberRole.MEMBER,
+                    status="suspended",
+                )
+            )
+            db.session.commit()
+        susp_redir = c_fb.post(
+            "/org/accounts/sso",
+            data={"csrf_token": _extract_csrf(fb_settings)},
+            follow_redirects=False,
+        )
+        self.assertEqual(susp_redir.status_code, 403)
+
 
 if __name__ == "__main__":
     unittest.main()
