@@ -481,17 +481,18 @@ def clean_goods_columns_schema(raw_list) -> list[dict]:
 
         default_lbl = builtin["label"] if builtin else f"Column {idx + 1}"
         lbl = str(entry.get("label") or "").strip()[:60] or default_lbl
-        if builtin:
+        pinned = bool(builtin and builtin.get("pinned"))
+        if pinned:
             col_type = builtin["type"]
         else:
-            t_up = str(entry.get("type") or "TEXT").strip().upper()
-            col_type = t_up if t_up in GOODS_COLUMN_TYPES else "TEXT"
+            default_t = builtin["type"] if builtin else "TEXT"
+            t_up = str(entry.get("type") or default_t).strip().upper()
+            col_type = t_up if t_up in GOODS_COLUMN_TYPES else default_t
 
-        pinned = bool(builtin and builtin.get("pinned"))
         visible = True if pinned else bool(entry.get("visible", True))
         private = False if pinned else bool(entry.get("private", False))
         formula = ""
-        if col_type == "FORMULA" and is_custom:
+        if col_type == "FORMULA" and not pinned:
             formula = str(entry.get("formula") or "").strip()[:160]
 
         seen_keys.add(key)
@@ -510,10 +511,6 @@ def clean_goods_columns_schema(raw_list) -> list[dict]:
 
     if "desc" not in seen_keys:
         out.insert(0, dict(BUILTIN_GOODS_COLUMN_MAP["desc"]))
-
-    for b in DEFAULT_GOODS_COLUMNS:
-        if b["key"] not in seen_keys:
-            out.append(dict(b))
 
     return out
 

@@ -269,9 +269,17 @@
         var unitVal = unitEl ? unitEl.value : "Sq.Ft";
         var uomVal = uomEl ? uomEl.value : "Inch";
         var effQty = qty;
+        var schemaMap = {};
+        getActiveColumnsSchema().forEach(function (c) { schemaMap[c.key] = c; });
 
         if (isRefCard && chAreaEl) {
-            if (w > 0 && h > 0 && ["Sq.Ft", "Sq.M", "Sq.ft"].indexOf(unitVal) !== -1) {
+            if (schemaMap.carea && schemaMap.carea.type === "FORMULA" && schemaMap.carea.formula) {
+                var customArea = evalCustomFormula(schemaMap.carea.formula, {
+                    width: w, w: w, height: h, h: h, quantity: qty, qty: qty,
+                    rate: num(rateEl && rateEl.value, 0)
+                });
+                chAreaEl.value = customArea.toFixed(qtDecimals);
+            } else if (w > 0 && h > 0 && ["Sq.Ft", "Sq.M", "Sq.ft"].indexOf(unitVal) !== -1) {
                 if (chAreaEl.dataset.manual !== "true") {
                     var perPieceArea = computeGlassAreaPerPiece(w, h, unitVal, uomVal, formula);
                     chAreaEl.value = perPieceArea.toFixed(qtDecimals);
@@ -281,7 +289,13 @@
             }
 
             var chAreaVal = num(chAreaEl.value, 0);
-            if (chAreaVal > 0) {
+            if (schemaMap.cunit && schemaMap.cunit.type === "FORMULA" && schemaMap.cunit.formula) {
+                effQty = evalCustomFormula(schemaMap.cunit.formula, {
+                    width: w, w: w, height: h, h: h, chargeable_area: chAreaVal, carea: chAreaVal, quantity: qty, qty: qty
+                });
+                if (numPrefs.roundQuantity) effQty = Math.round(effQty);
+                if (cQtyEl) cQtyEl.value = effQty.toFixed(qtDecimals);
+            } else if (chAreaVal > 0) {
                 effQty = chAreaVal * qty;
                 if (numPrefs.roundQuantity) effQty = Math.round(effQty);
                 if (cQtyEl) cQtyEl.value = effQty.toFixed(qtDecimals);
@@ -302,6 +316,13 @@
         }
 
         var rateVal = num(rateEl && rateEl.value, 0);
+        if (schemaMap.rate && schemaMap.rate.type === "FORMULA" && schemaMap.rate.formula) {
+            rateVal = evalCustomFormula(schemaMap.rate.formula, {
+                width: w, w: w, height: h, h: h, chargeable_area: chAreaVal || 0, carea: chAreaVal || 0,
+                quantity: qty, qty: qty, charged_unit: effQty, chargeable_quantity: effQty, cunit: effQty
+            });
+            if (rateEl) rateEl.value = rateVal.toFixed(qtDecimals);
+        }
         if (numPrefs.roundRate) rateVal = Math.round(rateVal);
         var base = effQty * rateVal;
         var disc = num(discEl && discEl.value, 0);
@@ -312,8 +333,22 @@
         var isTaxNone = String(taxCfg.tax_type || "GST (India)").trim().toUpperCase() === "NONE";
         var rawGstVal = gstEl ? String(gstEl.value).trim() : "";
         var gstRate = isTaxNone ? 0 : (rawGstVal === "" ? 18 : num(rawGstVal, 18));
+        if (schemaMap.amt && schemaMap.amt.type === "FORMULA" && schemaMap.amt.formula) {
+            taxable = Math.max(0, evalCustomFormula(schemaMap.amt.formula, {
+                width: w, w: w, height: h, h: h, chargeable_area: chAreaVal || 0, carea: chAreaVal || 0,
+                quantity: qty, qty: qty, charged_unit: effQty, chargeable_quantity: effQty, cunit: effQty,
+                rate: rateVal, discount: discAmt, gst_rate: gstRate, gst: gstRate
+            }));
+        }
         var gstAmt = (taxable * gstRate) / 100.0;
         var lineTotal = taxable + gstAmt;
+        if (schemaMap.tot && schemaMap.tot.type === "FORMULA" && schemaMap.tot.formula) {
+            lineTotal = Math.max(0, evalCustomFormula(schemaMap.tot.formula, {
+                width: w, w: w, height: h, h: h, chargeable_area: chAreaVal || 0, carea: chAreaVal || 0,
+                quantity: qty, qty: qty, charged_unit: effQty, chargeable_quantity: effQty, cunit: effQty,
+                rate: rateVal, discount: discAmt, gst_rate: gstRate, gst: gstRate, amount: taxable, amt: taxable
+            }));
+        }
 
         var totalCell = tr.querySelector(".fin-row-total");
         if (totalCell) totalCell.textContent = fmtMoney(lineTotal);
@@ -650,13 +685,22 @@
 
     function syncRowCustomCellsForContainer(fieldsBox, customDataMap, schema) {
         if (!fieldsBox) return;
+        var schemaByKey = {};
         var customKeys = {};
         schema.forEach(function (col) {
+            schemaByKey[col.key] = col;
             if (col.is_custom) customKeys[col.key] = col;
         });
         Array.from(fieldsBox.querySelectorAll(".qt-col-custom")).forEach(function (el) {
             var k = el.getAttribute("data-qt-col-key");
             if (!customKeys[k]) el.remove();
+        });
+        // Built-in columns removed from schema are hidden cleanly on the board
+        Array.from(fieldsBox.children).forEach(function (el) {
+            var bk = el.getAttribute("data-qt-col-key");
+            if (bk && !schemaByKey[bk]) {
+                el.classList.add("qt-col-hidden");
+            }
         });
         schema.forEach(function (col) {
             var cell = fieldsBox.querySelector('[data-qt-col-key="' + col.key + '"]');
@@ -710,6 +754,25 @@
                     }
                     existingInp.setAttribute("aria-label", col.label || col.key);
                 }
+            } else if (cell && !col.is_custom && !col.pinned) {
+                // Allow built-in non-select inputs (w, h, carea, qty, gst, hsn, disc, rate) to adapt to edited Column Type
+                var bInp = cell.querySelector("input.fin-input:not(.qt-amt-disp):not(.qt-tot-disp)");
+                if (bInp && bInp.type !== "hidden") {
+                    if (col.type === "NUMBER" || col.type === "CURRENCY") {
+                        bInp.type = "number";
+                        bInp.step = "0.01";
+                        bInp.readOnly = false;
+                    } else if (col.type === "DATE") {
+                        bInp.type = "date";
+                        bInp.readOnly = false;
+                    } else if (col.type === "FORMULA") {
+                        bInp.type = "text";
+                        bInp.readOnly = !!col.formula;
+                    } else {
+                        bInp.type = "text";
+                        bInp.readOnly = false;
+                    }
+                }
             }
             if (cell) {
                 cell.classList.toggle("qt-col-hidden", !col.visible);
@@ -722,14 +785,22 @@
         var headerRow = document.getElementById("qt-ref-table-header");
         if (!headerRow) return;
         var schema = getActiveColumnsSchema();
+        var schemaByKey = {};
         var customKeys = {};
         schema.forEach(function (c) {
+            schemaByKey[c.key] = c;
             if (c.is_custom) customKeys[c.key] = c;
         });
 
         Array.from(headerRow.querySelectorAll(".qt-col-custom")).forEach(function (el) {
             var k = el.getAttribute("data-qt-col-key");
             if (!customKeys[k]) el.remove();
+        });
+        Array.from(headerRow.children).forEach(function (el) {
+            var bk = el.getAttribute("data-qt-col-key");
+            if (bk && !schemaByKey[bk]) {
+                el.classList.add("qt-col-hidden");
+            }
         });
 
         schema.forEach(function (col) {
@@ -1046,7 +1117,7 @@
                     if (String(col.type || "TEXT").toUpperCase() === tOpt) o.selected = true;
                     typeSel.appendChild(o);
                 });
-                typeSel.disabled = !col.is_custom;
+                typeSel.disabled = !!col.pinned;
                 typeSel.addEventListener("change", function () {
                     col.type = typeSel.value;
                     if (col.type !== "FORMULA") col.formula = "";
@@ -1068,33 +1139,33 @@
                     });
                     actionsWrap.appendChild(visBtn);
 
-                    if (col.is_custom) {
-                        var dupBtn = document.createElement("button");
-                        dupBtn.type = "button";
-                        dupBtn.className = "qt-cols-action-btn";
-                        dupBtn.title = "Duplicate column";
-                        dupBtn.innerHTML = "&#10697;";
-                        dupBtn.addEventListener("click", function () {
-                            var copyCol = Object.assign({}, col, {
-                                key: "col_" + Date.now().toString(36) + "_" + Math.floor(Math.random() * 1000),
-                                label: (col.label || "Column") + " Copy",
-                            });
-                            draftCols.splice(idx + 1, 0, copyCol);
-                            renderColsModalList();
+                    var dupBtn = document.createElement("button");
+                    dupBtn.type = "button";
+                    dupBtn.className = "qt-cols-action-btn";
+                    dupBtn.title = "Duplicate column";
+                    dupBtn.innerHTML = "&#10697;";
+                    dupBtn.addEventListener("click", function () {
+                        var copyCol = Object.assign({}, col, {
+                            key: "col_" + Date.now().toString(36) + "_" + Math.floor(Math.random() * 1000),
+                            label: (col.label || "Column") + " Copy",
+                            is_custom: true,
+                            pinned: false,
                         });
-                        actionsWrap.appendChild(dupBtn);
+                        draftCols.splice(idx + 1, 0, copyCol);
+                        renderColsModalList();
+                    });
+                    actionsWrap.appendChild(dupBtn);
 
-                        var delBtn = document.createElement("button");
-                        delBtn.type = "button";
-                        delBtn.className = "qt-cols-action-btn qt-cols-action-btn--danger";
-                        delBtn.title = "Delete column";
-                        delBtn.innerHTML = "&#128465;";
-                        delBtn.addEventListener("click", function () {
-                            draftCols.splice(idx, 1);
-                            renderColsModalList();
-                        });
-                        actionsWrap.appendChild(delBtn);
-                    }
+                    var delBtn = document.createElement("button");
+                    delBtn.type = "button";
+                    delBtn.className = "qt-cols-action-btn qt-cols-action-btn--danger";
+                    delBtn.title = "Delete column";
+                    delBtn.innerHTML = "&#128465;";
+                    delBtn.addEventListener("click", function () {
+                        draftCols.splice(idx, 1);
+                        renderColsModalList();
+                    });
+                    actionsWrap.appendChild(delBtn);
                 }
 
                 mainRow.appendChild(dragHandle);
@@ -1126,23 +1197,27 @@
                     privLbl.appendChild(infoDot);
                     subOpts.appendChild(privLbl);
 
-                    if (col.is_custom && col.key) {
-                        var varTag = document.createElement("span");
-                        varTag.className = "qt-cols-formula-hint";
-                        varTag.textContent = "Token: " + col.key;
-                        subOpts.appendChild(varTag);
-                    }
+                    var varTag = document.createElement("span");
+                    varTag.className = "qt-cols-formula-hint";
+                    varTag.textContent = "Token: " + col.key;
+                    subOpts.appendChild(varTag);
                     row.appendChild(subOpts);
 
-                    if (col.is_custom && col.type === "FORMULA") {
+                    if (col.type === "FORMULA") {
                         var fWrap = document.createElement("div");
                         fWrap.className = "qt-cols-formula-row";
+                        var defaultPh = {
+                            carea: "Default: W × H by Area Formula (or type custom e.g. (width * height) / 144)",
+                            cunit: "Default: chargeable_area * quantity (or type custom formula)",
+                            amt: "Default: charged_unit * rate - discount (or type custom formula)",
+                            tot: "Default: amount + gst (or type custom formula)"
+                        }[col.key] || "Formula (e.g. width * height or quantity * rate)";
                         var fInp = document.createElement("input");
                         fInp.type = "text";
                         fInp.className = "fin-input qt-compact-input";
                         fInp.value = col.formula || "";
                         fInp.maxLength = 160;
-                        fInp.placeholder = "Formula (e.g. width * height or quantity * rate)";
+                        fInp.placeholder = defaultPh;
                         fInp.addEventListener("input", function () {
                             col.formula = fInp.value;
                         });
@@ -1223,7 +1298,7 @@
                         visible: c.pinned ? true : !!c.visible,
                         private: c.pinned ? false : !!c.private,
                         is_custom: !!c.is_custom,
-                        formula: c.type === "FORMULA" && c.is_custom ? String(c.formula || "").trim().slice(0, 160) : "",
+                        formula: c.type === "FORMULA" && !c.pinned ? String(c.formula || "").trim().slice(0, 160) : "",
                         pinned: !!c.pinned,
                     };
                 });

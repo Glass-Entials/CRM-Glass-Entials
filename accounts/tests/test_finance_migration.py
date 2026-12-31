@@ -1520,6 +1520,8 @@ class AccountsFinanceMigrationTests(unittest.TestCase):
         self.assertIn("col_score", pub_keys)
         self.assertNotIn("col_cost", pub_keys)  # private excluded
         self.assertNotIn("uom", pub_keys)       # hidden excluded
+        self.assertNotIn("hsn", pub_keys)       # removed built-in stays removed
+        self.assertNotIn("disc", pub_keys)      # removed built-in stays removed
 
         # View shows custom public columns + renamed headers, hides private/hidden columns
         view_html = client.get(f"/quotations/{q_custom.id}").get_data(as_text=True)
