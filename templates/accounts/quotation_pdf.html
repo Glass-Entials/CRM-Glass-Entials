@@ -424,14 +424,14 @@
   <div class="bottom-grids">
     <div class="half-box" style="margin-right:4%;">
       {% set bank_cfg = tax_cfg.bank if (tax_cfg and tax_cfg.bank) else {} %}
-      {% if bank_cfg.get('show', settings.show_bank_details_on_pdf) and (bank_cfg.get('bank_name') or settings.bank_name) %}
+      {% if bank_cfg.get('show') and (bank_cfg.get('bank_name') or bank_cfg.get('account_no')) %}
       <div class="section-title">Bank Details</div>
       <table class="detail-table">
-        <tr><td width="30%"><strong>Bank Name</strong></td><td>: {{ bank_cfg.get('bank_name') or settings.bank_name }}</td></tr>
-        <tr><td><strong>Account No.</strong></td><td>: {{ bank_cfg.get('account_no') or settings.bank_account_no }}</td></tr>
-        <tr><td><strong>IFSC Code</strong></td><td>: {{ bank_cfg.get('ifsc') or settings.bank_ifsc }}</td></tr>
-        {% if bank_cfg.get('branch') or settings.bank_branch %}<tr><td><strong>Branch</strong></td><td>: {{ bank_cfg.get('branch') or settings.bank_branch }}</td></tr>{% endif %}
-        {% if bank_cfg.get('beneficiary') or settings.beneficiary_name %}<tr><td><strong>Beneficiary</strong></td><td>: {{ bank_cfg.get('beneficiary') or settings.beneficiary_name }}</td></tr>{% endif %}
+        <tr><td width="30%"><strong>Bank Name</strong></td><td>: {{ bank_cfg.get('bank_name') }}</td></tr>
+        <tr><td><strong>Account No.</strong></td><td>: {{ bank_cfg.get('account_no') }}</td></tr>
+        {% if bank_cfg.get('ifsc') %}<tr><td><strong>IFSC Code</strong></td><td>: {{ bank_cfg.get('ifsc') }}</td></tr>{% endif %}
+        {% if bank_cfg.get('branch') %}<tr><td><strong>Branch</strong></td><td>: {{ bank_cfg.get('branch') }}</td></tr>{% endif %}
+        {% if bank_cfg.get('beneficiary') %}<tr><td><strong>Beneficiary</strong></td><td>: {{ bank_cfg.get('beneficiary') }}</td></tr>{% endif %}
       </table>
       {% endif %}
       {% set upi_cfg = tax_cfg.upi if (tax_cfg and tax_cfg.upi) else {} %}
@@ -469,6 +469,27 @@
       {% endif %}
     </div>
   </div>
+
+  {% if acc_quotation_terms %}
+  <div style="margin-top: 12px;">
+    <div class="section-title">Terms &amp; Conditions</div>
+    <ol class="doc-term-list">
+      {% set pdf_tns = namespace(cur_grp='') %}
+      {% for trm in acc_quotation_terms %}
+        {% if trm.group_name and trm.group_name != pdf_tns.cur_grp %}
+          {% set pdf_tns.cur_grp = trm.group_name %}
+          <li style="list-style:none; margin-left:-14px; font-weight:bold; margin-top:4px;">{{ trm.group_name }}</li>
+        {% endif %}
+        <li class="doc-term-item">{{ trm.term_text }}</li>
+      {% endfor %}
+    </ol>
+  </div>
+  {% elif quotation.terms_conditions %}
+  <div style="margin-top: 12px;">
+    <div class="section-title">Terms &amp; Conditions</div>
+    <p style="font-size: 9pt; color: #374151; white-space: pre-line;">{{ quotation.terms_conditions }}</p>
+  </div>
+  {% endif %}
 
   <!-- Annexure pages break -->
   {% if term_sections %}

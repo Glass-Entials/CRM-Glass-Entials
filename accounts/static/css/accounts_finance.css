@@ -3526,3 +3526,221 @@
     gap: 0.4rem;
     margin-top: 0.3rem;
 }
+
+/* ── Converted Terms and Conditions Section (.qt-terms-*) ── */
+.qt-terms-panel {
+    background: var(--lc-surface);
+    border: 1px solid var(--lc-border-strong);
+    border-radius: 14px;
+    padding: 1.25rem 1.4rem;
+    box-shadow: var(--shadow-sm);
+}
+
+.qt-terms-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 0.9rem;
+}
+
+.qt-terms-title {
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--lc-text);
+}
+
+.qt-terms-close-btn {
+    border: none;
+    background: transparent;
+    color: #4f46e5;
+    font-size: 20px;
+    line-height: 1;
+    cursor: pointer;
+    padding: 2px 4px;
+}
+
+.qt-terms-close-btn:hover {
+    color: var(--lc-danger);
+}
+
+.qt-terms-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+    margin-bottom: 1rem;
+}
+
+.qt-term-group-row {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    padding: 0.38rem 0.65rem;
+    border-radius: 9px;
+    background: var(--lc-surface-alt);
+    border: 1px solid var(--lc-border);
+    margin-top: 0.3rem;
+}
+
+.qt-term-group-inp {
+    flex: 1 1 auto;
+    min-width: 0;
+    border: none;
+    border-bottom: 1px solid transparent;
+    background: transparent;
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--lc-heading);
+    padding: 0.2rem 0.1rem;
+}
+
+.qt-term-group-inp:focus {
+    outline: none;
+    border-bottom-color: var(--lc-primary);
+}
+
+.qt-term-row {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    padding: 0.25rem 0;
+}
+
+.qt-term-num {
+    min-width: 24px;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--lc-heading);
+    font-variant-numeric: tabular-nums;
+}
+
+.qt-term-underline-inp {
+    flex: 1 1 auto;
+    min-width: 0;
+    border: none;
+    border-bottom: 1px solid var(--lc-border-strong);
+    background: transparent;
+    font-family: inherit;
+    font-size: 13.5px;
+    color: var(--lc-text);
+    padding: 0.34rem 0.2rem;
+    transition: border-color 0.14s ease;
+}
+
+.qt-term-underline-inp:focus {
+    outline: none;
+    border-bottom-color: #4f46e5;
+}
+
+.qt-term-ctrls {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    flex-shrink: 0;
+}
+
+.qt-term-ctrl-btn {
+    border: none;
+    background: transparent;
+    color: #6366f1;
+    font-size: 15px;
+    line-height: 1;
+    padding: 2px 4px;
+    cursor: pointer;
+    border-radius: 5px;
+}
+
+.qt-term-ctrl-btn:hover {
+    background: #eef2ff;
+    color: #4338ca;
+}
+
+.qt-term-ctrl-btn.qt-term-rm:hover {
+    color: var(--lc-danger);
+    background: #fef2f2;
+}
+
+.qt-terms-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+    padding-top: 0.35rem;
+}
+
+.qt-terms-footer-left {
+    display: inline-flex;
+    align-items: center;
+    gap: 1.1rem;
+    flex-wrap: wrap;
+}
+
+.qt-terms-footer-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.6rem;
+}
+
+.qt-terms-action-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    border: none;
+    background: transparent;
+    color: var(--lc-heading);
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    padding: 0.2rem 0.15rem;
+}
+
+.qt-terms-action-link:hover {
+    color: #4f46e5;
+}
+
+.qt-terms-plus-box {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    border: 1.5px solid #6366f1;
+    border-radius: 5px;
+    color: #4f46e5;
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1;
+}
+
+.qt-terms-save-msg {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--lc-success);
+}
+
+.qt-terms-annexure-wrap {
+    margin-top: 1rem;
+    padding-top: 0.85rem;
+    border-top: 1px dashed var(--lc-border-strong);
+}
+
+.qt-view-terms-list {
+    margin: 0.35rem 0 0.85rem 1.25rem;
+    padding: 0;
+    font-size: 13px;
+    line-height: 1.55;
+    color: var(--lc-text);
+}
+
+.qt-view-terms-grp {
+    list-style: none;
+    margin: 0.48rem 0 0.2rem -1.25rem;
+    font-weight: 700;
+    color: var(--lc-heading);
+}
+
+.qt-pre-line {
+    white-space: pre-line;
+}

@@ -36,6 +36,7 @@ def render_quotation_pdf(quotation, settings, term_sections, signature):
     from services.finance.quotations_service import (
         build_quotation_display_columns,
         format_formatted_money,
+        list_saved_acc_terms_for_view,
         parse_quotation_tax_config,
     )
 
@@ -53,6 +54,7 @@ def render_quotation_pdf(quotation, settings, term_sections, signature):
         quotation=quotation,
         settings=settings,
         term_sections=term_sections,
+        acc_quotation_terms=list_saved_acc_terms_for_view(quotation),
         signature=signature,
         tax_cfg=tax_cfg,
         display_cols=build_quotation_display_columns(tax_cfg),

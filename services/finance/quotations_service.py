@@ -20,6 +20,7 @@ from model import (
     AccClient,
     AccOrganization,
     AccQuotationInvoiceLink,
+    AccQuotationTerm,
     AccUpiAccount,
     AccUser,
     ActivityLog,
@@ -614,20 +615,6 @@ def list_org_payment_accounts(acc_org_id: int, settings=None) -> tuple[list[dict
         .all()
     )
     banks = [serialize_bank_account(r) for r in bank_rows]
-    if not banks and settings and ((getattr(settings, "bank_name", "") or "").strip() or (getattr(settings, "bank_account_no", "") or "").strip()):
-        banks.append(
-            {
-                "id": None,
-                "bank_name": (getattr(settings, "bank_name", "") or "").strip(),
-                "account_number": (getattr(settings, "bank_account_no", "") or "").strip(),
-                "ifsc_code": (getattr(settings, "bank_ifsc", "") or "").strip(),
-                "branch": (getattr(settings, "bank_branch", "") or "").strip(),
-                "beneficiary_name": (getattr(settings, "beneficiary_name", "") or "").strip(),
-                "account_type": "Current",
-                "is_default": True,
-                "is_legacy": True,
-            }
-        )
     upis = [serialize_upi_account(r) for r in upi_rows]
     return banks, upis
 
@@ -653,14 +640,10 @@ def parse_quotation_tax_config(
 ) -> dict:
     """Parse structured tax & Refrens studio metadata stored in Quotation.additional_info JSON."""
     has_default_bank = bool(
-        (default_bank and (default_bank.get("bank_name") or default_bank.get("account_number")))
-        or (settings and (getattr(settings, "bank_name", "") or getattr(settings, "bank_account_no", "")))
+        default_bank and (default_bank.get("bank_name") or default_bank.get("account_number"))
     )
     has_default_upi = bool(default_upi and default_upi.get("upi_id"))
-    bank_show_default = (
-        (bool(getattr(settings, "show_bank_details_on_pdf", True)) if settings else True)
-        and has_default_bank
-    )
+    bank_show_default = has_default_bank
     defaults = {
         "currency": "INR",
         "currency_symbol": "₹",
@@ -689,11 +672,11 @@ def parse_quotation_tax_config(
         "bank": {
             "acc_bank_account_id": default_bank.get("id") if default_bank else None,
             "show": bank_show_default,
-            "bank_name": (default_bank.get("bank_name") if default_bank else (getattr(settings, "bank_name", "") if settings else "")) or "",
-            "account_no": (default_bank.get("account_number") if default_bank else (getattr(settings, "bank_account_no", "") if settings else "")) or "",
-            "ifsc": (default_bank.get("ifsc_code") if default_bank else (getattr(settings, "bank_ifsc", "") if settings else "")) or "",
-            "branch": (default_bank.get("branch") if default_bank else (getattr(settings, "bank_branch", "") if settings else "")) or "",
-            "beneficiary": (default_bank.get("beneficiary_name") if default_bank else (getattr(settings, "beneficiary_name", "") if settings else "")) or "",
+            "bank_name": (default_bank.get("bank_name") if default_bank else "") or "",
+            "account_no": (default_bank.get("account_number") if default_bank else "") or "",
+            "ifsc": (default_bank.get("ifsc_code") if default_bank else "") or "",
+            "branch": (default_bank.get("branch") if default_bank else "") or "",
+            "beneficiary": (default_bank.get("beneficiary_name") if default_bank else "") or "",
             "account_type": (default_bank.get("account_type") if default_bank else "Current") or "Current",
         },
         "upi": {
@@ -1602,6 +1585,95 @@ def save_quotation_from_form(
         except (ValueError, TypeError):
             pass
 
+    if "acc_terms_active" in form or "acc_term_text[]" in form:
+        acc_terms_active = form.get("acc_terms_active", "1")
+        term_texts = form.getlist("acc_term_text[]")
+        term_groups = form.getlist("acc_term_group[]")
+        AccQuotationTerm.query.filter_by(quotation_id=quotation.id).delete()
+        acc_org_row = AccOrganization.query.filter_by(crm_organization_id=int(org_id)).first()
+        saved_lines = []
+        if acc_org_row is not None and acc_terms_active != "0":
+            sort_i = 0
+            for idx, raw_t in enumerate(term_texts):
+                txt = str(raw_t or "").strip()
+                if not txt:
+                    continue
+                grp_nm = str(term_groups[idx] if idx < len(term_groups) else "").strip()[:150]
+                db.session.add(
+                    AccQuotationTerm(
+                        acc_organization_id=acc_org_row.id,
+                        crm_organization_id=int(org_id),
+                        quotation_id=quotation.id,
+                        group_name=grp_nm or None,
+                        term_text=txt,
+                        sort_order=sort_i,
+                        is_default=False,
+                        is_active=True,
+                    )
+                )
+                saved_lines.append(f"{grp_nm}: {txt}" if grp_nm else txt)
+                sort_i += 1
+        if saved_lines:
+            quotation.terms_conditions = "\n".join(saved_lines)
+        elif acc_terms_active == "0":
+            quotation.terms_conditions = None
+
+
+def serialize_acc_quotation_term(row: AccQuotationTerm) -> dict:
+    return {
+        "id": int(row.id),
+        "group_name": row.group_name or "",
+        "term_text": row.term_text or "",
+        "sort_order": int(row.sort_order or 0),
+    }
+
+
+def list_quotation_terms_for_form(
+    acc_org_id: int, quotation: Optional[Quotation] = None
+) -> tuple[list[dict], list[dict]]:
+    """Return `(quotation_terms, org_default_terms)` for the Quotation Terms & Conditions editor."""
+    default_rows = (
+        AccQuotationTerm.query.filter(
+            AccQuotationTerm.acc_organization_id == int(acc_org_id),
+            AccQuotationTerm.quotation_id.is_(None),
+            AccQuotationTerm.is_default.is_(True),
+            AccQuotationTerm.is_active.is_(True),
+        )
+        .order_by(AccQuotationTerm.sort_order.asc(), AccQuotationTerm.id.asc())
+        .all()
+    )
+    default_terms = [serialize_acc_quotation_term(r) for r in default_rows]
+
+    q_terms = []
+    if quotation is not None:
+        q_rows = (
+            AccQuotationTerm.query.filter_by(quotation_id=quotation.id, is_active=True)
+            .order_by(AccQuotationTerm.sort_order.asc(), AccQuotationTerm.id.asc())
+            .all()
+        )
+        if q_rows:
+            q_terms = [serialize_acc_quotation_term(r) for r in q_rows]
+        elif (quotation.terms_conditions or "").strip():
+            for idx, ln in enumerate((quotation.terms_conditions or "").splitlines()):
+                cleaned = ln.strip()
+                if cleaned:
+                    q_terms.append(
+                        {"id": None, "group_name": "", "term_text": cleaned, "sort_order": idx}
+                    )
+    return q_terms, default_terms
+
+
+def list_saved_acc_terms_for_view(quotation: Quotation) -> list[dict]:
+    """Return ordered AccQuotationTerm rows attached to a quotation for View & PDF rendering."""
+    if not quotation or not quotation.id:
+        return []
+    rows = (
+        AccQuotationTerm.query.filter_by(quotation_id=quotation.id, is_active=True)
+        .order_by(AccQuotationTerm.sort_order.asc(), AccQuotationTerm.id.asc())
+        .all()
+    )
+    return [serialize_acc_quotation_term(r) for r in rows]
+
 
 def build_quotation_term_sections(quotation: Quotation) -> list[dict]:
     """Group linked terms into ordered sections for display & PDF rendering."""
@@ -1789,6 +1861,24 @@ def duplicate_quotation(
                 sort_order=tl.sort_order,
                 custom_title=tl.custom_title,
                 custom_body=tl.custom_body,
+            )
+        )
+    for qt in (
+        AccQuotationTerm.query.filter_by(quotation_id=src.id, is_active=True)
+        .order_by(AccQuotationTerm.sort_order.asc(), AccQuotationTerm.id.asc())
+        .all()
+    ):
+        db.session.add(
+            AccQuotationTerm(
+                acc_organization_id=qt.acc_organization_id,
+                crm_organization_id=qt.crm_organization_id,
+                quotation_id=new_q.id,
+                group_name=qt.group_name,
+                term_text=qt.term_text,
+                sort_order=qt.sort_order,
+                is_default=False,
+                is_active=True,
+                created_by_acc_user_id=qt.created_by_acc_user_id,
             )
         )
     return new_q

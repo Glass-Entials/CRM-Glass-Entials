@@ -6585,3 +6585,37 @@ class AccUpiAccount(db.Model):
     )
 
 
+class AccQuotationTerm(db.Model):
+    """Accounts-owned numbered/grouped Terms & Conditions stored per quotation or as org defaults."""
+
+    __tablename__ = "acc_quotation_term"
+
+    id = db.Column(db.Integer, primary_key=True)
+    acc_organization_id = db.Column(
+        db.Integer,
+        db.ForeignKey("acc_organization.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    crm_organization_id = db.Column(db.Integer, nullable=True)
+    quotation_id = db.Column(db.Integer, nullable=True)
+    group_name = db.Column(db.String(150), nullable=True)
+    term_text = db.Column(db.Text, nullable=False)
+    sort_order = db.Column(db.Integer, default=0, nullable=False)
+    is_default = db.Column(db.Boolean, default=False, nullable=False)
+    is_active = db.Column(db.Boolean, default=True, nullable=False)
+    created_by_acc_user_id = db.Column(
+        db.Integer,
+        db.ForeignKey("acc_user.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = db.Column(
+        db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False
+    )
+
+    __table_args__ = (
+        Index("ix_acc_quotation_term_org_active", "acc_organization_id", "is_active"),
+        Index("ix_acc_quotation_term_quotation", "quotation_id", "sort_order"),
+    )
+
+

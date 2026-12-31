@@ -330,12 +330,12 @@
                     </div>
                 {% endif %}
                 {% set bank_cfg = tax_cfg.bank if (tax_cfg and tax_cfg.bank) else {} %}
-                {% set eff_bank_show = bank_cfg.get('show', settings.show_bank_details_on_pdf) %}
-                {% set eff_bank_name = bank_cfg.get('bank_name') or settings.bank_name %}
-                {% set eff_bank_acc = bank_cfg.get('account_no') or settings.bank_account_no %}
-                {% set eff_bank_ifsc = bank_cfg.get('ifsc') or settings.bank_ifsc %}
-                {% set eff_bank_branch = bank_cfg.get('branch') or settings.bank_branch %}
-                {% set eff_bank_ben = bank_cfg.get('beneficiary') or settings.beneficiary_name %}
+                {% set eff_bank_show = bank_cfg.get('show') %}
+                {% set eff_bank_name = bank_cfg.get('bank_name') %}
+                {% set eff_bank_acc = bank_cfg.get('account_no') %}
+                {% set eff_bank_ifsc = bank_cfg.get('ifsc') %}
+                {% set eff_bank_branch = bank_cfg.get('branch') %}
+                {% set eff_bank_ben = bank_cfg.get('beneficiary') %}
                 {% if eff_bank_show and (eff_bank_name or eff_bank_acc) %}
                     <div class="qt-subcard">
                         <div class="qt-subcard-title">Bank Details</div>
@@ -378,9 +378,21 @@
                     <div class="fin-label">Payment Terms</div>
                     <p>{{ quotation.payment_terms }}</p>
                 {% endif %}
-                {% if quotation.terms_conditions %}
+                {% if acc_quotation_terms %}
                     <div class="fin-label">Terms &amp; Conditions</div>
-                    <p>{{ quotation.terms_conditions }}</p>
+                    <ol class="qt-view-terms-list">
+                        {% set t_ns = namespace(cur_grp='') %}
+                        {% for trm in acc_quotation_terms %}
+                            {% if trm.group_name and trm.group_name != t_ns.cur_grp %}
+                                {% set t_ns.cur_grp = trm.group_name %}
+                                <li class="qt-view-terms-grp">{{ trm.group_name }}</li>
+                            {% endif %}
+                            <li>{{ trm.term_text }}</li>
+                        {% endfor %}
+                    </ol>
+                {% elif quotation.terms_conditions %}
+                    <div class="fin-label">Terms &amp; Conditions</div>
+                    <p class="qt-pre-line">{{ quotation.terms_conditions }}</p>
                 {% endif %}
                 {% for sec in term_sections %}
                     <div class="fin-label">{{ sec.group.name }}</div>

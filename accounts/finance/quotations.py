@@ -41,6 +41,7 @@ from model import (
     AccBankAccount,
     AccClient,
     AccQuotationInvoiceLink,
+    AccQuotationTerm,
     AccUpiAccount,
     ActivityLog,
     Customer,
@@ -75,10 +76,13 @@ from services.finance.quotations_service import (
     generate_quotation_number,
     get_history_logs_for_quotation,
     list_org_payment_accounts,
+    list_quotation_terms_for_form,
+    list_saved_acc_terms_for_view,
     next_available_quotation_seq,
     parse_quotation_tax_config,
     render_quotation_pdf_bytes,
     save_quotation_from_form,
+    serialize_acc_quotation_term,
     serialize_bank_account,
     serialize_upi_account,
     sync_default_bank_to_settings,
@@ -338,6 +342,7 @@ def add_quotation():
     bank_accounts, upi_accounts = list_org_payment_accounts(acc_org.id, settings=settings)
     default_bank = next((b for b in bank_accounts if b.get("is_default")), bank_accounts[0] if bank_accounts else None)
     default_upi = next((u for u in upi_accounts if u.get("is_default")), upi_accounts[0] if upi_accounts else None)
+    acc_quotation_terms, acc_default_terms = list_quotation_terms_for_form(acc_org.id, quotation=None)
     return render_template(
         "finance/quotation_form.html",
         org=acc_org,
@@ -347,6 +352,8 @@ def add_quotation():
         acc_clients=acc_clients,
         bank_accounts=bank_accounts,
         upi_accounts=upi_accounts,
+        acc_quotation_terms=acc_quotation_terms,
+        acc_default_terms=acc_default_terms,
         leads=leads,
         projects=projects,
         products=products,
@@ -485,6 +492,7 @@ def edit_quotation(quotation_id: int):
     bank_accounts, upi_accounts = list_org_payment_accounts(acc_org.id, settings=settings)
     default_bank = next((b for b in bank_accounts if b.get("is_default")), bank_accounts[0] if bank_accounts else None)
     default_upi = next((u for u in upi_accounts if u.get("is_default")), upi_accounts[0] if upi_accounts else None)
+    acc_quotation_terms, acc_default_terms = list_quotation_terms_for_form(acc_org.id, quotation=quotation)
     return render_template(
         "finance/quotation_form.html",
         org=acc_org,
@@ -494,6 +502,8 @@ def edit_quotation(quotation_id: int):
         acc_clients=acc_clients,
         bank_accounts=bank_accounts,
         upi_accounts=upi_accounts,
+        acc_quotation_terms=acc_quotation_terms,
+        acc_default_terms=acc_default_terms,
         leads=leads,
         projects=projects,
         products=products,
@@ -556,12 +566,14 @@ def view_quotation(quotation_id: int):
         discount_amount_display = raw_disc
 
     resolved_tax_cfg = parse_quotation_tax_config(quotation, settings.company_state or "", settings=settings)
+    acc_quotation_terms = list_saved_acc_terms_for_view(quotation)
     return render_template(
         "finance/quotation_view.html",
         org=acc_org,
         quotation=quotation,
         settings=settings,
         term_sections=term_sections,
+        acc_quotation_terms=acc_quotation_terms,
         signature=signature,
         history_logs=history_logs,
         linked_invoice=linked_invoice,
@@ -1139,6 +1151,72 @@ def quotation_api_save_upi_account():
             }
         ),
         status_code,
+    )
+
+
+@acc_finance_bp.route("/quotations/api/terms/save-defaults", methods=["POST"])
+@acc_login_required
+@require_active_org
+@require_acc_permissions("vouchers.edit_draft")
+@limit_by_user("ACCOUNTS_RL_API_DEFAULT")
+def quotation_api_save_default_terms():
+    """Persist organization-scoped reusable default Terms & Conditions in `acc_quotation_term`."""
+    acc_org, crm_org_id, acc_user = get_finance_crm_context()
+    if crm_org_id is None:
+        return jsonify({"success": False, "error": "CRM organization link required"}), 400
+
+    payload = (request.get_json(silent=True) if request.is_json else None) or {}
+    terms_in = payload.get("terms") if isinstance(payload, dict) else None
+    if not isinstance(terms_in, list):
+        return jsonify({"success": False, "error": "Invalid terms list."}), 400
+
+    AccQuotationTerm.query.filter(
+        AccQuotationTerm.acc_organization_id == acc_org.id,
+        AccQuotationTerm.quotation_id.is_(None),
+        AccQuotationTerm.is_default.is_(True),
+    ).delete(synchronize_session=False)
+
+    saved_rows = []
+    sort_i = 0
+    for item in terms_in[:100]:
+        if not isinstance(item, dict):
+            continue
+        txt = str(item.get("term_text") or "").strip()
+        if not txt:
+            continue
+        grp = str(item.get("group_name") or "").strip()[:150]
+        row = AccQuotationTerm(
+            acc_organization_id=acc_org.id,
+            crm_organization_id=crm_org_id,
+            quotation_id=None,
+            group_name=grp or None,
+            term_text=txt,
+            sort_order=sort_i,
+            is_default=True,
+            is_active=True,
+            created_by_acc_user_id=acc_user.id,
+        )
+        db.session.add(row)
+        saved_rows.append(row)
+        sort_i += 1
+
+    db.session.flush()
+    record_audit_event(
+        event_type="finance.quotation_terms.defaults_saved",
+        summary=f"Saved {len(saved_rows)} default quotation terms in acc_quotation_term",
+        acc_organization_id=acc_org.id,
+        actor_acc_user_id=acc_user.id,
+        actor_crm_user_id=acc_user.crm_user_id,
+        entity_type="acc_quotation_term",
+        standalone=False,
+    )
+    db.session.commit()
+
+    return jsonify(
+        {
+            "success": True,
+            "terms": [serialize_acc_quotation_term(r) for r in saved_rows],
+        }
     )
 
 

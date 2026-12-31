@@ -39,6 +39,7 @@ from model import (
     AccOrganizationStatus,
     AccPaymentDetail,
     AccQuotationInvoiceLink,
+    AccQuotationTerm,
     AccUpiAccount,
     AccUser,
     Customer,
@@ -1624,10 +1625,22 @@ class AccountsFinanceMigrationTests(unittest.TestCase):
     def test_12_bank_and_upi_details_persistence_and_section_formatting(self):
         client = self._acc_client(self.acc_u_owner, self.acc_org1)
 
+        # Even if legacy QuotationSettings holds bank fields, new org with no acc_bank_account starts clean
+        from services.finance import get_or_create_finance_settings
+
+        legacy_s = get_or_create_finance_settings(self.crm_org1.id)
+        legacy_s.bank_name = "Legacy Bank"
+        legacy_s.bank_account_no = "999900001111"
+        legacy_s.bank_ifsc = "LEGC0001111"
+        legacy_s.beneficiary_name = "Legacy Holder"
+        db.session.commit()
+
         # Clean slate: Refrens-style Bank & UPI empty-state cards and collapsed Add Signature appear
         empty_html = client.get("/quotations/new").get_data(as_text=True)
         self.assertIn("Add Bank Account Details", empty_html)
         self.assertIn("+ Add Bank Account", empty_html)
+        self.assertNotIn("Legacy Holder", empty_html)
+        self.assertNotIn("999900001111", empty_html)
         self.assertIn("Add UPI Details", empty_html)
         self.assertIn("+ Add UPI ID", empty_html)
         self.assertIn("Add Signature", empty_html)
@@ -1636,11 +1649,11 @@ class AccountsFinanceMigrationTests(unittest.TestCase):
         r_bank = client.post(
             "/quotations/api/bank-accounts/save",
             json={
-                "bank_name": "Central Bank of India",
-                "account_number": "3615194269",
-                "ifsc_code": "cbin0280553",
+                "bank_name": "Axis Bank",
+                "account_number": "900012345678",
+                "ifsc_code": "utib0000123",
                 "branch": "Navrangpura",
-                "beneficiary_name": "Ribgyov Glasso",
+                "beneficiary_name": "GlassEntials Accounts",
                 "account_type": "Current",
                 "is_default": True,
             },
@@ -1650,7 +1663,7 @@ class AccountsFinanceMigrationTests(unittest.TestCase):
         self.assertTrue(b_json["success"])
         bank_row = AccBankAccount.query.filter_by(acc_organization_id=self.acc_org1.id).first()
         self.assertIsNotNone(bank_row)
-        self.assertEqual(bank_row.ifsc_code, "CBIN0280553")
+        self.assertEqual(bank_row.ifsc_code, "UTIB0000123")
         self.assertTrue(bank_row.is_default)
 
         # Save UPI ID into acc_upi_account table
@@ -1672,8 +1685,8 @@ class AccountsFinanceMigrationTests(unittest.TestCase):
 
         # Subsequent /quotations/new automatically loads both DB records in selectors & active display
         loaded_html = client.get("/quotations/new").get_data(as_text=True)
-        self.assertIn("Central Bank of India", loaded_html)
-        self.assertIn("3615194269", loaded_html)
+        self.assertIn("Axis Bank", loaded_html)
+        self.assertIn("900012345678", loaded_html)
         self.assertIn("glassentials@okicici", loaded_html)
 
         # Edit existing DB bank & UPI rows
@@ -1681,9 +1694,9 @@ class AccountsFinanceMigrationTests(unittest.TestCase):
             "/quotations/api/bank-accounts/save",
             json={
                 "id": bank_row.id,
-                "bank_name": "Central Bank of India",
-                "account_number": "3615194269",
-                "ifsc_code": "CBIN0280553",
+                "bank_name": "Axis Bank",
+                "account_number": "900012345678",
+                "ifsc_code": "UTIB0000123",
                 "branch": "C.G. Road",
                 "beneficiary_name": "GlassEntials Pvt Ltd",
                 "account_type": "Current",
@@ -1706,6 +1719,97 @@ class AccountsFinanceMigrationTests(unittest.TestCase):
             json={"id": upi_row.id, "upi_id": "evil@upi"},
         )
         self.assertEqual(r_idor_upi.status_code, 404)
+
+    def test_13_terms_and_conditions_separate_table_and_conversion(self):
+        client = self._acc_client(self.acc_u_owner, self.acc_org1)
+
+        # Create page renders convertible "+ Add Terms & Conditions" button & card controls
+        form_html = client.get("/quotations/new").get_data(as_text=True)
+        self.assertIn('data-qt-convert="true"', form_html)
+        self.assertIn("Add New Term", form_html)
+        self.assertIn("Add New Group", form_html)
+        self.assertIn("Save as Default Terms", form_html)
+
+        # Save reusable default terms into separate acc_quotation_term table
+        r_def = client.post(
+            "/quotations/api/terms/save-defaults",
+            json={
+                "terms": [
+                    {"group_name": "", "term_text": "Applicable taxes will be extra."},
+                    {"group_name": "", "term_text": "Work will resume after advance payment."},
+                ]
+            },
+        )
+        self.assertEqual(r_def.status_code, 200)
+        self.assertTrue(r_def.get_json()["success"])
+        def_rows = AccQuotationTerm.query.filter_by(
+            acc_organization_id=self.acc_org1.id, quotation_id=None, is_default=True
+        ).order_by(AccQuotationTerm.sort_order.asc()).all()
+        self.assertEqual(len(def_rows), 2)
+        self.assertEqual(def_rows[0].term_text, "Applicable taxes will be extra.")
+
+        # New quotation page preloads org defaults in data-default-terms
+        prefill_html = client.get("/quotations/new").get_data(as_text=True)
+        self.assertIn("Applicable taxes will be extra.", prefill_html)
+        self.assertIn("Work will resume after advance payment.", prefill_html)
+
+        # Submitting a quotation persists ordered + grouped rows in acc_quotation_term
+        r_create = client.post(
+            "/quotations/new",
+            data={
+                "quotation_title": "Quotation",
+                "quotation_number": "GL/26/0201",
+                "issue_date": "2026-12-31",
+                "customer_id": str(self.cust1.id),
+                "acc_terms_active": "1",
+                "acc_term_group[]": ["", "", "Payment & Delivery"],
+                "acc_term_text[]": [
+                    "Applicable taxes will be extra.",
+                    "Work will resume after advance payment.",
+                    "50% advance against order confirmation.",
+                ],
+                "item_name[]": ["Toughened Glass 12mm"],
+                "quantity[]": ["1"],
+                "rate[]": ["2500"],
+                "gst_rate[]": ["18"],
+            },
+            follow_redirects=True,
+        )
+        self.assertEqual(r_create.status_code, 200)
+        view_html = r_create.get_data(as_text=True)
+        self.assertIn("Applicable taxes will be extra.", view_html)
+        self.assertIn("Work will resume after advance payment.", view_html)
+        self.assertIn("Payment &amp; Delivery", view_html)
+        self.assertIn("50% advance against order confirmation.", view_html)
+
+        q_obj = Quotation.query.filter_by(quotation_number="GL/26/0201").first()
+        self.assertIsNotNone(q_obj)
+        saved_terms = AccQuotationTerm.query.filter_by(
+            quotation_id=q_obj.id, is_active=True
+        ).order_by(AccQuotationTerm.sort_order.asc()).all()
+        self.assertEqual(len(saved_terms), 3)
+        self.assertEqual(saved_terms[2].group_name, "Payment & Delivery")
+
+        # Edit page renders converted open Terms & Conditions card and hides convertible pill
+        edit_html = client.get(f"/quotations/{q_obj.id}/edit").get_data(as_text=True)
+        self.assertIn('id="qt-acc-terms-active" name="acc_terms_active" value="1"', edit_html)
+        self.assertIn("50% advance against order confirmation.", edit_html)
+
+        # PDF generation succeeds with acc_quotation_terms
+        pdf_res = client.get(f"/quotations/{q_obj.id}/pdf")
+        self.assertEqual(pdf_res.status_code, 200)
+        self.assertTrue(pdf_res.data.startswith(b"%PDF"))
+        pdf_res.close()
+
+        # Duplicate clones acc_quotation_term rows cleanly
+        dup_res = client.post(f"/quotations/{q_obj.id}/duplicate", follow_redirects=False)
+        self.assertEqual(dup_res.status_code, 302)
+        dup_q = Quotation.query.filter(
+            Quotation.id != q_obj.id, Quotation.organization_id == self.crm_org1.id
+        ).order_by(Quotation.id.desc()).first()
+        self.assertIsNotNone(dup_q)
+        dup_terms = AccQuotationTerm.query.filter_by(quotation_id=dup_q.id).all()
+        self.assertEqual(len(dup_terms), 3)
 
 
 if __name__ == "__main__":

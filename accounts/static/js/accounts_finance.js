@@ -3033,15 +3033,242 @@
         });
     }
 
-    // 8. Modular Section Toggle Pills (Terms / Notes / Attachments / Additional Info)
+    // 8. Modular Section Toggle Pills + Converted DB-backed Terms & Conditions Editor
+    var termsListEl = document.getElementById("qt-terms-list");
+    var termsActiveInp = document.getElementById("qt-acc-terms-active");
+
+    function renumberAndSyncTerms() {
+        if (!termsListEl) return;
+        var num = 0;
+        var activeGrp = "";
+        Array.from(termsListEl.children).forEach(function (child) {
+            if (child.hasAttribute("data-qt-term-group")) {
+                var gInp = child.querySelector(".qt-term-group-inp");
+                activeGrp = gInp ? gInp.value.trim() : "";
+            } else if (child.hasAttribute("data-qt-term-row")) {
+                num += 1;
+                var numSpan = child.querySelector(".qt-term-num");
+                if (numSpan) numSpan.textContent = num < 10 ? ("0" + num) : String(num);
+                var gHid = child.querySelector(".qt-term-group-val");
+                if (gHid) gHid.value = activeGrp;
+            }
+        });
+        var rows = Array.from(termsListEl.querySelectorAll("[data-qt-term-row]"));
+        rows.forEach(function (r, idx) {
+            var upBtn = r.querySelector(".qt-term-up");
+            var dnBtn = r.querySelector(".qt-term-down");
+            if (upBtn) upBtn.classList.toggle("qt-col-hidden", idx === 0);
+            if (dnBtn) dnBtn.classList.toggle("qt-col-hidden", idx === rows.length - 1);
+        });
+    }
+
+    function createTermRowEl(textVal, focusIt) {
+        var row = document.createElement("div");
+        row.className = "qt-term-row";
+        row.setAttribute("data-qt-term-row", "1");
+
+        var gHid = document.createElement("input");
+        gHid.type = "hidden";
+        gHid.name = "acc_term_group[]";
+        gHid.className = "qt-term-group-val";
+        gHid.value = "";
+        row.appendChild(gHid);
+
+        var numSpan = document.createElement("span");
+        numSpan.className = "qt-term-num";
+        numSpan.textContent = "01";
+        row.appendChild(numSpan);
+
+        var inp = document.createElement("input");
+        inp.type = "text";
+        inp.className = "qt-term-underline-inp";
+        inp.name = "acc_term_text[]";
+        inp.value = textVal || "";
+        inp.placeholder = "Enter term or condition (e.g. Applicable taxes will be extra.)";
+        row.appendChild(inp);
+
+        var ctrls = document.createElement("div");
+        ctrls.className = "qt-term-ctrls";
+        var rm = document.createElement("button");
+        rm.type = "button";
+        rm.className = "qt-term-ctrl-btn qt-term-rm";
+        rm.title = "Remove term";
+        rm.innerHTML = "&times;";
+        var dn = document.createElement("button");
+        dn.type = "button";
+        dn.className = "qt-term-ctrl-btn qt-term-down";
+        dn.title = "Move down";
+        dn.innerHTML = "&darr;";
+        var up = document.createElement("button");
+        up.type = "button";
+        up.className = "qt-term-ctrl-btn qt-term-up";
+        up.title = "Move up";
+        up.innerHTML = "&uarr;";
+        ctrls.appendChild(rm);
+        ctrls.appendChild(dn);
+        ctrls.appendChild(up);
+        row.appendChild(ctrls);
+
+        if (termsListEl) {
+            termsListEl.appendChild(row);
+            renumberAndSyncTerms();
+            if (focusIt) inp.focus();
+        }
+        return row;
+    }
+
+    function createTermGroupEl(groupTitle) {
+        if (!termsListEl) return null;
+        var grp = document.createElement("div");
+        grp.className = "qt-term-group-row";
+        grp.setAttribute("data-qt-term-group", "1");
+
+        var badge = document.createElement("span");
+        badge.className = "ws-badge ws-badge--info";
+        badge.textContent = "Group";
+        grp.appendChild(badge);
+
+        var gInp = document.createElement("input");
+        gInp.type = "text";
+        gInp.className = "qt-term-group-inp";
+        gInp.value = groupTitle || "";
+        gInp.placeholder = "Group title (e.g. Payment & Delivery)";
+        gInp.addEventListener("input", renumberAndSyncTerms);
+        grp.appendChild(gInp);
+
+        var rm = document.createElement("button");
+        rm.type = "button";
+        rm.className = "qt-term-ctrl-btn";
+        rm.setAttribute("data-qt-rm-term-group", "1");
+        rm.title = "Remove group header";
+        rm.innerHTML = "&times;";
+        grp.appendChild(rm);
+
+        termsListEl.appendChild(grp);
+        renumberAndSyncTerms();
+        return gInp;
+    }
+
+    if (termsListEl) {
+        termsListEl.addEventListener("input", function (ev) {
+            if (ev.target && ev.target.classList.contains("qt-term-group-inp")) {
+                renumberAndSyncTerms();
+            }
+        });
+        termsListEl.addEventListener("click", function (ev) {
+            var rmGrpBtn = ev.target.closest("[data-qt-rm-term-group]");
+            if (rmGrpBtn) {
+                var grpEl = rmGrpBtn.closest("[data-qt-term-group]");
+                if (grpEl) grpEl.remove();
+                renumberAndSyncTerms();
+                return;
+            }
+            var rowEl = ev.target.closest("[data-qt-term-row]");
+            if (!rowEl) return;
+            if (ev.target.closest(".qt-term-rm")) {
+                rowEl.remove();
+                renumberAndSyncTerms();
+                return;
+            }
+            if (ev.target.closest(".qt-term-up")) {
+                var rows = Array.from(termsListEl.querySelectorAll("[data-qt-term-row]"));
+                var idx = rows.indexOf(rowEl);
+                if (idx > 0) {
+                    var prevRow = rows[idx - 1];
+                    termsListEl.insertBefore(rowEl, prevRow);
+                    renumberAndSyncTerms();
+                }
+                return;
+            }
+            if (ev.target.closest(".qt-term-down")) {
+                var rowsD = Array.from(termsListEl.querySelectorAll("[data-qt-term-row]"));
+                var idxD = rowsD.indexOf(rowEl);
+                if (idxD >= 0 && idxD < rowsD.length - 1) {
+                    var nextRow = rowsD[idxD + 1];
+                    termsListEl.insertBefore(nextRow, rowEl);
+                    renumberAndSyncTerms();
+                }
+            }
+        });
+        renumberAndSyncTerms();
+    }
+
+    var addTermBtn = document.getElementById("qt-btn-add-term");
+    if (addTermBtn) {
+        addTermBtn.addEventListener("click", function () {
+            createTermRowEl("", true);
+        });
+    }
+    var addTermGrpBtn = document.getElementById("qt-btn-add-term-group");
+    if (addTermGrpBtn) {
+        addTermGrpBtn.addEventListener("click", function () {
+            var gInp = createTermGroupEl("");
+            createTermRowEl("", false);
+            if (gInp) gInp.focus();
+        });
+    }
+    var saveDefaultTermsBtn = document.getElementById("qt-btn-save-default-terms");
+    if (saveDefaultTermsBtn && termsListEl) {
+        saveDefaultTermsBtn.addEventListener("click", function () {
+            renumberAndSyncTerms();
+            var items = [];
+            Array.from(termsListEl.querySelectorAll("[data-qt-term-row]")).forEach(function (r) {
+                var txt = ((r.querySelector(".qt-term-underline-inp") || {}).value || "").trim();
+                var grp = ((r.querySelector(".qt-term-group-val") || {}).value || "").trim();
+                if (txt) items.push({ group_name: grp, term_text: txt });
+            });
+            saveDefaultTermsBtn.disabled = true;
+            fetch(termsListEl.getAttribute("data-save-defaults-url"), {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "X-CSRFToken": termsListEl.getAttribute("data-csrf") || "",
+                },
+                body: JSON.stringify({ terms: items }),
+            }).then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); })
+              .then(function (res) {
+                  saveDefaultTermsBtn.disabled = false;
+                  var msgEl = document.getElementById("qt-terms-save-msg");
+                  if (res.ok && res.data && res.data.success && msgEl) {
+                      msgEl.textContent = "Saved as defaults";
+                      msgEl.classList.remove("qt-col-hidden");
+                      setTimeout(function () { msgEl.classList.add("qt-col-hidden"); }, 2500);
+                  }
+              }).catch(function () { saveDefaultTermsBtn.disabled = false; });
+        });
+    }
+
     document.querySelectorAll("[data-qt-section-btn]").forEach(function (btn) {
         btn.addEventListener("click", function () {
             var secId = btn.getAttribute("data-qt-section-btn");
             var secEl = secId ? document.getElementById(secId) : null;
             if (!secEl) return;
-            var nowOpen = !secEl.classList.contains("is-open");
-            secEl.classList.toggle("is-open", nowOpen);
-            btn.classList.toggle("is-active", nowOpen);
+            var convertMode = btn.getAttribute("data-qt-convert") === "true";
+            if (convertMode) {
+                secEl.classList.add("is-open");
+                btn.classList.add("is-active", "qt-col-hidden");
+                if (secId === "qt-sec-terms") {
+                    if (termsActiveInp) termsActiveInp.value = "1";
+                    if (termsListEl && termsListEl.querySelectorAll("[data-qt-term-row]").length === 0) {
+                        var defs = [];
+                        try { defs = JSON.parse(termsListEl.getAttribute("data-default-terms") || "[]") || []; } catch (_e) { defs = []; }
+                        if (defs.length) {
+                            var lastG = "";
+                            defs.forEach(function (d) {
+                                var dg = (d.group_name || "").trim();
+                                if (dg && dg !== lastG) { createTermGroupEl(dg); lastG = dg; }
+                                createTermRowEl(d.term_text || "", false);
+                            });
+                        } else {
+                            createTermRowEl("", true);
+                        }
+                    }
+                }
+            } else {
+                var nowOpen = !secEl.classList.contains("is-open");
+                secEl.classList.toggle("is-open", nowOpen);
+                btn.classList.toggle("is-active", nowOpen);
+            }
         });
     });
     document.querySelectorAll("[data-qt-close-section]").forEach(function (btn) {
@@ -3050,7 +3277,13 @@
             var secEl = secId ? document.getElementById(secId) : null;
             if (secEl) secEl.classList.remove("is-open");
             var pill = document.querySelector('[data-qt-section-btn="' + secId + '"]');
-            if (pill) pill.classList.remove("is-active");
+            if (pill) {
+                pill.classList.remove("is-active");
+                pill.classList.remove("qt-col-hidden");
+            }
+            if (secId === "qt-sec-terms" && termsActiveInp) {
+                termsActiveInp.value = "0";
+            }
         });
     });
 

@@ -967,47 +967,84 @@
             </div>
 
             <!-- Modular Section Pill Buttons (Terms / Notes / Attachments) -->
-            {% set terms_has_data = quotation and (quotation.terms_conditions or quotation.delivery_terms or quotation.payment_terms or attached_term_ids) %}
+            {% set terms_has_data = (acc_quotation_terms and acc_quotation_terms|length > 0) or (quotation and (quotation.terms_conditions or attached_term_ids)) %}
             {% set notes_has_data = quotation and (quotation.notes or quotation.advance_payment or quotation.mode_of_payment) %}
             {% set att_has_data = quotation and quotation.attachments %}
 
             <div class="qt-action-pills-grid">
-                <button type="button" class="qt-dashed-pill-btn {% if terms_has_data %}is-active{% endif %}" data-qt-section-btn="qt-sec-terms">+ Add Terms &amp; Conditions</button>
+                <button type="button" class="qt-dashed-pill-btn {% if terms_has_data %}is-active qt-col-hidden{% endif %}" data-qt-section-btn="qt-sec-terms" data-qt-convert="true">+ Add Terms &amp; Conditions</button>
                 <button type="button" class="qt-dashed-pill-btn {% if notes_has_data %}is-active{% endif %}" data-qt-section-btn="qt-sec-notes">+ Add Notes</button>
                 <button type="button" class="qt-dashed-pill-btn {% if att_has_data %}is-active{% endif %}" data-qt-section-btn="qt-sec-attachments">+ Add Attachments</button>
             </div>
 
-            <!-- Expandable Section: Terms & Conditions -->
-            <div class="qt-collapsible-panel {% if terms_has_data %}is-open{% endif %}" id="qt-sec-terms">
-                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.65rem;">
-                    <strong style="font-size:14px;">Terms &amp; Conditions</strong>
-                    <button type="button" class="qt-sum-rm-btn" data-qt-close-section="qt-sec-terms">&times;</button>
+            <!-- Preserve hidden payment/delivery term fields synced by Header Custom Fields -->
+            <input type="hidden" id="payment_terms" name="payment_terms" value="{{ quotation.payment_terms if (quotation and quotation.payment_terms) else (settings.default_payment_terms or '') }}">
+            <input type="hidden" id="delivery_terms" name="delivery_terms" value="{{ quotation.delivery_terms if (quotation and quotation.delivery_terms) else (settings.default_delivery_terms or '') }}">
+
+            <!-- Expandable Section: Terms and Conditions (Stored in acc_quotation_term) -->
+            <div class="qt-collapsible-panel qt-terms-panel {% if terms_has_data %}is-open{% endif %}" id="qt-sec-terms">
+                <input type="hidden" id="qt-acc-terms-active" name="acc_terms_active" value="{{ '1' if terms_has_data else '0' }}">
+                <div class="qt-terms-head">
+                    <strong class="qt-terms-title qt-dashed-ul">Terms and Conditions</strong>
+                    <button type="button" class="qt-terms-close-btn" data-qt-close-section="qt-sec-terms" title="Remove Terms and Conditions" aria-label="Close Terms and Conditions">&times;</button>
                 </div>
-                <div class="fin-grid-2">
-                    <div>
-                        <label class="fin-label" for="terms_conditions">General Terms &amp; Conditions</label>
-                        <textarea class="fin-textarea" id="terms_conditions" name="terms_conditions" rows="3" placeholder="Validity, warranty, taxes, or cancellation terms...">{{ quotation.terms_conditions if (quotation and quotation.terms_conditions) else '' }}</textarea>
+
+                {% set init_terms = acc_quotation_terms if acc_quotation_terms else (acc_default_terms if (acc_default_terms and quotation is none) else []) %}
+                <div class="qt-terms-list" id="qt-terms-list"
+                     data-default-terms='{{ acc_default_terms | tojson }}'
+                     data-save-defaults-url="{{ url_for('acc_finance.quotation_api_save_default_terms') }}"
+                     data-csrf="{{ csrf_token() }}">
+                    {% set ns = namespace(cur_grp='', row_idx=0) %}
+                    {% for trm in init_terms %}
+                        {% set t_grp = (trm.group_name or '') | trim %}
+                        {% if t_grp and t_grp != ns.cur_grp %}
+                            {% set ns.cur_grp = t_grp %}
+                            <div class="qt-term-group-row" data-qt-term-group>
+                                <span class="ws-badge ws-badge--info">Group</span>
+                                <input type="text" class="qt-term-group-inp" value="{{ t_grp }}" placeholder="Group title (e.g. Payment & Delivery)">
+                                <button type="button" class="qt-term-ctrl-btn" data-qt-rm-term-group title="Remove group header">&times;</button>
+                            </div>
+                        {% endif %}
+                        {% set ns.row_idx = ns.row_idx + 1 %}
+                        <div class="qt-term-row" data-qt-term-row>
+                            <input type="hidden" name="acc_term_group[]" class="qt-term-group-val" value="{{ t_grp }}">
+                            <span class="qt-term-num">{{ '%02d' % ns.row_idx }}</span>
+                            <input type="text" class="qt-term-underline-inp" name="acc_term_text[]" value="{{ trm.term_text }}" placeholder="Enter term or condition...">
+                            <div class="qt-term-ctrls">
+                                <button type="button" class="qt-term-ctrl-btn qt-term-rm" title="Remove term" aria-label="Remove term">&times;</button>
+                                <button type="button" class="qt-term-ctrl-btn qt-term-down" title="Move down" aria-label="Move down">&darr;</button>
+                                <button type="button" class="qt-term-ctrl-btn qt-term-up" title="Move up" aria-label="Move up">&uarr;</button>
+                            </div>
+                        </div>
+                    {% endfor %}
+                </div>
+
+                <div class="qt-terms-footer">
+                    <div class="qt-terms-footer-left">
+                        <button type="button" class="qt-terms-action-link" id="qt-btn-add-term">
+                            <span class="qt-terms-plus-box">+</span>
+                            <span>Add New Term</span>
+                        </button>
+                        <button type="button" class="qt-terms-action-link" id="qt-btn-add-term-group">
+                            <span class="qt-terms-plus-box">+</span>
+                            <span>Add New Group</span>
+                        </button>
                     </div>
-                    <div style="display:grid; gap:0.5rem;">
-                        <div>
-                            <label class="fin-label" for="payment_terms">Payment Terms</label>
-                            <input class="fin-input qt-compact-input" id="payment_terms" name="payment_terms" value="{{ quotation.payment_terms if (quotation and quotation.payment_terms) else (settings.default_payment_terms or '') }}">
-                        </div>
-                        <div>
-                            <label class="fin-label" for="delivery_terms">Delivery Terms</label>
-                            <input class="fin-input qt-compact-input" id="delivery_terms" name="delivery_terms" value="{{ quotation.delivery_terms if (quotation and quotation.delivery_terms) else (settings.default_delivery_terms or '') }}">
-                        </div>
+                    <div class="qt-terms-footer-right">
+                        <span class="qt-terms-save-msg qt-col-hidden" id="qt-terms-save-msg">Saved as defaults</span>
+                        <button type="button" class="qt-tax-link-action" id="qt-btn-save-default-terms">Save as Default Terms</button>
                     </div>
                 </div>
+
                 {% if term_groups %}
-                <div class="mt-4">
-                    <div class="fin-label">Annexure Terms &amp; Clauses (Printed on Annexure pages of PDF)</div>
-                    <div class="fin-grid-2 mt-2">
+                <div class="qt-terms-annexure-wrap">
+                    <div class="fin-label">Annexure Clauses (Optional PDF Annexure)</div>
+                    <div class="fin-grid-2">
                         {% for grp in term_groups %}
                         <div>
                             <strong>{{ grp.name }}</strong>
                             {% for term in grp.terms %}
-                                <label class="fin-checkbox-label mt-2">
+                                <label class="fin-checkbox-label">
                                     <input type="checkbox" name="term_ids[]" value="{{ term.id }}" {% if term.id in attached_term_ids %}checked{% endif %}>
                                     <span><strong>{{ term.term_title }}:</strong> {{ term.term_body }}</span>
                                 </label>
@@ -1434,9 +1471,9 @@
                 <div class="qt-cli-error-banner qt-col-hidden" id="qt-bank-error" role="alert"></div>
                 <input type="hidden" id="qt-bank-edit-id" value="">
                 <div class="fin-grid-2" style="gap:0.65rem;">
-                    <div><label class="fin-label" for="qt-bank-name">Bank Name *</label><input class="fin-input" id="qt-bank-name" value="{{ bank_cfg.get('bank_name', '') }}" placeholder="e.g. HDFC Bank / Central Bank of India"></div>
-                    <div><label class="fin-label" for="qt-bank-acc">Account Number *</label><input class="fin-input" id="qt-bank-acc" value="{{ bank_cfg.get('account_no', '') }}" placeholder="e.g. 3615194269"></div>
-                    <div><label class="fin-label" for="qt-bank-ifsc">IFSC Code</label><input class="fin-input" id="qt-bank-ifsc" value="{{ bank_cfg.get('ifsc', '') }}" placeholder="e.g. CBIN0280553"></div>
+                    <div><label class="fin-label" for="qt-bank-name">Bank Name *</label><input class="fin-input" id="qt-bank-name" value="{{ bank_cfg.get('bank_name', '') }}" placeholder="e.g. HDFC Bank"></div>
+                    <div><label class="fin-label" for="qt-bank-acc">Account Number *</label><input class="fin-input" id="qt-bank-acc" value="{{ bank_cfg.get('account_no', '') }}" placeholder="e.g. 502000123456"></div>
+                    <div><label class="fin-label" for="qt-bank-ifsc">IFSC Code</label><input class="fin-input" id="qt-bank-ifsc" value="{{ bank_cfg.get('ifsc', '') }}" placeholder="e.g. HDFC0001234"></div>
                     <div><label class="fin-label" for="qt-bank-branch">Branch</label><input class="fin-input" id="qt-bank-branch" value="{{ bank_cfg.get('branch', '') }}" placeholder="e.g. Navrangpura, Ahmedabad"></div>
                     <div><label class="fin-label" for="qt-bank-ben">Account Holder / Beneficiary Name</label><input class="fin-input" id="qt-bank-ben" value="{{ bank_cfg.get('beneficiary', '') }}" placeholder="{{ biz_name }}"></div>
                     <div>
