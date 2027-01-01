@@ -2086,6 +2086,8 @@ class AccountsFinanceMigrationTests(unittest.TestCase):
         self.assertIn("email at", form_html)
         self.assertIn("call on", form_html)
         self.assertIn('id="qt-contact-dial"', form_html)
+        self.assertIn('class="qt-adv-title">Advanced options</strong>', form_html)
+        self.assertIn("Display Batch Details in columns", form_html)
 
         import json as _json
         raw_rich = (
@@ -2111,10 +2113,17 @@ class AccountsFinanceMigrationTests(unittest.TestCase):
                             "dial_code": "+91",
                             "email": "ratandeep.glassentials@gmail.com",
                             "phone": "+91 83027-00624",
-                        }
+                        },
+                        "advanced": {
+                            "hsn_view": "default",
+                            "unit_display": "separate",
+                            "tax_summary_mode": "none",
+                            "show_hsn_summary": True,
+                        },
                     }
                 ),
                 "item_name[]": ["Toughened Glass"],
+                "hsn_sac[]": ["7007"],
                 "quantity[]": ["1"],
                 "rate[]": ["1000"],
                 "gst_rate[]": ["18"],
@@ -2137,6 +2146,8 @@ class AccountsFinanceMigrationTests(unittest.TestCase):
         self.assertIn("Questions? Reach us via", view_html)
         self.assertIn("ratandeep.glassentials@gmail.com", view_html)
         self.assertIn("+91 83027-00624", view_html)
+        self.assertIn("HSN / SAC Summary", view_html)
+        self.assertNotIn("qt-slab-list", view_html)
 
         edit_html = client.get(f"/quotations/{q_row.id}/edit").get_data(as_text=True)
         self.assertIn("qt-collapsible-panel qt-notes-panel is-open", edit_html)

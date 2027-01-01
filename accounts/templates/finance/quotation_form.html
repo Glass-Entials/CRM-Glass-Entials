@@ -1182,44 +1182,43 @@
 
             <!-- Advanced Options Card -->
             {% set adv = tax_cfg.advanced if (tax_cfg and tax_cfg.advanced) else {} %}
-            <div class="qt-advanced-card">
-                <strong style="display:block; font-size:14.5px; margin-bottom:0.85rem;">Advanced options</strong>
-                <div style="display:grid; gap:0.75rem;">
-                    <div>
-                        <label class="fin-label" for="qt-adv-hsn-view">Select HSN column view</label>
-                        <select class="fin-select qt-compact-input" id="qt-adv-hsn-view" data-qt-adv="hsn_view">
+            <div class="qt-advanced-card" id="qt-sec-advanced">
+                <strong class="qt-adv-title">Advanced options</strong>
+                <div class="qt-adv-fields">
+                    <div class="qt-adv-field">
+                        <label class="qt-adv-label" for="qt-adv-hsn-view">Select HSN column view</label>
+                        <select class="fin-select qt-adv-select" id="qt-adv-hsn-view" data-qt-adv="hsn_view">
                             <option value="default" {% if adv.get('hsn_view', 'default') == 'default' %}selected{% endif %}>Default</option>
                             <option value="separate" {% if adv.get('hsn_view') == 'separate' %}selected{% endif %}>Separate HSN Column</option>
                             <option value="merge_desc" {% if adv.get('hsn_view') == 'merge_desc' %}selected{% endif %}>Merge with Description</option>
                             <option value="hide" {% if adv.get('hsn_view') == 'hide' %}selected{% endif %}>Hide HSN Column</option>
                         </select>
                     </div>
-                    <div>
-                        <label class="fin-label" for="qt-adv-unit-disp">Display unit as</label>
-                        <select class="fin-select qt-compact-input" id="qt-adv-unit-disp" data-qt-adv="unit_display">
+                    <div class="qt-adv-field">
+                        <label class="qt-adv-label" for="qt-adv-unit-disp">Display unit as</label>
+                        <select class="fin-select qt-adv-select" id="qt-adv-unit-disp" data-qt-adv="unit_display">
                             <option value="separate" {% if adv.get('unit_display', 'separate') == 'separate' %}selected{% endif %}>Separate column</option>
                             <option value="with_qty" {% if adv.get('unit_display') == 'with_qty' %}selected{% endif %}>With Quantity</option>
                         </select>
                     </div>
-                    <div>
-                        <label class="fin-label" for="qt-adv-tax-sum">Show tax summary in quotation</label>
-                        <select class="fin-select qt-compact-input" id="qt-adv-tax-sum" data-qt-adv="tax_summary_mode">
+                    <div class="qt-adv-field">
+                        <label class="qt-adv-label" for="qt-adv-tax-sum">Show tax summary in quotation</label>
+                        <select class="fin-select qt-adv-select" id="qt-adv-tax-sum" data-qt-adv="tax_summary_mode">
                             <option value="show" {% if adv.get('tax_summary_mode', 'show') == 'show' %}selected{% endif %}>Show Tax Summary</option>
                             <option value="none" {% if adv.get('tax_summary_mode') == 'none' %}selected{% endif %}>Do not show</option>
                             <option value="inline" {% if adv.get('tax_summary_mode') == 'inline' %}selected{% endif %}>Inline Breakdown</option>
                         </select>
                     </div>
 
-                    <div style="display:grid; gap:0.42rem; margin-top:0.2rem;">
-                        <label class="fin-checkbox-label"><input type="checkbox" data-qt-adv-chk="hide_pos" {% if adv.get('hide_pos') %}checked{% endif %}><span>Hide place/country of supply</span></label>
-                        <label class="fin-checkbox-label"><input type="checkbox" data-qt-adv-chk="show_hsn_summary" {% if adv.get('show_hsn_summary') %}checked{% endif %}><span>Show HSN summary in quotation</span></label>
-                        <label class="fin-checkbox-label"><input type="checkbox" data-qt-adv-chk="orig_item_images" {% if adv.get('orig_item_images') %}checked{% endif %}><span>Add original images in line items</span></label>
-                        <label class="fin-checkbox-label"><input type="checkbox" data-qt-adv-chk="thumbs_separate_col" {% if adv.get('thumbs_separate_col') %}checked{% endif %}><span>Show thumbnails in separate column</span></label>
-                        <label class="fin-checkbox-label"><input type="checkbox" data-qt-adv-chk="desc_full_width" {% if adv.get('desc_full_width') %}checked{% endif %}><span>Show description in full width</span></label>
-                        <label class="fin-checkbox-label"><input type="checkbox" data-qt-adv-chk="hide_group_subtotal" {% if adv.get('hide_group_subtotal') %}checked{% endif %}><span>Hide subtotal for group items</span></label>
-                        <label class="fin-checkbox-label"><input type="checkbox" data-qt-adv-chk="show_sku" {% if adv.get('show_sku') %}checked{% endif %}><span>Show SKU in Quotation</span></label>
-                        <label class="fin-checkbox-label"><input type="checkbox" data-qt-adv-chk="show_serial_nos" {% if adv.get('show_serial_nos') %}checked{% endif %}><span>Show Serial Numbers in Quotation</span></label>
-                        <label class="fin-checkbox-label"><input type="checkbox" data-qt-adv-chk="show_batch_details" {% if adv.get('show_batch_details') %}checked{% endif %}><span>Display Batch Details in columns</span></label>
+                    <div class="qt-adv-check-list">
+                        <label class="qt-adv-check-item"><input type="checkbox" data-qt-adv-chk="hide_pos" {% if adv.get('hide_pos') %}checked{% endif %}><span>Hide place/country of supply</span></label>
+                        <label class="qt-adv-check-item"><input type="checkbox" data-qt-adv-chk="show_hsn_summary" {% if adv.get('show_hsn_summary') %}checked{% endif %}><span>Show HSN summary in quotation</span></label>
+                        <label class="qt-adv-check-item"><input type="checkbox" data-qt-adv-chk="thumbs_separate_col" {% if adv.get('thumbs_separate_col') %}checked{% endif %}><span>Show thumbnails in separate column</span></label>
+                        <label class="qt-adv-check-item"><input type="checkbox" data-qt-adv-chk="desc_full_width" {% if adv.get('desc_full_width') %}checked{% endif %}><span>Show description in full width</span></label>
+                        <label class="qt-adv-check-item"><input type="checkbox" data-qt-adv-chk="hide_group_subtotal" {% if adv.get('hide_group_subtotal') %}checked{% endif %}><span>Hide subtotal for group items</span></label>
+                        <label class="qt-adv-check-item"><input type="checkbox" data-qt-adv-chk="show_sku" {% if adv.get('show_sku') %}checked{% endif %}><span>Show SKU in Quotation</span></label>
+                        <label class="qt-adv-check-item"><input type="checkbox" data-qt-adv-chk="show_serial_nos" {% if adv.get('show_serial_nos') %}checked{% endif %}><span>Show Serial Numbers in Quotation</span></label>
+                        <label class="qt-adv-check-item"><input type="checkbox" data-qt-adv-chk="show_batch_details" {% if adv.get('show_batch_details') %}checked{% endif %}><span>Display Batch Details in columns</span></label>
                     </div>
                 </div>
             </div>

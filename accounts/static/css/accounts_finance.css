@@ -3185,11 +3185,75 @@
 
 .qt-advanced-card {
     background: var(--lc-surface);
-    border: 1px solid var(--lc-border-strong);
-    border-radius: 12px;
-    padding: 1.1rem 1.25rem;
+    border: 1px solid var(--lc-border);
+    border-radius: 14px;
+    padding: 1.35rem 1.6rem;
     margin-top: 0.95rem;
-    max-width: 600px;
+    max-width: 720px;
+    box-shadow: var(--shadow-sm);
+}
+
+.qt-adv-title {
+    display: block;
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--lc-text);
+    margin-bottom: 1rem;
+}
+
+.qt-adv-fields {
+    display: grid;
+    gap: 0.9rem;
+}
+
+.qt-adv-field {
+    display: grid;
+    gap: 0.42rem;
+}
+
+.qt-adv-label {
+    font-size: 13.5px;
+    font-weight: 500;
+    color: var(--lc-heading);
+    text-transform: none;
+    letter-spacing: 0;
+}
+
+.qt-adv-select {
+    width: 100%;
+    max-width: 100%;
+    height: 40px;
+    border-radius: 8px;
+    border: 1px solid var(--lc-border-strong);
+    font-size: 13.5px;
+    color: var(--lc-text);
+}
+
+.qt-adv-check-list {
+    display: grid;
+    gap: 0.68rem;
+    margin-top: 0.25rem;
+}
+
+.qt-adv-check-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.62rem;
+    font-size: 13.5px;
+    font-weight: 400;
+    color: var(--lc-heading);
+    cursor: pointer;
+    user-select: none;
+}
+
+.qt-adv-check-item input[type="checkbox"] {
+    width: 16px;
+    height: 16px;
+    border-radius: 4px;
+    border: 1.5px solid var(--lc-border-strong);
+    accent-color: #4f46e5;
+    cursor: pointer;
+    margin: 0;
 }
 
 .qt-ref-footer-actions {

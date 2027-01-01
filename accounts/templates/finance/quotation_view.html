@@ -234,14 +234,21 @@
             {'key': 'gst', 'label': 'GST %', 'type': 'NUMBER', 'is_custom': false},
             {'key': 'tot', 'label': 'Line Total', 'type': 'CURRENCY', 'is_custom': false},
         ] %}
+        {% set adv_cfg = tax_cfg.advanced if (tax_cfg and tax_cfg.advanced) else {} %}
         {% set custom_rows = tax_cfg.item_custom_rows if (tax_cfg and tax_cfg.item_custom_rows) else [] %}
+        {% set hsn_mode = adv_cfg.get('hsn_view', 'default') %}
+        {% set unit_mode = adv_cfg.get('unit_display', 'separate') %}
+        {% set show_thumbs_col = adv_cfg.get('thumbs_separate_col') %}
         <div class="ws-table-wrap">
             <table class="fin-items-table">
                 <thead>
                     <tr>
                         <th>#</th>
+                        {% if show_thumbs_col %}<th>Image</th>{% endif %}
                         {% for col in public_cols %}
+                            {% if not ((hsn_mode in ('hide', 'merge_desc') and col.key == 'hsn') or (unit_mode == 'with_qty' and col.key == 'unit')) %}
                             <th{% if col.type in ('NUMBER', 'CURRENCY', 'FORMULA') %} class="text-right"{% endif %}>{{ col.label }}</th>
+                            {% endif %}
                         {% endfor %}
                     </tr>
                 </thead>
@@ -250,23 +257,32 @@
                     {% set row_cust = custom_rows[loop.index0] if loop.index0 < custom_rows|length else {} %}
                     {% if item.group_name and (loop.first or item.group_name != loop.previtem.group_name) %}
                         <tr>
-                            <td colspan="{{ public_cols|length + 1 }}" style="background: var(--lc-primary-soft); color: var(--lc-primary); font-weight: 700; font-size: 12.5px;">
+                            <td colspan="{{ public_cols|length + 2 }}" style="background: var(--lc-primary-soft); color: var(--lc-primary); font-weight: 700; font-size: 12.5px;">
                                 {{ item.group_name }}
                             </td>
                         </tr>
                     {% endif %}
                     <tr>
                         <td>{{ loop.index }}</td>
+                        {% if show_thumbs_col %}
+                        <td>
+                            {% if item.image %}
+                                <img class="qt-ref-img-thumb" src="{{ url_for('acc_finance.finance_media', folder='quotation_items', filename=item.image) }}" alt="{{ item.item_name }}">
+                            {% else %}—{% endif %}
+                        </td>
+                        {% endif %}
                         {% for col in public_cols %}
                             {% set ck = col.key %}
+                            {% if not ((hsn_mode in ('hide', 'merge_desc') and ck == 'hsn') or (unit_mode == 'with_qty' and ck == 'unit')) %}
                             {% if ck == 'desc' %}
                                 <td>
                                     <div style="display:flex; gap:0.55rem; align-items:flex-start;">
-                                        {% if item.image %}
+                                        {% if item.image and not show_thumbs_col %}
                                             <img class="qt-ref-img-thumb" src="{{ url_for('acc_finance.finance_media', folder='quotation_items', filename=item.image) }}" alt="{{ item.item_name }}">
                                         {% endif %}
                                         <div>
                                             <strong>{{ item.item_name }}</strong>
+                                            {% if hsn_mode == 'merge_desc' and item.hsn_sac %}<div class="ws-muted">HSN/SAC: {{ item.hsn_sac }}</div>{% endif %}
                                             {% if item.description %}<div class="ws-muted">{{ item.description }}</div>{% endif %}
                                             {% if item.width and item.height %}<div class="ws-muted">Dimensions: {{ item.width }} &times; {{ item.height }} {{ item.dimensions or 'Inch' }} ({{ item.unit }})</div>{% endif %}
                                         </div>
@@ -280,7 +296,7 @@
                                 {% set qv = item.quantity or 1 %}
                                 <td class="text-right ws-num">{{ ((item.chargeable_quantity / qv) | round(2)) if (item.chargeable_quantity and qv) else 0 }}</td>
                             {% elif ck == 'qty' %}
-                                <td class="text-right ws-num">{{ item.quantity or 0 }}</td>
+                                <td class="text-right ws-num">{{ item.quantity or 0 }}{% if unit_mode == 'with_qty' and item.unit %} {{ item.unit }}{% endif %}</td>
                             {% elif ck == 'cunit' %}
                                 <td class="text-right ws-num">
                                     {{ item.chargeable_quantity or item.quantity }} {{ item.unit }}
@@ -314,12 +330,34 @@
                                     <td>{{ cv or '—' }}</td>
                                 {% endif %}
                             {% endif %}
+                            {% endif %}
                         {% endfor %}
                     </tr>
                     {% endfor %}
                 </tbody>
             </table>
         </div>
+
+        {% if adv_cfg.get('show_hsn_summary') and quotation.items %}
+        <div class="qt-subcard mt-3">
+            <div class="qt-subcard-title">HSN / SAC Summary</div>
+            <div class="ws-table-wrap">
+                <table class="ws-table">
+                    <thead><tr><th>HSN/SAC</th><th class="text-right">Taxable Value</th><th class="text-right">GST Rate</th><th class="text-right">Tax Amount</th></tr></thead>
+                    <tbody>
+                        {% for item in quotation.items %}
+                        <tr>
+                            <td>{{ item.hsn_sac or '—' }}</td>
+                            <td class="text-right ws-num">{{ item.amount | qmoney(cur_code, true, tax_cfg) }}</td>
+                            <td class="text-right ws-num">{{ item.gst_percentage or 0 }}%</td>
+                            <td class="text-right ws-num">{{ item.gst_amount | qmoney(cur_code, true, tax_cfg) }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        {% endif %}
 
         <div class="fin-grid-2 mt-4">
             <div>
@@ -448,7 +486,7 @@
                             <div class="fin-totals-row"><span>{{ sf.label }}</span><span>{{ sf.value }}</span></div>
                         {% endfor %}
                     {% endif %}
-                    {% if quotation.tax_summary and (not tax_cfg or tax_cfg.tax_type == 'GST (India)') %}
+                    {% if quotation.tax_summary and (not tax_cfg or tax_cfg.tax_type == 'GST (India)') and adv_cfg.get('tax_summary_mode', 'show') != 'none' %}
                         <div class="qt-slab-list">
                             {% for ts in quotation.tax_summary %}
                                 <div class="qt-slab-row">

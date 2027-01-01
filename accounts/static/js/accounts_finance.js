@@ -3541,8 +3541,13 @@
                 adv[chk.getAttribute("data-qt-adv-chk")] = !!chk.checked;
             });
             c.advanced = adv;
+            var taxSlabs = document.getElementById("qt-tax-slabs");
+            if (taxSlabs) {
+                taxSlabs.classList.toggle("qt-col-hidden", adv.tax_summary_mode === "none");
+            }
         });
     }
+    syncAdvancedOptions();
     document.querySelectorAll("[data-qt-adv], [data-qt-adv-chk]").forEach(function (el) {
         el.addEventListener("change", syncAdvancedOptions);
     });
