@@ -2081,6 +2081,8 @@ class AccountsFinanceMigrationTests(unittest.TestCase):
         self.assertIn('data-qt-note-cmd="insertOrderedList"', form_html)
         self.assertIn("0 / 10000", form_html)
         self.assertIn('id="qt-contact-prefix"', form_html)
+        self.assertIn('data-qt-section-btn="qt-sec-contact" data-qt-convert="true"', form_html)
+        self.assertIn('data-qt-close-section="qt-sec-contact"', form_html)
         self.assertIn("email at", form_html)
         self.assertIn("call on", form_html)
         self.assertIn('id="qt-contact-dial"', form_html)

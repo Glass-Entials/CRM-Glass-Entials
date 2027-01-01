@@ -970,11 +970,17 @@
             {% set terms_has_data = (acc_quotation_terms and acc_quotation_terms|length > 0) or (quotation and (quotation.terms_conditions or attached_term_ids)) %}
             {% set notes_has_data = quotation and (quotation.notes or quotation.advance_payment or quotation.mode_of_payment) %}
             {% set att_has_data = active_attachments and (active_attachments|length > 0) %}
+            {% set contact_cfg = tax_cfg.contact if (tax_cfg and tax_cfg.contact) else {} %}
+            {% set contact_show = contact_cfg.get('show', true) %}
+            {% set contact_dial = contact_cfg.get('dial_code', '+91') %}
+            {% set raw_c_phone = (contact_cfg.get('phone', biz_phone) or '') | trim %}
+            {% set display_c_phone = raw_c_phone[contact_dial|length:]|trim if (contact_dial and raw_c_phone.startswith(contact_dial)) else raw_c_phone %}
 
             <div class="qt-action-pills-grid">
                 <button type="button" class="qt-dashed-pill-btn {% if terms_has_data %}is-active qt-col-hidden{% endif %}" data-qt-section-btn="qt-sec-terms" data-qt-convert="true">+ Add Terms &amp; Conditions</button>
                 <button type="button" class="qt-dashed-pill-btn {% if notes_has_data %}is-active qt-col-hidden{% endif %}" data-qt-section-btn="qt-sec-notes" data-qt-convert="true">+ Add Notes</button>
                 <button type="button" class="qt-dashed-pill-btn {% if att_has_data %}is-active{% endif %}" data-qt-section-btn="qt-sec-attachments">+ Add Attachments</button>
+                <button type="button" class="qt-dashed-pill-btn {% if contact_show %}is-active qt-col-hidden{% endif %}" data-qt-section-btn="qt-sec-contact" data-qt-convert="true" id="qt-contact-reopen-btn">+ Add Contact Details</button>
             </div>
 
             <!-- Preserve hidden payment/delivery term fields synced by Header Custom Fields -->
@@ -1141,18 +1147,10 @@
             </div>
 
             <!-- Your Contact Details Card -->
-            {% set contact_cfg = tax_cfg.contact if (tax_cfg and tax_cfg.contact) else {} %}
-            {% set contact_show = contact_cfg.get('show', true) %}
-            {% set contact_dial = contact_cfg.get('dial_code', '+91') %}
-            {% set raw_c_phone = (contact_cfg.get('phone', biz_phone) or '') | trim %}
-            {% set display_c_phone = raw_c_phone[contact_dial|length:]|trim if (contact_dial and raw_c_phone.startswith(contact_dial)) else raw_c_phone %}
-            <div class="qt-contact-reopen-wrap {% if contact_show %}qt-col-hidden{% endif %}" id="qt-contact-reopen-wrap">
-                <button type="button" class="qt-dashed-pill-btn" id="qt-contact-reopen-btn">+ Add Contact Details</button>
-            </div>
-            <div class="qt-contact-bar {% if not contact_show %}qt-col-hidden{% endif %}" id="qt-contact-card">
+            <div class="qt-collapsible-panel qt-contact-bar {% if contact_show %}is-open{% endif %}" id="qt-sec-contact">
                 <div class="qt-contact-head">
                     <strong class="qt-contact-title">Your Contact Details</strong>
-                    <button type="button" class="qt-terms-close-btn" id="qt-contact-toggle-vis" title="Hide Contact Details" aria-label="Close Contact Details">&times;</button>
+                    <button type="button" class="qt-terms-close-btn" id="qt-contact-toggle-vis" data-qt-close-section="qt-sec-contact" title="Close Contact Details" aria-label="Close Contact Details">&times;</button>
                 </div>
                 <div class="qt-contact-sentence-row" id="qt-contact-body">
                     <input type="text" class="qt-contact-underline qt-contact-prefix-inp" id="qt-contact-prefix"

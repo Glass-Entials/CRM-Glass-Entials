@@ -3328,6 +3328,8 @@
                 if (secId === "qt-sec-notes") {
                     var nEd = document.getElementById("qt-notes-editor");
                     if (nEd) setTimeout(function () { nEd.focus(); }, 20);
+                } else if (secId === "qt-sec-contact") {
+                    syncContactCfg();
                 } else if (secId === "qt-sec-terms") {
                     if (termsActiveInp) termsActiveInp.value = "1";
                     if (termsListEl && termsListEl.querySelectorAll("[data-qt-term-row]").length === 0) {
@@ -3364,6 +3366,8 @@
             }
             if (secId === "qt-sec-terms" && termsActiveInp) {
                 termsActiveInp.value = "0";
+            } else if (secId === "qt-sec-contact") {
+                syncContactCfg();
             }
         });
     });
@@ -3491,18 +3495,15 @@
             }
         }
 
-        if (form) {
-            form.addEventListener("submit", function () {
+        if (docForm) {
+            docForm.addEventListener("submit", function () {
                 syncNotesField();
             });
         }
     }
 
     // 9. Your Contact Details & Advanced Options
-    var contactCard = document.getElementById("qt-contact-card");
-    var contactReopenWrap = document.getElementById("qt-contact-reopen-wrap");
-    var contactReopenBtn = document.getElementById("qt-contact-reopen-btn");
-    var contactToggle = document.getElementById("qt-contact-toggle-vis");
+    var contactCard = document.getElementById("qt-sec-contact");
     var contactPrefix = document.getElementById("qt-contact-prefix");
     var contactEmail = document.getElementById("qt-contact-email");
     var contactDial = document.getElementById("qt-contact-dial");
@@ -3517,26 +3518,12 @@
     function syncContactCfg() {
         saveStudioConfig(function (c) {
             c.contact = {
-                show: !(contactCard && contactCard.classList.contains("qt-col-hidden")),
+                show: !!(contactCard && contactCard.classList.contains("is-open")),
                 prefix: (contactPrefix && contactPrefix.value.trim()) || "For any enquiry, reach out via",
                 dial_code: (contactDial && contactDial.value.trim()) || "+91",
                 email: contactEmail ? contactEmail.value.trim() : "",
                 phone: buildFullContactPhone(),
             };
-        });
-    }
-    if (contactToggle && contactCard) {
-        contactToggle.addEventListener("click", function () {
-            contactCard.classList.add("qt-col-hidden");
-            if (contactReopenWrap) contactReopenWrap.classList.remove("qt-col-hidden");
-            syncContactCfg();
-        });
-    }
-    if (contactReopenBtn && contactCard) {
-        contactReopenBtn.addEventListener("click", function () {
-            contactCard.classList.remove("qt-col-hidden");
-            if (contactReopenWrap) contactReopenWrap.classList.add("qt-col-hidden");
-            syncContactCfg();
         });
     }
     if (contactPrefix) contactPrefix.addEventListener("input", syncContactCfg);

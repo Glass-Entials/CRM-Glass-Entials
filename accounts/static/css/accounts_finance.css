@@ -3023,10 +3023,14 @@
 }
 
 .qt-action-pills-grid {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    display: flex;
+    flex-wrap: wrap;
     gap: 0.75rem;
     margin: 1.25rem 0 0.85rem;
+}
+
+.qt-action-pills-grid .qt-dashed-pill-btn {
+    flex: 1 1 210px;
 }
 
 .qt-dashed-pill-btn {
@@ -3073,11 +3077,6 @@
     padding: 1.15rem 1.4rem;
     margin-top: 0.9rem;
     box-shadow: var(--shadow-sm);
-}
-
-.qt-contact-reopen-wrap {
-    margin-top: 0.9rem;
-    max-width: 240px;
 }
 
 .qt-contact-head {
@@ -3210,14 +3209,11 @@
     .qt-kv-row {
         grid-template-columns: 120px minmax(0, 1fr) 22px;
     }
-    .qt-action-pills-grid {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
 }
 
 @media (max-width: 560px) {
-    .qt-action-pills-grid {
-        grid-template-columns: minmax(0, 1fr);
+    .qt-action-pills-grid .qt-dashed-pill-btn {
+        flex: 1 1 100%;
     }
 }
 
