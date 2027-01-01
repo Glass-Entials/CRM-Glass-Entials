@@ -2715,6 +2715,27 @@
         });
     }
 
+    var bankDelBtn = document.getElementById("qt-bank-modal-delete");
+
+    function renderBankSelectOptions(list, selectedId) {
+        if (!bankSelect) return;
+        bankSelect.innerHTML = "";
+        (list || []).forEach(function (item) {
+            var op = document.createElement("option");
+            op.value = String(item.id);
+            op.setAttribute("data-bank-name", item.bank_name || "");
+            op.setAttribute("data-account-number", item.account_number || "");
+            op.setAttribute("data-ifsc", item.ifsc_code || "");
+            op.setAttribute("data-branch", item.branch || "");
+            op.setAttribute("data-beneficiary", item.beneficiary_name || "");
+            op.setAttribute("data-account-type", item.account_type || "Current");
+            var tail = (item.account_number && item.account_number.length >= 4) ? (" (••" + item.account_number.slice(-4) + ")") : "";
+            op.textContent = (item.bank_name || "Bank") + tail + (item.is_default ? " — Default" : "");
+            if (selectedId && item.id === selectedId) op.selected = true;
+            bankSelect.appendChild(op);
+        });
+    }
+
     function openBankModal(isEdit) {
         if (!bankModal) return;
         if (bankErr) { bankErr.textContent = ""; bankErr.classList.add("qt-col-hidden"); }
@@ -2728,6 +2749,7 @@
             if (bankBranchInp) bankBranchInp.value = cur.branch || "";
             if (bankBenInp) bankBenInp.value = cur.beneficiary || "";
             if (bankTypeSel) bankTypeSel.value = cur.account_type || "Current";
+            if (bankDelBtn) bankDelBtn.classList.toggle("qt-col-hidden", !cur.acc_bank_account_id);
         } else {
             if (bankModalTitle) bankModalTitle.textContent = "Add Bank Account";
             if (bankEditId) bankEditId.value = "";
@@ -2737,6 +2759,7 @@
             if (bankBranchInp) bankBranchInp.value = "";
             if (bankBenInp) bankBenInp.value = "";
             if (bankTypeSel) bankTypeSel.value = "Current";
+            if (bankDelBtn) bankDelBtn.classList.add("qt-col-hidden");
         }
         if (bankDefChk) bankDefChk.checked = true;
         bankModal.classList.add("is-open");
@@ -2817,23 +2840,7 @@
                       return;
                   }
                   var saved = res.data.bank_account;
-                  if (bankSelect && Array.isArray(res.data.bank_accounts)) {
-                      bankSelect.innerHTML = "";
-                      res.data.bank_accounts.forEach(function (item) {
-                          var op = document.createElement("option");
-                          op.value = String(item.id);
-                          op.setAttribute("data-bank-name", item.bank_name || "");
-                          op.setAttribute("data-account-number", item.account_number || "");
-                          op.setAttribute("data-ifsc", item.ifsc_code || "");
-                          op.setAttribute("data-branch", item.branch || "");
-                          op.setAttribute("data-beneficiary", item.beneficiary_name || "");
-                          op.setAttribute("data-account-type", item.account_type || "Current");
-                          var tail = (item.account_number && item.account_number.length >= 4) ? (" (••" + item.account_number.slice(-4) + ")") : "";
-                          op.textContent = (item.bank_name || "Bank") + tail + (item.is_default ? " — Default" : "");
-                          if (item.id === saved.id) op.selected = true;
-                          bankSelect.appendChild(op);
-                      });
-                  }
+                  renderBankSelectOptions(res.data.bank_accounts, saved.id);
                   if (bankEmpty) bankEmpty.classList.add("qt-col-hidden");
                   if (bankActive) bankActive.classList.remove("qt-col-hidden");
                   if (bankToggle) bankToggle.checked = true;
@@ -2843,6 +2850,38 @@
               }).catch(function () {
                   bankSaveBtn.disabled = false;
                   if (bankErr) { bankErr.textContent = "Network error while saving bank account."; bankErr.classList.remove("qt-col-hidden"); }
+              });
+        });
+    }
+    if (bankDelBtn && bankModal) {
+        bankDelBtn.addEventListener("click", function () {
+            var delId = (bankEditId ? bankEditId.value : "").trim();
+            if (!delId) return;
+            bankDelBtn.disabled = true;
+            fetch("/quotations/api/bank-accounts/" + encodeURIComponent(delId) + "/delete", {
+                method: "POST",
+                headers: { "X-CSRFToken": bankModal.getAttribute("data-csrf") || "" },
+            }).then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); })
+              .then(function (res) {
+                  bankDelBtn.disabled = false;
+                  if (!res.ok || !res.data || !res.data.success) {
+                      if (bankErr) { bankErr.textContent = (res.data && res.data.error) || "Could not remove bank account."; bankErr.classList.remove("qt-col-hidden"); }
+                      return;
+                  }
+                  var rem = res.data.bank_accounts || [];
+                  if (rem.length) {
+                      renderBankSelectOptions(rem, rem[0].id);
+                      applyBankDisplayFromObj(rem[0], true);
+                  } else {
+                      renderBankSelectOptions([], null);
+                      applyBankDisplayFromObj({}, false);
+                      if (bankToggle) bankToggle.checked = false;
+                      if (bankActive) bankActive.classList.add("qt-col-hidden");
+                      if (bankEmpty) bankEmpty.classList.remove("qt-col-hidden");
+                  }
+                  bankModal.classList.remove("is-open");
+              }).catch(function () {
+                  bankDelBtn.disabled = false;
               });
         });
     }
@@ -2882,6 +2921,23 @@
         });
     }
 
+    var upiDelBtn = document.getElementById("qt-upi-modal-delete");
+
+    function renderUpiSelectOptions(list, selectedId) {
+        if (!upiSelect) return;
+        upiSelect.innerHTML = "";
+        (list || []).forEach(function (item) {
+            var op = document.createElement("option");
+            op.value = String(item.id);
+            op.setAttribute("data-upi-id", item.upi_id || "");
+            op.setAttribute("data-label", item.label || "");
+            op.setAttribute("data-any-amt", item.let_pay_any_amount ? "1" : "0");
+            op.textContent = item.upi_id + (item.label ? (" (" + item.label + ")") : "") + (item.is_default ? " — Default" : "");
+            if (selectedId && item.id === selectedId) op.selected = true;
+            upiSelect.appendChild(op);
+        });
+    }
+
     function openUpiModal(isEdit) {
         if (!upiModal) return;
         if (upiErr) { upiErr.textContent = ""; upiErr.classList.add("qt-col-hidden"); }
@@ -2892,12 +2948,14 @@
             if (upiIdInp) upiIdInp.value = cur.upi_id || "";
             if (upiLabelInp) upiLabelInp.value = cur.label || "";
             if (upiModalAnyAmt) upiModalAnyAmt.checked = cur.let_pay_any_amount !== false;
+            if (upiDelBtn) upiDelBtn.classList.toggle("qt-col-hidden", !cur.acc_upi_account_id);
         } else {
             if (upiModalTitle) upiModalTitle.textContent = "Add UPI ID";
             if (upiEditId) upiEditId.value = "";
             if (upiIdInp) upiIdInp.value = "";
             if (upiLabelInp) upiLabelInp.value = "";
             if (upiModalAnyAmt) upiModalAnyAmt.checked = true;
+            if (upiDelBtn) upiDelBtn.classList.add("qt-col-hidden");
         }
         if (upiDefChk) upiDefChk.checked = true;
         upiModal.classList.add("is-open");
@@ -2979,19 +3037,7 @@
                       return;
                   }
                   var saved = res.data.upi_account;
-                  if (upiSelect && Array.isArray(res.data.upi_accounts)) {
-                      upiSelect.innerHTML = "";
-                      res.data.upi_accounts.forEach(function (item) {
-                          var op = document.createElement("option");
-                          op.value = String(item.id);
-                          op.setAttribute("data-upi-id", item.upi_id || "");
-                          op.setAttribute("data-label", item.label || "");
-                          op.setAttribute("data-any-amt", item.let_pay_any_amount ? "1" : "0");
-                          op.textContent = item.upi_id + (item.label ? (" (" + item.label + ")") : "") + (item.is_default ? " — Default" : "");
-                          if (item.id === saved.id) op.selected = true;
-                          upiSelect.appendChild(op);
-                      });
-                  }
+                  renderUpiSelectOptions(res.data.upi_accounts, saved.id);
                   if (upiEmpty) upiEmpty.classList.add("qt-col-hidden");
                   if (upiActive) upiActive.classList.remove("qt-col-hidden");
                   if (upiToggle) upiToggle.checked = true;
@@ -3001,6 +3047,38 @@
               }).catch(function () {
                   upiSaveBtn.disabled = false;
                   if (upiErr) { upiErr.textContent = "Network error while saving UPI ID."; upiErr.classList.remove("qt-col-hidden"); }
+              });
+        });
+    }
+    if (upiDelBtn && upiModal) {
+        upiDelBtn.addEventListener("click", function () {
+            var delId = (upiEditId ? upiEditId.value : "").trim();
+            if (!delId) return;
+            upiDelBtn.disabled = true;
+            fetch("/quotations/api/upi-accounts/" + encodeURIComponent(delId) + "/delete", {
+                method: "POST",
+                headers: { "X-CSRFToken": upiModal.getAttribute("data-csrf") || "" },
+            }).then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); })
+              .then(function (res) {
+                  upiDelBtn.disabled = false;
+                  if (!res.ok || !res.data || !res.data.success) {
+                      if (upiErr) { upiErr.textContent = (res.data && res.data.error) || "Could not remove UPI ID."; upiErr.classList.remove("qt-col-hidden"); }
+                      return;
+                  }
+                  var rem = res.data.upi_accounts || [];
+                  if (rem.length) {
+                      renderUpiSelectOptions(rem, rem[0].id);
+                      applyUpiDisplayFromObj(rem[0], true);
+                  } else {
+                      renderUpiSelectOptions([], null);
+                      applyUpiDisplayFromObj({}, false);
+                      if (upiToggle) upiToggle.checked = false;
+                      if (upiActive) upiActive.classList.add("qt-col-hidden");
+                      if (upiEmpty) upiEmpty.classList.remove("qt-col-hidden");
+                  }
+                  upiModal.classList.remove("is-open");
+              }).catch(function () {
+                  upiDelBtn.disabled = false;
               });
         });
     }

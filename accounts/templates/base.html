@@ -152,6 +152,9 @@
                         <div class="ws-nav-sub">
                             <a class="ws-nav-sublink {% if ep == 'acc_finance.finance_settings' %}is-active{% endif %}" href="{{ url_for('acc_finance.finance_settings') }}">Finance &amp; Tax Settings</a>
                             <a class="ws-nav-sublink {% if ep == 'acc_org.settings' %}is-active{% endif %}" href="{{ url_for('acc_org.settings') }}">Organization Settings</a>
+                            {% if acc_has_perm('vouchers.reverse') %}
+                            <a class="ws-nav-sublink {% if ep in ('acc_finance.trash_list', 'acc_finance.trash_restore') %}is-active{% endif %}" href="{{ url_for('acc_finance.trash_list') }}">Trash &amp; Restore</a>
+                            {% endif %}
                         </div>
                     </div>
                     {% endif %}

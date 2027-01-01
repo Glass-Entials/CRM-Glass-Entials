@@ -148,7 +148,10 @@ def finance_settings():
             settings.beneficiary_name = request.form.get("beneficiary_name") or None
             if settings.bank_name and settings.bank_account_no:
                 def_bank = AccBankAccount.query.filter_by(
-                    acc_organization_id=acc_org.id, is_default=True, is_active=True
+                    acc_organization_id=acc_org.id,
+                    is_default=True,
+                    is_active=True,
+                    is_deleted=False,
                 ).first()
                 if def_bank is None:
                     def_bank = AccBankAccount(
@@ -354,14 +357,17 @@ def delete_term(term_id: int):
     if crm_org_id is None:
         return render_crm_link_required_page("Finance Settings")
     term = QuotationTerm.query.filter_by(id=term_id, organization_id=crm_org_id).first_or_404()
-    db.session.delete(term)
+    term.is_active = False
     record_audit_event(
-        event_type="finance.term.deleted",
-        summary=f"Deleted term #{term_id}",
+        event_type="finance.term.soft_deleted",
+        summary=f"Soft-deleted term #{term_id} ({term.term_title})",
         acc_organization_id=acc_org.id,
         actor_acc_user_id=acc_user.id,
+        actor_crm_user_id=acc_user.crm_user_id,
+        entity_type="quotation_term",
+        entity_id=term.id,
         standalone=False,
     )
     db.session.commit()
-    flash("Term removed.", "info")
+    flash("Term removed (soft-deleted).", "info")
     return redirect(url_for("acc_finance.finance_settings"))

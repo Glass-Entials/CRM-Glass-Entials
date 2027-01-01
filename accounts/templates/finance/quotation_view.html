@@ -472,11 +472,11 @@
     </div>
 </div>
 
-{% if quotation.attachments %}
+{% if active_attachments %}
 <section class="ws-card no-print mt-4">
     <h3 class="ws-card-title">Attachments</h3>
     <div class="exp-receipt-gallery">
-        {% for att in quotation.attachments %}
+        {% for att in active_attachments %}
         <a class="exp-receipt-card" href="{{ url_for('acc_finance.quotation_download_attachment', att_id=att.id) }}">
             {% if att.file_type and att.file_type.lower() in ('png', 'jpg', 'jpeg', 'gif', 'webp') %}
                 <div class="exp-receipt-pdf-box" style="background:var(--lc-success-bg); color:var(--lc-success);">IMG &middot; {{ att.file_type | upper }}</div>

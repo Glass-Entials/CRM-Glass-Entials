@@ -114,6 +114,7 @@
                 <button class="ws-btn ws-btn--sm" type="submit">+ Add Clause</button>
             </form>
             {% for term in grp.terms %}
+            {% if term.is_active %}
             <div class="fin-inline-actions mb-2">
                 <span class="ws-muted"><strong>{{ term.term_title }}:</strong> {{ term.term_body }}</span>
                 <form method="post" action="{{ url_for('acc_finance.delete_term', term_id=term.id) }}">
@@ -121,6 +122,7 @@
                     <button class="ws-btn ws-btn--danger ws-btn--sm" type="submit" aria-label="Delete term">&times;</button>
                 </form>
             </div>
+            {% endif %}
             {% endfor %}
         </div>
         {% endfor %}

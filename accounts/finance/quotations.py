@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime
 import io
+import json
 import os
 import traceback
 
@@ -73,6 +74,7 @@ from services.finance.quotations_service import (
     calc_quotation_totals,
     convert_quotation_to_invoice,
     duplicate_quotation,
+    filter_active_attachments,
     generate_quotation_number,
     get_history_logs_for_quotation,
     list_org_payment_accounts,
@@ -85,6 +87,7 @@ from services.finance.quotations_service import (
     serialize_acc_quotation_term,
     serialize_bank_account,
     serialize_upi_account,
+    soft_delete_acc_record,
     sync_default_bank_to_settings,
 )
 from utils.number_words import number_to_words
@@ -335,7 +338,9 @@ def add_quotation():
     )
 
     acc_clients = (
-        AccClient.query.filter_by(acc_organization_id=acc_org.id, is_active=True)
+        AccClient.query.filter_by(
+            acc_organization_id=acc_org.id, is_active=True, is_deleted=False
+        )
         .order_by(AccClient.company_name.asc(), AccClient.contact_name.asc())
         .all()
     )
@@ -485,7 +490,9 @@ def edit_quotation(quotation_id: int):
     )
 
     acc_clients = (
-        AccClient.query.filter_by(acc_organization_id=acc_org.id, is_active=True)
+        AccClient.query.filter_by(
+            acc_organization_id=acc_org.id, is_active=True, is_deleted=False
+        )
         .order_by(AccClient.company_name.asc(), AccClient.contact_name.asc())
         .all()
     )
@@ -493,6 +500,13 @@ def edit_quotation(quotation_id: int):
     default_bank = next((b for b in bank_accounts if b.get("is_default")), bank_accounts[0] if bank_accounts else None)
     default_upi = next((u for u in upi_accounts if u.get("is_default")), upi_accounts[0] if upi_accounts else None)
     acc_quotation_terms, acc_default_terms = list_quotation_terms_for_form(acc_org.id, quotation=quotation)
+    resolved_tax_cfg = parse_quotation_tax_config(
+        quotation,
+        settings.company_state or "",
+        settings=settings,
+        default_bank=default_bank,
+        default_upi=default_upi,
+    )
     return render_template(
         "finance/quotation_form.html",
         org=acc_org,
@@ -504,6 +518,7 @@ def edit_quotation(quotation_id: int):
         upi_accounts=upi_accounts,
         acc_quotation_terms=acc_quotation_terms,
         acc_default_terms=acc_default_terms,
+        active_attachments=filter_active_attachments(quotation, resolved_tax_cfg),
         leads=leads,
         projects=projects,
         products=products,
@@ -520,13 +535,7 @@ def edit_quotation(quotation_id: int):
         mode="edit",
         prefill_lead=None,
         prefill_customer_id=quotation.customer_id,
-        tax_cfg=parse_quotation_tax_config(
-            quotation,
-            settings.company_state or "",
-            settings=settings,
-            default_bank=default_bank,
-            default_upi=default_upi,
-        ),
+        tax_cfg=resolved_tax_cfg,
         header_cf_catalog=build_header_field_catalog(quotation, custom_fields),
         indian_states=INDIAN_STATES,
         world_currencies=WORLD_CURRENCIES,
@@ -580,6 +589,7 @@ def view_quotation(quotation_id: int):
         customers=customers,
         discount_amount_display=discount_amount_display,
         tax_cfg=resolved_tax_cfg,
+        active_attachments=filter_active_attachments(quotation, resolved_tax_cfg),
         display_cols=build_quotation_display_columns(resolved_tax_cfg),
     )
 
@@ -965,7 +975,7 @@ def quotation_api_save_bank_account():
         )
 
     existing_count = AccBankAccount.query.filter_by(
-        acc_organization_id=acc_org.id, is_active=True
+        acc_organization_id=acc_org.id, is_active=True, is_deleted=False
     ).count()
     if existing_count == 0:
         is_default = True
@@ -973,7 +983,7 @@ def quotation_api_save_bank_account():
     row = None
     if bank_id and str(bank_id).isdigit():
         row = AccBankAccount.query.filter_by(
-            id=int(bank_id), acc_organization_id=acc_org.id, is_active=True
+            id=int(bank_id), acc_organization_id=acc_org.id, is_active=True, is_deleted=False
         ).first()
         if not row:
             return jsonify({"success": False, "error": "Bank account not found."}), 404
@@ -1029,7 +1039,9 @@ def quotation_api_save_bank_account():
     db.session.commit()
 
     all_rows = (
-        AccBankAccount.query.filter_by(acc_organization_id=acc_org.id, is_active=True)
+        AccBankAccount.query.filter_by(
+            acc_organization_id=acc_org.id, is_active=True, is_deleted=False
+        )
         .order_by(AccBankAccount.is_default.desc(), AccBankAccount.id.asc())
         .all()
     )
@@ -1082,7 +1094,7 @@ def quotation_api_save_upi_account():
         )
 
     existing_count = AccUpiAccount.query.filter_by(
-        acc_organization_id=acc_org.id, is_active=True
+        acc_organization_id=acc_org.id, is_active=True, is_deleted=False
     ).count()
     if existing_count == 0:
         is_default = True
@@ -1090,7 +1102,7 @@ def quotation_api_save_upi_account():
     row = None
     if upi_row_id and str(upi_row_id).isdigit():
         row = AccUpiAccount.query.filter_by(
-            id=int(upi_row_id), acc_organization_id=acc_org.id, is_active=True
+            id=int(upi_row_id), acc_organization_id=acc_org.id, is_active=True, is_deleted=False
         ).first()
         if not row:
             return jsonify({"success": False, "error": "UPI ID record not found."}), 404
@@ -1138,7 +1150,9 @@ def quotation_api_save_upi_account():
     db.session.commit()
 
     all_rows = (
-        AccUpiAccount.query.filter_by(acc_organization_id=acc_org.id, is_active=True)
+        AccUpiAccount.query.filter_by(
+            acc_organization_id=acc_org.id, is_active=True, is_deleted=False
+        )
         .order_by(AccUpiAccount.is_default.desc(), AccUpiAccount.id.asc())
         .all()
     )
@@ -1170,11 +1184,13 @@ def quotation_api_save_default_terms():
     if not isinstance(terms_in, list):
         return jsonify({"success": False, "error": "Invalid terms list."}), 400
 
-    AccQuotationTerm.query.filter(
+    for prev_def in AccQuotationTerm.query.filter(
         AccQuotationTerm.acc_organization_id == acc_org.id,
         AccQuotationTerm.quotation_id.is_(None),
         AccQuotationTerm.is_default.is_(True),
-    ).delete(synchronize_session=False)
+        AccQuotationTerm.is_deleted.is_(False),
+    ).all():
+        soft_delete_acc_record(prev_def, deleted_by_acc_user_id=acc_user.id)
 
     saved_rows = []
     sort_i = 0
@@ -1194,6 +1210,7 @@ def quotation_api_save_default_terms():
             sort_order=sort_i,
             is_default=True,
             is_active=True,
+            is_deleted=False,
             created_by_acc_user_id=acc_user.id,
         )
         db.session.add(row)
@@ -1218,6 +1235,172 @@ def quotation_api_save_default_terms():
             "terms": [serialize_acc_quotation_term(r) for r in saved_rows],
         }
     )
+
+
+@acc_finance_bp.route("/quotations/api/bank-accounts/<int:bank_id>/delete", methods=["POST"])
+@acc_login_required
+@require_active_org
+@require_acc_permissions("vouchers.edit_draft")
+@limit_by_user("ACCOUNTS_RL_API_DEFAULT")
+def quotation_api_delete_bank_account(bank_id: int):
+    """Soft-delete an organization-scoped Bank Account in `acc_bank_account`."""
+    acc_org, crm_org_id, acc_user = get_finance_crm_context()
+    if crm_org_id is None:
+        return jsonify({"success": False, "error": "CRM organization link required"}), 400
+
+    row = AccBankAccount.query.filter_by(
+        id=int(bank_id), acc_organization_id=acc_org.id, is_deleted=False
+    ).first()
+    if not row:
+        return jsonify({"success": False, "error": "Bank account not found."}), 404
+
+    was_default = bool(row.is_default)
+    soft_delete_acc_record(row, deleted_by_acc_user_id=acc_user.id)
+
+    remaining = (
+        AccBankAccount.query.filter_by(
+            acc_organization_id=acc_org.id, is_active=True, is_deleted=False
+        )
+        .filter(AccBankAccount.id != row.id)
+        .order_by(AccBankAccount.is_default.desc(), AccBankAccount.id.asc())
+        .all()
+    )
+    if was_default and remaining:
+        remaining[0].is_default = True
+        settings = get_or_create_finance_settings(crm_org_id)
+        sync_default_bank_to_settings(settings, remaining[0])
+
+    record_audit_event(
+        event_type="finance.bank_account.soft_deleted",
+        summary=f"Soft-deleted bank account {row.bank_name}",
+        acc_organization_id=acc_org.id,
+        actor_acc_user_id=acc_user.id,
+        actor_crm_user_id=acc_user.crm_user_id,
+        entity_type="acc_bank_account",
+        entity_id=row.id,
+        standalone=False,
+    )
+    db.session.commit()
+    return jsonify(
+        {
+            "success": True,
+            "bank_accounts": [serialize_bank_account(r) for r in remaining],
+        }
+    )
+
+
+@acc_finance_bp.route("/quotations/api/upi-accounts/<int:upi_row_id>/delete", methods=["POST"])
+@acc_login_required
+@require_active_org
+@require_acc_permissions("vouchers.edit_draft")
+@limit_by_user("ACCOUNTS_RL_API_DEFAULT")
+def quotation_api_delete_upi_account(upi_row_id: int):
+    """Soft-delete an organization-scoped UPI ID in `acc_upi_account`."""
+    acc_org, crm_org_id, acc_user = get_finance_crm_context()
+    if crm_org_id is None:
+        return jsonify({"success": False, "error": "CRM organization link required"}), 400
+
+    row = AccUpiAccount.query.filter_by(
+        id=int(upi_row_id), acc_organization_id=acc_org.id, is_deleted=False
+    ).first()
+    if not row:
+        return jsonify({"success": False, "error": "UPI ID record not found."}), 404
+
+    was_default = bool(row.is_default)
+    soft_delete_acc_record(row, deleted_by_acc_user_id=acc_user.id)
+
+    remaining = (
+        AccUpiAccount.query.filter_by(
+            acc_organization_id=acc_org.id, is_active=True, is_deleted=False
+        )
+        .filter(AccUpiAccount.id != row.id)
+        .order_by(AccUpiAccount.is_default.desc(), AccUpiAccount.id.asc())
+        .all()
+    )
+    if was_default and remaining:
+        remaining[0].is_default = True
+
+    record_audit_event(
+        event_type="finance.upi_account.soft_deleted",
+        summary=f"Soft-deleted UPI ID {row.upi_id}",
+        acc_organization_id=acc_org.id,
+        actor_acc_user_id=acc_user.id,
+        actor_crm_user_id=acc_user.crm_user_id,
+        entity_type="acc_upi_account",
+        entity_id=row.id,
+        standalone=False,
+    )
+    db.session.commit()
+    return jsonify(
+        {
+            "success": True,
+            "upi_accounts": [serialize_upi_account(r) for r in remaining],
+        }
+    )
+
+
+@acc_finance_bp.route("/quotations/api/clients/<int:client_id>/delete", methods=["POST"])
+@acc_login_required
+@require_active_org
+@require_acc_permissions("vouchers.edit_draft")
+@limit_by_user("ACCOUNTS_RL_API_DEFAULT")
+def quotation_api_delete_client(client_id: int):
+    """Soft-delete an Accounts-scoped client in `acc_client`."""
+    acc_org, crm_org_id, acc_user = get_finance_crm_context()
+    if crm_org_id is None:
+        return jsonify({"success": False, "error": "CRM organization link required"}), 400
+
+    row = AccClient.query.filter_by(
+        id=int(client_id), acc_organization_id=acc_org.id, is_deleted=False
+    ).first()
+    if not row:
+        return jsonify({"success": False, "error": "Client not found."}), 404
+
+    soft_delete_acc_record(row, deleted_by_acc_user_id=acc_user.id)
+    record_audit_event(
+        event_type="finance.client.soft_deleted",
+        summary=f"Soft-deleted Accounts client '{row.company_name or row.contact_name}'",
+        acc_organization_id=acc_org.id,
+        actor_acc_user_id=acc_user.id,
+        actor_crm_user_id=acc_user.crm_user_id,
+        entity_type="acc_client",
+        entity_id=row.id,
+        standalone=False,
+    )
+    db.session.commit()
+    return jsonify({"success": True})
+
+
+@acc_finance_bp.route("/quotations/api/terms/<int:term_id>/delete", methods=["POST"])
+@acc_login_required
+@require_active_org
+@require_acc_permissions("vouchers.edit_draft")
+@limit_by_user("ACCOUNTS_RL_API_DEFAULT")
+def quotation_api_delete_term(term_id: int):
+    """Soft-delete a single term row in `acc_quotation_term`."""
+    acc_org, crm_org_id, acc_user = get_finance_crm_context()
+    if crm_org_id is None:
+        return jsonify({"success": False, "error": "CRM organization link required"}), 400
+
+    row = AccQuotationTerm.query.filter_by(
+        id=int(term_id), acc_organization_id=acc_org.id, is_deleted=False
+    ).first()
+    if not row:
+        return jsonify({"success": False, "error": "Term not found."}), 404
+
+    soft_delete_acc_record(row, deleted_by_acc_user_id=acc_user.id)
+    record_audit_event(
+        event_type="finance.quotation_term.soft_deleted",
+        summary=f"Soft-deleted term #{row.id}",
+        acc_organization_id=acc_org.id,
+        actor_acc_user_id=acc_user.id,
+        actor_crm_user_id=acc_user.crm_user_id,
+        entity_type="acc_quotation_term",
+        entity_id=row.id,
+        standalone=False,
+    )
+    db.session.commit()
+    return jsonify({"success": True})
 
 
 @acc_finance_bp.route("/quotations/api/calculate", methods=["POST"])
@@ -1253,6 +1436,12 @@ def quotation_download_attachment(att_id: int):
     att = QuotationAttachment.query.filter_by(
         id=att_id, organization_id=crm_org_id
     ).first_or_404()
+    if att.quotation and att.quotation.is_deleted:
+        abort(404)
+    if att.quotation:
+        cfg = parse_quotation_tax_config(att.quotation.additional_info)
+        if int(att.id) in set(cfg.get("deleted_attachment_ids") or []):
+            abort(404)
     base = os.path.realpath(static_uploads_dir("quotation_attachments"))
     target = os.path.realpath(os.path.join(base, att.filename))
     if not target.startswith(base + os.sep) or not os.path.isfile(target):
@@ -1273,16 +1462,21 @@ def quotation_delete_attachment(att_id: int):
     att = QuotationAttachment.query.filter_by(
         id=att_id, organization_id=crm_org_id
     ).first_or_404()
-    base = os.path.realpath(static_uploads_dir("quotation_attachments"))
-    target = os.path.realpath(os.path.join(base, att.filename))
-    if target.startswith(base + os.sep) and os.path.isfile(target):
-        os.remove(target)
-    db.session.delete(att)
+    q_obj = att.quotation
+    if q_obj is not None:
+        cfg = parse_quotation_tax_config(q_obj.additional_info)
+        del_ids = [int(x) for x in (cfg.get("deleted_attachment_ids") or []) if str(x).isdigit()]
+        if int(att.id) not in del_ids:
+            del_ids.append(int(att.id))
+        cfg["deleted_attachment_ids"] = del_ids
+        cfg["is_configured"] = True
+        q_obj.additional_info = json.dumps(cfg)
     record_audit_event(
         event_type="finance.quotation.attachment_deleted",
-        summary=f"Deleted quotation attachment #{att_id}",
+        summary=f"Soft-deleted quotation attachment #{att_id} ({att.original_name})",
         acc_organization_id=acc_org.id,
         actor_acc_user_id=acc_user.id,
+        actor_crm_user_id=acc_user.crm_user_id,
         entity_type="quotation_attachment",
         entity_id=att_id,
         standalone=False,

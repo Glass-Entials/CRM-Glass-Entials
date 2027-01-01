@@ -31,6 +31,12 @@
         {% if acc_has_perm('vouchers.edit_draft') %}
             <a class="ws-btn" href="{{ url_for('acc_finance.edit_payment', payment_id=payment.id) }}">Edit</a>
         {% endif %}
+        {% if acc_has_perm('vouchers.reverse') %}
+            <form method="post" action="{{ url_for('acc_finance.delete_payment', payment_id=payment.id) }}" data-confirm-message="Move payment {{ payment.payment_number }} to Trash?">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button class="ws-btn ws-btn--danger ws-btn--sm" type="submit">Delete Payment</button>
+            </form>
+        {% endif %}
     </div>
 </section>
 

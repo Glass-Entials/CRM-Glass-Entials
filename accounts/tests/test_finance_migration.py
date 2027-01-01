@@ -1808,8 +1808,131 @@ class AccountsFinanceMigrationTests(unittest.TestCase):
             Quotation.id != q_obj.id, Quotation.organization_id == self.crm_org1.id
         ).order_by(Quotation.id.desc()).first()
         self.assertIsNotNone(dup_q)
-        dup_terms = AccQuotationTerm.query.filter_by(quotation_id=dup_q.id).all()
+        dup_terms = AccQuotationTerm.query.filter_by(quotation_id=dup_q.id, is_deleted=False).all()
         self.assertEqual(len(dup_terms), 3)
+
+    def test_14_accounts_portal_soft_delete_and_trash_restore(self):
+        """Every delete/replace action in Accounts Portal soft-deletes and preserves records for Trash restore."""
+        from model import QuotationAttachment, QuotationTerm, QuotationTermGroup
+
+        client = self._acc_client(self.acc_u_owner, self.acc_org1)
+
+        # 1. Bank account soft-delete + Trash restore
+        r_b = client.post(
+            "/quotations/api/bank-accounts/save",
+            json={"bank_name": "SoftDel Bank", "account_number": "777000111222", "is_default": True},
+        )
+        bank_id = r_b.get_json()["bank_account"]["id"]
+        self.assertEqual(client.post(f"/quotations/api/bank-accounts/{bank_id}/delete").status_code, 200)
+        b_row = db.session.get(AccBankAccount, bank_id)
+        self.assertIsNotNone(b_row)
+        self.assertTrue(b_row.is_deleted)
+        self.assertIsNotNone(b_row.deleted_at)
+        self.assertEqual(b_row.deleted_by_acc_user_id, self.acc_u_owner.id)
+        self.assertNotIn("SoftDel Bank", client.get("/quotations/new").get_data(as_text=True))
+
+        # 2. UPI ID soft-delete + Trash restore
+        r_u = client.post(
+            "/quotations/api/upi-accounts/save",
+            json={"upi_id": "softdel@okaxis", "label": "Office", "is_default": True},
+        )
+        upi_id = r_u.get_json()["upi_account"]["id"]
+        self.assertEqual(client.post(f"/quotations/api/upi-accounts/{upi_id}/delete").status_code, 200)
+        u_row = db.session.get(AccUpiAccount, upi_id)
+        self.assertIsNotNone(u_row)
+        self.assertTrue(u_row.is_deleted)
+        self.assertIsNotNone(u_row.deleted_at)
+        self.assertNotIn("softdel@okaxis", client.get("/quotations/new").get_data(as_text=True))
+
+        # 3. Accounts Client soft-delete
+        r_c = client.post(
+            "/quotations/api/clients/create",
+            json={"company": "SoftDel Client Co", "name": "Priya Nair"},
+        )
+        cli_id = r_c.get_json()["client"]["id"]
+        self.assertEqual(client.post(f"/quotations/api/clients/{cli_id}/delete").status_code, 200)
+        c_row = db.session.get(AccClient, cli_id)
+        self.assertIsNotNone(c_row)
+        self.assertTrue(c_row.is_deleted)
+        self.assertNotIn(f"acc_client:{cli_id}", client.get("/quotations/new").get_data(as_text=True))
+
+        # 4. Default Terms replacement soft-deletes old rows instead of hard-deleting
+        client.post("/quotations/api/terms/save-defaults", json={"terms": [{"term_text": "Old Term A"}]})
+        client.post("/quotations/api/terms/save-defaults", json={"terms": [{"term_text": "New Term B"}]})
+        old_term = AccQuotationTerm.query.filter_by(acc_organization_id=self.acc_org1.id, term_text="Old Term A").first()
+        self.assertIsNotNone(old_term)
+        self.assertTrue(old_term.is_deleted)
+
+        # 5. Finance settings Annexure term soft-deletes (is_active=False, row kept)
+        grp = QuotationTermGroup(organization_id=self.crm_org1.id, name="G1", is_active=True)
+        db.session.add(grp)
+        db.session.flush()
+        sterm = QuotationTerm(group_id=grp.id, organization_id=self.crm_org1.id, term_title="T1", term_body="Body1", is_active=True)
+        db.session.add(sterm)
+        db.session.commit()
+        self.assertEqual(client.post(f"/finance-settings/terms/{sterm.id}/delete").status_code, 302)
+        db.session.refresh(sterm)
+        self.assertFalse(sterm.is_active)
+
+        # 6. Quotation attachment soft-delete preserves DB row + file on disk and blocks download
+        r_q = client.post(
+            "/quotations/new",
+            data={
+                "quotation_number": "GL/26/0301",
+                "issue_date": "2026-12-31",
+                "customer_id": str(self.cust1.id),
+                "item_name[]": ["Glass Panel"],
+                "quantity[]": ["1"],
+                "rate[]": ["500"],
+                "gst_rate[]": ["18"],
+                "attachments[]": (io.BytesIO(b"%PDF-1.4 spec"), "spec.pdf"),
+            },
+            content_type="multipart/form-data",
+            follow_redirects=False,
+        )
+        self.assertEqual(r_q.status_code, 302)
+        q_att_parent = Quotation.query.filter_by(quotation_number="GL/26/0301").first()
+        att = QuotationAttachment.query.filter_by(quotation_id=q_att_parent.id).first()
+        self.assertIsNotNone(att)
+        self.assertEqual(client.post(f"/quotations/attachment/{att.id}/delete").status_code, 200)
+        self.assertIsNotNone(db.session.get(QuotationAttachment, att.id))
+        self.assertEqual(client.get(f"/quotations/attachment/{att.id}").status_code, 404)
+
+        # 7. Payment soft-delete sets is_deleted=True and hides from history
+        r_p = client.post(
+            "/payments/add",
+            data={
+                "customer_name": "Apex Glazing",
+                "mobile": "9876543210",
+                "amount": "1200",
+                "due_date": "2026-12-31",
+                "assigned_to": str(self.emp_owner.id),
+            },
+            follow_redirects=False,
+        )
+        self.assertEqual(r_p.status_code, 302)
+        pay = Payment.query.filter_by(organization_id=self.crm_org1.id).order_by(Payment.id.desc()).first()
+        self.assertEqual(client.post(f"/payments/{pay.id}/delete").status_code, 302)
+        db.session.refresh(pay)
+        self.assertTrue(pay.is_deleted)
+
+        # 8. Trash lists soft-deleted records and Restore recovers them cleanly (RBAC enforced)
+        viewer_client = self._acc_client(self.acc_u_viewer, self.acc_org1)
+        self.assertEqual(viewer_client.get("/trash").status_code, 403)
+
+        client = self._acc_client(self.acc_u_owner, self.acc_org1)
+        trash_html = client.get("/trash").get_data(as_text=True)
+        for item_txt in ("SoftDel Bank", "softdel@okaxis", "SoftDel Client Co", "Old Term A", pay.payment_number):
+            self.assertIn(item_txt, trash_html)
+
+        self.assertEqual(client.post(f"/trash/restore/bank_account/{bank_id}").status_code, 302)
+        db.session.refresh(b_row)
+        self.assertFalse(b_row.is_deleted)
+        self.assertTrue(b_row.is_active)
+
+        self.assertEqual(client.post(f"/trash/restore/payment/{pay.id}").status_code, 302)
+        db.session.refresh(pay)
+        self.assertFalse(pay.is_deleted)
 
 
 if __name__ == "__main__":

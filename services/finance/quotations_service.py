@@ -602,15 +602,34 @@ def serialize_upi_account(row: AccUpiAccount) -> dict:
     }
 
 
+def soft_delete_acc_record(row, deleted_by_acc_user_id: Optional[int] = None, deactivate: bool = True) -> None:
+    """Apply uniform soft-delete fields to an Accounts-owned model row."""
+    now = datetime.datetime.utcnow()
+    if hasattr(row, "is_deleted"):
+        row.is_deleted = True
+    if deactivate and hasattr(row, "is_active"):
+        row.is_active = False
+    if hasattr(row, "is_default"):
+        row.is_default = False
+    if hasattr(row, "deleted_at"):
+        row.deleted_at = now
+    if hasattr(row, "deleted_by_acc_user_id") and deleted_by_acc_user_id is not None:
+        row.deleted_by_acc_user_id = int(deleted_by_acc_user_id)
+
+
 def list_org_payment_accounts(acc_org_id: int, settings=None) -> tuple[list[dict], list[dict]]:
-    """Return active saved bank accounts and UPI IDs for an Accounts organization."""
+    """Return active, non-deleted saved bank accounts and UPI IDs for an Accounts organization."""
     bank_rows = (
-        AccBankAccount.query.filter_by(acc_organization_id=int(acc_org_id), is_active=True)
+        AccBankAccount.query.filter_by(
+            acc_organization_id=int(acc_org_id), is_active=True, is_deleted=False
+        )
         .order_by(AccBankAccount.is_default.desc(), AccBankAccount.id.asc())
         .all()
     )
     upi_rows = (
-        AccUpiAccount.query.filter_by(acc_organization_id=int(acc_org_id), is_active=True)
+        AccUpiAccount.query.filter_by(
+            acc_organization_id=int(acc_org_id), is_active=True, is_deleted=False
+        )
         .order_by(AccUpiAccount.is_default.desc(), AccUpiAccount.id.asc())
         .all()
     )
@@ -701,6 +720,7 @@ def parse_quotation_tax_config(
         "columns_schema": default_goods_columns(),
         "area_formula": "standard",
         "item_custom_rows": [],
+        "deleted_attachment_ids": [],
     }
     raw = source.additional_info if hasattr(source, "additional_info") else source
     if not raw or not isinstance(raw, str):
@@ -841,7 +861,19 @@ def parse_quotation_tax_config(
         "columns_schema": columns_schema,
         "area_formula": area_formula,
         "item_custom_rows": item_custom_rows,
+        "deleted_attachment_ids": [
+            int(x) for x in (parsed.get("deleted_attachment_ids") or []) if str(x).isdigit()
+        ][:200],
     }
+
+
+def filter_active_attachments(quotation: Optional[Quotation], tax_cfg: Optional[dict] = None) -> list:
+    """Return quotation attachments excluding soft-deleted attachment IDs."""
+    if not quotation or not quotation.attachments:
+        return []
+    cfg = tax_cfg if tax_cfg is not None else parse_quotation_tax_config(quotation.additional_info)
+    deleted_ids = {int(x) for x in (cfg.get("deleted_attachment_ids") or []) if str(x).isdigit()}
+    return [att for att in quotation.attachments if int(att.id) not in deleted_ids]
 
 
 STANDARD_HEADER_SPEC_FIELDS = (
@@ -1326,7 +1358,7 @@ def save_quotation_from_form(
     acc_client_raw = (form.get("acc_client_id") or "").strip()
     if acc_client_raw and acc_client_raw.isdigit() and not quotation.customer_id:
         ac_obj = AccClient.query.filter_by(
-            id=int(acc_client_raw), is_active=True
+            id=int(acc_client_raw), is_active=True, is_deleted=False
         ).first()
         if ac_obj and (ac_obj.crm_organization_id is None or int(ac_obj.crm_organization_id) == int(org_id)):
             tax_cfg["client_override"] = {
@@ -1589,7 +1621,10 @@ def save_quotation_from_form(
         acc_terms_active = form.get("acc_terms_active", "1")
         term_texts = form.getlist("acc_term_text[]")
         term_groups = form.getlist("acc_term_group[]")
-        AccQuotationTerm.query.filter_by(quotation_id=quotation.id).delete()
+        for old_t in AccQuotationTerm.query.filter_by(
+            quotation_id=quotation.id, is_deleted=False
+        ).all():
+            soft_delete_acc_record(old_t)
         acc_org_row = AccOrganization.query.filter_by(crm_organization_id=int(org_id)).first()
         saved_lines = []
         if acc_org_row is not None and acc_terms_active != "0":
@@ -1609,6 +1644,7 @@ def save_quotation_from_form(
                         sort_order=sort_i,
                         is_default=False,
                         is_active=True,
+                        is_deleted=False,
                     )
                 )
                 saved_lines.append(f"{grp_nm}: {txt}" if grp_nm else txt)
@@ -1638,6 +1674,7 @@ def list_quotation_terms_for_form(
             AccQuotationTerm.quotation_id.is_(None),
             AccQuotationTerm.is_default.is_(True),
             AccQuotationTerm.is_active.is_(True),
+            AccQuotationTerm.is_deleted.is_(False),
         )
         .order_by(AccQuotationTerm.sort_order.asc(), AccQuotationTerm.id.asc())
         .all()
@@ -1647,7 +1684,9 @@ def list_quotation_terms_for_form(
     q_terms = []
     if quotation is not None:
         q_rows = (
-            AccQuotationTerm.query.filter_by(quotation_id=quotation.id, is_active=True)
+            AccQuotationTerm.query.filter_by(
+                quotation_id=quotation.id, is_active=True, is_deleted=False
+            )
             .order_by(AccQuotationTerm.sort_order.asc(), AccQuotationTerm.id.asc())
             .all()
         )
@@ -1664,11 +1703,13 @@ def list_quotation_terms_for_form(
 
 
 def list_saved_acc_terms_for_view(quotation: Quotation) -> list[dict]:
-    """Return ordered AccQuotationTerm rows attached to a quotation for View & PDF rendering."""
+    """Return ordered active, non-deleted AccQuotationTerm rows for View & PDF rendering."""
     if not quotation or not quotation.id:
         return []
     rows = (
-        AccQuotationTerm.query.filter_by(quotation_id=quotation.id, is_active=True)
+        AccQuotationTerm.query.filter_by(
+            quotation_id=quotation.id, is_active=True, is_deleted=False
+        )
         .order_by(AccQuotationTerm.sort_order.asc(), AccQuotationTerm.id.asc())
         .all()
     )
@@ -1864,7 +1905,9 @@ def duplicate_quotation(
             )
         )
     for qt in (
-        AccQuotationTerm.query.filter_by(quotation_id=src.id, is_active=True)
+        AccQuotationTerm.query.filter_by(
+            quotation_id=src.id, is_active=True, is_deleted=False
+        )
         .order_by(AccQuotationTerm.sort_order.asc(), AccQuotationTerm.id.asc())
         .all()
     ):

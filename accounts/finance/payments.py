@@ -643,3 +643,31 @@ def download_payment_document(doc_id: int):
     resp = send_file(target, as_attachment=True, download_name=doc.original_name)
     resp.headers["Cache-Control"] = "no-store"
     return resp
+
+
+@acc_finance_bp.route("/payments/<int:payment_id>/delete", methods=["POST"])
+@acc_login_required
+@require_active_org
+@require_acc_permissions("vouchers.reverse")
+def delete_payment(payment_id: int):
+    acc_org, crm_org_id, acc_user = get_finance_crm_context()
+    if crm_org_id is None:
+        return render_crm_link_required_page("Payments")
+
+    payment = Payment.query.filter_by(
+        id=payment_id, organization_id=crm_org_id, is_deleted=False
+    ).first_or_404()
+    payment.is_deleted = True
+    record_audit_event(
+        event_type="finance.payment.deleted",
+        summary=f"Soft-deleted payment {payment.payment_number} ({payment.customer_name})",
+        acc_organization_id=acc_org.id,
+        actor_acc_user_id=acc_user.id,
+        actor_crm_user_id=acc_user.crm_user_id,
+        entity_type="payment",
+        entity_id=payment.id,
+        standalone=False,
+    )
+    db.session.commit()
+    flash(f"Payment {payment.payment_number} deleted.", "info")
+    return redirect(url_for("acc_finance.payment_history"))

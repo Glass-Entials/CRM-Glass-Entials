@@ -178,6 +178,13 @@ def is_accounts_table_name(table_name: str | None) -> bool:
     return normalized.startswith("acc_")
 
 
+def _is_accounts_migration_temp_table(table_name: str | None) -> bool:
+    """Return True only inside Alembic migration DDL context for SQLite `_alembic_tmp_acc_*`."""
+    if not is_accounts_migration_ddl_active() or not table_name:
+        return False
+    return _normalize_identifier(table_name).startswith("_alembic_tmp_acc_")
+
+
 def is_accounts_dml_writable_table(table_name: str | None) -> bool:
     """Return True for `acc_*` tables and Accounts-managed shared Finance tables (DML only)."""
     if is_accounts_table_name(table_name):
@@ -265,7 +272,8 @@ def _validate_ast_clause(clauseelement) -> None:
 
     if isinstance(clauseelement, (Insert, Update, Delete)):
         target_name = getattr(clauseelement.table, "name", None)
-        if not is_accounts_dml_writable_table(target_name):
+        allow_migration_tmp = isinstance(clauseelement, Insert) and _is_accounts_migration_temp_table(target_name)
+        if not (is_accounts_dml_writable_table(target_name) or allow_migration_tmp):
             raise CRMWriteForbiddenError(
                 f"Blocked Accounts Core/AST write to CRM-owned table '{target_name}'."
             )
@@ -304,7 +312,7 @@ def _validate_ast_clause(clauseelement) -> None:
             or getattr(getattr(target, "table", None), "name", None)
             or element_name
         )
-        if not is_accounts_table_name(target_name):
+        if not (is_accounts_table_name(target_name) or _is_accounts_migration_temp_table(target_name)):
             raise CRMWriteForbiddenError(
                 f"Blocked Accounts DDL operation on non-acc_ object '{target_name}'."
             )
@@ -381,7 +389,7 @@ def _validate_raw_sql_statement(
                     raise CRMWriteForbiddenError("Blocked unrecognized RENAME TABLE syntax inside Accounts.")
                 captured = [g for g in pm.groups() if g is not None]
                 for ident in captured:
-                    if not is_accounts_table_name(ident):
+                    if not (is_accounts_table_name(ident) or _is_accounts_migration_temp_table(ident)):
                         raise CRMWriteForbiddenError(
                             f"Blocked Accounts RENAME TABLE referencing non-acc_ table '{ident}'."
                         )
@@ -413,11 +421,12 @@ def _validate_raw_sql_statement(
                     "DROP INDEX",
                     "TRUNCATE",
                 )
-                if is_ddl_op and not is_accounts_table_name(target_table):
+                if is_ddl_op and not (is_accounts_table_name(target_table) or _is_accounts_migration_temp_table(target_table)):
                     raise CRMWriteForbiddenError(
                         f"Blocked Accounts raw {op_name} on non-acc_ table '{target_table}'."
                     )
-                if not is_ddl_op and not is_accounts_dml_writable_table(target_table):
+                allow_raw_insert_tmp = op_name == "INSERT" and _is_accounts_migration_temp_table(target_table)
+                if not is_ddl_op and not (is_accounts_dml_writable_table(target_table) or allow_raw_insert_tmp):
                     raise CRMWriteForbiddenError(
                         f"Blocked Accounts raw {op_name} on non-acc_ table '{target_table}'."
                     )
@@ -427,7 +436,7 @@ def _validate_raw_sql_statement(
                     alter_rename = _ALTER_RENAME_TO_RE.search(raw_clean)
                     if alter_rename:
                         new_target = _extract_target_from_match(alter_rename)
-                        if not is_accounts_table_name(new_target):
+                        if not (is_accounts_table_name(new_target) or _is_accounts_migration_temp_table(new_target)):
                             raise CRMWriteForbiddenError(
                                 f"Blocked ALTER TABLE RENAME TO non-acc_ table '{new_target}'."
                             )

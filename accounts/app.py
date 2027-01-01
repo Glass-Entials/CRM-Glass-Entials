@@ -153,6 +153,7 @@ def create_app(test_config: dict | None = None) -> Flask:
     from accounts.finance import quotations as _acc_fin_quotations  # noqa: F401
     from accounts.finance import reports as _acc_fin_reports  # noqa: F401
     from accounts.finance import settings as _acc_fin_settings  # noqa: F401
+    from accounts.finance import trash as _acc_fin_trash  # noqa: F401
     from accounts.memberships import acc_member_bp
     from accounts.memberships import routes as _acc_member_routes  # noqa: F401
     from accounts.organizations import acc_org_bp

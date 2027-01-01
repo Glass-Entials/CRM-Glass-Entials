@@ -1,0 +1,206 @@
+{% extends "base.html" %}
+{% block title %}Trash &amp; Restore | {{ org.name }}{% endblock %}
+
+{% block breadcrumbs %}
+<nav class="ws-breadcrumbs" aria-label="Breadcrumb">
+    <a href="{{ url_for('acc_dash.home') }}">Dashboard</a>
+    <span class="ws-breadcrumb-sep">&rsaquo;</span>
+    <span>Trash &amp; Restore</span>
+</nav>
+{% endblock %}
+
+{% block content %}
+<section class="lc-canvas-head">
+    <div>
+        <div class="ws-welcome-hello">Soft Delete &amp; Recovery</div>
+        <h1 class="ws-heading">Trash &amp; Restore ({{ total_count }})</h1>
+        <p class="ws-sub">Deleted items across Quotations, Expenses, Payments, Clients, Bank Accounts, UPI IDs, and Terms are preserved safely and can be restored anytime.</p>
+    </div>
+</section>
+
+{% if total_count == 0 %}
+<section class="ws-card">
+    <div class="ws-empty">Trash is empty. No soft-deleted finance records found for {{ org.name }}.</div>
+</section>
+{% endif %}
+
+{% if deleted_quotations %}
+<section class="ws-card mb-4">
+    <h2 class="ws-card-title">Quotations ({{ deleted_quotations | length }})</h2>
+    <div class="ws-table-wrap">
+        <table class="ws-table">
+            <thead><tr><th>Number</th><th>Title</th><th class="text-right">Total</th><th class="text-right">Action</th></tr></thead>
+            <tbody>
+                {% for q in deleted_quotations %}
+                <tr>
+                    <td><strong>{{ q.quotation_number }}</strong></td>
+                    <td>{{ q.quotation_title or 'Quotation' }}</td>
+                    <td class="text-right ws-num">{{ q.total_amount | inr }}</td>
+                    <td class="text-right">
+                        <form method="post" action="{{ url_for('acc_finance.trash_restore', module='quotation', record_id=q.id) }}">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <button class="ws-btn ws-btn--sm ws-btn--primary" type="submit">Restore</button>
+                        </form>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% endif %}
+
+{% if deleted_expenses %}
+<section class="ws-card mb-4">
+    <h2 class="ws-card-title">Expenses ({{ deleted_expenses | length }})</h2>
+    <div class="ws-table-wrap">
+        <table class="ws-table">
+            <thead><tr><th>Title</th><th>Category</th><th class="text-right">Amount</th><th class="text-right">Action</th></tr></thead>
+            <tbody>
+                {% for e in deleted_expenses %}
+                <tr>
+                    <td><strong>{{ e.title }}</strong></td>
+                    <td>{{ e.category_display }}</td>
+                    <td class="text-right ws-num">{{ e.amount | inr }}</td>
+                    <td class="text-right">
+                        <form method="post" action="{{ url_for('acc_finance.trash_restore', module='expense', record_id=e.id) }}">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <button class="ws-btn ws-btn--sm ws-btn--primary" type="submit">Restore</button>
+                        </form>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% endif %}
+
+{% if deleted_payments %}
+<section class="ws-card mb-4">
+    <h2 class="ws-card-title">Payments ({{ deleted_payments | length }})</h2>
+    <div class="ws-table-wrap">
+        <table class="ws-table">
+            <thead><tr><th>Number</th><th>Customer</th><th class="text-right">Amount</th><th class="text-right">Action</th></tr></thead>
+            <tbody>
+                {% for p in deleted_payments %}
+                <tr>
+                    <td><strong>{{ p.payment_number }}</strong></td>
+                    <td>{{ p.company_name or p.customer_name }}</td>
+                    <td class="text-right ws-num">{{ p.amount | inr }}</td>
+                    <td class="text-right">
+                        <form method="post" action="{{ url_for('acc_finance.trash_restore', module='payment', record_id=p.id) }}">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <button class="ws-btn ws-btn--sm ws-btn--primary" type="submit">Restore</button>
+                        </form>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% endif %}
+
+{% if deleted_clients %}
+<section class="ws-card mb-4">
+    <h2 class="ws-card-title">Accounts Clients ({{ deleted_clients | length }})</h2>
+    <div class="ws-table-wrap">
+        <table class="ws-table">
+            <thead><tr><th>Company / Name</th><th>Contact</th><th>Deleted At</th><th class="text-right">Action</th></tr></thead>
+            <tbody>
+                {% for c in deleted_clients %}
+                <tr>
+                    <td><strong>{{ c.company_name or c.contact_name }}</strong></td>
+                    <td>{{ c.contact_name }}{% if c.phone %} &middot; {{ c.phone }}{% endif %}</td>
+                    <td class="ws-num">{{ c.deleted_at | std_datetime if c.deleted_at else '—' }}</td>
+                    <td class="text-right">
+                        <form method="post" action="{{ url_for('acc_finance.trash_restore', module='client', record_id=c.id) }}">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <button class="ws-btn ws-btn--sm ws-btn--primary" type="submit">Restore</button>
+                        </form>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% endif %}
+
+{% if deleted_banks or deleted_upis %}
+<section class="ws-card mb-4">
+    <h2 class="ws-card-title">Bank Accounts &amp; UPI IDs</h2>
+    <div class="ws-table-wrap">
+        <table class="ws-table">
+            <thead><tr><th>Type</th><th>Details</th><th>Deleted At</th><th class="text-right">Action</th></tr></thead>
+            <tbody>
+                {% for b in deleted_banks %}
+                <tr>
+                    <td><span class="ws-badge ws-badge--info">Bank Account</span></td>
+                    <td><strong>{{ b.bank_name }}</strong> &middot; {{ b.account_number }}</td>
+                    <td class="ws-num">{{ b.deleted_at | std_datetime if b.deleted_at else '—' }}</td>
+                    <td class="text-right">
+                        <form method="post" action="{{ url_for('acc_finance.trash_restore', module='bank_account', record_id=b.id) }}">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <button class="ws-btn ws-btn--sm ws-btn--primary" type="submit">Restore</button>
+                        </form>
+                    </td>
+                </tr>
+                {% endfor %}
+                {% for u in deleted_upis %}
+                <tr>
+                    <td><span class="ws-badge ws-badge--info">UPI ID</span></td>
+                    <td><strong>{{ u.upi_id }}</strong>{% if u.label %} ({{ u.label }}){% endif %}</td>
+                    <td class="ws-num">{{ u.deleted_at | std_datetime if u.deleted_at else '—' }}</td>
+                    <td class="text-right">
+                        <form method="post" action="{{ url_for('acc_finance.trash_restore', module='upi_account', record_id=u.id) }}">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <button class="ws-btn ws-btn--sm ws-btn--primary" type="submit">Restore</button>
+                        </form>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% endif %}
+
+{% if deleted_terms or deleted_settings_terms %}
+<section class="ws-card mb-4">
+    <h2 class="ws-card-title">Terms &amp; Conditions ({{ (deleted_terms | length) + (deleted_settings_terms | length) }})</h2>
+    <div class="ws-table-wrap">
+        <table class="ws-table">
+            <thead><tr><th>Scope</th><th>Term</th><th class="text-right">Action</th></tr></thead>
+            <tbody>
+                {% for t in deleted_terms %}
+                <tr>
+                    <td><span class="ws-badge">{{ 'Default' if t.is_default else 'Quotation' }}</span></td>
+                    <td>{% if t.group_name %}<strong>{{ t.group_name }}:</strong> {% endif %}{{ t.term_text }}</td>
+                    <td class="text-right">
+                        <form method="post" action="{{ url_for('acc_finance.trash_restore', module='quotation_term', record_id=t.id) }}">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <button class="ws-btn ws-btn--sm ws-btn--primary" type="submit">Restore</button>
+                        </form>
+                    </td>
+                </tr>
+                {% endfor %}
+                {% for st in deleted_settings_terms %}
+                <tr>
+                    <td><span class="ws-badge">Annexure</span></td>
+                    <td><strong>{{ st.term_title }}:</strong> {{ st.term_body }}</td>
+                    <td class="text-right">
+                        <form method="post" action="{{ url_for('acc_finance.trash_restore', module='settings_term', record_id=st.id) }}">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <button class="ws-btn ws-btn--sm ws-btn--primary" type="submit">Restore</button>
+                        </form>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% endif %}
+{% endblock %}

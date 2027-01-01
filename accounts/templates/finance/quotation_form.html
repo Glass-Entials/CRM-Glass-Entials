@@ -969,7 +969,7 @@
             <!-- Modular Section Pill Buttons (Terms / Notes / Attachments) -->
             {% set terms_has_data = (acc_quotation_terms and acc_quotation_terms|length > 0) or (quotation and (quotation.terms_conditions or attached_term_ids)) %}
             {% set notes_has_data = quotation and (quotation.notes or quotation.advance_payment or quotation.mode_of_payment) %}
-            {% set att_has_data = quotation and quotation.attachments %}
+            {% set att_has_data = active_attachments and (active_attachments|length > 0) %}
 
             <div class="qt-action-pills-grid">
                 <button type="button" class="qt-dashed-pill-btn {% if terms_has_data %}is-active qt-col-hidden{% endif %}" data-qt-section-btn="qt-sec-terms" data-qt-convert="true">+ Add Terms &amp; Conditions</button>
@@ -1044,10 +1044,12 @@
                         <div>
                             <strong>{{ grp.name }}</strong>
                             {% for term in grp.terms %}
+                                {% if term.is_active %}
                                 <label class="fin-checkbox-label">
                                     <input type="checkbox" name="term_ids[]" value="{{ term.id }}" {% if term.id in attached_term_ids %}checked{% endif %}>
                                     <span><strong>{{ term.term_title }}:</strong> {{ term.term_body }}</span>
                                 </label>
+                                {% endif %}
                             {% endfor %}
                         </div>
                         {% endfor %}
@@ -1094,11 +1096,11 @@
                 </div>
                 <div class="exp-file-count" id="qt-att-file-count" style="display:none;"></div>
                 <div class="exp-preview-grid" id="qt-att-preview-grid"></div>
-                {% if quotation and quotation.attachments %}
+                {% if active_attachments %}
                 <div class="mt-4">
                     <div class="fin-label">Saved Attachments</div>
                     <div class="fin-inline-actions">
-                        {% for att in quotation.attachments %}
+                        {% for att in active_attachments %}
                         <span class="ws-badge ws-badge--info" data-qt-att-chip>
                             <a class="acc-link" href="{{ url_for('acc_finance.quotation_download_attachment', att_id=att.id) }}">{{ att.original_name }}</a>
                             <button type="button" class="qt-icon-btn qt-icon-btn--danger" style="margin-left:4px; height:18px; width:18px;"
@@ -1492,8 +1494,11 @@
                 </label>
             </div>
             <div class="qt-tax-modal-foot">
-                <button type="button" class="ws-btn ws-btn--sm" id="qt-bank-modal-cancel">Cancel</button>
-                <button type="button" class="ws-btn ws-btn--primary" id="qt-bank-modal-save">Save Bank Account</button>
+                <button type="button" class="ws-btn ws-btn--danger ws-btn--sm qt-col-hidden" id="qt-bank-modal-delete" data-delete-url-tpl="/quotations/api/bank-accounts/0/delete">Move to Trash</button>
+                <div class="qt-pay-actions">
+                    <button type="button" class="ws-btn ws-btn--sm" id="qt-bank-modal-cancel">Cancel</button>
+                    <button type="button" class="ws-btn ws-btn--primary" id="qt-bank-modal-save">Save Bank Account</button>
+                </div>
             </div>
         </div>
     </div>
@@ -1524,8 +1529,11 @@
                 </div>
             </div>
             <div class="qt-tax-modal-foot">
-                <button type="button" class="ws-btn ws-btn--sm" id="qt-upi-modal-cancel">Cancel</button>
-                <button type="button" class="ws-btn ws-btn--primary" id="qt-upi-modal-save">Save UPI ID</button>
+                <button type="button" class="ws-btn ws-btn--danger ws-btn--sm qt-col-hidden" id="qt-upi-modal-delete" data-delete-url-tpl="/quotations/api/upi-accounts/0/delete">Move to Trash</button>
+                <div class="qt-pay-actions">
+                    <button type="button" class="ws-btn ws-btn--sm" id="qt-upi-modal-cancel">Cancel</button>
+                    <button type="button" class="ws-btn ws-btn--primary" id="qt-upi-modal-save">Save UPI ID</button>
+                </div>
             </div>
         </div>
     </div>
