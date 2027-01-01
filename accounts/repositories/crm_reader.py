@@ -790,20 +790,20 @@ class CRMReaderRepository:
         if not crm_organization_id or crm_organization_id <= 0:
             return []
         safe_limit = max(1, min(int(limit), 500))
-        rows = db.session.execute(
-            select(
-                Invoice.id,
-                Invoice.organization_id,
-                Invoice.invoice_number,
-                Invoice.customer_id,
-                Invoice.status,
-                Invoice.total_amount,
-                Invoice.issue_date,
-            )
-            .where(Invoice.organization_id == crm_organization_id)
-            .order_by(Invoice.id.desc())
-            .limit(safe_limit)
-        ).all()
+        insp = sa_inspect(db.engine)
+        inv_cols = {c["name"] for c in insp.get_columns("invoice")} if "invoice" in insp.get_table_names() else set()
+        stmt = select(
+            Invoice.id,
+            Invoice.organization_id,
+            Invoice.invoice_number,
+            Invoice.customer_id,
+            Invoice.status,
+            Invoice.total_amount,
+            Invoice.issue_date,
+        ).where(Invoice.organization_id == crm_organization_id)
+        if "is_deleted" in inv_cols:
+            stmt = stmt.where(Invoice.is_deleted.isnot(True))
+        rows = db.session.execute(stmt.order_by(Invoice.id.desc()).limit(safe_limit)).all()
         return [
             CRMInvoiceSummaryDTO(
                 id=r.id,
@@ -886,11 +886,15 @@ class CRMReaderRepository:
         invoiced_total, unpaid_overdue = Decimal("0.00"), Decimal("0.00")
         if "invoice" in existing_tables:
             try:
+                inv_cols = {c["name"] for c in sa_inspect(db.engine).get_columns("invoice")}
+                inv_filters = [Invoice.organization_id == crm_organization_id]
+                if "is_deleted" in inv_cols:
+                    inv_filters.append(Invoice.is_deleted.isnot(True))
                 inv_row = db.session.execute(
                     select(
                         func.count(Invoice.id),
                         func.coalesce(func.sum(Invoice.total_amount), 0),
-                    ).where(Invoice.organization_id == crm_organization_id)
+                    ).where(*inv_filters)
                 ).first()
                 if inv_row:
                     invoice_count = int(inv_row[0] or 0)
@@ -899,7 +903,7 @@ class CRMReaderRepository:
                 paid_invoice_count = int(
                     _safe_scalar(
                         select(func.count(Invoice.id)).where(
-                            Invoice.organization_id == crm_organization_id,
+                            *inv_filters,
                             Invoice.status == InvoiceStatus.PAID,
                         ),
                         0,
@@ -908,7 +912,7 @@ class CRMReaderRepository:
                 unpaid_overdue = _to_decimal(
                     _safe_scalar(
                         select(func.coalesce(func.sum(Invoice.total_amount), 0)).where(
-                            Invoice.organization_id == crm_organization_id,
+                            *inv_filters,
                             Invoice.status.in_(
                                 (
                                     InvoiceStatus.UNPAID,
@@ -925,11 +929,14 @@ class CRMReaderRepository:
 
         payment_received_total, payment_pending_total = Decimal("0.00"), Decimal("0.00")
         if "payment" in existing_tables:
+            pay_cols = {c["name"] for c in sa_inspect(db.engine).get_columns("payment")}
+            pay_active = [Payment.is_deleted.isnot(True)] if "is_deleted" in pay_cols else []
             payment_received_total = _to_decimal(
                 _safe_scalar(
                     select(func.coalesce(func.sum(Payment.amount), 0)).where(
                         Payment.organization_id == crm_organization_id,
                         Payment.status == PaymentStatus.RECEIVED,
+                        *pay_active,
                     ),
                     0,
                 )
@@ -939,6 +946,7 @@ class CRMReaderRepository:
                     select(func.coalesce(func.sum(Payment.amount), 0)).where(
                         Payment.organization_id == crm_organization_id,
                         Payment.status == PaymentStatus.PENDING,
+                        *pay_active,
                     ),
                     0,
                 )

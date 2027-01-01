@@ -128,6 +128,7 @@ def payment_allocated_total(payment_id: int, crm_org_id: int) -> Decimal:
             AccInvoicePaymentAllocation.crm_organization_id == int(crm_org_id),
             AccInvoicePaymentAllocation.payment_id == int(payment_id),
             AccInvoicePaymentAllocation.invoice_id.isnot(None),
+            AccInvoicePaymentAllocation.is_deleted.isnot(True),
         )
         .scalar()
     )
@@ -231,7 +232,7 @@ def create_payment_record(
         else datetime.date.today()
     )
 
-    invoice_id = tenant_record_id(Invoice, form.get("invoice_id"), crm_org_id)
+    invoice_id = tenant_record_id(Invoice, form.get("invoice_id"), crm_org_id, is_deleted=False)
     if invoice_id:
         inv_obj = db.session.get(Invoice, invoice_id)
         if inv_obj and inv_obj.status == InvoiceStatus.CANCELLED:
@@ -253,7 +254,7 @@ def create_payment_record(
         received_date=rec_date if record_as_received else None,
         received_remarks=(form.get("received_remarks") or "").strip() or None,
         received_by=actor_employee_id if record_as_received else None,
-        invoice_id=invoice_id,
+        invoice_id=None if (record_as_received and invoice_id) else invoice_id,
         notes=(form.get("notes") or "").strip() or None,
         organization_id=crm_org_id,
         created_by=acc_user.crm_user_id,
@@ -358,7 +359,7 @@ def mark_payment_received(
     if target_inv_id and not payment.invoice_id:
         payment.invoice_id = int(target_inv_id)
 
-    detail = AccPaymentDetail.query.filter_by(payment_id=payment.id).first()
+    detail = AccPaymentDetail.query.filter_by(payment_id=payment.id, is_deleted=False).first()
     if detail is None:
         detail = AccPaymentDetail(
             acc_organization_id=acc_org.id,
@@ -388,12 +389,19 @@ def mark_payment_received(
 
     if target_inv_id:
         inv = Invoice.query.filter_by(
-            id=int(target_inv_id), organization_id=payment.organization_id
+            id=int(target_inv_id), organization_id=payment.organization_id, is_deleted=False
         ).first()
         if inv is not None and inv.status != InvoiceStatus.CANCELLED:
             inv_due = max(
                 Decimal("0.00"),
-                Decimal(str(inv.total_amount or 0)) - Decimal(str(get_invoice_paid_amount(inv, acc_org.id))),
+                Decimal(str(inv.total_amount or 0))
+                - Decimal(
+                    str(
+                        get_invoice_paid_amount(
+                            inv, acc_org.id, exclude_payment_id=payment.id
+                        )
+                    )
+                ),
             )
             remaining_pay = payment_unallocated_balance(payment)
             to_apply = min(remaining_pay, inv_due if inv_due > Decimal("0.00") else remaining_pay)
@@ -433,7 +441,9 @@ def allocate_payment_to_invoice(
         raise ValueError("Only received payments can be allocated to an invoice.")
 
     crm_org_id = int(acc_org.crm_organization_id)
-    invoice = Invoice.query.filter_by(id=int(invoice_id), organization_id=crm_org_id).first()
+    invoice = Invoice.query.filter_by(
+        id=int(invoice_id), organization_id=crm_org_id, is_deleted=False
+    ).first()
     if invoice is None:
         raise ValueError("Invoice not found in this organization.")
     if invoice.status == InvoiceStatus.CANCELLED:
@@ -449,7 +459,9 @@ def allocate_payment_to_invoice(
             f"Allocation ₹{amt:,.2f} exceeds remaining unallocated balance ₹{unallocated:,.2f} on {payment.payment_number}."
         )
 
-    inv_paid_before = Decimal(str(get_invoice_paid_amount(invoice, acc_org.id)))
+    inv_paid_before = Decimal(
+        str(get_invoice_paid_amount(invoice, acc_org.id, exclude_payment_id=payment.id))
+    )
     inv_total = Decimal(str(invoice.total_amount or 0)).quantize(Decimal("0.01"))
     inv_due = max(Decimal("0.00"), inv_total - inv_paid_before)
     if amt > inv_due + Decimal("0.01"):
@@ -457,7 +469,7 @@ def allocate_payment_to_invoice(
             f"Allocation ₹{amt:,.2f} exceeds remaining balance due ₹{inv_due:,.2f} on {invoice.invoice_number}."
         )
 
-    detail = AccPaymentDetail.query.filter_by(payment_id=payment.id).first()
+    detail = AccPaymentDetail.query.filter_by(payment_id=payment.id, is_deleted=False).first()
     method_label = payment_method or display_payment_method(payment, detail)
     if method_label == "—":
         method_label = None

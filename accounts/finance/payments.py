@@ -40,6 +40,7 @@ from model import (
     Payment,
     PaymentDocument,
     PaymentPriority,
+    PaymentRemark,
     PaymentStatus,
     db,
 )
@@ -48,6 +49,7 @@ from services.finance import (
     resolve_actor_employee_id,
     static_uploads_dir,
 )
+from services.finance.invoices_service import sync_invoice_payment_status
 from services.finance.payments_service import (
     CANONICAL_PAYMENT_MODES,
     add_payment_remark,
@@ -57,6 +59,10 @@ from services.finance.payments_service import (
     mark_payment_received,
     payment_unallocated_balance,
     save_payment_documents,
+)
+from services.finance.quotations_service import (
+    soft_delete_acc_record,
+    soft_delete_finance_record,
 )
 from utils.security import tenant_record_id
 
@@ -102,6 +108,7 @@ def due_payments():
     open_invoices = (
         Invoice.query.filter(
             Invoice.organization_id == crm_org_id,
+            Invoice.is_deleted.isnot(True),
             Invoice.status != InvoiceStatus.CANCELLED,
         )
         .order_by(Invoice.id.desc())
@@ -169,7 +176,9 @@ def received_payments():
     payments = q.order_by(Payment.received_date.desc(), Payment.id.desc()).all()
     detail_map = {
         int(d.payment_id): d
-        for d in AccPaymentDetail.query.filter_by(acc_organization_id=acc_org.id).all()
+        for d in AccPaymentDetail.query.filter_by(
+            acc_organization_id=acc_org.id, is_deleted=False
+        ).all()
     }
     if mode_filter:
         payments = [
@@ -240,19 +249,26 @@ def payment_history():
     all_payments = q.order_by(Payment.created_at.desc(), Payment.id.desc()).all()
     detail_map = {
         int(d.payment_id): d
-        for d in AccPaymentDetail.query.filter_by(acc_organization_id=acc_org.id).all()
+        for d in AccPaymentDetail.query.filter_by(
+            acc_organization_id=acc_org.id, is_deleted=False
+        ).all()
     }
     allocations = (
-        AccInvoicePaymentAllocation.query.filter_by(acc_organization_id=acc_org.id)
+        AccInvoicePaymentAllocation.query.filter_by(
+            acc_organization_id=acc_org.id, is_deleted=False
+        )
         .order_by(AccInvoicePaymentAllocation.created_at.desc())
         .limit(100)
         .all()
     )
     inv_map = {
         int(i.id): i
-        for i in Invoice.query.filter_by(organization_id=crm_org_id).all()
+        for i in Invoice.query.filter_by(organization_id=crm_org_id, is_deleted=False).all()
     }
-    pay_map = {int(p.id): p for p in Payment.query.filter_by(organization_id=crm_org_id).all()}
+    pay_map = {
+        int(p.id): p
+        for p in Payment.query.filter_by(organization_id=crm_org_id, is_deleted=False).all()
+    }
 
     return render_template(
         "finance/payment_history.html",
@@ -312,6 +328,7 @@ def add_payment():
     invoices = (
         Invoice.query.filter(
             Invoice.organization_id == crm_org_id,
+            Invoice.is_deleted.isnot(True),
             Invoice.status != InvoiceStatus.CANCELLED,
         )
         .order_by(Invoice.id.desc())
@@ -384,6 +401,7 @@ def edit_payment(payment_id: int):
     invoices = (
         Invoice.query.filter(
             Invoice.organization_id == crm_org_id,
+            Invoice.is_deleted.isnot(True),
             Invoice.status != InvoiceStatus.CANCELLED,
         )
         .order_by(Invoice.id.desc())
@@ -415,17 +433,17 @@ def view_payment(payment_id: int):
     payment = Payment.query.filter_by(
         id=payment_id, organization_id=crm_org_id, is_deleted=False
     ).first_or_404()
-    detail = AccPaymentDetail.query.filter_by(payment_id=payment.id).first()
+    detail = AccPaymentDetail.query.filter_by(payment_id=payment.id, is_deleted=False).first()
     allocations = (
         AccInvoicePaymentAllocation.query.filter_by(
-            acc_organization_id=acc_org.id, payment_id=payment.id
+            acc_organization_id=acc_org.id, payment_id=payment.id, is_deleted=False
         )
         .order_by(AccInvoicePaymentAllocation.created_at.desc())
         .all()
     )
     inv_map = {
         int(i.id): i
-        for i in Invoice.query.filter_by(organization_id=crm_org_id).all()
+        for i in Invoice.query.filter_by(organization_id=crm_org_id, is_deleted=False).all()
     }
     open_invoices = [
         i for i in inv_map.values() if i.status != InvoiceStatus.CANCELLED
@@ -466,10 +484,11 @@ def payment_receipt(payment_id: int):
     detail = AccPaymentDetail.query.filter_by(payment_id=payment.id).first()
     settings = get_or_create_finance_settings(crm_org_id)
     allocations = AccInvoicePaymentAllocation.query.filter_by(
-        acc_organization_id=acc_org.id, payment_id=payment.id
+        acc_organization_id=acc_org.id, payment_id=payment.id, is_deleted=False
     ).all()
     inv_map = {
-        int(i.id): i for i in Invoice.query.filter_by(organization_id=crm_org_id).all()
+        int(i.id): i
+        for i in Invoice.query.filter_by(organization_id=crm_org_id, is_deleted=False).all()
     }
     return render_template(
         "finance/payment_receipt.html",
@@ -497,7 +516,7 @@ def mark_payment_received_route(payment_id: int):
     actor_emp_id = resolve_actor_employee_id(acc_user, crm_org_id)
 
     try:
-        inv_id = tenant_record_id(Invoice, request.form.get("invoice_id"), crm_org_id)
+        inv_id = tenant_record_id(Invoice, request.form.get("invoice_id"), crm_org_id, is_deleted=False)
         mark_payment_received(
             acc_org=acc_org,
             acc_user=acc_user,
@@ -545,7 +564,7 @@ def allocate_payment_route(payment_id: int):
 
     try:
         invoice_id = tenant_record_id(
-            Invoice, request.form.get("invoice_id"), crm_org_id, allow_none=False
+            Invoice, request.form.get("invoice_id"), crm_org_id, allow_none=False, is_deleted=False
         )
         order_id = tenant_record_id(
             OrderMaster, request.form.get("order_id"), crm_org_id, is_deleted=False
@@ -631,6 +650,7 @@ def download_payment_document(doc_id: int):
         PaymentDocument.query.join(Payment, PaymentDocument.payment_id == Payment.id)
         .filter(
             PaymentDocument.id == doc_id,
+            PaymentDocument.is_deleted.isnot(True),
             Payment.organization_id == crm_org_id,
             Payment.is_deleted.isnot(True),
         )
@@ -657,7 +677,12 @@ def delete_payment(payment_id: int):
     payment = Payment.query.filter_by(
         id=payment_id, organization_id=crm_org_id, is_deleted=False
     ).first_or_404()
-    payment.is_deleted = True
+    actor_emp_id = resolve_actor_employee_id(acc_user, crm_org_id)
+    soft_delete_finance_record(
+        payment,
+        deleted_by_emp_id=actor_emp_id,
+        deleted_by_acc_user_id=acc_user.id,
+    )
     record_audit_event(
         event_type="finance.payment.deleted",
         summary=f"Soft-deleted payment {payment.payment_number} ({payment.customer_name})",
@@ -671,3 +696,108 @@ def delete_payment(payment_id: int):
     db.session.commit()
     flash(f"Payment {payment.payment_number} deleted.", "info")
     return redirect(url_for("acc_finance.payment_history"))
+
+
+@acc_finance_bp.route("/payments/document/<int:doc_id>/delete", methods=["POST"])
+@acc_login_required
+@require_active_org
+@require_acc_permissions("vouchers.edit_draft")
+def delete_payment_document(doc_id: int):
+    acc_org, crm_org_id, acc_user = get_finance_crm_context()
+    if crm_org_id is None:
+        return render_crm_link_required_page("Payments")
+
+    doc = (
+        PaymentDocument.query.join(Payment, PaymentDocument.payment_id == Payment.id)
+        .filter(
+            PaymentDocument.id == doc_id,
+            PaymentDocument.is_deleted.isnot(True),
+            Payment.organization_id == crm_org_id,
+            Payment.is_deleted.isnot(True),
+        )
+        .first_or_404()
+    )
+    soft_delete_finance_record(doc)
+    record_audit_event(
+        event_type="finance.payment_document.soft_deleted",
+        summary=f"Soft-deleted payment document #{doc.id} ({doc.original_name})",
+        acc_organization_id=acc_org.id,
+        actor_acc_user_id=acc_user.id,
+        actor_crm_user_id=acc_user.crm_user_id,
+        entity_type="payment_document",
+        entity_id=doc.id,
+        standalone=False,
+    )
+    db.session.commit()
+    flash("Supporting document moved to Trash.", "info")
+    return redirect(url_for("acc_finance.view_payment", payment_id=doc.payment_id))
+
+
+@acc_finance_bp.route("/payments/allocation/<int:alloc_id>/delete", methods=["POST"])
+@acc_login_required
+@require_active_org
+@require_acc_permissions("vouchers.reverse")
+def delete_payment_allocation(alloc_id: int):
+    acc_org, crm_org_id, acc_user = get_finance_crm_context()
+    if crm_org_id is None:
+        return render_crm_link_required_page("Payments")
+
+    alloc = AccInvoicePaymentAllocation.query.filter_by(
+        id=alloc_id, acc_organization_id=acc_org.id, is_deleted=False
+    ).first_or_404()
+    soft_delete_acc_record(alloc, deleted_by_acc_user_id=acc_user.id)
+    if alloc.invoice_id:
+        inv = Invoice.query.filter_by(
+            id=alloc.invoice_id, organization_id=crm_org_id, is_deleted=False
+        ).first()
+        if inv is not None:
+            db.session.flush()
+            sync_invoice_payment_status(inv, acc_org)
+    record_audit_event(
+        event_type="finance.payment_allocation.soft_deleted",
+        summary=f"Soft-deleted payment allocation #{alloc.id}",
+        acc_organization_id=acc_org.id,
+        actor_acc_user_id=acc_user.id,
+        actor_crm_user_id=acc_user.crm_user_id,
+        entity_type="payment_allocation",
+        entity_id=alloc.id,
+        standalone=False,
+    )
+    db.session.commit()
+    flash("Payment allocation moved to Trash.", "info")
+    return redirect(url_for("acc_finance.view_payment", payment_id=alloc.payment_id))
+
+
+@acc_finance_bp.route("/payments/remark/<int:remark_id>/delete", methods=["POST"])
+@acc_login_required
+@require_active_org
+@require_acc_permissions("vouchers.reverse")
+def delete_payment_remark(remark_id: int):
+    acc_org, crm_org_id, acc_user = get_finance_crm_context()
+    if crm_org_id is None:
+        return render_crm_link_required_page("Payments")
+
+    rem = (
+        PaymentRemark.query.join(Payment, PaymentRemark.payment_id == Payment.id)
+        .filter(
+            PaymentRemark.id == remark_id,
+            PaymentRemark.is_deleted.isnot(True),
+            Payment.organization_id == crm_org_id,
+            Payment.is_deleted.isnot(True),
+        )
+        .first_or_404()
+    )
+    soft_delete_finance_record(rem)
+    record_audit_event(
+        event_type="finance.payment_remark.soft_deleted",
+        summary=f"Soft-deleted payment remark #{rem.id}",
+        acc_organization_id=acc_org.id,
+        actor_acc_user_id=acc_user.id,
+        actor_crm_user_id=acc_user.crm_user_id,
+        entity_type="payment_remark",
+        entity_id=rem.id,
+        standalone=False,
+    )
+    db.session.commit()
+    flash("Remark moved to Trash.", "info")
+    return redirect(url_for("acc_finance.view_payment", payment_id=rem.payment_id))

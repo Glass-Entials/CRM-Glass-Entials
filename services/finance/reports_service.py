@@ -30,6 +30,7 @@ def build_gstr3b_summary(crm_org_id: int, start: datetime.date, end: datetime.da
     invoices = (
         Invoice.query.filter(
             Invoice.organization_id == int(crm_org_id),
+            Invoice.is_deleted.isnot(True),
             Invoice.status != InvoiceStatus.CANCELLED,
             Invoice.issue_date >= start_dt,
             Invoice.issue_date <= end_dt,
@@ -129,6 +130,7 @@ def build_financial_summary_report(
     invoices = (
         Invoice.query.filter(
             Invoice.organization_id == int(crm_org_id),
+            Invoice.is_deleted.isnot(True),
             Invoice.issue_date >= start_dt,
             Invoice.issue_date <= end_dt,
         )

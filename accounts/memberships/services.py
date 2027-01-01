@@ -604,9 +604,13 @@ def revoke_member_invitation(
             )
             return False, "Only an Owner can revoke an Owner invitation.", 403
 
+        now = _utcnow()
         inv_id_val = int(inv.id)
         inv_email_val = inv.email
-        inv.revoked_at = _utcnow()
+        inv.revoked_at = now
+        inv.is_deleted = True
+        inv.deleted_at = now
+        inv.deleted_by_acc_user_id = actor_member.acc_user_id
         db.session.commit()
     except (IntegrityError, OperationalError, DBAPIError) as exc:
         if not is_concurrent_db_conflict(exc):
@@ -1373,6 +1377,9 @@ def remove_member(
     target.removed_at = now
     target.removed_by_acc_user_id = actor_member.acc_user_id
     target.removal_reason = clean_reason
+    target.is_deleted = True
+    target.deleted_at = now
+    target.deleted_by_acc_user_id = actor_member.acc_user_id
     db.session.commit()
 
     target_user = db.session.get(AccUser, target.acc_user_id)
@@ -1424,6 +1431,9 @@ def leave_organization(
     target.removed_at = now
     target.removed_by_acc_user_id = actor_member.acc_user_id
     target.removal_reason = "left_voluntarily"
+    target.is_deleted = True
+    target.deleted_at = now
+    target.deleted_by_acc_user_id = actor_member.acc_user_id
     db.session.commit()
     session.pop(SESSION_ACTIVE_ORG_ID_KEY, None)
 

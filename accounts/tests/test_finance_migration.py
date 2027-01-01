@@ -835,7 +835,7 @@ class AccountsFinanceMigrationTests(unittest.TestCase):
         r_inv1 = client.post(
             "/invoices/new",
             data={
-                "invoice_date": "2026-12-10",
+                "issue_date": "2026-12-10",
                 "due_date": "2026-12-25",
                 "customer_id": str(self.cust1.id),
                 "status": "Sent",
@@ -860,7 +860,7 @@ class AccountsFinanceMigrationTests(unittest.TestCase):
         r_inv2 = client.post(
             "/invoices/new",
             data={
-                "invoice_date": "2026-12-12",
+                "issue_date": "2026-12-12",
                 "due_date": "2026-12-27",
                 "customer_id": str(self.cust_interstate.id),
                 "status": "Sent",
@@ -1034,9 +1034,9 @@ class AccountsFinanceMigrationTests(unittest.TestCase):
         self.assertIn(b"3.1(a),Outward Taxable Supplies (Taxable Value),40000.00", gstr3b_csv.data)
         gstr3b_csv.close()
 
-        fin_rep = client.get("/reports/financial")
+        fin_rep = client.get("/reports/financial?report_type=monthly&year=2026&month=12")
         self.assertEqual(fin_rep.status_code, 200)
-        fin_csv = client.get("/reports/financial/export")
+        fin_csv = client.get("/reports/financial/export?report_type=monthly&year=2026&month=12")
         self.assertEqual(fin_csv.status_code, 200)
         self.assertIn(b"Total Invoiced Revenue (Incl. GST),47200.00", fin_csv.data)
         fin_csv.close()
@@ -1813,7 +1813,15 @@ class AccountsFinanceMigrationTests(unittest.TestCase):
 
     def test_14_accounts_portal_soft_delete_and_trash_restore(self):
         """Every delete/replace action in Accounts Portal soft-deletes and preserves records for Trash restore."""
-        from model import QuotationAttachment, QuotationTerm, QuotationTermGroup
+        from model import (
+            InvoiceItem,
+            PaymentDocument,
+            QuotationAttachment,
+            QuotationCustomField,
+            QuotationItem,
+            QuotationTerm,
+            QuotationTermGroup,
+        )
 
         client = self._acc_client(self.acc_u_owner, self.acc_org1)
 
@@ -1895,10 +1903,82 @@ class AccountsFinanceMigrationTests(unittest.TestCase):
         att = QuotationAttachment.query.filter_by(quotation_id=q_att_parent.id).first()
         self.assertIsNotNone(att)
         self.assertEqual(client.post(f"/quotations/attachment/{att.id}/delete").status_code, 200)
-        self.assertIsNotNone(db.session.get(QuotationAttachment, att.id))
+        att_row = db.session.get(QuotationAttachment, att.id)
+        self.assertIsNotNone(att_row)
+        self.assertTrue(att_row.is_deleted)
         self.assertEqual(client.get(f"/quotations/attachment/{att.id}").status_code, 404)
 
-        # 7. Payment soft-delete sets is_deleted=True and hides from history
+        # Editing quotation soft-deletes old QuotationItem rows instead of hard deleting
+        r_qe = client.post(
+            f"/quotations/{q_att_parent.id}/edit",
+            data={
+                "quotation_number": q_att_parent.quotation_number,
+                "issue_date": "2026-12-31",
+                "customer_id": str(self.cust1.id),
+                "item_name[]": ["Glass Panel v2"],
+                "quantity[]": ["2"],
+                "rate[]": ["600"],
+                "gst_rate[]": ["18"],
+            },
+            follow_redirects=False,
+        )
+        self.assertEqual(r_qe.status_code, 302)
+        db.session.refresh(q_att_parent)
+        self.assertEqual([it.item_name for it in q_att_parent.items], ["Glass Panel v2"])
+        old_q_item = QuotationItem.query.filter_by(
+            quotation_id=q_att_parent.id, item_name="Glass Panel", is_deleted=True
+        ).first()
+        self.assertIsNotNone(old_q_item)
+
+        # 6b. Invoice item soft-delete on edit + Invoice soft-delete + Payment document & allocation soft-delete
+        r_inv = client.post(
+            "/invoices/new",
+            data={
+                "customer_id": str(self.cust1.id),
+                "issue_date": "2026-12-31",
+                "item_name[]": ["Toughened Sheet"],
+                "quantity[]": ["1"],
+                "rate[]": ["1000"],
+                "gst_rate[]": ["18"],
+            },
+            follow_redirects=False,
+        )
+        self.assertEqual(r_inv.status_code, 302)
+        inv_sd = Invoice.query.filter_by(organization_id=self.crm_org1.id).order_by(Invoice.id.desc()).first()
+        self.assertIsNotNone(inv_sd)
+        r_inv_ed = client.post(
+            f"/invoices/{inv_sd.id}/edit",
+            data={
+                "customer_id": str(self.cust1.id),
+                "issue_date": "2026-12-31",
+                "item_name[]": ["Toughened Sheet v2"],
+                "quantity[]": ["1"],
+                "rate[]": ["1000"],
+                "gst_rate[]": ["18"],
+            },
+            follow_redirects=False,
+        )
+        self.assertEqual(r_inv_ed.status_code, 302)
+        db.session.refresh(inv_sd)
+        self.assertEqual([it.item_name for it in inv_sd.items], ["Toughened Sheet v2"])
+        self.assertIsNotNone(
+            InvoiceItem.query.filter_by(invoice_id=inv_sd.id, item_name="Toughened Sheet", is_deleted=True).first()
+        )
+
+        # Custom field & Term group soft-delete
+        self.assertEqual(
+            client.post("/finance-settings/custom-fields", data={"label": "Site Zone"}).status_code,
+            302,
+        )
+        cf_sd = QuotationCustomField.query.filter_by(organization_id=self.crm_org1.id, label="Site Zone").first()
+        self.assertEqual(client.post(f"/finance-settings/custom-fields/{cf_sd.id}/delete").status_code, 302)
+        db.session.refresh(cf_sd)
+        self.assertTrue(cf_sd.is_deleted)
+        self.assertEqual(client.post(f"/finance-settings/terms/groups/{grp.id}/delete").status_code, 302)
+        db.session.refresh(grp)
+        self.assertTrue(grp.is_deleted)
+
+        # 7. Payment + Document + Allocation soft-delete sets is_deleted=True
         r_p = client.post(
             "/payments/add",
             data={
@@ -1907,22 +1987,56 @@ class AccountsFinanceMigrationTests(unittest.TestCase):
                 "amount": "1200",
                 "due_date": "2026-12-31",
                 "assigned_to": str(self.emp_owner.id),
+                "mark_received_now": "1",
+                "payment_mode": "NEFT",
+                "invoice_id": str(inv_sd.id),
+                "allocate_amount": "500",
+                "documents": (io.BytesIO(b"%PDF-1.4 proof"), "proof.pdf"),
             },
+            content_type="multipart/form-data",
             follow_redirects=False,
         )
         self.assertEqual(r_p.status_code, 302)
         pay = Payment.query.filter_by(organization_id=self.crm_org1.id).order_by(Payment.id.desc()).first()
+        pdoc = PaymentDocument.query.filter_by(payment_id=pay.id).first()
+        palloc = AccInvoicePaymentAllocation.query.filter_by(payment_id=pay.id, invoice_id=inv_sd.id).first()
+        self.assertEqual(client.post(f"/payments/document/{pdoc.id}/delete").status_code, 302)
+        db.session.refresh(pdoc)
+        self.assertTrue(pdoc.is_deleted)
+        self.assertEqual(client.get(f"/payments/document/{pdoc.id}").status_code, 404)
+
+        self.assertEqual(client.post(f"/payments/allocation/{palloc.id}/delete").status_code, 302)
+        db.session.refresh(palloc)
+        self.assertTrue(palloc.is_deleted)
+
+        self.assertEqual(client.post(f"/invoices/{inv_sd.id}/delete").status_code, 302)
+        db.session.refresh(inv_sd)
+        self.assertTrue(inv_sd.is_deleted)
+        self.assertIsNotNone(inv_sd.deleted_at)
+        self.assertEqual(client.get(f"/invoices/{inv_sd.id}").status_code, 404)
+
         self.assertEqual(client.post(f"/payments/{pay.id}/delete").status_code, 302)
         db.session.refresh(pay)
         self.assertTrue(pay.is_deleted)
+        self.assertIsNotNone(pay.deleted_at)
 
-        # 8. Trash lists soft-deleted records and Restore recovers them cleanly (RBAC enforced)
+        # 8. Trash lists all soft-deleted records and Restore recovers them cleanly (RBAC enforced)
         viewer_client = self._acc_client(self.acc_u_viewer, self.acc_org1)
         self.assertEqual(viewer_client.get("/trash").status_code, 403)
 
         client = self._acc_client(self.acc_u_owner, self.acc_org1)
         trash_html = client.get("/trash").get_data(as_text=True)
-        for item_txt in ("SoftDel Bank", "softdel@okaxis", "SoftDel Client Co", "Old Term A", pay.payment_number):
+        for item_txt in (
+            "SoftDel Bank",
+            "softdel@okaxis",
+            "SoftDel Client Co",
+            "Old Term A",
+            pay.payment_number,
+            inv_sd.invoice_number,
+            "spec.pdf",
+            "proof.pdf",
+            "Site Zone",
+        ):
             self.assertIn(item_txt, trash_html)
 
         self.assertEqual(client.post(f"/trash/restore/bank_account/{bank_id}").status_code, 302)
@@ -1930,9 +2044,25 @@ class AccountsFinanceMigrationTests(unittest.TestCase):
         self.assertFalse(b_row.is_deleted)
         self.assertTrue(b_row.is_active)
 
+        self.assertEqual(client.post(f"/trash/restore/invoice/{inv_sd.id}").status_code, 302)
+        db.session.refresh(inv_sd)
+        self.assertFalse(inv_sd.is_deleted)
+
         self.assertEqual(client.post(f"/trash/restore/payment/{pay.id}").status_code, 302)
         db.session.refresh(pay)
         self.assertFalse(pay.is_deleted)
+
+        self.assertEqual(client.post(f"/trash/restore/payment_allocation/{palloc.id}").status_code, 302)
+        db.session.refresh(palloc)
+        self.assertFalse(palloc.is_deleted)
+
+        self.assertEqual(client.post(f"/trash/restore/quotation_attachment/{att.id}").status_code, 302)
+        db.session.refresh(att_row)
+        self.assertFalse(att_row.is_deleted)
+
+        self.assertEqual(client.post(f"/trash/restore/custom_field/{cf_sd.id}").status_code, 302)
+        db.session.refresh(cf_sd)
+        self.assertFalse(cf_sd.is_deleted)
 
 
 if __name__ == "__main__":

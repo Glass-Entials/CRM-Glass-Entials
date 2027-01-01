@@ -32,6 +32,12 @@
         {% if acc_has_perm('vouchers.create') %}
             <a class="ws-btn ws-btn--primary" href="{{ url_for('acc_finance.add_payment', invoice_id=invoice.id) }}">Record Payment</a>
         {% endif %}
+        {% if acc_has_perm('vouchers.reverse') %}
+        <form method="post" action="{{ url_for('acc_finance.delete_invoice', invoice_id=invoice.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="ws-btn ws-btn--danger" type="submit" data-confirm="Move Invoice {{ invoice.invoice_number }} to Trash?">Delete</button>
+        </form>
+        {% endif %}
     </div>
 </section>
 

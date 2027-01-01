@@ -1,4 +1,4 @@
-﻿"""
+"""
 GST Export Service - GlassEntials CRM
 Reads data exclusively from the existing Invoice module.
 """
@@ -84,6 +84,7 @@ def _fetch_invoices(org_id, start, end, include_cancelled=False):
         Invoice.query
         .filter(
             Invoice.organization_id == org_id,
+            Invoice.is_deleted.isnot(True),
             Invoice.issue_date >= datetime.combine(start, datetime.min.time()),
             Invoice.issue_date <= datetime.combine(end, datetime.max.time()),
         )

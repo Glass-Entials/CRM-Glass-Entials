@@ -89,7 +89,13 @@
         </form>
         <div class="ws-actions">
         {% for cf in custom_fields %}
-            <span class="ws-badge">{{ cf.label }} ({{ cf.field_key }})</span>
+            <div class="fin-inline-actions">
+                <span class="ws-badge">{{ cf.label }} ({{ cf.field_key }})</span>
+                <form method="post" action="{{ url_for('acc_finance.delete_custom_field', field_id=cf.id) }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button class="ws-btn ws-btn--danger ws-btn--sm" type="submit" aria-label="Delete custom field">&times;</button>
+                </form>
+            </div>
         {% else %}
             <span class="ws-muted">No custom fields defined yet.</span>
         {% endfor %}
@@ -105,7 +111,13 @@
         </form>
         {% for grp in term_groups %}
         <div class="fin-term-group">
-            <strong>{{ grp.name }}</strong>
+            <div class="fin-inline-actions">
+                <strong>{{ grp.name }}</strong>
+                <form method="post" action="{{ url_for('acc_finance.delete_term_group', group_id=grp.id) }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button class="ws-btn ws-btn--danger ws-btn--sm" type="submit" aria-label="Delete terms group">&times;</button>
+                </form>
+            </div>
             <form method="post" action="{{ url_for('acc_finance.create_term') }}" class="fin-inline-actions mt-2 mb-2">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <input type="hidden" name="group_id" value="{{ grp.id }}">

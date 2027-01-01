@@ -1836,6 +1836,11 @@ class Invoice(db.Model):
         onupdate=datetime.utcnow,
     )
     created_by = db.Column(db.Integer, db.ForeignKey("employee.id"), nullable=False)
+    is_deleted = db.Column(
+        db.Boolean, default=False, server_default=db.text("0"), nullable=False
+    )
+    deleted_at = db.Column(db.DateTime, nullable=True)
+    deleted_by = db.Column(db.Integer, nullable=True)
 
     # Relationships
     customer = db.relationship(
@@ -1847,7 +1852,10 @@ class Invoice(db.Model):
         "Employee", foreign_keys=[created_by], backref="invoices_created"
     )
     items = db.relationship(
-        "InvoiceItem", backref="invoice", cascade="all, delete-orphan"
+        "InvoiceItem",
+        primaryjoin="and_(Invoice.id==InvoiceItem.invoice_id, InvoiceItem.is_deleted.isnot(True))",
+        backref="invoice",
+        cascade="save-update, merge",
     )
 
     @property
@@ -1895,6 +1903,10 @@ class InvoiceItem(db.Model):
     amount = db.Column(db.Float, default=0.0)  # pre-tax subtotal
     gst_amount = db.Column(db.Float, default=0.0)
     total = db.Column(db.Float, default=0.0)  # amount + gst
+    is_deleted = db.Column(
+        db.Boolean, default=False, server_default=db.text("0"), nullable=False
+    )
+    deleted_at = db.Column(db.DateTime, nullable=True)
 
     def __repr__(self):
         return f"<InvoiceItem {self.description}>"
@@ -1916,6 +1928,8 @@ class Expense(db.Model):
     description = db.Column(db.Text, nullable=True)
     receipt_path = db.Column(db.String(255), nullable=True)  # Filename of the proof
     is_deleted = db.Column(db.Boolean, default=False)
+    deleted_at = db.Column(db.DateTime, nullable=True)
+    deleted_by = db.Column(db.Integer, nullable=True)
 
     # Foreign Keys
     organization_id = db.Column(
@@ -2055,6 +2069,8 @@ class Quotation(db.Model):
     )
     created_by = db.Column(db.Integer, db.ForeignKey("employee.id"), nullable=False)
     is_deleted = db.Column(db.Boolean, default=False)
+    deleted_at = db.Column(db.DateTime, nullable=True)
+    deleted_by = db.Column(db.Integer, nullable=True)
 
     # Relationships
     customer = db.relationship(
@@ -2070,24 +2086,40 @@ class Quotation(db.Model):
     )
     items = db.relationship(
         "QuotationItem",
+        primaryjoin="and_(Quotation.id==QuotationItem.quotation_id, QuotationItem.is_deleted.isnot(True))",
         backref="quotation",
-        cascade="all, delete-orphan",
+        cascade="save-update, merge",
         order_by="QuotationItem.sort_order",
     )
     custom_field_values = db.relationship(
-        "QuotationCustomFieldValue", backref="quotation", cascade="all, delete-orphan"
+        "QuotationCustomFieldValue",
+        primaryjoin="and_(Quotation.id==QuotationCustomFieldValue.quotation_id, QuotationCustomFieldValue.is_deleted.isnot(True))",
+        backref="quotation",
+        cascade="save-update, merge",
     )
     attachments = db.relationship(
-        "QuotationAttachment", backref="quotation", cascade="all, delete-orphan"
+        "QuotationAttachment",
+        primaryjoin="and_(Quotation.id==QuotationAttachment.quotation_id, QuotationAttachment.is_deleted.isnot(True))",
+        backref="quotation",
+        cascade="save-update, merge",
     )
     signatures = db.relationship(
-        "QuotationSignature", backref="quotation", cascade="all, delete-orphan"
+        "QuotationSignature",
+        primaryjoin="and_(Quotation.id==QuotationSignature.quotation_id, QuotationSignature.is_deleted.isnot(True))",
+        backref="quotation",
+        cascade="save-update, merge",
     )
     tax_summary = db.relationship(
-        "QuotationTaxSummary", backref="quotation", cascade="all, delete-orphan"
+        "QuotationTaxSummary",
+        primaryjoin="and_(Quotation.id==QuotationTaxSummary.quotation_id, QuotationTaxSummary.is_deleted.isnot(True))",
+        backref="quotation",
+        cascade="save-update, merge",
     )
     term_links = db.relationship(
-        "QuotationTermLink", backref="quotation", cascade="all, delete-orphan"
+        "QuotationTermLink",
+        primaryjoin="and_(Quotation.id==QuotationTermLink.quotation_id, QuotationTermLink.is_deleted.isnot(True))",
+        backref="quotation",
+        cascade="save-update, merge",
     )
 
     @property
@@ -2147,6 +2179,10 @@ class QuotationItem(db.Model):
     # Flags
     is_undefined_size = db.Column(db.Boolean, default=False)
     is_all_selection = db.Column(db.Boolean, default=False)
+    is_deleted = db.Column(
+        db.Boolean, default=False, server_default=db.text("0"), nullable=False
+    )
+    deleted_at = db.Column(db.DateTime, nullable=True)
 
     def __repr__(self):
         return f"<QuotationItem {self.item_name} for Quotation {self.quotation_id}>"
@@ -2211,6 +2247,10 @@ class QuotationSettings(db.Model):
     # Default signature
     default_signature_path = db.Column(db.String(255), nullable=True)
     default_signature_label = db.Column(db.String(100), default="Authorised Signatory")
+    is_deleted = db.Column(
+        db.Boolean, default=False, server_default=db.text("0"), nullable=False
+    )
+    deleted_at = db.Column(db.DateTime, nullable=True)
 
     organization = db.relationship(
         "Organization", backref=db.backref("quotation_settings", uselist=False)
@@ -2244,6 +2284,10 @@ class QuotationCustomField(db.Model):
     is_active = db.Column(db.Boolean, default=True)
     is_default_visible = db.Column(db.Boolean, default=False)
     is_system = db.Column(db.Boolean, default=False)  # System fields can't be deleted
+    is_deleted = db.Column(
+        db.Boolean, default=False, server_default=db.text("0"), nullable=False
+    )
+    deleted_at = db.Column(db.DateTime, nullable=True)
 
     organization = db.relationship(
         "Organization", backref=db.backref("quotation_custom_fields", lazy="dynamic")
@@ -2268,6 +2312,10 @@ class QuotationCustomFieldValue(db.Model):
         index=True,
     )
     value = db.Column(db.Text, nullable=True)
+    is_deleted = db.Column(
+        db.Boolean, default=False, server_default=db.text("0"), nullable=False
+    )
+    deleted_at = db.Column(db.DateTime, nullable=True)
 
     field = db.relationship("QuotationCustomField", backref="field_values")
 
@@ -2291,14 +2339,19 @@ class QuotationTermGroup(db.Model):
     sort_order = db.Column(db.Integer, default=0)
     is_active = db.Column(db.Boolean, default=True)
     is_default = db.Column(db.Boolean, default=False)  # auto-attach to new quotations
+    is_deleted = db.Column(
+        db.Boolean, default=False, server_default=db.text("0"), nullable=False
+    )
+    deleted_at = db.Column(db.DateTime, nullable=True)
 
     organization = db.relationship(
         "Organization", backref=db.backref("quotation_term_groups", lazy="dynamic")
     )
     terms = db.relationship(
         "QuotationTerm",
+        primaryjoin="and_(QuotationTermGroup.id==QuotationTerm.group_id, QuotationTerm.is_deleted.isnot(True))",
         backref="group",
-        cascade="all, delete-orphan",
+        cascade="save-update, merge",
         order_by="QuotationTerm.sort_order",
     )
 
@@ -2319,6 +2372,10 @@ class QuotationTerm(db.Model):
     term_body = db.Column(db.Text, nullable=False)
     sort_order = db.Column(db.Integer, default=0)
     is_active = db.Column(db.Boolean, default=True)
+    is_deleted = db.Column(
+        db.Boolean, default=False, server_default=db.text("0"), nullable=False
+    )
+    deleted_at = db.Column(db.DateTime, nullable=True)
     version = db.Column(db.Integer, default=1)
 
     organization = db.relationship(
@@ -2347,6 +2404,10 @@ class QuotationTermLink(db.Model):
     custom_title = db.Column(db.String(255), nullable=True)
     custom_body = db.Column(db.Text, nullable=True)
     sort_order = db.Column(db.Integer, default=0)
+    is_deleted = db.Column(
+        db.Boolean, default=False, server_default=db.text("0"), nullable=False
+    )
+    deleted_at = db.Column(db.DateTime, nullable=True)
 
     term = db.relationship("QuotationTerm", backref="term_links")
     group = db.relationship("QuotationTermGroup", backref="term_links")
@@ -2374,6 +2435,10 @@ class QuotationAttachment(db.Model):
     organization_id = db.Column(
         db.Integer, db.ForeignKey("organization.id"), nullable=True
     )
+    is_deleted = db.Column(
+        db.Boolean, default=False, server_default=db.text("0"), nullable=False
+    )
+    deleted_at = db.Column(db.DateTime, nullable=True)
 
     def __repr__(self):
         return f"<QuotationAttachment {self.original_name}>"
@@ -2395,6 +2460,10 @@ class QuotationSignature(db.Model):
     pad_data = db.Column(db.Text, nullable=True)  # base64 data URL from pad
     label = db.Column(db.String(100), default="Authorised Signatory")
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    is_deleted = db.Column(
+        db.Boolean, default=False, server_default=db.text("0"), nullable=False
+    )
+    deleted_at = db.Column(db.DateTime, nullable=True)
 
     def __repr__(self):
         return f"<QuotationSignature quotation={self.quotation_id}>"
@@ -2417,6 +2486,10 @@ class QuotationTaxSummary(db.Model):
     cgst_amount = db.Column(db.Float, default=0.0)
     igst_amount = db.Column(db.Float, default=0.0)
     total_tax = db.Column(db.Float, default=0.0)
+    is_deleted = db.Column(
+        db.Boolean, default=False, server_default=db.text("0"), nullable=False
+    )
+    deleted_at = db.Column(db.DateTime, nullable=True)
 
     def __repr__(self):
         return (
@@ -2842,17 +2915,25 @@ class Payment(db.Model):
         onupdate=datetime.utcnow,
     )
     is_deleted            = db.Column(db.Boolean, default=False)
+    deleted_at            = db.Column(db.DateTime, nullable=True)
+    deleted_by            = db.Column(db.Integer, nullable=True)
 
     # Relationships
     assigned_employee     = db.relationship("Employee", foreign_keys=[assigned_to], backref="assigned_payments")
     received_employee     = db.relationship("Employee", foreign_keys=[received_by], backref="received_payments")
     creator               = db.relationship("User", foreign_keys=[created_by], backref="created_payments")
     remarks               = db.relationship(
-        "PaymentRemark", back_populates="payment", cascade="all, delete-orphan",
+        "PaymentRemark",
+        primaryjoin="and_(Payment.id==PaymentRemark.payment_id, PaymentRemark.is_deleted.isnot(True))",
+        back_populates="payment",
+        cascade="save-update, merge",
         order_by="PaymentRemark.created_at.desc()"
     )
     documents             = db.relationship(
-        "PaymentDocument", back_populates="payment", cascade="all, delete-orphan",
+        "PaymentDocument",
+        primaryjoin="and_(Payment.id==PaymentDocument.payment_id, PaymentDocument.is_deleted.isnot(True))",
+        back_populates="payment",
+        cascade="save-update, merge",
         order_by="PaymentDocument.uploaded_at.desc()"
     )
 
@@ -2870,6 +2951,8 @@ class PaymentRemark(db.Model):
     remark      = db.Column(db.Text, nullable=False)
     created_by  = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=True)
     created_at  = db.Column(db.DateTime, default=datetime.utcnow)
+    is_deleted  = db.Column(db.Boolean, default=False, server_default=db.text("0"), nullable=False)
+    deleted_at  = db.Column(db.DateTime, nullable=True)
 
     # Future: next_followup_date = db.Column(db.Date, nullable=True)
 
@@ -2890,6 +2973,8 @@ class PaymentDocument(db.Model):
     file_type       = db.Column(db.String(50), nullable=True)
     uploaded_at     = db.Column(db.DateTime, default=datetime.utcnow)
     uploaded_by     = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=True)
+    is_deleted      = db.Column(db.Boolean, default=False, server_default=db.text("0"), nullable=False)
+    deleted_at      = db.Column(db.DateTime, nullable=True)
 
     payment         = db.relationship("Payment", back_populates="documents")
     uploader        = db.relationship("User", foreign_keys=[uploaded_by], backref="uploaded_payment_docs")
@@ -5783,6 +5868,13 @@ class AccUser(db.Model, UserMixin):
         db.Integer, nullable=False, default=1, server_default=db.text("1")
     )
     last_login_at = db.Column(db.DateTime, nullable=True)
+    is_deleted = db.Column(
+        db.Boolean, default=False, server_default=db.text("0"), nullable=False
+    )
+    deleted_at = db.Column(db.DateTime, nullable=True)
+    deleted_by_acc_user_id = db.Column(
+        db.Integer, db.ForeignKey("acc_user.id", ondelete="SET NULL"), nullable=True
+    )
     created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
     updated_at = db.Column(
         db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False
@@ -5797,10 +5889,16 @@ class AccUser(db.Model, UserMixin):
 
     crm_user = db.relationship("User", foreign_keys=[crm_user_id], viewonly=True)
     oauth_identities = db.relationship(
-        "AccOAuthIdentity", back_populates="user", cascade="all, delete-orphan"
+        "AccOAuthIdentity",
+        foreign_keys="AccOAuthIdentity.acc_user_id",
+        back_populates="user",
+        cascade="all, delete-orphan",
     )
     otp_records = db.relationship(
-        "AccPasswordResetOtp", back_populates="user", cascade="all, delete-orphan"
+        "AccPasswordResetOtp",
+        foreign_keys="AccPasswordResetOtp.acc_user_id",
+        back_populates="user",
+        cascade="all, delete-orphan",
     )
     memberships = db.relationship(
         "AccOrgMember",
@@ -5844,6 +5942,13 @@ class AccOAuthIdentity(db.Model):
     )
     linked_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
     last_used_at = db.Column(db.DateTime, nullable=True)
+    is_deleted = db.Column(
+        db.Boolean, default=False, server_default=db.text("0"), nullable=False
+    )
+    deleted_at = db.Column(db.DateTime, nullable=True)
+    deleted_by_acc_user_id = db.Column(
+        db.Integer, db.ForeignKey("acc_user.id", ondelete="SET NULL"), nullable=True
+    )
 
     __table_args__ = (
         UniqueConstraint("provider", "provider_subject_id", name="uq_acc_oauth_provider_sub"),
@@ -5851,7 +5956,7 @@ class AccOAuthIdentity(db.Model):
         Index("ix_acc_oauth_user", "acc_user_id"),
     )
 
-    user = db.relationship("AccUser", back_populates="oauth_identities")
+    user = db.relationship("AccUser", foreign_keys=[acc_user_id], back_populates="oauth_identities")
 
 
 class AccPasswordResetOtp(db.Model):
@@ -5881,6 +5986,13 @@ class AccPasswordResetOtp(db.Model):
     invalidated_at = db.Column(db.DateTime, nullable=True)
     created_ip = db.Column(db.String(45), nullable=True)
     created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    is_deleted = db.Column(
+        db.Boolean, default=False, server_default=db.text("0"), nullable=False
+    )
+    deleted_at = db.Column(db.DateTime, nullable=True)
+    deleted_by_acc_user_id = db.Column(
+        db.Integer, db.ForeignKey("acc_user.id", ondelete="SET NULL"), nullable=True
+    )
 
     __table_args__ = (
         Index(
@@ -5893,7 +6005,7 @@ class AccPasswordResetOtp(db.Model):
         Index("ix_acc_otp_email_created", "email", "created_at"),
     )
 
-    user = db.relationship("AccUser", back_populates="otp_records")
+    user = db.relationship("AccUser", foreign_keys=[acc_user_id], back_populates="otp_records")
 
     @validates("email")
     def _normalize_email(self, key, value):
@@ -5939,6 +6051,13 @@ class AccOrganization(db.Model):
         db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False
     )
     archived_at = db.Column(db.DateTime, nullable=True)
+    is_deleted = db.Column(
+        db.Boolean, default=False, server_default=db.text("0"), nullable=False
+    )
+    deleted_at = db.Column(db.DateTime, nullable=True)
+    deleted_by_acc_user_id = db.Column(
+        db.Integer, db.ForeignKey("acc_user.id", ondelete="SET NULL"), nullable=True
+    )
 
     __table_args__ = (
         UniqueConstraint("crm_organization_id", name="uq_acc_org_crm_org_id"),
@@ -6003,6 +6122,13 @@ class AccOrgWorkspace(db.Model):
         db.Integer, db.ForeignKey("acc_user.id", ondelete="SET NULL"), nullable=True
     )
     settings_json = db.Column(db.JSON, nullable=True)
+    is_deleted = db.Column(
+        db.Boolean, default=False, server_default=db.text("0"), nullable=False
+    )
+    deleted_at = db.Column(db.DateTime, nullable=True)
+    deleted_by_acc_user_id = db.Column(
+        db.Integer, db.ForeignKey("acc_user.id", ondelete="SET NULL"), nullable=True
+    )
     created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
     updated_at = db.Column(
         db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False
@@ -6057,6 +6183,13 @@ class AccOrgMember(db.Model):
         db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False
     )
     removed_at = db.Column(db.DateTime, nullable=True)
+    is_deleted = db.Column(
+        db.Boolean, default=False, server_default=db.text("0"), nullable=False
+    )
+    deleted_at = db.Column(db.DateTime, nullable=True)
+    deleted_by_acc_user_id = db.Column(
+        db.Integer, db.ForeignKey("acc_user.id", ondelete="SET NULL"), nullable=True
+    )
 
     __table_args__ = (
         UniqueConstraint(
@@ -6149,6 +6282,13 @@ class AccInvitation(db.Model):
     )
     last_delivery_attempt_at = db.Column(db.DateTime, nullable=True)
     delivery_error = db.Column(db.String(255), nullable=True)
+    is_deleted = db.Column(
+        db.Boolean, default=False, server_default=db.text("0"), nullable=False
+    )
+    deleted_at = db.Column(db.DateTime, nullable=True)
+    deleted_by_acc_user_id = db.Column(
+        db.Integer, db.ForeignKey("acc_user.id", ondelete="SET NULL"), nullable=True
+    )
     created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
 
     __table_args__ = (
@@ -6246,6 +6386,13 @@ class AccActivationRequest(db.Model):
     reviewed_at = db.Column(db.DateTime, nullable=True)
     fulfilled_at = db.Column(db.DateTime, nullable=True)
     expires_at = db.Column(db.DateTime, nullable=False)
+    is_deleted = db.Column(
+        db.Boolean, default=False, server_default=db.text("0"), nullable=False
+    )
+    deleted_at = db.Column(db.DateTime, nullable=True)
+    deleted_by_acc_user_id = db.Column(
+        db.Integer, db.ForeignKey("acc_user.id", ondelete="SET NULL"), nullable=True
+    )
     created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
     updated_at = db.Column(
         db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False
@@ -6357,6 +6504,13 @@ class AccHandoffNonce(db.Model):
     crm_user_id = db.Column(db.Integer, nullable=False)
     expires_at = db.Column(db.DateTime, nullable=False)
     consumed_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    is_deleted = db.Column(
+        db.Boolean, default=False, server_default=db.text("0"), nullable=False
+    )
+    deleted_at = db.Column(db.DateTime, nullable=True)
+    deleted_by_acc_user_id = db.Column(
+        db.Integer, db.ForeignKey("acc_user.id", ondelete="SET NULL"), nullable=True
+    )
 
     __table_args__ = (
         UniqueConstraint("jti", name="uq_acc_handoff_jti"),
@@ -6408,6 +6562,13 @@ class AccQuotationInvoiceLink(db.Model):
         nullable=True,
     )
     notes = db.Column(db.String(500), nullable=True)
+    is_deleted = db.Column(
+        db.Boolean, default=False, server_default=db.text("0"), nullable=False
+    )
+    deleted_at = db.Column(db.DateTime, nullable=True)
+    deleted_by_acc_user_id = db.Column(
+        db.Integer, db.ForeignKey("acc_user.id", ondelete="SET NULL"), nullable=True
+    )
     created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
 
     __table_args__ = (
@@ -6440,6 +6601,13 @@ class AccInvoicePaymentAllocation(db.Model):
         db.ForeignKey("acc_user.id", ondelete="SET NULL"),
         nullable=True,
     )
+    is_deleted = db.Column(
+        db.Boolean, default=False, server_default=db.text("0"), nullable=False
+    )
+    deleted_at = db.Column(db.DateTime, nullable=True)
+    deleted_by_acc_user_id = db.Column(
+        db.Integer, db.ForeignKey("acc_user.id", ondelete="SET NULL"), nullable=True
+    )
     created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
 
     __table_args__ = (
@@ -6468,6 +6636,13 @@ class AccPaymentDetail(db.Model):
         db.Integer,
         db.ForeignKey("acc_user.id", ondelete="SET NULL"),
         nullable=True,
+    )
+    is_deleted = db.Column(
+        db.Boolean, default=False, server_default=db.text("0"), nullable=False
+    )
+    deleted_at = db.Column(db.DateTime, nullable=True)
+    deleted_by_acc_user_id = db.Column(
+        db.Integer, db.ForeignKey("acc_user.id", ondelete="SET NULL"), nullable=True
     )
     created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
     updated_at = db.Column(

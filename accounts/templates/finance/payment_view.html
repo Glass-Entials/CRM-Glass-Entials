@@ -113,7 +113,7 @@
         {% if allocations %}
             <div class="ws-table-wrap mt-3">
                 <table class="ws-table">
-                    <thead><tr><th>Invoice No.</th><th>Mode</th><th class="text-right">Amount</th><th>Type</th></tr></thead>
+                    <thead><tr><th>Invoice No.</th><th>Mode</th><th class="text-right">Amount</th><th>Type</th>{% if acc_has_perm('vouchers.reverse') %}<th class="text-right">Action</th>{% endif %}</tr></thead>
                     <tbody>
                         {% for al in allocations %}
                         {% set inv = inv_map.get(al.invoice_id) %}
@@ -122,6 +122,14 @@
                             <td>{{ al.payment_method or '—' }}</td>
                             <td class="text-right ws-num"><strong>{{ al.allocated_amount | inr }}</strong></td>
                             <td>{{ 'Advance' if al.is_advance else 'Settlement' }}</td>
+                            {% if acc_has_perm('vouchers.reverse') %}
+                            <td class="text-right">
+                                <form method="post" action="{{ url_for('acc_finance.delete_payment_allocation', alloc_id=al.id) }}">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                    <button class="ws-btn ws-btn--danger ws-btn--sm" type="submit" aria-label="Remove allocation">&times;</button>
+                                </form>
+                            </td>
+                            {% endif %}
                         </tr>
                         {% endfor %}
                     </tbody>
@@ -134,6 +142,12 @@
             <div class="fin-inline-actions">
                 {% for d in payment.documents %}
                     <a class="ws-btn ws-btn--sm" href="{{ url_for('acc_finance.download_payment_document', doc_id=d.id) }}">{{ d.original_name }}</a>
+                    {% if acc_has_perm('vouchers.edit_draft') %}
+                    <form method="post" action="{{ url_for('acc_finance.delete_payment_document', doc_id=d.id) }}">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button class="ws-btn ws-btn--danger ws-btn--sm" type="submit" aria-label="Delete document">&times;</button>
+                    </form>
+                    {% endif %}
                 {% endfor %}
             </div>
         {% endif %}
@@ -150,7 +164,15 @@
         {% endif %}
         {% for rem in payment.remarks %}
             <div class="fin-remark-item">
-                <div>{{ rem.remark }}</div>
+                <div class="fin-inline-actions">
+                    <span>{{ rem.remark }}</span>
+                    {% if acc_has_perm('vouchers.reverse') %}
+                    <form method="post" action="{{ url_for('acc_finance.delete_payment_remark', remark_id=rem.id) }}">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button class="ws-btn ws-btn--danger ws-btn--sm" type="submit" aria-label="Remove remark">&times;</button>
+                    </form>
+                    {% endif %}
+                </div>
                 <div class="ws-muted">{{ rem.created_at | std_datetime }}</div>
             </div>
         {% else %}

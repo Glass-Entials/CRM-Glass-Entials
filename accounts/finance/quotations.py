@@ -88,6 +88,7 @@ from services.finance.quotations_service import (
     serialize_bank_account,
     serialize_upi_account,
     soft_delete_acc_record,
+    soft_delete_finance_record,
     sync_default_bank_to_settings,
 )
 from utils.number_words import number_to_words
@@ -159,8 +160,18 @@ def quotation_list():
         "conversion_rate": round((accepted_cnt / total_cnt) * 100, 1) if total_cnt else 0.0,
     }
 
-    links = AccQuotationInvoiceLink.query.filter_by(acc_organization_id=acc_org.id).all()
-    converted_invoice_map = {int(lk.quotation_id): int(lk.invoice_id) for lk in links}
+    links = AccQuotationInvoiceLink.query.filter_by(
+        acc_organization_id=acc_org.id, is_deleted=False
+    ).all()
+    active_inv_ids = {
+        int(i.id)
+        for i in Invoice.query.filter_by(organization_id=crm_org_id, is_deleted=False).all()
+    }
+    converted_invoice_map = {
+        int(lk.quotation_id): int(lk.invoice_id)
+        for lk in links
+        if int(lk.invoice_id) in active_inv_ids
+    }
 
     settings = get_or_create_finance_settings(crm_org_id)
     return render_template(
@@ -299,12 +310,16 @@ def add_quotation():
     projects = Project.query.filter_by(organization_id=crm_org_id, is_deleted=False).order_by(Project.name.asc()).all()
     products = list_org_products(crm_org_id)
     custom_fields = (
-        QuotationCustomField.query.filter_by(organization_id=crm_org_id, is_active=True)
+        QuotationCustomField.query.filter_by(
+            organization_id=crm_org_id, is_active=True, is_deleted=False
+        )
         .order_by(QuotationCustomField.sort_order)
         .all()
     )
     term_groups = (
-        QuotationTermGroup.query.filter_by(organization_id=crm_org_id, is_active=True)
+        QuotationTermGroup.query.filter_by(
+            organization_id=crm_org_id, is_active=True, is_deleted=False
+        )
         .order_by(QuotationTermGroup.sort_order)
         .all()
     )
@@ -464,12 +479,16 @@ def edit_quotation(quotation_id: int):
     projects = Project.query.filter_by(organization_id=crm_org_id, is_deleted=False).order_by(Project.name.asc()).all()
     products = list_org_products(crm_org_id)
     custom_fields = (
-        QuotationCustomField.query.filter_by(organization_id=crm_org_id, is_active=True)
+        QuotationCustomField.query.filter_by(
+            organization_id=crm_org_id, is_active=True, is_deleted=False
+        )
         .order_by(QuotationCustomField.sort_order)
         .all()
     )
     term_groups = (
-        QuotationTermGroup.query.filter_by(organization_id=crm_org_id, is_active=True)
+        QuotationTermGroup.query.filter_by(
+            organization_id=crm_org_id, is_active=True, is_deleted=False
+        )
         .order_by(QuotationTermGroup.sort_order)
         .all()
     )
@@ -562,9 +581,15 @@ def view_quotation(quotation_id: int):
     history_logs = get_history_logs_for_quotation(quotation, crm_org_id)
 
     link = AccQuotationInvoiceLink.query.filter_by(
-        acc_organization_id=acc_org.id, quotation_id=quotation.id
+        acc_organization_id=acc_org.id, quotation_id=quotation.id, is_deleted=False
     ).first()
-    linked_invoice = db.session.get(Invoice, link.invoice_id) if link else None
+    linked_invoice = (
+        Invoice.query.filter_by(
+            id=link.invoice_id, organization_id=crm_org_id, is_deleted=False
+        ).first()
+        if link
+        else None
+    )
     customers = Customer.query.filter_by(organization_id=crm_org_id, is_deleted=False).order_by(Customer.name.asc()).all()
 
     subtotal_val = float(quotation.subtotal or 0)
@@ -782,7 +807,12 @@ def delete_quotation(quotation_id: int):
     quotation = Quotation.query.filter_by(
         id=quotation_id, organization_id=crm_org_id, is_deleted=False
     ).first_or_404()
-    quotation.is_deleted = True
+    actor_emp_id = resolve_actor_employee_id(acc_user, crm_org_id)
+    soft_delete_finance_record(
+        quotation,
+        deleted_by_emp_id=actor_emp_id,
+        deleted_by_acc_user_id=acc_user.id,
+    )
     record_audit_event(
         event_type="finance.quotation.deleted",
         summary=f"Soft-deleted quotation {quotation.quotation_number}",
@@ -1434,9 +1464,9 @@ def quotation_download_attachment(att_id: int):
     if crm_org_id is None:
         abort(404)
     att = QuotationAttachment.query.filter_by(
-        id=att_id, organization_id=crm_org_id
+        id=att_id, organization_id=crm_org_id, is_deleted=False
     ).first_or_404()
-    if att.quotation and att.quotation.is_deleted:
+    if getattr(att, "is_deleted", False) or (att.quotation and att.quotation.is_deleted):
         abort(404)
     if att.quotation:
         cfg = parse_quotation_tax_config(att.quotation.additional_info)
@@ -1460,8 +1490,9 @@ def quotation_delete_attachment(att_id: int):
     if crm_org_id is None:
         return jsonify({"success": False}), 400
     att = QuotationAttachment.query.filter_by(
-        id=att_id, organization_id=crm_org_id
+        id=att_id, organization_id=crm_org_id, is_deleted=False
     ).first_or_404()
+    soft_delete_finance_record(att)
     q_obj = att.quotation
     if q_obj is not None:
         cfg = parse_quotation_tax_config(q_obj.additional_info)

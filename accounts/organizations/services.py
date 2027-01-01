@@ -728,11 +728,17 @@ def archive_organization(
         )
         for inv in open_invites:
             inv.revoked_at = now
+            inv.is_deleted = True
+            inv.deleted_at = now
+            inv.deleted_by_acc_user_id = actor.id
             revoked_count += 1
 
         locked_org.status = AccOrganizationStatus.ARCHIVED
         locked_org.archived_at = now
         locked_org.updated_at = now
+        locked_org.is_deleted = True
+        locked_org.deleted_at = now
+        locked_org.deleted_by_acc_user_id = actor.id
         db.session.commit()
     except (IntegrityError, OperationalError, DBAPIError) as exc:
         if not is_concurrent_db_conflict(exc):

@@ -56,6 +56,7 @@ from services.finance.invoices_service import (
     save_invoice_from_form,
 )
 from services.finance.payments_service import CANONICAL_PAYMENT_MODES
+from services.finance.quotations_service import soft_delete_finance_record
 from utils.number_words import number_to_words
 
 
@@ -194,7 +195,9 @@ def edit_invoice(invoice_id: int):
     if crm_org_id is None:
         return render_crm_link_required_page("Invoices")
 
-    invoice = Invoice.query.filter_by(id=invoice_id, organization_id=crm_org_id).first_or_404()
+    invoice = Invoice.query.filter_by(
+        id=invoice_id, organization_id=crm_org_id, is_deleted=False
+    ).first_or_404()
     member = g.active_acc_member
     actor_emp_id = resolve_actor_employee_id(acc_user, crm_org_id) or invoice.created_by
     if not can_edit_draft_voucher(
@@ -265,7 +268,9 @@ def view_invoice(invoice_id: int):
     if crm_org_id is None:
         return render_crm_link_required_page("Invoices")
 
-    invoice = Invoice.query.filter_by(id=invoice_id, organization_id=crm_org_id).first_or_404()
+    invoice = Invoice.query.filter_by(
+        id=invoice_id, organization_id=crm_org_id, is_deleted=False
+    ).first_or_404()
     settings = get_or_create_finance_settings(crm_org_id)
     paid_amount = get_invoice_paid_amount(invoice, acc_org_id=acc_org.id)
     if invoice.status == InvoiceStatus.PAID and paid_amount == 0.0:
@@ -274,7 +279,7 @@ def view_invoice(invoice_id: int):
 
     allocations = (
         AccInvoicePaymentAllocation.query.filter_by(
-            acc_organization_id=acc_org.id, invoice_id=invoice.id
+            acc_organization_id=acc_org.id, invoice_id=invoice.id, is_deleted=False
         )
         .order_by(AccInvoicePaymentAllocation.created_at.desc())
         .all()
@@ -290,10 +295,12 @@ def view_invoice(invoice_id: int):
     ]
 
     source_link = AccQuotationInvoiceLink.query.filter_by(
-        acc_organization_id=acc_org.id, invoice_id=invoice.id
+        acc_organization_id=acc_org.id, invoice_id=invoice.id, is_deleted=False
     ).first()
     source_quotation = (
-        Quotation.query.filter_by(id=source_link.quotation_id, organization_id=crm_org_id).first()
+        Quotation.query.filter_by(
+            id=source_link.quotation_id, organization_id=crm_org_id, is_deleted=False
+        ).first()
         if source_link
         else None
     )
@@ -302,6 +309,7 @@ def view_invoice(invoice_id: int):
             Invoice.organization_id == crm_org_id,
             Invoice.customer_id == invoice.customer_id,
             Invoice.id != invoice.id,
+            Invoice.is_deleted.isnot(True),
         )
         .order_by(Invoice.issue_date.desc())
         .limit(8)
@@ -344,7 +352,9 @@ def update_invoice_status(invoice_id: int):
     if crm_org_id is None:
         return render_crm_link_required_page("Invoices")
 
-    invoice = Invoice.query.filter_by(id=invoice_id, organization_id=crm_org_id).first_or_404()
+    invoice = Invoice.query.filter_by(
+        id=invoice_id, organization_id=crm_org_id, is_deleted=False
+    ).first_or_404()
     new_status = (request.form.get("status") or "").strip()
     try:
         invoice.status = InvoiceStatus(new_status)
@@ -365,6 +375,39 @@ def update_invoice_status(invoice_id: int):
     return redirect(url_for("acc_finance.view_invoice", invoice_id=invoice.id))
 
 
+@acc_finance_bp.route("/invoices/<int:invoice_id>/delete", methods=["POST"])
+@acc_login_required
+@require_active_org
+@require_acc_permissions("vouchers.reverse")
+def delete_invoice(invoice_id: int):
+    acc_org, crm_org_id, acc_user = get_finance_crm_context()
+    if crm_org_id is None:
+        return render_crm_link_required_page("Invoices")
+
+    invoice = Invoice.query.filter_by(
+        id=invoice_id, organization_id=crm_org_id, is_deleted=False
+    ).first_or_404()
+    actor_emp_id = resolve_actor_employee_id(acc_user, crm_org_id)
+    soft_delete_finance_record(
+        invoice,
+        deleted_by_emp_id=actor_emp_id,
+        deleted_by_acc_user_id=acc_user.id,
+    )
+    record_audit_event(
+        event_type="finance.invoice.deleted",
+        summary=f"Soft-deleted invoice {invoice.invoice_number}",
+        acc_organization_id=acc_org.id,
+        actor_acc_user_id=acc_user.id,
+        actor_crm_user_id=acc_user.crm_user_id,
+        entity_type="invoice",
+        entity_id=invoice.id,
+        standalone=False,
+    )
+    db.session.commit()
+    flash(f"Invoice {invoice.invoice_number} deleted.", "info")
+    return redirect(url_for("acc_finance.invoice_list"))
+
+
 @acc_finance_bp.route("/invoices/<int:invoice_id>/pdf", methods=["GET"])
 @acc_login_required
 @require_active_org
@@ -374,7 +417,9 @@ def invoice_pdf(invoice_id: int):
     if crm_org_id is None:
         return render_crm_link_required_page("Invoices")
 
-    invoice = Invoice.query.filter_by(id=invoice_id, organization_id=crm_org_id).first_or_404()
+    invoice = Invoice.query.filter_by(
+        id=invoice_id, organization_id=crm_org_id, is_deleted=False
+    ).first_or_404()
     settings = get_or_create_finance_settings(crm_org_id)
     paid_amount = get_invoice_paid_amount(invoice, acc_org_id=acc_org.id)
     if invoice.status == InvoiceStatus.PAID and paid_amount == 0.0:

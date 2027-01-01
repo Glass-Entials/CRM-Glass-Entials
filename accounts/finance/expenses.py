@@ -46,6 +46,7 @@ from services.finance.expenses_service import (
     resolve_private_receipt_path,
     save_expense_receipts,
 )
+from services.finance.quotations_service import soft_delete_finance_record
 from utils.security import tenant_record_id
 
 
@@ -424,7 +425,12 @@ def delete_expense(expense_id: int):
     expense = Expense.query.filter_by(
         id=expense_id, organization_id=crm_org_id, is_deleted=False
     ).first_or_404()
-    expense.is_deleted = True
+    actor_emp_id = resolve_actor_employee_id(acc_user, crm_org_id)
+    soft_delete_finance_record(
+        expense,
+        deleted_by_emp_id=actor_emp_id,
+        deleted_by_acc_user_id=acc_user.id,
+    )
     record_audit_event(
         event_type="finance.expense.deleted",
         summary=f"Soft-deleted expense #{expense.id} ({expense.title})",

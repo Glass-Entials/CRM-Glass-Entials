@@ -617,6 +617,38 @@ def soft_delete_acc_record(row, deleted_by_acc_user_id: Optional[int] = None, de
         row.deleted_by_acc_user_id = int(deleted_by_acc_user_id)
 
 
+def soft_delete_finance_record(
+    row,
+    *,
+    deleted_by_emp_id: Optional[int] = None,
+    deleted_by_acc_user_id: Optional[int] = None,
+    deactivate: bool = False,
+) -> None:
+    """Apply uniform soft-delete metadata (`is_deleted`, `deleted_at`, actor) on Finance models."""
+    now = datetime.datetime.utcnow()
+    if hasattr(row, "is_deleted"):
+        row.is_deleted = True
+    if deactivate and hasattr(row, "is_active"):
+        row.is_active = False
+    if hasattr(row, "deleted_at"):
+        row.deleted_at = now
+    if hasattr(row, "deleted_by") and deleted_by_emp_id is not None:
+        row.deleted_by = int(deleted_by_emp_id)
+    if hasattr(row, "deleted_by_acc_user_id") and deleted_by_acc_user_id is not None:
+        row.deleted_by_acc_user_id = int(deleted_by_acc_user_id)
+
+
+def _soft_delete_quotation_children(model_cls, quotation: Quotation, rel_attr: str) -> None:
+    """Soft-delete active child rows for `quotation` when rewriting items/taxes/links/signatures."""
+    now = datetime.datetime.utcnow()
+    model_cls.query.filter(
+        model_cls.quotation_id == quotation.id,
+        model_cls.is_deleted.isnot(True),
+    ).update({"is_deleted": True, "deleted_at": now}, synchronize_session="fetch")
+    if rel_attr in quotation.__dict__:
+        db.session.expire(quotation, [rel_attr])
+
+
 def list_org_payment_accounts(acc_org_id: int, settings=None) -> tuple[list[dict], list[dict]]:
     """Return active, non-deleted saved bank accounts and UPI IDs for an Accounts organization."""
     bank_rows = (
@@ -868,12 +900,16 @@ def parse_quotation_tax_config(
 
 
 def filter_active_attachments(quotation: Optional[Quotation], tax_cfg: Optional[dict] = None) -> list:
-    """Return quotation attachments excluding soft-deleted attachment IDs."""
+    """Return active (non-soft-deleted) quotation attachments."""
     if not quotation or not quotation.attachments:
         return []
     cfg = tax_cfg if tax_cfg is not None else parse_quotation_tax_config(quotation.additional_info)
     deleted_ids = {int(x) for x in (cfg.get("deleted_attachment_ids") or []) if str(x).isdigit()}
-    return [att for att in quotation.attachments if int(att.id) not in deleted_ids]
+    return [
+        att
+        for att in quotation.attachments
+        if not getattr(att, "is_deleted", False) and int(att.id) not in deleted_ids
+    ]
 
 
 STANDARD_HEADER_SPEC_FIELDS = (
@@ -1268,7 +1304,7 @@ def save_quotation_from_form(
     except ValueError:
         quotation.status = QuotationStatus.DRAFT
 
-    QuotationItem.query.filter_by(quotation_id=quotation.id).delete()
+    _soft_delete_quotation_children(QuotationItem, quotation, "items")
 
     item_names = form.getlist("item_name[]")
     descriptions = form.getlist("description[]")
@@ -1501,7 +1537,7 @@ def save_quotation_from_form(
     else:
         quotation.balance_payment = float(raw_bal or 0)
 
-    QuotationTaxSummary.query.filter_by(quotation_id=quotation.id).delete()
+    _soft_delete_quotation_children(QuotationTaxSummary, quotation, "tax_summary")
     for row in totals["tax_summary_rows"]:
         db.session.add(
             QuotationTaxSummary(
@@ -1549,7 +1585,7 @@ def save_quotation_from_form(
             sig_file.save(os.path.join(static_uploads_dir("signatures"), fname))
             sig_image_path = fname
         if sig_image_path or pad_data:
-            QuotationSignature.query.filter_by(quotation_id=quotation.id).delete()
+            _soft_delete_quotation_children(QuotationSignature, quotation, "signatures")
             db.session.add(
                 QuotationSignature(
                     quotation_id=quotation.id,
@@ -1560,7 +1596,7 @@ def save_quotation_from_form(
                 )
             )
         elif form.get("sig_reset") == "1":
-            QuotationSignature.query.filter_by(quotation_id=quotation.id).delete()
+            _soft_delete_quotation_children(QuotationSignature, quotation, "signatures")
 
         attach_files = files.getlist("attachments[]")
         att_dir = static_uploads_dir("quotation_attachments")
@@ -1581,11 +1617,13 @@ def save_quotation_from_form(
                 )
 
     attached_term_ids = form.getlist("term_ids[]")
-    QuotationTermLink.query.filter_by(quotation_id=quotation.id).delete()
+    _soft_delete_quotation_children(QuotationTermLink, quotation, "term_links")
     for idx, tid in enumerate(attached_term_ids):
         try:
-            term = QuotationTerm.query.filter_by(
-                id=int(tid), organization_id=org_id
+            term = QuotationTerm.query.filter(
+                QuotationTerm.id == int(tid),
+                QuotationTerm.organization_id == org_id,
+                QuotationTerm.is_deleted.isnot(True),
             ).first()
             if term:
                 db.session.add(
@@ -1601,11 +1639,11 @@ def save_quotation_from_form(
 
     custom_field_ids = form.getlist("custom_field_id[]")
     custom_field_vals = form.getlist("custom_field_value[]")
-    QuotationCustomFieldValue.query.filter_by(quotation_id=quotation.id).delete()
+    _soft_delete_quotation_children(QuotationCustomFieldValue, quotation, "custom_field_values")
     for fid, fval in zip(custom_field_ids, custom_field_vals):
         try:
             field_id = tenant_record_id(
-                QuotationCustomField, fid, org_id, allow_none=False
+                QuotationCustomField, fid, org_id, allow_none=False, is_deleted=False
             )
             db.session.add(
                 QuotationCustomFieldValue(
@@ -1959,10 +1997,11 @@ def convert_quotation_to_invoice(
     existing_link = AccQuotationInvoiceLink.query.filter_by(
         acc_organization_id=acc_org.id,
         quotation_id=quotation.id,
+        is_deleted=False,
     ).first()
     if existing_link is not None:
         existing_inv = Invoice.query.filter_by(
-            id=existing_link.invoice_id, organization_id=crm_org_id
+            id=existing_link.invoice_id, organization_id=crm_org_id, is_deleted=False
         ).first()
         if existing_inv is not None and existing_inv.status != InvoiceStatus.CANCELLED:
             return existing_inv

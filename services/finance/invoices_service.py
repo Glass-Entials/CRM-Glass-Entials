@@ -178,7 +178,15 @@ def save_invoice_from_form(invoice: Invoice, form, org_id: int) -> None:
     except ValueError:
         invoice.status = InvoiceStatus.UNPAID
 
-    InvoiceItem.query.filter_by(invoice_id=invoice.id).delete()
+    InvoiceItem.query.filter(
+        InvoiceItem.invoice_id == invoice.id,
+        InvoiceItem.is_deleted.isnot(True),
+    ).update(
+        {"is_deleted": True, "deleted_at": datetime.datetime.utcnow()},
+        synchronize_session="fetch",
+    )
+    if "items" in invoice.__dict__:
+        db.session.expire(invoice, ["items"])
 
     item_names = form.getlist("item_name[]")
     descriptions = form.getlist("description[]")
@@ -275,11 +283,16 @@ def save_invoice_from_form(invoice: Invoice, form, org_id: int) -> None:
     invoice.total_in_words = number_to_words(totals["total_amount"])
 
 
-def invoice_paid_map(crm_org_id: int, acc_org_id: Optional[int] = None) -> dict[int, float]:
+def invoice_paid_map(
+    crm_org_id: int,
+    acc_org_id: Optional[int] = None,
+    *,
+    exclude_payment_id: Optional[int] = None,
+) -> dict[int, float]:
     """Compute received/allocated total per invoice without double-counting legacy + allocation rows."""
     paid_map: dict[int, float] = defaultdict(float)
 
-    # 1. Explicit Accounts allocations against invoices
+    # 1. Explicit Accounts allocations against invoices (active allocations only)
     alloc_q = db.session.query(
         AccInvoicePaymentAllocation.invoice_id,
         AccInvoicePaymentAllocation.payment_id,
@@ -287,6 +300,7 @@ def invoice_paid_map(crm_org_id: int, acc_org_id: Optional[int] = None) -> dict[
     ).filter(
         AccInvoicePaymentAllocation.crm_organization_id == int(crm_org_id),
         AccInvoicePaymentAllocation.invoice_id.isnot(None),
+        AccInvoicePaymentAllocation.is_deleted.isnot(True),
     )
     if acc_org_id is not None:
         alloc_q = alloc_q.filter(
@@ -299,24 +313,50 @@ def invoice_paid_map(crm_org_id: int, acc_org_id: Optional[int] = None) -> dict[
             paid_map[int(inv_id)] += float(amt or Decimal("0.00"))
             allocated_payment_ids_per_inv[int(inv_id)].add(int(pay_id))
 
-    # 2. Legacy CRM direct `Payment.invoice_id` where `status == RECEIVED` and not yet represented in allocations
+    # Any payment that has an Accounts allocation record (active or soft-deleted) for an invoice
+    # must rely on AccInvoicePaymentAllocation rather than falling back to Payment.amount.
+    ever_allocated_q = db.session.query(
+        AccInvoicePaymentAllocation.invoice_id,
+        AccInvoicePaymentAllocation.payment_id,
+    ).filter(
+        AccInvoicePaymentAllocation.crm_organization_id == int(crm_org_id),
+        AccInvoicePaymentAllocation.invoice_id.isnot(None),
+    )
+    if acc_org_id is not None:
+        ever_allocated_q = ever_allocated_q.filter(
+            AccInvoicePaymentAllocation.acc_organization_id == int(acc_org_id)
+        )
+    for inv_id, pay_id in ever_allocated_q.all():
+        if inv_id is not None:
+            allocated_payment_ids_per_inv[int(inv_id)].add(int(pay_id))
+
+    # 2. Legacy CRM direct `Payment.invoice_id` where `status == RECEIVED` and not allocation-managed
     legacy_payments = Payment.query.filter_by(
         organization_id=int(crm_org_id),
         status=PaymentStatus.RECEIVED,
         is_deleted=False,
     ).all()
     for p in legacy_payments:
+        if exclude_payment_id is not None and int(p.id) == int(exclude_payment_id):
+            continue
         if p.invoice_id and p.id not in allocated_payment_ids_per_inv.get(int(p.invoice_id), set()):
             paid_map[int(p.invoice_id)] += float(p.amount or 0.0)
 
     return dict(paid_map)
 
 
-def get_invoice_paid_amount(invoice: Invoice, acc_org_id: Optional[int] = None) -> float:
+def get_invoice_paid_amount(
+    invoice: Invoice,
+    acc_org_id: Optional[int] = None,
+    *,
+    exclude_payment_id: Optional[int] = None,
+) -> float:
     """Return exact received/allocated amount for one invoice."""
-    return invoice_paid_map(int(invoice.organization_id), acc_org_id=acc_org_id).get(
-        int(invoice.id), 0.0
-    )
+    return invoice_paid_map(
+        int(invoice.organization_id),
+        acc_org_id=acc_org_id,
+        exclude_payment_id=exclude_payment_id,
+    ).get(int(invoice.id), 0.0)
 
 
 def sync_invoice_payment_status(
@@ -345,7 +385,10 @@ def sync_invoice_payment_status(
 def list_invoices_summary(crm_org_id: int, acc_org_id: Optional[int] = None):
     """Return `(all_invoices, invoices_data, kpis)` for Accounts Portal invoice views."""
     all_invoices = (
-        Invoice.query.filter_by(organization_id=int(crm_org_id))
+        Invoice.query.filter(
+            Invoice.organization_id == int(crm_org_id),
+            Invoice.is_deleted.isnot(True),
+        )
         .order_by(Invoice.created_at.desc(), Invoice.id.desc())
         .all()
     )

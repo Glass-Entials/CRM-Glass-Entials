@@ -27,6 +27,7 @@ from model import (
     db,
 )
 from services.finance import get_or_create_finance_settings, static_uploads_dir
+from services.finance.quotations_service import soft_delete_finance_record
 from utils.security import validate_upload
 
 _IMAGE_EXTENSIONS = {"png", "jpg", "jpeg", "gif", "webp"}
@@ -202,12 +203,16 @@ def finance_settings():
         return redirect(url_for("acc_finance.finance_settings"))
 
     custom_fields = (
-        QuotationCustomField.query.filter_by(organization_id=crm_org_id)
+        QuotationCustomField.query.filter_by(
+            organization_id=crm_org_id, is_active=True, is_deleted=False
+        )
         .order_by(QuotationCustomField.sort_order)
         .all()
     )
     term_groups = (
-        QuotationTermGroup.query.filter_by(organization_id=crm_org_id)
+        QuotationTermGroup.query.filter_by(
+            organization_id=crm_org_id, is_active=True, is_deleted=False
+        )
         .order_by(QuotationTermGroup.sort_order)
         .all()
     )
@@ -255,7 +260,9 @@ def create_custom_field():
         return redirect(url_for("acc_finance.finance_settings"))
     raw_key = (request.form.get("field_key") or label.lower().replace(" ", "_")).strip()
     field_key = "".join(c if (c.isalnum() or c == "_") else "_" for c in raw_key)[:50] or "custom_field"
-    if not QuotationCustomField.query.filter_by(organization_id=crm_org_id, field_key=field_key).first():
+    if not QuotationCustomField.query.filter_by(
+        organization_id=crm_org_id, field_key=field_key, is_deleted=False
+    ).first():
         db.session.add(
             QuotationCustomField(
                 organization_id=crm_org_id,
@@ -264,7 +271,9 @@ def create_custom_field():
                 field_type=request.form.get("field_type", "text"),
                 is_active=True,
                 is_default_visible=request.form.get("is_default_visible") == "1",
-                sort_order=QuotationCustomField.query.filter_by(organization_id=crm_org_id).count(),
+                sort_order=QuotationCustomField.query.filter_by(
+                    organization_id=crm_org_id, is_deleted=False
+                ).count(),
             )
         )
         record_audit_event(
@@ -298,7 +307,9 @@ def create_term_group():
                 description=(request.form.get("description") or "").strip() or None,
                 is_active=True,
                 is_default=request.form.get("is_default") == "1",
-                sort_order=QuotationTermGroup.query.filter_by(organization_id=crm_org_id).count(),
+                sort_order=QuotationTermGroup.query.filter_by(
+                    organization_id=crm_org_id, is_deleted=False
+                ).count(),
             )
         )
         record_audit_event(
@@ -322,7 +333,9 @@ def create_term():
     if crm_org_id is None:
         return render_crm_link_required_page("Finance Settings")
     group_id = request.form.get("group_id", type=int)
-    grp = QuotationTermGroup.query.filter_by(id=group_id, organization_id=crm_org_id).first_or_404()
+    grp = QuotationTermGroup.query.filter_by(
+        id=group_id, organization_id=crm_org_id, is_deleted=False
+    ).first_or_404()
     title = (request.form.get("term_title") or "").strip()
     body = (request.form.get("term_body") or "").strip()
     if title and body:
@@ -356,8 +369,10 @@ def delete_term(term_id: int):
     acc_org, crm_org_id, acc_user = get_finance_crm_context()
     if crm_org_id is None:
         return render_crm_link_required_page("Finance Settings")
-    term = QuotationTerm.query.filter_by(id=term_id, organization_id=crm_org_id).first_or_404()
-    term.is_active = False
+    term = QuotationTerm.query.filter_by(
+        id=term_id, organization_id=crm_org_id, is_deleted=False
+    ).first_or_404()
+    soft_delete_finance_record(term, deactivate=True)
     record_audit_event(
         event_type="finance.term.soft_deleted",
         summary=f"Soft-deleted term #{term_id} ({term.term_title})",
@@ -370,4 +385,58 @@ def delete_term(term_id: int):
     )
     db.session.commit()
     flash("Term removed (soft-deleted).", "info")
+    return redirect(url_for("acc_finance.finance_settings"))
+
+
+@acc_finance_bp.route("/finance-settings/custom-fields/<int:field_id>/delete", methods=["POST"])
+@acc_login_required
+@require_active_org
+@require_acc_permissions("org.settings.manage")
+def delete_custom_field(field_id: int):
+    acc_org, crm_org_id, acc_user = get_finance_crm_context()
+    if crm_org_id is None:
+        return render_crm_link_required_page("Finance Settings")
+    cf = QuotationCustomField.query.filter_by(
+        id=field_id, organization_id=crm_org_id, is_deleted=False
+    ).first_or_404()
+    soft_delete_finance_record(cf, deactivate=True)
+    record_audit_event(
+        event_type="finance.custom_field.soft_deleted",
+        summary=f"Soft-deleted custom field '{cf.label}'",
+        acc_organization_id=acc_org.id,
+        actor_acc_user_id=acc_user.id,
+        actor_crm_user_id=acc_user.crm_user_id,
+        entity_type="quotation_custom_field",
+        entity_id=cf.id,
+        standalone=False,
+    )
+    db.session.commit()
+    flash(f"Custom field '{cf.label}' moved to Trash.", "info")
+    return redirect(url_for("acc_finance.finance_settings"))
+
+
+@acc_finance_bp.route("/finance-settings/terms/groups/<int:group_id>/delete", methods=["POST"])
+@acc_login_required
+@require_active_org
+@require_acc_permissions("org.settings.manage")
+def delete_term_group(group_id: int):
+    acc_org, crm_org_id, acc_user = get_finance_crm_context()
+    if crm_org_id is None:
+        return render_crm_link_required_page("Finance Settings")
+    grp = QuotationTermGroup.query.filter_by(
+        id=group_id, organization_id=crm_org_id, is_deleted=False
+    ).first_or_404()
+    soft_delete_finance_record(grp, deactivate=True)
+    record_audit_event(
+        event_type="finance.term_group.soft_deleted",
+        summary=f"Soft-deleted terms group '{grp.name}'",
+        acc_organization_id=acc_org.id,
+        actor_acc_user_id=acc_user.id,
+        actor_crm_user_id=acc_user.crm_user_id,
+        entity_type="quotation_term_group",
+        entity_id=grp.id,
+        standalone=False,
+    )
+    db.session.commit()
+    flash(f"Terms group '{grp.name}' moved to Trash.", "info")
     return redirect(url_for("acc_finance.finance_settings"))
