@@ -3499,26 +3499,49 @@
     }
 
     // 9. Your Contact Details & Advanced Options
+    var contactCard = document.getElementById("qt-contact-card");
+    var contactReopenWrap = document.getElementById("qt-contact-reopen-wrap");
+    var contactReopenBtn = document.getElementById("qt-contact-reopen-btn");
     var contactToggle = document.getElementById("qt-contact-toggle-vis");
-    var contactBody = document.getElementById("qt-contact-body");
+    var contactPrefix = document.getElementById("qt-contact-prefix");
     var contactEmail = document.getElementById("qt-contact-email");
+    var contactDial = document.getElementById("qt-contact-dial");
     var contactPhone = document.getElementById("qt-contact-phone");
+    function buildFullContactPhone() {
+        var num = contactPhone ? contactPhone.value.trim() : "";
+        var dial = contactDial ? contactDial.value.trim() : "+91";
+        if (!num) return "";
+        if (num.charAt(0) === "+") return num;
+        return dial ? (dial + " " + num) : num;
+    }
     function syncContactCfg() {
         saveStudioConfig(function (c) {
             c.contact = {
-                show: !(contactBody && contactBody.style.display === "none"),
+                show: !(contactCard && contactCard.classList.contains("qt-col-hidden")),
+                prefix: (contactPrefix && contactPrefix.value.trim()) || "For any enquiry, reach out via",
+                dial_code: (contactDial && contactDial.value.trim()) || "+91",
                 email: contactEmail ? contactEmail.value.trim() : "",
-                phone: contactPhone ? contactPhone.value.trim() : "",
+                phone: buildFullContactPhone(),
             };
         });
     }
-    if (contactToggle && contactBody) {
+    if (contactToggle && contactCard) {
         contactToggle.addEventListener("click", function () {
-            contactBody.style.display = contactBody.style.display === "none" ? "flex" : "none";
+            contactCard.classList.add("qt-col-hidden");
+            if (contactReopenWrap) contactReopenWrap.classList.remove("qt-col-hidden");
             syncContactCfg();
         });
     }
+    if (contactReopenBtn && contactCard) {
+        contactReopenBtn.addEventListener("click", function () {
+            contactCard.classList.remove("qt-col-hidden");
+            if (contactReopenWrap) contactReopenWrap.classList.add("qt-col-hidden");
+            syncContactCfg();
+        });
+    }
+    if (contactPrefix) contactPrefix.addEventListener("input", syncContactCfg);
     if (contactEmail) contactEmail.addEventListener("input", syncContactCfg);
+    if (contactDial) contactDial.addEventListener("change", syncContactCfg);
     if (contactPhone) contactPhone.addEventListener("input", syncContactCfg);
 
     function syncAdvancedOptions() {

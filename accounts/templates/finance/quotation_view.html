@@ -412,7 +412,12 @@
                 {% endif %}
                 {% set ct_cfg = tax_cfg.contact if (tax_cfg and tax_cfg.contact) else {} %}
                 {% if ct_cfg.get('show') and (ct_cfg.get('email') or ct_cfg.get('phone')) %}
-                    <div class="ws-muted mt-3" style="font-size:12px;">For any enquiry, reach out via {{ [ct_cfg.get('email'), ct_cfg.get('phone')] | select | join(' / ') }}</div>
+                    {% set ct_prefix = ct_cfg.get('prefix') or 'For any enquiry, reach out via' %}
+                    <div class="ws-muted qt-contact-view-line">
+                        {{ ct_prefix }}
+                        {% if ct_cfg.get('email') %} email at <strong>{{ ct_cfg.get('email') }}</strong>{% endif %}
+                        {% if ct_cfg.get('phone') %} call on <strong>{{ ct_cfg.get('phone') }}</strong>{% endif %}
+                    </div>
                 {% endif %}
             </div>
 

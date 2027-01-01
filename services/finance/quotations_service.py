@@ -833,6 +833,8 @@ def parse_quotation_tax_config(
         "signature_mode": "Simple",
         "contact": {
             "show": True,
+            "prefix": "For any enquiry, reach out via",
+            "dial_code": "+91",
             "email": (getattr(settings, "company_email", "") or "") if settings else "",
             "phone": (getattr(settings, "company_phone", "") or "") if settings else "",
         },
@@ -974,6 +976,8 @@ def parse_quotation_tax_config(
         "signature_mode": "Digital" if str(parsed.get("signature_mode")) == "Digital" else "Simple",
         "contact": {
             "show": bool(contact_in.get("show", True)),
+            "prefix": str(contact_in.get("prefix") if "prefix" in contact_in else defaults["contact"]["prefix"]).strip()[:120] or "For any enquiry, reach out via",
+            "dial_code": str(contact_in.get("dial_code") if "dial_code" in contact_in else defaults["contact"]["dial_code"]).strip()[:12] or "+91",
             "email": str(contact_in.get("email") if "email" in contact_in else defaults["contact"]["email"]).strip()[:120],
             "phone": str(contact_in.get("phone") if "phone" in contact_in else defaults["contact"]["phone"]).strip()[:40],
         },

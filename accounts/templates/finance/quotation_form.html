@@ -1142,16 +1142,43 @@
 
             <!-- Your Contact Details Card -->
             {% set contact_cfg = tax_cfg.contact if (tax_cfg and tax_cfg.contact) else {} %}
-            <div class="qt-contact-bar">
-                <div style="display:flex; align-items:center; justify-content:space-between;">
-                    <strong style="font-size:13.5px;">Your Contact Details</strong>
-                    <button type="button" class="qt-sum-rm-btn" id="qt-contact-toggle-vis" title="Hide Contact Details">&times;</button>
+            {% set contact_show = contact_cfg.get('show', true) %}
+            {% set contact_dial = contact_cfg.get('dial_code', '+91') %}
+            {% set raw_c_phone = (contact_cfg.get('phone', biz_phone) or '') | trim %}
+            {% set display_c_phone = raw_c_phone[contact_dial|length:]|trim if (contact_dial and raw_c_phone.startswith(contact_dial)) else raw_c_phone %}
+            <div class="qt-contact-reopen-wrap {% if contact_show %}qt-col-hidden{% endif %}" id="qt-contact-reopen-wrap">
+                <button type="button" class="qt-dashed-pill-btn" id="qt-contact-reopen-btn">+ Add Contact Details</button>
+            </div>
+            <div class="qt-contact-bar {% if not contact_show %}qt-col-hidden{% endif %}" id="qt-contact-card">
+                <div class="qt-contact-head">
+                    <strong class="qt-contact-title">Your Contact Details</strong>
+                    <button type="button" class="qt-terms-close-btn" id="qt-contact-toggle-vis" title="Hide Contact Details" aria-label="Close Contact Details">&times;</button>
                 </div>
-                <div class="qt-contact-inline" id="qt-contact-body" {% if tax_cfg and tax_cfg.contact and not tax_cfg.contact.get('show', true) %}style="display:none;"{% endif %}>
-                    <span>For any enquiry, reach out via email</span>
-                    <input type="email" class="qt-kv-underline" id="qt-contact-email" style="width:220px;" value="{{ contact_cfg.get('email', biz_email) }}" placeholder="email@domain.com">
-                    <span>Whatsapp / Call</span>
-                    <input type="text" class="qt-kv-underline" id="qt-contact-phone" style="width:165px;" value="{{ contact_cfg.get('phone', biz_phone) }}" placeholder="+91 ...">
+                <div class="qt-contact-sentence-row" id="qt-contact-body">
+                    <input type="text" class="qt-contact-underline qt-contact-prefix-inp" id="qt-contact-prefix"
+                           value="{{ contact_cfg.get('prefix', 'For any enquiry, reach out via') }}"
+                           placeholder="For any enquiry, reach out via" aria-label="Contact enquiry prefix">
+                    <span class="qt-dashed-ul qt-contact-link-word">email at</span>
+                    <div class="qt-contact-field-wrap qt-contact-email-wrap">
+                        <svg class="qt-contact-mail-ico" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>
+                        <input type="email" class="qt-contact-clean-inp" id="qt-contact-email"
+                               value="{{ contact_cfg.get('email', biz_email) }}"
+                               placeholder="email@domain.com" aria-label="Contact email">
+                    </div>
+                    <span class="qt-dashed-ul qt-contact-link-word">call on</span>
+                    <div class="qt-contact-field-wrap qt-contact-phone-wrap">
+                        <select class="qt-contact-dial-sel" id="qt-contact-dial" aria-label="Country code">
+                            <option value="+91" {% if contact_dial == '+91' %}selected{% endif %}>🇮🇳 +91</option>
+                            <option value="+1" {% if contact_dial == '+1' %}selected{% endif %}>🇺🇸 +1</option>
+                            <option value="+44" {% if contact_dial == '+44' %}selected{% endif %}>🇬🇧 +44</option>
+                            <option value="+971" {% if contact_dial == '+971' %}selected{% endif %}>🇦🇪 +971</option>
+                            <option value="+65" {% if contact_dial == '+65' %}selected{% endif %}>🇸🇬 +65</option>
+                            <option value="+61" {% if contact_dial == '+61' %}selected{% endif %}>🇦🇺 +61</option>
+                        </select>
+                        <input type="text" class="qt-contact-clean-inp qt-contact-phone-inp" id="qt-contact-phone"
+                               value="{{ display_c_phone }}"
+                               placeholder="98765 43210" aria-label="Contact phone">
+                    </div>
                 </div>
             </div>
 

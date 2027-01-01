@@ -2080,7 +2080,12 @@ class AccountsFinanceMigrationTests(unittest.TestCase):
         self.assertIn('data-qt-note-cmd="insertUnorderedList"', form_html)
         self.assertIn('data-qt-note-cmd="insertOrderedList"', form_html)
         self.assertIn("0 / 10000", form_html)
+        self.assertIn('id="qt-contact-prefix"', form_html)
+        self.assertIn("email at", form_html)
+        self.assertIn("call on", form_html)
+        self.assertIn('id="qt-contact-dial"', form_html)
 
+        import json as _json
         raw_rich = (
             '<ul><li><b>Tempered</b> glass <i>delivery</i> <s>cancelled</s></li></ul>'
             '<blockquote onclick="evil()">Fragile handling</blockquote>'
@@ -2096,6 +2101,17 @@ class AccountsFinanceMigrationTests(unittest.TestCase):
                 "issue_date": "2027-01-01",
                 "customer_id": str(self.cust1.id),
                 "notes": raw_rich,
+                "additional_info": _json.dumps(
+                    {
+                        "contact": {
+                            "show": True,
+                            "prefix": "Questions? Reach us via",
+                            "dial_code": "+91",
+                            "email": "ratandeep.glassentials@gmail.com",
+                            "phone": "+91 83027-00624",
+                        }
+                    }
+                ),
                 "item_name[]": ["Toughened Glass"],
                 "quantity[]": ["1"],
                 "rate[]": ["1000"],
@@ -2116,10 +2132,14 @@ class AccountsFinanceMigrationTests(unittest.TestCase):
         self.assertIn("qt-notes-view-rich", view_html)
         self.assertIn("<b>Tempered</b>", view_html)
         self.assertNotIn("javascript:alert", view_html)
+        self.assertIn("Questions? Reach us via", view_html)
+        self.assertIn("ratandeep.glassentials@gmail.com", view_html)
+        self.assertIn("+91 83027-00624", view_html)
 
         edit_html = client.get(f"/quotations/{q_row.id}/edit").get_data(as_text=True)
         self.assertIn("qt-collapsible-panel qt-notes-panel is-open", edit_html)
         self.assertIn("<b>Tempered</b>", edit_html)
+        self.assertIn("83027-00624", edit_html)
 
 
 if __name__ == "__main__":
