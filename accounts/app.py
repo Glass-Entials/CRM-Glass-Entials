@@ -261,6 +261,14 @@ def create_app(test_config: dict | None = None) -> Flask:
             value, currency=currency, tax_cfg=tax_cfg, with_symbol=with_symbol
         )
 
+    @app.template_filter("safe_notes_html")
+    def _filter_safe_notes_html(value):
+        from markupsafe import Markup
+        from services.finance.quotations_service import sanitize_rich_notes_html
+
+        cleaned = sanitize_rich_notes_html(value)
+        return Markup(cleaned) if cleaned else ""
+
     @app.template_filter("std_date")
     def _filter_std_date(value) -> str:
         if not value:

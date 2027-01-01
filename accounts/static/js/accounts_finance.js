@@ -3325,7 +3325,10 @@
             if (convertMode) {
                 secEl.classList.add("is-open");
                 btn.classList.add("is-active", "qt-col-hidden");
-                if (secId === "qt-sec-terms") {
+                if (secId === "qt-sec-notes") {
+                    var nEd = document.getElementById("qt-notes-editor");
+                    if (nEd) setTimeout(function () { nEd.focus(); }, 20);
+                } else if (secId === "qt-sec-terms") {
                     if (termsActiveInp) termsActiveInp.value = "1";
                     if (termsListEl && termsListEl.querySelectorAll("[data-qt-term-row]").length === 0) {
                         var defs = [];
@@ -3364,6 +3367,136 @@
             }
         });
     });
+
+    // 8b. Additional Notes Rich-Text Editor & Live Counter
+    var notesEditor = document.getElementById("qt-notes-editor");
+    var notesTextarea = document.getElementById("notes");
+    var notesCounter = document.getElementById("qt-notes-char-count");
+    var notesLinkBtn = document.getElementById("qt-notes-link-btn");
+    var notesLinkBar = document.getElementById("qt-notes-link-bar");
+    var notesLinkUrl = document.getElementById("qt-notes-link-url");
+    var notesLinkApply = document.getElementById("qt-notes-link-apply");
+    var notesLinkCancel = document.getElementById("qt-notes-link-cancel");
+    var NOTES_MAX_CHARS = 10000;
+    var savedNotesRange = null;
+
+    function getNotesPlainLen() {
+        if (!notesEditor) return 0;
+        return (notesEditor.innerText || notesEditor.textContent || "").replace(/\n$/g, "").length;
+    }
+
+    function syncNotesField() {
+        if (!notesEditor) return;
+        var plain = getNotesPlainLen();
+        if (notesCounter) {
+            notesCounter.textContent = plain + " / " + NOTES_MAX_CHARS;
+        }
+        if (notesTextarea) {
+            var hasContent = plain.length > 0 || notesEditor.querySelector("hr") !== null;
+            notesTextarea.value = hasContent ? notesEditor.innerHTML.trim() : "";
+        }
+    }
+
+    function updateNotesToolbarState() {
+        if (!notesEditor) return;
+        document.querySelectorAll("[data-qt-note-cmd]").forEach(function (tb) {
+            var cmd = tb.getAttribute("data-qt-note-cmd");
+            var active = false;
+            try {
+                if (cmd === "blockquote") {
+                    active = (document.queryCommandValue("formatBlock") || "").toLowerCase().indexOf("blockquote") !== -1;
+                } else if (cmd !== "insertHorizontalRule") {
+                    active = document.queryCommandState(cmd);
+                }
+            } catch (_e) {
+                active = false;
+            }
+            tb.classList.toggle("is-active", !!active);
+        });
+    }
+
+    if (notesEditor) {
+        syncNotesField();
+        notesEditor.addEventListener("input", function () {
+            if (getNotesPlainLen() > NOTES_MAX_CHARS) {
+                var txt = (notesEditor.innerText || "").slice(0, NOTES_MAX_CHARS);
+                notesEditor.textContent = txt;
+            }
+            syncNotesField();
+            updateNotesToolbarState();
+        });
+        notesEditor.addEventListener("keyup", updateNotesToolbarState);
+        notesEditor.addEventListener("mouseup", updateNotesToolbarState);
+
+        document.querySelectorAll("[data-qt-note-cmd]").forEach(function (tb) {
+            tb.addEventListener("mousedown", function (ev) {
+                ev.preventDefault();
+            });
+            tb.addEventListener("click", function () {
+                var cmd = tb.getAttribute("data-qt-note-cmd");
+                notesEditor.focus();
+                if (cmd === "blockquote") {
+                    var curBlock = (document.queryCommandValue("formatBlock") || "").toLowerCase();
+                    document.execCommand("formatBlock", false, curBlock.indexOf("blockquote") !== -1 ? "p" : "blockquote");
+                } else {
+                    document.execCommand(cmd, false, null);
+                }
+                syncNotesField();
+                updateNotesToolbarState();
+            });
+        });
+
+        if (notesLinkBtn && notesLinkBar && notesLinkUrl) {
+            notesLinkBtn.addEventListener("mousedown", function (ev) {
+                ev.preventDefault();
+                var sel = window.getSelection();
+                if (sel && sel.rangeCount > 0 && notesEditor.contains(sel.anchorNode)) {
+                    savedNotesRange = sel.getRangeAt(0).cloneRange();
+                }
+            });
+            notesLinkBtn.addEventListener("click", function () {
+                notesLinkBar.classList.toggle("qt-col-hidden");
+                if (!notesLinkBar.classList.contains("qt-col-hidden")) {
+                    notesLinkUrl.value = "https://";
+                    notesLinkUrl.focus();
+                }
+            });
+            if (notesLinkCancel) {
+                notesLinkCancel.addEventListener("click", function () {
+                    notesLinkBar.classList.add("qt-col-hidden");
+                    notesEditor.focus();
+                });
+            }
+            if (notesLinkApply) {
+                notesLinkApply.addEventListener("click", function () {
+                    var rawUrl = (notesLinkUrl.value || "").trim();
+                    if (!rawUrl || /^javascript:/i.test(rawUrl) || /^data:/i.test(rawUrl)) {
+                        notesLinkBar.classList.add("qt-col-hidden");
+                        return;
+                    }
+                    if (!/^https?:\/\//i.test(rawUrl) && !/^mailto:/i.test(rawUrl)) {
+                        rawUrl = "https://" + rawUrl.replace(/^\/+/, "");
+                    }
+                    notesEditor.focus();
+                    if (savedNotesRange) {
+                        var sel = window.getSelection();
+                        sel.removeAllRanges();
+                        sel.addRange(savedNotesRange);
+                    }
+                    document.execCommand("createLink", false, rawUrl);
+                    notesLinkBar.classList.add("qt-col-hidden");
+                    syncNotesField();
+                    updateNotesToolbarState();
+                });
+            }
+        }
+
+        if (form) {
+            form.addEventListener("submit", function () {
+                syncNotesField();
+            });
+        }
+    }
 
     // 9. Your Contact Details & Advanced Options
     var contactToggle = document.getElementById("qt-contact-toggle-vis");

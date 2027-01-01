@@ -367,8 +367,8 @@
                     </div>
                 {% endif %}
                 {% if quotation.notes %}
-                    <div class="fin-label">Notes</div>
-                    <p>{{ quotation.notes }}</p>
+                    <div class="fin-label">Additional Notes</div>
+                    <div class="qt-notes-view-rich">{{ quotation.notes | safe_notes_html }}</div>
                 {% endif %}
                 {% if quotation.delivery_terms %}
                     <div class="fin-label">Delivery Terms</div>

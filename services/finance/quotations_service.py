@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import ast
 import datetime
+import html as _html
+from html.parser import HTMLParser
 import json
 import os
 import re
@@ -577,6 +579,93 @@ def _safe_eval_formula(expr: str, row_vars: dict[str, float], _depth: int = 0) -
         return float(val)
     except Exception:
         return 0.0
+
+
+_SAFE_NOTE_TAGS = frozenset(
+    {"b", "strong", "i", "em", "u", "s", "strike", "del", "p", "br", "div", "hr", "blockquote", "ul", "ol", "li", "a"}
+)
+_VOID_NOTE_TAGS = frozenset({"br", "hr"})
+
+
+class _RichNotesSanitizer(HTMLParser):
+    """Allowlist HTML sanitizer for Quotation Additional Notes."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.parts: list[str] = []
+        self._skip_depth = 0
+        self._plain_chunks: list[str] = []
+        self._has_hr = False
+
+    def handle_starttag(self, tag: str, attrs) -> None:
+        t = (tag or "").lower()
+        if t in ("script", "style"):
+            self._skip_depth += 1
+            return
+        if self._skip_depth > 0 or t not in _SAFE_NOTE_TAGS:
+            return
+        if t == "hr":
+            self._has_hr = True
+        if t == "a":
+            href = ""
+            for k, v in attrs:
+                if (k or "").lower() == "href" and v:
+                    candidate = v.strip()
+                    low = candidate.lower()
+                    if low.startswith(("http://", "https://", "mailto:")):
+                        href = candidate
+                    elif "://" not in candidate and not low.startswith(("javascript:", "data:", "vbscript:")):
+                        href = "https://" + candidate.lstrip("/")
+                    break
+            if href:
+                self.parts.append(
+                    f'<a href="{_html.escape(href, quote=True)}" target="_blank" rel="noopener noreferrer">'
+                )
+            else:
+                self.parts.append("<a>")
+            return
+        self.parts.append(f"<{t}>")
+
+    def handle_startendtag(self, tag: str, attrs) -> None:
+        t = (tag or "").lower()
+        if self._skip_depth > 0 or t not in _VOID_NOTE_TAGS:
+            return
+        if t == "hr":
+            self._has_hr = True
+        self.parts.append(f"<{t}>")
+
+    def handle_endtag(self, tag: str) -> None:
+        t = (tag or "").lower()
+        if t in ("script", "style"):
+            if self._skip_depth > 0:
+                self._skip_depth -= 1
+            return
+        if self._skip_depth > 0 or t not in _SAFE_NOTE_TAGS or t in _VOID_NOTE_TAGS:
+            return
+        self.parts.append(f"</{t}>")
+
+    def handle_data(self, data: str) -> None:
+        if self._skip_depth > 0 or not data:
+            return
+        self.parts.append(_html.escape(data, quote=False))
+        self._plain_chunks.append(data)
+
+
+def sanitize_rich_notes_html(raw_value: Optional[str], *, max_chars: int = 10000) -> Optional[str]:
+    """Sanitize rich HTML or plain text notes, returning None if visually empty."""
+    raw = str(raw_value or "").strip()
+    if not raw:
+        return None
+    if "<" not in raw and ">" not in raw:
+        trimmed = raw[:max_chars]
+        return trimmed or None
+    parser = _RichNotesSanitizer()
+    parser.feed(raw)
+    parser.close()
+    plain_text = "".join(parser._plain_chunks).replace("\xa0", " ").strip()
+    if not plain_text and not parser._has_hr:
+        return None
+    return "".join(parser.parts) or None
 
 
 def serialize_bank_account(row: AccBankAccount) -> dict:
@@ -1293,7 +1382,7 @@ def save_quotation_from_form(
     quotation.mode_of_payment = form.get("mode_of_payment") or None
     quotation.balance_payment = float(form.get("balance_payment") or 0)
 
-    quotation.notes = form.get("notes") or None
+    quotation.notes = sanitize_rich_notes_html(form.get("notes"))
     quotation.additional_info = form.get("additional_info") or None
     quotation.terms_conditions = form.get("terms_conditions") or None
     quotation.signature_label = form.get("signature_label", "Authorised Signatory")

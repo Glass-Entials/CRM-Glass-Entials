@@ -973,7 +973,7 @@
 
             <div class="qt-action-pills-grid">
                 <button type="button" class="qt-dashed-pill-btn {% if terms_has_data %}is-active qt-col-hidden{% endif %}" data-qt-section-btn="qt-sec-terms" data-qt-convert="true">+ Add Terms &amp; Conditions</button>
-                <button type="button" class="qt-dashed-pill-btn {% if notes_has_data %}is-active{% endif %}" data-qt-section-btn="qt-sec-notes">+ Add Notes</button>
+                <button type="button" class="qt-dashed-pill-btn {% if notes_has_data %}is-active qt-col-hidden{% endif %}" data-qt-section-btn="qt-sec-notes" data-qt-convert="true">+ Add Notes</button>
                 <button type="button" class="qt-dashed-pill-btn {% if att_has_data %}is-active{% endif %}" data-qt-section-btn="qt-sec-attachments">+ Add Attachments</button>
             </div>
 
@@ -1058,27 +1058,54 @@
                 {% endif %}
             </div>
 
-            <!-- Expandable Section: Notes & Payment Advance -->
-            <div class="qt-collapsible-panel {% if notes_has_data %}is-open{% endif %}" id="qt-sec-notes">
-                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.65rem;">
-                    <strong style="font-size:14px;">Customer Notes &amp; Advance Details</strong>
-                    <button type="button" class="qt-sum-rm-btn" data-qt-close-section="qt-sec-notes">&times;</button>
+            <!-- Expandable Section: Additional Notes (Rich Text + Advance) -->
+            <div class="qt-collapsible-panel qt-notes-panel {% if notes_has_data %}is-open{% endif %}" id="qt-sec-notes">
+                <div class="qt-notes-head">
+                    <strong class="qt-terms-title qt-dashed-ul">Additional Notes</strong>
+                    <button type="button" class="qt-terms-close-btn" data-qt-close-section="qt-sec-notes" title="Close Additional Notes" aria-label="Close Additional Notes">&times;</button>
                 </div>
-                <div class="fin-grid-2">
-                    <div>
-                        <label class="fin-label" for="notes">Notes for Customer</label>
-                        <textarea class="fin-textarea" id="notes" name="notes" rows="3" placeholder="Special instructions, scope highlights, or greeting...">{{ quotation.notes if (quotation and quotation.notes) else (settings.default_notes or '') }}</textarea>
+
+                {% set init_notes = quotation.notes if (quotation and quotation.notes) else (settings.default_notes or '') %}
+                <div class="qt-notes-editor-shell" id="qt-notes-shell">
+                    <div class="qt-notes-toolbar" role="toolbar" aria-label="Formatting options">
+                        <button type="button" class="qt-notes-tb-btn" data-qt-note-cmd="bold" title="Bold" aria-label="Bold"><strong>B</strong></button>
+                        <button type="button" class="qt-notes-tb-btn" data-qt-note-cmd="italic" title="Italic" aria-label="Italic"><em>I</em></button>
+                        <button type="button" class="qt-notes-tb-btn" data-qt-note-cmd="strikeThrough" title="Strikethrough" aria-label="Strikethrough"><span class="qt-notes-strike-glyph">S</span></button>
+                        <span class="qt-notes-sep" aria-hidden="true"></span>
+                        <button type="button" class="qt-notes-tb-btn" data-qt-note-cmd="insertHorizontalRule" title="Divider" aria-label="Divider">&mdash;</button>
+                        <button type="button" class="qt-notes-tb-btn" data-qt-note-cmd="blockquote" title="Quote" aria-label="Quote">&ldquo;&rdquo;</button>
+                        <button type="button" class="qt-notes-tb-btn" id="qt-notes-link-btn" title="Insert Link" aria-label="Insert Link">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+                        </button>
+                        <span class="qt-notes-sep" aria-hidden="true"></span>
+                        <button type="button" class="qt-notes-tb-btn" data-qt-note-cmd="insertUnorderedList" title="Bulleted List" aria-label="Bulleted List">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+                        </button>
+                        <button type="button" class="qt-notes-tb-btn" data-qt-note-cmd="insertOrderedList" title="Numbered List" aria-label="Numbered List">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="10" y1="6" x2="21" y2="6"/><line x1="10" y1="12" x2="21" y2="12"/><line x1="10" y1="18" x2="21" y2="18"/><path d="M4 6h1v4"/><path d="M4 10h2"/><path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1"/></svg>
+                        </button>
                     </div>
-                    <div class="fin-grid-2">
-                        <div>
-                            <label class="fin-label" for="advance_payment">Advance Expected (<span id="qt-adv-cur-sym">{{ cur_sym }}</span>)</label>
-                            <input class="fin-input qt-compact-input" id="advance_payment" name="advance_payment" type="number" step="0.01" value="{{ quotation.advance_payment if quotation else 0 }}">
-                            <input type="hidden" id="balance_payment" name="balance_payment" value="{{ quotation.balance_payment if quotation else 0 }}">
-                        </div>
-                        <div>
-                            <label class="fin-label" for="mode_of_payment">Preferred Payment Mode</label>
-                            <input class="fin-input qt-compact-input" id="mode_of_payment" name="mode_of_payment" value="{{ quotation.mode_of_payment if (quotation and quotation.mode_of_payment) else '' }}" placeholder="NEFT / RTGS / UPI / Cheque">
-                        </div>
+                    <div class="qt-notes-link-bar qt-col-hidden" id="qt-notes-link-bar">
+                        <input type="url" class="fin-input fin-input-sm" id="qt-notes-link-url" placeholder="https://example.com">
+                        <button type="button" class="ws-btn ws-btn--sm ws-btn--primary" id="qt-notes-link-apply">Apply</button>
+                        <button type="button" class="ws-btn ws-btn--sm" id="qt-notes-link-cancel">Cancel</button>
+                    </div>
+                    <div class="qt-notes-editor" id="qt-notes-editor" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Additional Notes" data-placeholder="Add additional notes or special instructions...">{{ init_notes | safe_notes_html }}</div>
+                    <textarea class="qt-col-hidden" id="notes" name="notes">{{ init_notes }}</textarea>
+                </div>
+                <div class="qt-notes-counter-row">
+                    <span id="qt-notes-char-count">0 / 10000</span>
+                </div>
+
+                <div class="qt-notes-advance-row">
+                    <div>
+                        <label class="fin-label" for="advance_payment">Advance Expected (<span id="qt-adv-cur-sym">{{ cur_sym }}</span>)</label>
+                        <input class="fin-input qt-compact-input" id="advance_payment" name="advance_payment" type="number" step="0.01" value="{{ quotation.advance_payment if quotation else 0 }}">
+                        <input type="hidden" id="balance_payment" name="balance_payment" value="{{ quotation.balance_payment if quotation else 0 }}">
+                    </div>
+                    <div>
+                        <label class="fin-label" for="mode_of_payment">Preferred Payment Mode</label>
+                        <input class="fin-input qt-compact-input" id="mode_of_payment" name="mode_of_payment" value="{{ quotation.mode_of_payment if (quotation and quotation.mode_of_payment) else '' }}" placeholder="NEFT / RTGS / UPI / Cheque">
                     </div>
                 </div>
             </div>

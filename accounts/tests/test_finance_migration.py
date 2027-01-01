@@ -2064,6 +2064,63 @@ class AccountsFinanceMigrationTests(unittest.TestCase):
         db.session.refresh(cf_sd)
         self.assertFalse(cf_sd.is_deleted)
 
+    def test_15_additional_notes_rich_text_editor_and_sanitization(self):
+        """Convertible Additional Notes card renders Refrens rich toolbar, counter, and sanitizes saved HTML."""
+        client = self._acc_client(self.acc_u_owner, self.acc_org1)
+
+        form_html = client.get("/quotations/new").get_data(as_text=True)
+        self.assertIn('data-qt-section-btn="qt-sec-notes" data-qt-convert="true"', form_html)
+        self.assertIn("Additional Notes", form_html)
+        self.assertIn('id="qt-notes-editor"', form_html)
+        self.assertIn('data-qt-note-cmd="bold"', form_html)
+        self.assertIn('data-qt-note-cmd="italic"', form_html)
+        self.assertIn('data-qt-note-cmd="strikeThrough"', form_html)
+        self.assertIn('data-qt-note-cmd="insertHorizontalRule"', form_html)
+        self.assertIn('data-qt-note-cmd="blockquote"', form_html)
+        self.assertIn('data-qt-note-cmd="insertUnorderedList"', form_html)
+        self.assertIn('data-qt-note-cmd="insertOrderedList"', form_html)
+        self.assertIn("0 / 10000", form_html)
+
+        raw_rich = (
+            '<ul><li><b>Tempered</b> glass <i>delivery</i> <s>cancelled</s></li></ul>'
+            '<blockquote onclick="evil()">Fragile handling</blockquote>'
+            '<script>alert("xss")</script>'
+            '<a href="javascript:alert(1)">bad</a> '
+            '<a href="https://glassentials.in/specs">Specs</a>'
+        )
+        r_save = client.post(
+            "/quotations/new",
+            data={
+                "quotation_title": "Quotation",
+                "quotation_number": "GL/27/0015",
+                "issue_date": "2027-01-01",
+                "customer_id": str(self.cust1.id),
+                "notes": raw_rich,
+                "item_name[]": ["Toughened Glass"],
+                "quantity[]": ["1"],
+                "rate[]": ["1000"],
+                "gst_rate[]": ["18"],
+            },
+            follow_redirects=True,
+        )
+        self.assertEqual(r_save.status_code, 200)
+        q_row = Quotation.query.filter_by(quotation_number="GL/27/0015").first()
+        self.assertIsNotNone(q_row)
+        self.assertIn("<ul><li><b>Tempered</b> glass <i>delivery</i> <s>cancelled</s></li></ul>", q_row.notes)
+        self.assertIn('<a href="https://glassentials.in/specs" target="_blank" rel="noopener noreferrer">Specs</a>', q_row.notes)
+        self.assertNotIn("<script>", q_row.notes)
+        self.assertNotIn("onclick", q_row.notes)
+        self.assertNotIn("javascript:", q_row.notes)
+
+        view_html = r_save.get_data(as_text=True)
+        self.assertIn("qt-notes-view-rich", view_html)
+        self.assertIn("<b>Tempered</b>", view_html)
+        self.assertNotIn("javascript:alert", view_html)
+
+        edit_html = client.get(f"/quotations/{q_row.id}/edit").get_data(as_text=True)
+        self.assertIn("qt-collapsible-panel qt-notes-panel is-open", edit_html)
+        self.assertIn("<b>Tempered</b>", edit_html)
+
 
 if __name__ == "__main__":
     unittest.main()
