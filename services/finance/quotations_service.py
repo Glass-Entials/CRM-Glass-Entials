@@ -771,18 +771,88 @@ def sync_default_bank_to_settings(settings, bank_row: Optional[AccBankAccount]) 
     settings.show_bank_details_on_pdf = True
 
 
+def get_org_quotation_branding_defaults(crm_org_id: Optional[int]) -> dict:
+    """Return latest uploaded banner, business logo, and UPI scanner QR path for an org."""
+    out = {"banner_path": "", "logo_path": "", "upi_qr_image_path": ""}
+    if not crm_org_id:
+        return out
+    logos_dir = os.path.realpath(static_uploads_dir("logos"))
+
+    def _valid_logo_file(fname: str) -> str:
+        clean = str(fname or "").strip()
+        if not clean or ".." in clean or "/" in clean or "\\" in clean:
+            return ""
+        cand = os.path.realpath(os.path.join(logos_dir, clean))
+        if not (cand == logos_dir or cand.startswith(logos_dir + os.sep)):
+            return ""
+        return clean if os.path.isfile(cand) else ""
+
+    rows = (
+        Quotation.query.filter_by(organization_id=int(crm_org_id), is_deleted=False)
+        .order_by(Quotation.id.desc())
+        .limit(20)
+        .all()
+    )
+    banner_decided = False
+    logo_decided = False
+    qr_decided = False
+    for row in rows:
+        raw = getattr(row, "additional_info", None)
+        if not raw or not isinstance(raw, str) or not raw.strip().startswith("{"):
+            continue
+        try:
+            parsed = json.loads(raw)
+        except (ValueError, TypeError):
+            continue
+        if not isinstance(parsed, dict):
+            continue
+
+        if not banner_decided:
+            bp = _valid_logo_file(parsed.get("banner_path") or "")
+            if parsed.get("hide_banner") and not bp:
+                banner_decided = True
+            elif bp and not parsed.get("hide_banner"):
+                out["banner_path"] = bp
+                banner_decided = True
+
+        if not logo_decided:
+            lp = _valid_logo_file(parsed.get("logo_path") or "")
+            if parsed.get("hide_logo") and not lp:
+                logo_decided = True
+            elif lp and not parsed.get("hide_logo"):
+                out["logo_path"] = lp
+                logo_decided = True
+
+        if not qr_decided:
+            upi_blk = parsed.get("upi") if isinstance(parsed.get("upi"), dict) else {}
+            if "qr_image_path" in upi_blk:
+                qp = _valid_logo_file(upi_blk.get("qr_image_path") or "")
+                if qp:
+                    out["upi_qr_image_path"] = qp
+                qr_decided = True
+
+        if banner_decided and logo_decided and qr_decided:
+            break
+    return out
+
+
 def parse_quotation_tax_config(
     source=None,
     default_state: str = "",
     settings=None,
     default_bank: Optional[dict] = None,
     default_upi: Optional[dict] = None,
+    default_branding: Optional[dict] = None,
 ) -> dict:
     """Parse structured tax & Refrens studio metadata stored in Quotation.additional_info JSON."""
     has_default_bank = bool(
         default_bank and (default_bank.get("bank_name") or default_bank.get("account_number"))
     )
     has_default_upi = bool(default_upi and default_upi.get("upi_id"))
+    def_brand = default_branding or {}
+    def_banner = str(def_brand.get("banner_path") or "").strip()[:200]
+    def_logo = str(def_brand.get("logo_path") or "").strip()[:200]
+    def_qr = str(def_brand.get("upi_qr_image_path") or "").strip()[:200]
     bank_show_default = has_default_bank
     defaults = {
         "currency": "INR",
@@ -802,9 +872,9 @@ def parse_quotation_tax_config(
         "is_configured": False,
         "subtitle": "",
         "hide_banner": False,
-        "banner_path": "",
+        "banner_path": def_banner,
         "hide_logo": False,
-        "logo_path": "",
+        "logo_path": def_logo,
         "custom_header_fields": [],
         "from_override": {},
         "client_override": {},
@@ -821,11 +891,11 @@ def parse_quotation_tax_config(
         },
         "upi": {
             "acc_upi_account_id": default_upi.get("id") if default_upi else None,
-            "show": has_default_upi,
+            "show": has_default_upi or bool(def_qr),
             "upi_id": (default_upi.get("upi_id") if default_upi else "") or "",
             "label": (default_upi.get("label") if default_upi else "") or "",
             "let_pay_any_amount": bool(default_upi.get("let_pay_any_amount", True)) if default_upi else True,
-            "qr_image_path": "",
+            "qr_image_path": def_qr,
         },
         "summary_visible": True,
         "summary_custom_fields": [],

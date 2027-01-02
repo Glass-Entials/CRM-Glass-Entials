@@ -2374,6 +2374,78 @@ class AccountsFinanceMigrationTests(unittest.TestCase):
         self.assertEqual(pdf_resp.status_code, 200)
         self.assertTrue(pdf_resp.data.startswith(b"%PDF"))
 
+    def test_18_persisted_logo_banner_and_scanner_defaults_across_quotations(self):
+        """Uploading logo/banner/scanner once automatically pre-fills them on subsequent new quotations."""
+        import io as _io
+        from PIL import Image as _PILImage
+        from services.finance.quotations_service import parse_quotation_tax_config
+
+        client = self._acc_client(self.acc_u_owner, self.acc_org1)
+        b1, l1, q1 = _io.BytesIO(), _io.BytesIO(), _io.BytesIO()
+        _PILImage.new("RGB", (100, 20), (20, 20, 20)).save(b1, format="PNG")
+        _PILImage.new("RGB", (40, 40), (197, 155, 79)).save(l1, format="PNG")
+        _PILImage.new("RGB", (60, 60), (15, 23, 42)).save(q1, format="PNG")
+        b1.seek(0)
+        l1.seek(0)
+        q1.seek(0)
+
+        r1 = client.post(
+            "/quotations/new",
+            data={
+                "quotation_title": "First Quote With Branding",
+                "quotation_number": "GL/27/0201",
+                "issue_date": "2027-01-02",
+                "customer_id": str(self.cust1.id),
+                "header_banner": (b1, "banner1.png"),
+                "header_logo": (l1, "logo1.png"),
+                "upi_qr_image": (q1, "qr1.png"),
+                "item_name[]": ["Glass Item"],
+                "quantity[]": ["1"],
+                "rate[]": ["1000"],
+                "gst_rate[]": ["18"],
+            },
+            content_type="multipart/form-data",
+            follow_redirects=False,
+        )
+        self.assertEqual(r1.status_code, 302)
+        first_q = Quotation.query.filter_by(quotation_number="GL/27/0201").first()
+        cfg1 = parse_quotation_tax_config(first_q)
+        saved_logo = cfg1["logo_path"]
+        saved_banner = cfg1["banner_path"]
+        saved_qr = cfg1["upi"]["qr_image_path"]
+        self.assertTrue(saved_logo.startswith("qlogo_"))
+        self.assertTrue(saved_banner.startswith("qbanner_"))
+        self.assertTrue(saved_qr.startswith("qupi_"))
+
+        # Opening Create New Quotation automatically pre-populates banner, logo, and scanner QR
+        next_new_html = client.get("/quotations/new").get_data(as_text=True)
+        self.assertIn(f"/finance-media/logos/{saved_logo}", next_new_html)
+        self.assertIn(f"/finance-media/logos/{saved_banner}", next_new_html)
+        self.assertIn(f"/finance-media/logos/{saved_qr}", next_new_html)
+
+        # Submitting the second quotation with that default additional_info keeps the branding without re-uploading
+        import json as _json
+        r2 = client.post(
+            "/quotations/new",
+            data={
+                "quotation_title": "Second Quote Auto Branded",
+                "quotation_number": "GL/27/0202",
+                "issue_date": "2027-01-02",
+                "customer_id": str(self.cust1.id),
+                "additional_info": _json.dumps(cfg1),
+                "item_name[]": ["Another Glass Item"],
+                "quantity[]": ["1"],
+                "rate[]": ["2000"],
+                "gst_rate[]": ["18"],
+            },
+            follow_redirects=False,
+        )
+        self.assertEqual(r2.status_code, 302)
+        second_q = Quotation.query.filter_by(quotation_number="GL/27/0202").first()
+        view2_html = client.get(f"/quotations/{second_q.id}").get_data(as_text=True)
+        self.assertIn(f"/finance-media/logos/{saved_logo}", view2_html)
+        self.assertIn(f"/finance-media/logos/{saved_qr}", view2_html)
+
 
 if __name__ == "__main__":
     unittest.main()
