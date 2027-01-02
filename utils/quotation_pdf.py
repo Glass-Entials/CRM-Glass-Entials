@@ -498,53 +498,51 @@ def render_quotation_pdf_reportlab(
 
     story: list[Any] = []
 
-    # 1. Architectural Top Banner
+    # 1. Slim Architectural Top Banner (Dark Bronze Backdrop + Thin Proportionate Strip)
     if not tax_cfg.get("hide_banner"):
         banner_file = (
             _safe_upload_path("logos", tax_cfg.get("banner_path") or "")
             or _safe_upload_path("logos", getattr(settings, "company_logo", "") or "")
             or _default_banner_path()
         )
-        banner_img = _load_rl_image(banner_file, max_width=usable_w, max_height=30 * mm, h_align="CENTER")
+        banner_img = _load_rl_image(banner_file, max_width=usable_w, max_height=19 * mm, h_align="CENTER")
         if banner_img is not None:
-            story.append(banner_img)
-            story.append(HRFlowable(width="100%", thickness=1.5, color=c_gold, spaceBefore=3, spaceAfter=6))
+            banner_bar = Table([[banner_img]], colWidths=[usable_w])
+            banner_bar.setStyle(
+                TableStyle(
+                    [
+                        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#252525")),
+                        ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+                        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+                        ("LINEBELOW", (0, 0), (-1, -1), 1.6, c_gold),
+                        ("LEFTPADDING", (0, 0), (-1, -1), 0),
+                        ("RIGHTPADDING", (0, 0), (-1, -1), 0),
+                        ("TOPPADDING", (0, 0), (-1, -1), 1.5),
+                        ("BOTTOMPADDING", (0, 0), (-1, -1), 1.5),
+                    ]
+                )
+            )
+            story.append(banner_bar)
+            story.append(Spacer(1, 4.5 * mm))
 
-    # 2. Document Title Band + Logo + Metadata Card
+    # 2. Header Split: Left Title + Subtitle + Clean Metadata | Right Company Logo
     logo_img = None
     if not tax_cfg.get("hide_logo") and tax_cfg.get("logo_path"):
         logo_file = _safe_upload_path("logos", tax_cfg.get("logo_path") or "")
-        logo_img = _load_rl_image(logo_file, max_width=34 * mm, max_height=19 * mm, h_align="RIGHT")
+        logo_img = _load_rl_image(logo_file, max_width=46 * mm, max_height=24 * mm, h_align="RIGHT")
 
     doc_title = quotation.quotation_title or quotation.doc_type_display or "Quotation"
     subtitle = (tax_cfg.get("subtitle") or "").strip()
     status_lbl = quotation.status.value if hasattr(quotation.status, "value") else str(quotation.status or "Draft")
 
-    left_header_flows: list[Any] = []
-    if logo_img is not None:
-        logo_img_left = _load_rl_image(
-            _safe_upload_path("logos", tax_cfg.get("logo_path") or ""),
-            max_width=32 * mm,
-            max_height=18 * mm,
-            h_align="LEFT",
-        )
-        if logo_img_left is not None:
-            left_header_flows.append(logo_img_left)
-            left_header_flows.append(Spacer(1, 2 * mm))
-    left_header_flows.append(Paragraph(esc(doc_title), styles["doc_title"]))
-    if subtitle:
-        left_header_flows.append(Paragraph(esc(subtitle), styles["doc_subtitle"]))
-    if quotation.references:
-        left_header_flows.append(Spacer(1, 1.5 * mm))
-        left_header_flows.append(Paragraph(f"<b>Ref:</b> {esc(quotation.references)}", styles["body"]))
-
+    meta_val_left = ParagraphStyle("GE_MetaValLeft", fontName=f_bold, fontSize=8.5, leading=11, textColor=c_navy)
     meta_rows: list[list[Any]] = [
-        [Paragraph("Document No", styles["meta_lbl"]), Paragraph(esc(quotation.quotation_number), styles["meta_val"])],
-        [Paragraph("Issue Date", styles["meta_lbl"]), Paragraph(esc(_fmt_std_date(quotation.issue_date)), styles["meta_val"])],
+        [Paragraph("Quotation No", styles["meta_lbl"]), Paragraph(esc(quotation.quotation_number), meta_val_left)],
+        [Paragraph("Quotation Date", styles["meta_lbl"]), Paragraph(esc(_fmt_std_date(quotation.issue_date)), meta_val_left)],
     ]
     if quotation.due_date:
-        meta_rows.append([Paragraph("Valid Until", styles["meta_lbl"]), Paragraph(esc(_fmt_std_date(quotation.due_date)), styles["meta_val"])])
-    meta_rows.append([Paragraph("Status", styles["meta_lbl"]), Paragraph(esc(status_lbl), styles["meta_val"])])
+        meta_rows.append([Paragraph("Due Date", styles["meta_lbl"]), Paragraph(esc(_fmt_std_date(quotation.due_date)), meta_val_left)])
+    meta_rows.append([Paragraph("Status", styles["meta_lbl"]), Paragraph(esc(status_lbl), meta_val_left)])
 
     tax_type = tax_cfg.get("tax_type") or "GST (India)"
     if tax_type == "NONE":
@@ -553,36 +551,41 @@ def render_quotation_pdf_reportlab(
         tax_label = tax_type
     else:
         tax_label = "Inter-state (IGST)" if quotation.is_igst else "Intra-state (CGST + SGST)"
-    meta_rows.append([Paragraph("Tax Treatment", styles["meta_lbl"]), Paragraph(esc(tax_label), styles["meta_val"])])
+    meta_rows.append([Paragraph("Tax Treatment", styles["meta_lbl"]), Paragraph(esc(tax_label), meta_val_left)])
 
     if tax_cfg.get("place_of_supply") and not adv_cfg.get("hide_pos"):
-        meta_rows.append([Paragraph("Place of Supply", styles["meta_lbl"]), Paragraph(esc(tax_cfg.get("place_of_supply")), styles["meta_val"])])
+        meta_rows.append([Paragraph("Place of Supply", styles["meta_lbl"]), Paragraph(esc(tax_cfg.get("place_of_supply")), meta_val_left)])
+    if quotation.references:
+        meta_rows.append([Paragraph("Reference", styles["meta_lbl"]), Paragraph(esc(quotation.references), meta_val_left)])
     if tax_cfg.get("reverse_charge"):
-        meta_rows.append([Paragraph("Reverse Charge", styles["meta_lbl"]), Paragraph("Applicable", styles["meta_val"])])
+        meta_rows.append([Paragraph("Reverse Charge", styles["meta_lbl"]), Paragraph("Applicable", meta_val_left)])
     for hf in (tax_cfg.get("custom_header_fields") or []):
         lbl = (hf.get("label") or "").strip()
         val = (hf.get("value") or "").strip()
         if lbl and val:
-            meta_rows.append([Paragraph(esc(lbl), styles["meta_lbl"]), Paragraph(esc(val), styles["meta_val"])])
+            meta_rows.append([Paragraph(esc(lbl), styles["meta_lbl"]), Paragraph(esc(val), meta_val_left)])
 
-    meta_tbl_w = 78 * mm
-    meta_tbl = Table(meta_rows, colWidths=[31 * mm, 47 * mm])
+    meta_tbl = Table(meta_rows, colWidths=[30 * mm, 64 * mm])
     meta_tbl.setStyle(
         TableStyle(
             [
-                ("BACKGROUND", (0, 0), (-1, -1), c_surface),
-                ("BOX", (0, 0), (-1, -1), 0.6, c_border),
-                ("LINEABOVE", (0, 0), (-1, 0), 1.8, c_navy),
-                ("LEFTPADDING", (0, 0), (-1, -1), 6),
-                ("RIGHTPADDING", (0, 0), (-1, -1), 6),
-                ("TOPPADDING", (0, 0), (-1, -1), 2.8),
-                ("BOTTOMPADDING", (0, 0), (-1, -1), 2.8),
-                ("LINEBELOW", (0, 0), (-1, -2), 0.35, colors.HexColor("#E2E8F0")),
+                ("LEFTPADDING", (0, 0), (-1, -1), 0),
+                ("RIGHTPADDING", (0, 0), (-1, -1), 4),
+                ("TOPPADDING", (0, 0), (-1, -1), 1.8),
+                ("BOTTOMPADDING", (0, 0), (-1, -1), 1.8),
             ]
         )
     )
 
-    hdr_tbl = Table([[left_header_flows, meta_tbl]], colWidths=[usable_w - meta_tbl_w - 4 * mm, meta_tbl_w + 4 * mm])
+    left_header_flows: list[Any] = [Paragraph(esc(doc_title), styles["doc_title"])]
+    if subtitle:
+        left_header_flows.append(Paragraph(esc(subtitle), styles["doc_subtitle"]))
+    left_header_flows.append(Spacer(1, 2.5 * mm))
+    left_header_flows.append(meta_tbl)
+
+    right_col_w = 50 * mm
+    right_cell: Any = logo_img if logo_img is not None else ""
+    hdr_tbl = Table([[left_header_flows, right_cell]], colWidths=[usable_w - right_col_w, right_col_w])
     hdr_tbl.setStyle(
         TableStyle(
             [

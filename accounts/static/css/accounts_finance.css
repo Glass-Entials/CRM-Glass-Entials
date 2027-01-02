@@ -255,9 +255,23 @@
     box-shadow: var(--shadow-md);
 }
 
+.fin-doc-banner {
+    background: linear-gradient(90deg, #1b1a18 0%, #272523 50%, #3a3430 100%);
+    border-bottom: 2px solid #c59b4f;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    padding: 0;
+}
+
 .fin-doc-banner img {
-    width: 100%;
+    width: auto;
+    max-width: 100%;
+    height: 86px;
+    object-fit: contain;
     display: block;
+    margin: 0 auto;
 }
 
 .fin-doc-body {
@@ -4473,4 +4487,85 @@
     align-items: center;
     gap: 0.45rem;
     flex-wrap: wrap;
+}
+
+/* Slim View Sheet Header: Left Title + Meta | Right Company Logo */
+.qt-view-top-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1.5rem;
+    padding-bottom: 1rem;
+    margin-bottom: 1.15rem;
+    border-bottom: 1px solid var(--lc-border);
+}
+
+.qt-view-top-left {
+    flex: 1;
+    min-width: 0;
+}
+
+.qt-view-doc-title {
+    margin: 0 0 0.25rem;
+    font-size: 21px;
+    font-weight: 700;
+    color: #0f172a;
+    letter-spacing: -0.015em;
+}
+
+.qt-view-doc-sub {
+    font-size: 13px;
+    margin-bottom: 0.55rem;
+}
+
+.qt-view-meta-tbl {
+    border-collapse: collapse;
+    margin-top: 0.4rem;
+    font-size: 13px;
+}
+
+.qt-view-meta-tbl th {
+    text-align: left;
+    font-weight: 500;
+    color: var(--lc-muted);
+    padding: 0.16rem 1.25rem 0.16rem 0;
+    white-space: nowrap;
+}
+
+.qt-view-meta-tbl td {
+    font-weight: 700;
+    color: #0f172a;
+    padding: 0.16rem 0;
+}
+
+.qt-view-top-right {
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    justify-content: flex-start;
+}
+
+.qt-view-company-logo {
+    max-height: 88px;
+    max-width: 210px;
+    width: auto;
+    height: auto;
+    object-fit: contain;
+    display: block;
+}
+
+@media (max-width: 640px) {
+    .fin-doc-banner img {
+        height: auto;
+        max-height: 68px;
+    }
+
+    .qt-view-top-header {
+        flex-direction: column;
+    }
+
+    .qt-view-top-right {
+        align-items: flex-start;
+    }
 }

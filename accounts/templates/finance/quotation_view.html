@@ -114,40 +114,37 @@
     {% endif %}
     <div class="fin-doc-body">
         {% set view_logo = '' if (tax_cfg and tax_cfg.hide_logo) else (tax_cfg.logo_path if (tax_cfg and tax_cfg.logo_path) else '') %}
-        <div class="fin-header-bar">
-            <div style="display:flex; gap:1rem; align-items:flex-start;">
-                {% if view_logo %}
-                    <img src="{{ url_for('acc_finance.finance_media', folder='logos', filename=view_logo) }}" alt="Business Logo" style="max-height:64px; max-width:140px; object-fit:contain; border-radius:8px;">
-                {% endif %}
-                <div>
-                    <h2 class="fin-doc-title">{{ quotation.quotation_title or quotation.doc_type_display }}</h2>
-                {% if tax_cfg and tax_cfg.subtitle %}<div class="ws-muted" style="font-size:13.5px; margin-bottom:0.2rem;">{{ tax_cfg.subtitle }}</div>{% endif %}
-                <div class="ws-muted">No: <strong>{{ quotation.quotation_number }}</strong></div>
-                {% if quotation.references %}<div class="ws-muted">Ref: {{ quotation.references }}</div>{% endif %}
-                {% if tax_cfg and tax_cfg.custom_header_fields %}
-                    {% for hf in tax_cfg.custom_header_fields %}
-                        <div class="ws-muted">{{ hf.label }}: <strong>{{ hf.value }}</strong></div>
+        <div class="qt-view-top-header">
+            <div class="qt-view-top-left">
+                <h2 class="qt-view-doc-title">{{ quotation.quotation_title or quotation.doc_type_display }}</h2>
+                {% if tax_cfg and tax_cfg.subtitle %}<div class="ws-muted qt-view-doc-sub">{{ tax_cfg.subtitle }}</div>{% endif %}
+                <table class="qt-view-meta-tbl">
+                    <tr><th>Quotation No</th><td>{{ quotation.quotation_number }}</td></tr>
+                    <tr><th>Quotation Date</th><td>{{ quotation.issue_date | std_date }}</td></tr>
+                    {% if quotation.due_date %}<tr><th>Due Date</th><td>{{ quotation.due_date | std_date }}</td></tr>{% endif %}
+                    <tr>
+                        <th>Tax Treatment</th>
+                        <td>
+                            {% if tax_cfg and tax_cfg.tax_type == 'NONE' %}No Tax (NONE)
+                            {% elif tax_cfg and tax_cfg.tax_type != 'GST (India)' %}{{ tax_cfg.tax_type }}
+                            {% else %}{{ 'IGST' if quotation.is_igst else 'CGST + SGST' }}{% endif %}
+                        </td>
+                    </tr>
+                    {% if tax_cfg and tax_cfg.place_of_supply and not (tax_cfg.advanced and tax_cfg.advanced.get('hide_pos')) %}
+                        <tr><th>Place of Supply</th><td>{{ tax_cfg.place_of_supply }}</td></tr>
+                    {% endif %}
+                    {% if quotation.references %}<tr><th>Reference</th><td>{{ quotation.references }}</td></tr>{% endif %}
+                    {% for hf in (tax_cfg.custom_header_fields if tax_cfg else []) %}
+                        {% if hf.label and hf.value %}<tr><th>{{ hf.label }}</th><td>{{ hf.value }}</td></tr>{% endif %}
                     {% endfor %}
-                {% endif %}
-                </div>
+                </table>
             </div>
-            <div class="text-right">
-                <div>Issue Date: <strong>{{ quotation.issue_date | std_date }}</strong></div>
-                {% if quotation.due_date %}
-                    <div>Valid Until: <strong>{{ quotation.due_date | std_date }}</strong></div>
-                {% endif %}
-                {% if tax_cfg and tax_cfg.tax_type == 'NONE' %}
-                    <div>Tax Treatment: <strong>No Tax (NONE)</strong></div>
-                {% elif tax_cfg and tax_cfg.tax_type != 'GST (India)' %}
-                    <div>Tax Treatment: <strong>{{ tax_cfg.tax_type }}</strong></div>
-                {% else %}
-                    <div>Tax Treatment: <strong>{{ 'IGST' if quotation.is_igst else 'CGST + SGST' }}</strong></div>
-                {% endif %}
-                {% if tax_cfg and tax_cfg.place_of_supply and not (tax_cfg.advanced and tax_cfg.advanced.get('hide_pos')) %}
-                    <div>Place of Supply: <strong>{{ tax_cfg.place_of_supply }}</strong></div>
+            <div class="qt-view-top-right">
+                {% if view_logo %}
+                    <img class="qt-view-company-logo" src="{{ url_for('acc_finance.finance_media', folder='logos', filename=view_logo) }}" alt="Business Logo">
                 {% endif %}
                 {% if tax_cfg and tax_cfg.reverse_charge %}
-                    <div><span class="ws-badge ws-badge--info">Reverse Charge Applicable</span></div>
+                    <div class="mt-2"><span class="ws-badge ws-badge--info">Reverse Charge Applicable</span></div>
                 {% endif %}
             </div>
         </div>
