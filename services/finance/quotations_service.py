@@ -443,7 +443,7 @@ DEFAULT_GOODS_COLUMNS = (
     {"key": "desc", "label": "Description of Goods", "type": "TEXT", "visible": True, "private": False, "is_custom": False, "formula": "", "pinned": True},
     {"key": "w", "label": "Width", "type": "NUMBER", "visible": True, "private": False, "is_custom": False, "formula": "", "pinned": False},
     {"key": "h", "label": "Height", "type": "NUMBER", "visible": True, "private": False, "is_custom": False, "formula": "", "pinned": False},
-    {"key": "carea", "label": "Chargeable Area", "type": "FORMULA", "visible": True, "private": False, "is_custom": False, "formula": "", "pinned": False},
+    {"key": "carea", "label": "Chargeable Area", "type": "NUMBER", "visible": True, "private": False, "is_custom": False, "formula": "", "pinned": False},
     {"key": "qty", "label": "Quantity", "type": "NUMBER", "visible": True, "private": False, "is_custom": False, "formula": "", "pinned": False},
     {"key": "gst", "label": "GST Rate", "type": "NUMBER", "visible": True, "private": False, "is_custom": False, "formula": "", "pinned": False},
     {"key": "cunit", "label": "Charged Unit", "type": "FORMULA", "visible": True, "private": False, "is_custom": False, "formula": "", "pinned": False},

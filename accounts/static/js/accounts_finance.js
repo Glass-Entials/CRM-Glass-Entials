@@ -285,19 +285,13 @@
         getActiveColumnsSchema().forEach(function (c) { schemaMap[c.key] = c; });
 
         if (isRefCard && chAreaEl) {
+            // Only evaluate Chargeable Area automatically when user explicitly sets a custom Formula
             if (schemaMap.carea && schemaMap.carea.type === "FORMULA" && schemaMap.carea.formula) {
                 var customArea = evalCustomFormula(schemaMap.carea.formula, {
                     width: w, w: w, height: h, h: h, quantity: qty, qty: qty,
                     rate: num(rateEl && rateEl.value, 0)
                 });
                 chAreaEl.value = customArea.toFixed(qtDecimals);
-            } else if (w > 0 && h > 0 && ["Sq.Ft", "Sq.M", "Sq.ft"].indexOf(unitVal) !== -1) {
-                if (chAreaEl.dataset.manual !== "true") {
-                    var perPieceArea = computeGlassAreaPerPiece(w, h, unitVal, uomVal, formula);
-                    chAreaEl.value = perPieceArea.toFixed(qtDecimals);
-                }
-            } else if (w === 0 && h === 0 && chAreaEl.dataset.manual !== "true") {
-                chAreaEl.value = "0";
             }
 
             var chAreaVal = num(chAreaEl.value, 0);
@@ -686,7 +680,7 @@
         { key: "desc", label: "Description of Goods", type: "TEXT", visible: true, private: false, is_custom: false, formula: "", pinned: true },
         { key: "w", label: "Width", type: "NUMBER", visible: true, private: false, is_custom: false, formula: "", pinned: false },
         { key: "h", label: "Height", type: "NUMBER", visible: true, private: false, is_custom: false, formula: "", pinned: false },
-        { key: "carea", label: "Chargeable Area", type: "FORMULA", visible: true, private: false, is_custom: false, formula: "", pinned: false },
+        { key: "carea", label: "Chargeable Area", type: "NUMBER", visible: true, private: false, is_custom: false, formula: "", pinned: false },
         { key: "qty", label: "Quantity", type: "NUMBER", visible: true, private: false, is_custom: false, formula: "", pinned: false },
         { key: "gst", label: "GST Rate", type: "NUMBER", visible: true, private: false, is_custom: false, formula: "", pinned: false },
         { key: "cunit", label: "Charged Unit", type: "FORMULA", visible: true, private: false, is_custom: false, formula: "", pinned: false },
@@ -1069,18 +1063,7 @@
                 });
                 return;
             }
-            inp.addEventListener("input", function (ev) {
-                if (ev.target.classList.contains("qt-ch-area")) {
-                    ev.target.dataset.manual = "true";
-                } else if (
-                    ev.target.classList.contains("fin-width") ||
-                    ev.target.classList.contains("fin-height") ||
-                    ev.target.classList.contains("qt-uom") ||
-                    ev.target.classList.contains("fin-unit")
-                ) {
-                    var ca = tr.querySelector(".qt-ch-area");
-                    if (ca) delete ca.dataset.manual;
-                }
+            inp.addEventListener("input", function () {
                 recalcDocTotals();
             });
             inp.addEventListener("change", recalcDocTotals);
@@ -1261,9 +1244,6 @@
 
     if (cfgFormulaSel) {
         cfgFormulaSel.addEventListener("change", function () {
-            if (itemsTbody) {
-                itemsTbody.querySelectorAll(".qt-ch-area").forEach(function (ca) { delete ca.dataset.manual; });
-            }
             saveStudioConfig(function (c) { c.area_formula = cfgFormulaSel.value || "standard"; });
             recalcDocTotals();
         });
