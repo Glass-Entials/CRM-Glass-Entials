@@ -239,8 +239,10 @@
         {% set hsn_mode = adv_cfg.get('hsn_view', 'default') %}
         {% set unit_mode = adv_cfg.get('unit_display', 'separate') %}
         {% set show_thumbs_col = adv_cfg.get('thumbs_separate_col') %}
+        {% set hide_grp_sub = adv_cfg.get('hide_group_subtotal') %}
+        {% set visible_col_count = (public_cols | rejectattr('key', 'in', (['hsn'] if hsn_mode in ('hide', 'merge_desc') else []) + (['unit'] if unit_mode == 'with_qty' else [])) | list | length) %}
         <div class="ws-table-wrap">
-            <table class="fin-items-table">
+            <table class="fin-items-table qt-view-items-table">
                 <thead>
                     <tr>
                         <th>#</th>
@@ -253,15 +255,38 @@
                     </tr>
                 </thead>
                 <tbody>
+                    {% set v_ns = namespace(cur_grp='', grp_tot=0.0, grp_qty=0.0, tot_qty=0.0) %}
                     {% for item in quotation.items %}
                     {% set row_cust = custom_rows[loop.index0] if loop.index0 < custom_rows|length else {} %}
-                    {% if item.group_name and (loop.first or item.group_name != loop.previtem.group_name) %}
-                        <tr>
-                            <td colspan="{{ public_cols|length + 2 }}" style="background: var(--lc-primary-soft); color: var(--lc-primary); font-weight: 700; font-size: 12.5px;">
-                                {{ item.group_name }}
-                            </td>
+                    {% set item_grp = item.group_name or '' %}
+                    {% if item_grp != v_ns.cur_grp %}
+                        {% if v_ns.cur_grp and not hide_grp_sub %}
+                        <tr class="qt-view-grp-subtotal">
+                            <td></td>
+                            {% if show_thumbs_col %}<td></td>{% endif %}
+                            {% for col in public_cols %}
+                                {% if not ((hsn_mode in ('hide', 'merge_desc') and col.key == 'hsn') or (unit_mode == 'with_qty' and col.key == 'unit')) %}
+                                    {% if col.key == 'desc' %}<td>Subtotal &mdash; {{ v_ns.cur_grp }}</td>
+                                    {% elif col.key == 'cunit' %}<td class="text-right ws-num">{{ v_ns.grp_qty | round(2) }}</td>
+                                    {% elif col.key in ('amt', 'tot') %}<td class="text-right ws-num">{{ v_ns.grp_tot | qmoney(cur_code, true, tax_cfg) }}</td>
+                                    {% else %}<td></td>{% endif %}
+                                {% endif %}
+                            {% endfor %}
                         </tr>
+                        {% endif %}
+                        {% set v_ns.cur_grp = item_grp %}
+                        {% set v_ns.grp_tot = 0.0 %}
+                        {% set v_ns.grp_qty = 0.0 %}
+                        {% if item_grp %}
+                        <tr class="qt-view-grp-banner">
+                            <td colspan="{{ visible_col_count + (2 if show_thumbs_col else 1) }}">{{ item_grp }}</td>
+                        </tr>
+                        {% endif %}
                     {% endif %}
+                    {% set cq_v = (item.chargeable_quantity or item.quantity or 0) | float %}
+                    {% set v_ns.grp_tot = v_ns.grp_tot + ((item.total or 0) | float) %}
+                    {% set v_ns.grp_qty = v_ns.grp_qty + cq_v %}
+                    {% set v_ns.tot_qty = v_ns.tot_qty + cq_v %}
                     <tr>
                         <td>{{ loop.index }}</td>
                         {% if show_thumbs_col %}
@@ -334,6 +359,32 @@
                         {% endfor %}
                     </tr>
                     {% endfor %}
+                    {% if v_ns.cur_grp and not hide_grp_sub %}
+                    <tr class="qt-view-grp-subtotal">
+                        <td></td>
+                        {% if show_thumbs_col %}<td></td>{% endif %}
+                        {% for col in public_cols %}
+                            {% if not ((hsn_mode in ('hide', 'merge_desc') and col.key == 'hsn') or (unit_mode == 'with_qty' and col.key == 'unit')) %}
+                                {% if col.key == 'desc' %}<td>Subtotal &mdash; {{ v_ns.cur_grp }}</td>
+                                {% elif col.key == 'cunit' %}<td class="text-right ws-num">{{ v_ns.grp_qty | round(2) }}</td>
+                                {% elif col.key in ('amt', 'tot') %}<td class="text-right ws-num">{{ v_ns.grp_tot | qmoney(cur_code, true, tax_cfg) }}</td>
+                                {% else %}<td></td>{% endif %}
+                            {% endif %}
+                        {% endfor %}
+                    </tr>
+                    {% endif %}
+                    <tr class="qt-view-items-total">
+                        <td></td>
+                        {% if show_thumbs_col %}<td></td>{% endif %}
+                        {% for col in public_cols %}
+                            {% if not ((hsn_mode in ('hide', 'merge_desc') and col.key == 'hsn') or (unit_mode == 'with_qty' and col.key == 'unit')) %}
+                                {% if col.key == 'desc' %}<td>Total</td>
+                                {% elif col.key == 'cunit' %}<td class="text-right ws-num">{{ v_ns.tot_qty | round(2) }}</td>
+                                {% elif col.key in ('amt', 'tot') %}<td class="text-right ws-num">{{ quotation.subtotal | qmoney(cur_code, true, tax_cfg) }}</td>
+                                {% else %}<td></td>{% endif %}
+                            {% endif %}
+                        {% endfor %}
+                    </tr>
                 </tbody>
             </table>
         </div>
@@ -345,12 +396,24 @@
                 <table class="ws-table">
                     <thead><tr><th>HSN/SAC</th><th class="text-right">Taxable Value</th><th class="text-right">GST Rate</th><th class="text-right">Tax Amount</th></tr></thead>
                     <tbody>
+                        {% set hsn_groups = namespace(rows=[]) %}
                         {% for item in quotation.items %}
+                            {% set h_code = item.hsn_sac or '—' %}
+                            {% set h_rate = (item.gst_percentage or 0) | float %}
+                            {% set matched = hsn_groups.rows | selectattr('code', 'equalto', h_code) | selectattr('rate', 'equalto', h_rate) | list %}
+                            {% if matched %}
+                                {% set _ = matched[0].__setitem__('taxable', matched[0]['taxable'] + ((item.amount or 0) | float)) %}
+                                {% set _ = matched[0].__setitem__('tax', matched[0]['tax'] + ((item.gst_amount or 0) | float)) %}
+                            {% else %}
+                                {% set _ = hsn_groups.rows.append({'code': h_code, 'rate': h_rate, 'taxable': (item.amount or 0) | float, 'tax': (item.gst_amount or 0) | float}) %}
+                            {% endif %}
+                        {% endfor %}
+                        {% for row in hsn_groups.rows %}
                         <tr>
-                            <td>{{ item.hsn_sac or '—' }}</td>
-                            <td class="text-right ws-num">{{ item.amount | qmoney(cur_code, true, tax_cfg) }}</td>
-                            <td class="text-right ws-num">{{ item.gst_percentage or 0 }}%</td>
-                            <td class="text-right ws-num">{{ item.gst_amount | qmoney(cur_code, true, tax_cfg) }}</td>
+                            <td>{{ row.code }}</td>
+                            <td class="text-right ws-num">{{ row.taxable | qmoney(cur_code, true, tax_cfg) }}</td>
+                            <td class="text-right ws-num">{{ '%g' | format(row.rate) }}%</td>
+                            <td class="text-right ws-num">{{ row.tax | qmoney(cur_code, true, tax_cfg) }}</td>
                         </tr>
                         {% endfor %}
                     </tbody>
@@ -361,125 +424,64 @@
 
         <div class="fin-grid-2 mt-4">
             <div>
-                {% if quotation.total_in_words %}
+                {% if (not tax_cfg or tax_cfg.words_visible) and quotation.total_in_words %}
                     <div class="qt-words-pill">
-                        <strong>Amount in Words</strong>
+                        <strong>Total (in words)</strong>
                         <span>{{ quotation.total_in_words }}</span>
                     </div>
                 {% endif %}
-                {% set bank_cfg = tax_cfg.bank if (tax_cfg and tax_cfg.bank) else {} %}
-                {% set eff_bank_show = bank_cfg.get('show') %}
-                {% set eff_bank_name = bank_cfg.get('bank_name') %}
-                {% set eff_bank_acc = bank_cfg.get('account_no') %}
-                {% set eff_bank_ifsc = bank_cfg.get('ifsc') %}
-                {% set eff_bank_branch = bank_cfg.get('branch') %}
-                {% set eff_bank_ben = bank_cfg.get('beneficiary') %}
-                {% if eff_bank_show and (eff_bank_name or eff_bank_acc) %}
+                {% if quotation.notes %}
                     <div class="qt-subcard">
-                        <div class="qt-subcard-title">Bank Details</div>
-                        <div style="font-size:12.5px; line-height:1.55;">
-                            {% if eff_bank_name %}<div><strong>{{ eff_bank_name }}</strong>{% if eff_bank_branch %} ({{ eff_bank_branch }}){% endif %}</div>{% endif %}
-                            {% if eff_bank_ben %}<div>A/C Name: {{ eff_bank_ben }}</div>{% endif %}
-                            {% if eff_bank_acc %}<div>A/C No: <strong>{{ eff_bank_acc }}</strong></div>{% endif %}
-                            {% if eff_bank_ifsc %}<div>IFSC: <strong>{{ eff_bank_ifsc }}</strong></div>{% endif %}
-                        </div>
+                        <div class="qt-subcard-title">Additional Notes</div>
+                        <div class="qt-notes-view-rich">{{ quotation.notes | safe_notes_html }}</div>
                     </div>
                 {% endif %}
-                {% set upi_cfg = tax_cfg.upi if (tax_cfg and tax_cfg.upi) else {} %}
-                {% if upi_cfg.get('show') and upi_cfg.get('upi_id') %}
+                {% if quotation.delivery_terms or quotation.payment_terms %}
                     <div class="qt-subcard">
-                        <div class="qt-subcard-title">UPI Payment</div>
-                        <div style="font-size:12.5px; line-height:1.55;">
-                            <div>UPI ID: <strong>{{ upi_cfg.get('upi_id') }}</strong>{% if upi_cfg.get('label') %} ({{ upi_cfg.get('label') }}){% endif %}</div>
-                        </div>
+                        {% if quotation.delivery_terms %}
+                            <div class="fin-label">Delivery Terms</div>
+                            <p>{{ quotation.delivery_terms }}</p>
+                        {% endif %}
+                        {% if quotation.payment_terms %}
+                            <div class="fin-label">Payment Terms</div>
+                            <p>{{ quotation.payment_terms }}</p>
+                        {% endif %}
                     </div>
                 {% endif %}
                 {% if quotation.advance_payment or quotation.mode_of_payment %}
                     <div class="qt-subcard">
                         <div class="qt-subcard-title">Payment Schedule</div>
-                        <div style="font-size:12.5px; line-height:1.55;">
+                        <div class="qt-view-meta-lines">
                             {% if quotation.advance_payment %}<div>Advance Expected: <strong>{{ quotation.advance_payment | qmoney(cur_code, true, tax_cfg) }}</strong></div>{% endif %}
                             {% if quotation.balance_payment %}<div>Balance Payable: <strong>{{ quotation.balance_payment | qmoney(cur_code, true, tax_cfg) }}</strong></div>{% endif %}
                             {% if quotation.mode_of_payment %}<div>Mode: {{ quotation.mode_of_payment }}</div>{% endif %}
                         </div>
                     </div>
                 {% endif %}
-                {% if quotation.notes %}
-                    <div class="fin-label">Additional Notes</div>
-                    <div class="qt-notes-view-rich">{{ quotation.notes | safe_notes_html }}</div>
-                {% endif %}
-                {% if quotation.delivery_terms %}
-                    <div class="fin-label">Delivery Terms</div>
-                    <p>{{ quotation.delivery_terms }}</p>
-                {% endif %}
-                {% if quotation.payment_terms %}
-                    <div class="fin-label">Payment Terms</div>
-                    <p>{{ quotation.payment_terms }}</p>
-                {% endif %}
-                {% if acc_quotation_terms %}
-                    <div class="fin-label">Terms &amp; Conditions</div>
-                    <ol class="qt-view-terms-list">
-                        {% set t_ns = namespace(cur_grp='') %}
-                        {% for trm in acc_quotation_terms %}
-                            {% if trm.group_name and trm.group_name != t_ns.cur_grp %}
-                                {% set t_ns.cur_grp = trm.group_name %}
-                                <li class="qt-view-terms-grp">{{ trm.group_name }}</li>
-                            {% endif %}
-                            <li>{{ trm.term_text }}</li>
-                        {% endfor %}
-                    </ol>
-                {% elif quotation.terms_conditions %}
-                    <div class="fin-label">Terms &amp; Conditions</div>
-                    <p class="qt-pre-line">{{ quotation.terms_conditions }}</p>
-                {% endif %}
-                {% for sec in term_sections %}
-                    <div class="fin-label">{{ sec.group.name }}</div>
-                    <ul>
-                        {% for t in sec.terms %}
-                            <li><strong>{{ t.title }}:</strong> {{ t.body }}</li>
-                        {% endfor %}
-                    </ul>
-                {% endfor %}
-                {% if tax_cfg and tax_cfg.extra_info_items %}
-                    <div class="fin-label">Additional Info</div>
-                    <ul>
-                        {% for ei in tax_cfg.extra_info_items %}
-                            <li><strong>{{ ei.label }}:</strong> {{ ei.value }}</li>
-                        {% endfor %}
-                    </ul>
-                {% endif %}
-                {% set ct_cfg = tax_cfg.contact if (tax_cfg and tax_cfg.contact) else {} %}
-                {% if ct_cfg.get('show') and (ct_cfg.get('email') or ct_cfg.get('phone')) %}
-                    {% set ct_prefix = ct_cfg.get('prefix') or 'For any enquiry, reach out via' %}
-                    <div class="ws-muted qt-contact-view-line">
-                        {{ ct_prefix }}
-                        {% if ct_cfg.get('email') %} email at <strong>{{ ct_cfg.get('email') }}</strong>{% endif %}
-                        {% if ct_cfg.get('phone') %} call on <strong>{{ ct_cfg.get('phone') }}</strong>{% endif %}
-                    </div>
-                {% endif %}
             </div>
 
             <div>
-                <div class="fin-totals-box" style="max-width:100%;">
-                    <div class="fin-totals-row"><span>Subtotal (Taxable)</span><span>{{ quotation.subtotal | qmoney(cur_code, true, tax_cfg) }}</span></div>
+                {% if not tax_cfg or tax_cfg.summary_visible %}
+                <div class="fin-totals-box qt-view-totals-box">
+                    <div class="fin-totals-row"><span>Subtotal (Taxable)</span><span class="ws-num">{{ quotation.subtotal | qmoney(cur_code, true, tax_cfg) }}</span></div>
                     {% if discount_amount_display %}
-                        <div class="fin-totals-row"><span>Discount{% if quotation.total_discount_type == 'percent' %} ({{ quotation.total_discount }}%){% endif %}</span><span>- {{ discount_amount_display | qmoney(cur_code, true, tax_cfg) }}</span></div>
+                        <div class="fin-totals-row"><span>Discount{% if quotation.total_discount_type == 'percent' %} ({{ quotation.total_discount }}%){% endif %}</span><span class="ws-num">- {{ discount_amount_display | qmoney(cur_code, true, tax_cfg) }}</span></div>
                     {% endif %}
                     {% if quotation.additional_charges %}
-                        <div class="fin-totals-row"><span>{{ quotation.additional_charges_label or 'Additional Charges' }}</span><span>{{ quotation.additional_charges | qmoney(cur_code, true, tax_cfg) }}</span></div>
+                        <div class="fin-totals-row"><span>{{ quotation.additional_charges_label or 'Additional Charges' }}</span><span class="ws-num">{{ quotation.additional_charges | qmoney(cur_code, true, tax_cfg) }}</span></div>
                     {% endif %}
                     {% if tax_cfg and tax_cfg.tax_type == 'NONE' %}
-                        <div class="fin-totals-row"><span>Tax (None)</span><span>{{ 0 | qmoney(cur_code, true, tax_cfg) }}</span></div>
+                        <div class="fin-totals-row"><span>Tax (None)</span><span class="ws-num">{{ 0 | qmoney(cur_code, true, tax_cfg) }}</span></div>
                     {% elif tax_cfg and tax_cfg.tax_type != 'GST (India)' %}
-                        <div class="fin-totals-row"><span>{{ tax_cfg.tax_type }}</span><span>{{ ((quotation.cgst or 0) + (quotation.sgst or 0) + (quotation.igst or 0)) | qmoney(cur_code, true, tax_cfg) }}</span></div>
+                        <div class="fin-totals-row"><span>{{ tax_cfg.tax_type }}</span><span class="ws-num">{{ ((quotation.cgst or 0) + (quotation.sgst or 0) + (quotation.igst or 0)) | qmoney(cur_code, true, tax_cfg) }}</span></div>
                     {% elif quotation.is_igst %}
-                        <div class="fin-totals-row"><span>IGST</span><span>{{ quotation.igst | qmoney(cur_code, true, tax_cfg) }}</span></div>
+                        <div class="fin-totals-row"><span>IGST</span><span class="ws-num">{{ quotation.igst | qmoney(cur_code, true, tax_cfg) }}</span></div>
                     {% else %}
-                        <div class="fin-totals-row"><span>CGST</span><span>{{ quotation.cgst | qmoney(cur_code, true, tax_cfg) }}</span></div>
-                        <div class="fin-totals-row"><span>SGST</span><span>{{ quotation.sgst | qmoney(cur_code, true, tax_cfg) }}</span></div>
+                        <div class="fin-totals-row"><span>CGST</span><span class="ws-num">{{ quotation.cgst | qmoney(cur_code, true, tax_cfg) }}</span></div>
+                        <div class="fin-totals-row"><span>SGST</span><span class="ws-num">{{ quotation.sgst | qmoney(cur_code, true, tax_cfg) }}</span></div>
                     {% endif %}
                     {% if tax_cfg and tax_cfg.cess_rate and tax_cfg.cess_rate > 0 %}
-                        <div class="fin-totals-row"><span>Cess ({{ tax_cfg.cess_rate }}%)</span><span>{{ tax_cfg.cess_amount | qmoney(cur_code, true, tax_cfg) }}</span></div>
+                        <div class="fin-totals-row"><span>Cess ({{ tax_cfg.cess_rate }}%)</span><span class="ws-num">{{ tax_cfg.cess_amount | qmoney(cur_code, true, tax_cfg) }}</span></div>
                     {% endif %}
                     {% if tax_cfg and tax_cfg.summary_custom_fields %}
                         {% for sf in tax_cfg.summary_custom_fields %}
@@ -491,27 +493,128 @@
                             {% for ts in quotation.tax_summary %}
                                 <div class="qt-slab-row">
                                     <span>{{ ts.gst_rate | int }}% GST on {{ ts.taxable_amount | qmoney(cur_code, true, tax_cfg) }}</span>
-                                    <span>{% if quotation.is_igst %}IGST {{ ts.igst_amount | qmoney(cur_code, true, tax_cfg) }}{% else %}CGST {{ ts.cgst_amount | qmoney(cur_code, true, tax_cfg) }} + SGST {{ ts.sgst_amount | qmoney(cur_code, true, tax_cfg) }}{% endif %}</span>
+                                    <span class="ws-num">{% if quotation.is_igst %}IGST {{ ts.igst_amount | qmoney(cur_code, true, tax_cfg) }}{% else %}CGST {{ ts.cgst_amount | qmoney(cur_code, true, tax_cfg) }} + SGST {{ ts.sgst_amount | qmoney(cur_code, true, tax_cfg) }}{% endif %}</span>
                                 </div>
                             {% endfor %}
                         </div>
                     {% endif %}
-                    <div class="fin-totals-row fin-totals-row--grand"><span>Total Value ({{ cur_code }})</span><span>{{ quotation.total_amount | qmoney(cur_code, true, tax_cfg) }}</span></div>
-                </div>
-
-                {% if not tax_cfg or tax_cfg.signature_visible %}
-                <div class="text-right mt-4" style="padding-top:1.5rem;">
-                    {% if signature and signature.image_path %}
-                        <img class="qt-sig-preview-img" src="{{ url_for('acc_finance.finance_media', folder='signatures', filename=signature.image_path) }}" alt="Signature">
-                    {% elif signature and signature.pad_data %}
-                        <img class="qt-sig-preview-img" src="{{ signature.pad_data }}" alt="Drawn Signature">
-                    {% endif %}
-                    <div style="margin-top:0.4rem; font-weight:700;">{{ quotation.signature_label or settings.default_signature_label or 'Authorised Signatory' }}</div>
-                    <div class="ws-muted" style="font-size:12px;">For {{ from_ov.get('name') or settings.company_name or org.name }}</div>
+                    <div class="fin-totals-row fin-totals-row--grand qt-view-grand-bar">
+                        <span>Total Value ({{ cur_code }})</span>
+                        <span class="ws-num">{{ quotation.total_amount | qmoney(cur_code, true, tax_cfg) }}</span>
+                    </div>
                 </div>
                 {% endif %}
             </div>
         </div>
+
+        {% set bank_cfg = tax_cfg.bank if (tax_cfg and tax_cfg.bank) else {} %}
+        {% set upi_cfg = tax_cfg.upi if (tax_cfg and tax_cfg.upi) else {} %}
+        {% set has_bank_view = bank_cfg.get('show') and (bank_cfg.get('bank_name') or bank_cfg.get('account_no')) %}
+        {% set has_upi_view = upi_cfg.get('show') and upi_cfg.get('upi_id') %}
+        {% set has_sig_view = (not tax_cfg or tax_cfg.signature_visible) %}
+        {% if has_bank_view or has_upi_view or has_sig_view %}
+        <div class="qt-view-settle-grid mt-4">
+            <div class="qt-view-settle-card">
+                {% if has_bank_view %}
+                    <div class="qt-subcard-title">Bank Details</div>
+                    <div class="qt-view-meta-lines">
+                        {% if bank_cfg.get('beneficiary') %}<div><span class="ws-muted">Account Name:</span> <strong>{{ bank_cfg.get('beneficiary') }}</strong></div>{% endif %}
+                        {% if bank_cfg.get('account_no') %}<div><span class="ws-muted">Account No:</span> <strong>{{ bank_cfg.get('account_no') }}</strong></div>{% endif %}
+                        {% if bank_cfg.get('ifsc') %}<div><span class="ws-muted">IFSC Code:</span> <strong>{{ bank_cfg.get('ifsc') }}</strong></div>{% endif %}
+                        {% if bank_cfg.get('account_type') %}<div><span class="ws-muted">Account Type:</span> {{ bank_cfg.get('account_type') }}</div>{% endif %}
+                        {% if bank_cfg.get('bank_name') %}<div><span class="ws-muted">Bank:</span> <strong>{{ bank_cfg.get('bank_name') }}</strong>{% if bank_cfg.get('branch') %} ({{ bank_cfg.get('branch') }}){% endif %}</div>{% endif %}
+                    </div>
+                {% else %}
+                    <div class="ws-muted">Bank details not included on this document.</div>
+                {% endif %}
+            </div>
+
+            <div class="qt-view-settle-card qt-view-settle-card--center">
+                {% if has_upi_view %}
+                    <div class="qt-subcard-title">Scan to Pay via UPI</div>
+                    <div class="ws-muted qt-view-upi-note">
+                        {{ 'Maximum 1 lakh per transaction via UPI' if upi_cfg.get('let_pay_any_amount', True) else ('Amount: ' ~ (quotation.total_amount | qmoney(cur_code, true, tax_cfg))) }}
+                    </div>
+                    {% if upi_qr_uri %}
+                        <img class="qt-view-qr-img" src="{{ upi_qr_uri }}" alt="UPI Payment QR Code">
+                    {% endif %}
+                    <div class="qt-view-upi-id">{{ upi_cfg.get('upi_id') }}</div>
+                    {% if upi_cfg.get('label') %}<div class="ws-muted qt-view-upi-label">{{ upi_cfg.get('label') }}</div>{% endif %}
+                {% else %}
+                    <div class="ws-muted">UPI payment link not enabled.</div>
+                {% endif %}
+            </div>
+
+            <div class="qt-view-settle-card qt-view-settle-card--center">
+                {% if has_sig_view %}
+                    <div class="qt-view-sig-for">For <strong>{{ from_ov.get('name') or settings.company_name or org.name }}</strong></div>
+                    <div class="qt-view-sig-frame">
+                        {% if signature and signature.image_path %}
+                            <img class="qt-sig-preview-img" src="{{ url_for('acc_finance.finance_media', folder='signatures', filename=signature.image_path) }}" alt="Signature">
+                        {% elif signature and signature.pad_data %}
+                            <img class="qt-sig-preview-img" src="{{ signature.pad_data }}" alt="Drawn Signature">
+                        {% endif %}
+                    </div>
+                    <div class="qt-view-sig-line"></div>
+                    <div class="qt-view-sig-caption">{{ quotation.signature_label or settings.default_signature_label or 'Authorised Signatory' }}</div>
+                {% endif %}
+            </div>
+        </div>
+        {% endif %}
+
+        {% if acc_quotation_terms %}
+        <div class="qt-subcard mt-4">
+            <div class="qt-subcard-title">Terms &amp; Conditions</div>
+            <ol class="qt-view-terms-list">
+                {% set t_ns = namespace(cur_grp='') %}
+                {% for trm in acc_quotation_terms %}
+                    {% if trm.group_name and trm.group_name != t_ns.cur_grp %}
+                        {% set t_ns.cur_grp = trm.group_name %}
+                        <li class="qt-view-terms-grp">{{ trm.group_name }}</li>
+                    {% endif %}
+                    <li>{{ trm.term_text }}</li>
+                {% endfor %}
+            </ol>
+        </div>
+        {% elif quotation.terms_conditions %}
+        <div class="qt-subcard mt-4">
+            <div class="qt-subcard-title">Terms &amp; Conditions</div>
+            <p class="qt-pre-line">{{ quotation.terms_conditions }}</p>
+        </div>
+        {% endif %}
+
+        {% if tax_cfg and tax_cfg.extra_info_items %}
+        <div class="qt-subcard mt-3">
+            <div class="qt-subcard-title">Additional Information</div>
+            <ul class="qt-view-extra-list">
+                {% for ei in tax_cfg.extra_info_items %}
+                    <li><strong>{{ ei.label }}:</strong> {{ ei.value }}</li>
+                {% endfor %}
+            </ul>
+        </div>
+        {% endif %}
+
+        {% for sec in term_sections %}
+        <div class="qt-view-annex-card mt-4">
+            <div class="qt-view-annex-title">{{ sec.group.name }}</div>
+            {% if sec.group.description %}<div class="ws-muted mb-2">{{ sec.group.description }}</div>{% endif %}
+            <ol class="qt-view-terms-list">
+                {% for t in sec.terms %}
+                    <li><strong>{{ t.title }}:</strong> {{ t.body }}</li>
+                {% endfor %}
+            </ol>
+        </div>
+        {% endfor %}
+
+        {% set ct_cfg = tax_cfg.contact if (tax_cfg and tax_cfg.contact) else {} %}
+        {% if ct_cfg.get('show') and (ct_cfg.get('email') or ct_cfg.get('phone')) %}
+            {% set ct_prefix = ct_cfg.get('prefix') or 'For any enquiry, reach out via' %}
+            <div class="qt-view-contact-strip mt-4">
+                {{ ct_prefix }}
+                {% if ct_cfg.get('email') %} email <strong>{{ ct_cfg.get('email') }}</strong>{% endif %}
+                {% if ct_cfg.get('phone') %} &nbsp;|&nbsp; Whatsapp/Call <strong>{{ ct_cfg.get('dial_code') ~ ' ' if (ct_cfg.get('dial_code') and not (ct_cfg.get('phone') | string).startswith('+')) else '' }}{{ ct_cfg.get('phone') }}</strong>{% endif %}
+            </div>
+        {% endif %}
     </div>
 </div>
 

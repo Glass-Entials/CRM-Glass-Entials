@@ -4071,3 +4071,187 @@
         grid-template-columns: 1fr;
     }
 }
+
+/* Executive Created Quotation View + PDF Sheet Parity */
+.qt-view-items-table thead th {
+    background: #0f172a;
+    color: #ffffff;
+    border-bottom: 2px solid #c59b4f;
+}
+
+.qt-view-grp-banner td {
+    background: #f1f5f9;
+    color: #0f172a;
+    font-weight: 700;
+    font-size: 12.5px;
+    border-bottom: 1px solid #cbd5e1;
+}
+
+.qt-view-grp-subtotal td {
+    background: #fbf7ee;
+    color: #0f172a;
+    font-weight: 600;
+    border-top: 1px solid #c59b4f;
+    border-bottom: 1px solid #cbd5e1;
+}
+
+.qt-view-items-total td {
+    background: #f1f5f9;
+    color: #0f172a;
+    font-weight: 700;
+    border-top: 1.5px solid #0f172a;
+    border-bottom: 1.5px solid #0f172a;
+}
+
+.qt-view-totals-box {
+    max-width: 100%;
+}
+
+.qt-view-grand-bar {
+    background: #0f172a !important;
+    color: #ffffff !important;
+    border-top: 2px solid #c59b4f !important;
+    border-radius: 6px;
+    padding: 0.7rem 0.85rem !important;
+}
+
+.qt-view-grand-bar span:last-child {
+    color: #c59b4f;
+}
+
+.qt-view-meta-lines {
+    font-size: 12.5px;
+    line-height: 1.6;
+}
+
+.qt-view-settle-grid {
+    display: grid;
+    grid-template-columns: 1.15fr 1fr 1fr;
+    border: 1px solid #cbd5e1;
+    border-top: 2.5px solid #0f172a;
+    border-radius: 10px;
+    background: #f8fafc;
+    overflow: hidden;
+}
+
+.qt-view-settle-card {
+    padding: 1rem;
+    border-right: 1px solid #e2e8f0;
+}
+
+.qt-view-settle-card:last-child {
+    border-right: none;
+}
+
+.qt-view-settle-card--center {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    justify-content: flex-start;
+}
+
+.qt-view-qr-img {
+    width: 112px;
+    height: 112px;
+    object-fit: contain;
+    background: #ffffff;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    padding: 4px;
+    margin: 0.45rem 0;
+}
+
+.qt-view-upi-note {
+    font-size: 11.5px;
+}
+
+.qt-view-upi-id {
+    font-weight: 700;
+    font-size: 12.5px;
+    color: #0f172a;
+}
+
+.qt-view-upi-label {
+    font-size: 11.5px;
+}
+
+.qt-view-sig-for {
+    font-size: 12.5px;
+    color: #0f172a;
+    margin-bottom: 0.35rem;
+}
+
+.qt-view-sig-frame {
+    min-height: 64px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin: 0.25rem 0;
+}
+
+.qt-view-sig-line {
+    width: 78%;
+    border-bottom: 1.25px solid #0f172a;
+    margin: 0.35rem auto 0.35rem;
+}
+
+.qt-view-sig-caption {
+    font-weight: 700;
+    font-size: 12.5px;
+    color: #0f172a;
+}
+
+.qt-view-extra-list {
+    margin: 0;
+    padding-left: 1.15rem;
+    font-size: 12.5px;
+    line-height: 1.55;
+}
+
+.qt-view-annex-card {
+    border: 1px solid #cbd5e1;
+    border-radius: 10px;
+    padding: 1rem 1.15rem;
+    background: #ffffff;
+}
+
+.qt-view-annex-title {
+    background: #0f172a;
+    color: #ffffff;
+    border-bottom: 2px solid #c59b4f;
+    padding: 0.55rem 0.85rem;
+    border-radius: 6px;
+    font-weight: 700;
+    font-size: 14px;
+    margin-bottom: 0.65rem;
+}
+
+.qt-view-contact-strip {
+    background: #0f172a;
+    color: #ffffff;
+    border-top: 2px solid #c59b4f;
+    border-radius: 8px;
+    padding: 0.75rem 1rem;
+    text-align: center;
+    font-size: 13px;
+}
+
+.qt-view-contact-strip strong {
+    color: #c59b4f;
+}
+
+@media (max-width: 768px) {
+    .qt-view-settle-grid {
+        grid-template-columns: 1fr;
+    }
+
+    .qt-view-settle-card {
+        border-right: none;
+        border-bottom: 1px solid #e2e8f0;
+    }
+
+    .qt-view-settle-card:last-child {
+        border-bottom: none;
+    }
+}

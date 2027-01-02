@@ -1864,9 +1864,103 @@ def build_quotation_term_sections(quotation: Quotation) -> list[dict]:
     return list(group_map.values())
 
 
+def build_upi_payment_uri(
+    upi_id: str,
+    *,
+    payee_name: str = "",
+    amount: float = 0.0,
+    let_pay_any_amount: bool = True,
+    currency: str = "INR",
+) -> str:
+    """Build a standard NPCI UPI deep-link URI for QR rendering."""
+    import urllib.parse as _urlparse
+
+    clean_vpa = "".join(ch for ch in str(upi_id or "").strip() if ord(ch) >= 32 and ch not in "\r\n\t")
+    if not clean_vpa or "@" not in clean_vpa:
+        return ""
+    clean_name = "".join(ch for ch in str(payee_name or "").strip() if ord(ch) >= 32) or "Merchant"
+    clean_cur = (str(currency or "INR").strip().upper() or "INR")[:10]
+    params = [
+        ("pa", clean_vpa),
+        ("pn", clean_name[:80]),
+        ("cu", clean_cur),
+    ]
+    try:
+        num_amt = round(float(amount or 0), 2)
+    except (ValueError, TypeError):
+        num_amt = 0.0
+    if not let_pay_any_amount and num_amt > 0:
+        params.append(("am", f"{num_amt:.2f}"))
+    return "upi://pay?" + _urlparse.urlencode(params)
+
+
+def build_upi_qr_png_bytes(
+    upi_id: str,
+    *,
+    payee_name: str = "",
+    amount: float = 0.0,
+    let_pay_any_amount: bool = True,
+    currency: str = "INR",
+    box_size: int = 6,
+    border: int = 2,
+) -> bytes:
+    """Generate PNG bytes for a scannable NPCI UPI QR code."""
+    uri = build_upi_payment_uri(
+        upi_id,
+        payee_name=payee_name,
+        amount=amount,
+        let_pay_any_amount=let_pay_any_amount,
+        currency=currency,
+    )
+    if not uri:
+        return b""
+    try:
+        import io as _io
+        import qrcode
+        from qrcode.constants import ERROR_CORRECT_M
+
+        qr = qrcode.QRCode(
+            version=None,
+            error_correction=ERROR_CORRECT_M,
+            box_size=max(2, int(box_size)),
+            border=max(1, int(border)),
+        )
+        qr.add_data(uri)
+        qr.make(fit=True)
+        img = qr.make_image(fill_color="#0F172A", back_color="#FFFFFF")
+        buf = _io.BytesIO()
+        img.save(buf, format="PNG")
+        return buf.getvalue()
+    except Exception:
+        return b""
+
+
+def build_upi_qr_data_uri(
+    upi_id: str,
+    *,
+    payee_name: str = "",
+    amount: float = 0.0,
+    let_pay_any_amount: bool = True,
+    currency: str = "INR",
+) -> str:
+    """Return a PNG data URI for embedding a UPI QR directly in HTML templates."""
+    import base64 as _base64
+
+    png_bytes = build_upi_qr_png_bytes(
+        upi_id,
+        payee_name=payee_name,
+        amount=amount,
+        let_pay_any_amount=let_pay_any_amount,
+        currency=currency,
+    )
+    if not png_bytes:
+        return ""
+    return "data:image/png;base64," + _base64.b64encode(png_bytes).decode("ascii")
+
+
 def render_quotation_pdf_bytes(quotation: Quotation, settings: QuotationSettings) -> bytes:
-    """Render PDF bytes for a quotation using xhtml2pdf, falling back to ReportLab if unavailable."""
-    from utils.quotation_pdf import render_quotation_pdf
+    """Render executive PDF bytes via xhtml2pdf, falling back to ReportLab Platypus when unavailable."""
+    from utils.quotation_pdf import render_quotation_pdf, render_quotation_pdf_reportlab
 
     term_sections = build_quotation_term_sections(quotation)
     signature = quotation.signatures[0] if quotation.signatures else None
@@ -1875,67 +1969,7 @@ def render_quotation_pdf_bytes(quotation: Quotation, settings: QuotationSettings
     except RuntimeError as exc:
         if "xhtml2pdf" not in str(exc).lower():
             raise
-
-    import io as _io
-    from reportlab.lib.pagesizes import A4
-    from reportlab.pdfgen import canvas
-
-    buf = _io.BytesIO()
-    c = canvas.Canvas(buf, pagesize=A4)
-    width, height = A4
-    y = height - 48
-
-    c.setFont("Helvetica-Bold", 14)
-    c.drawString(40, y, settings.company_name or "GlassEntials")
-    c.setFont("Helvetica-Bold", 12)
-    c.drawRightString(width - 40, y, f"{quotation.doc_type_display}: {quotation.quotation_number}")
-    y -= 20
-
-    c.setFont("Helvetica", 9)
-    if settings.company_gstin:
-        c.drawString(40, y, f"GSTIN: {settings.company_gstin}")
-        y -= 14
-    if quotation.customer:
-        c.drawString(40, y, f"To: {quotation.customer.name}")
-        y -= 16
-
-    c.line(40, y, width - 40, y)
-    y -= 16
-    c.setFont("Helvetica-Bold", 9)
-    c.drawString(40, y, "Item")
-    c.drawRightString(360, y, "Qty")
-    c.drawRightString(445, y, "Rate")
-    c.drawRightString(width - 40, y, "Total")
-    y -= 14
-
-    c.setFont("Helvetica", 9)
-    for it in quotation.items:
-        c.drawString(40, y, (it.item_name or "")[:48])
-        c.drawRightString(360, y, f"{float(it.quantity or 0):g}")
-        c.drawRightString(445, y, f"{float(it.rate or 0):,.2f}")
-        c.drawRightString(width - 40, y, f"{float(it.total or 0):,.2f}")
-        y -= 14
-        if y < 80:
-            c.showPage()
-            y = height - 48
-
-    y -= 10
-    c.line(40, y, width - 40, y)
-    y -= 16
-    pdf_tax_cfg = parse_quotation_tax_config(
-        quotation, getattr(settings, "company_state", "") or "", settings=settings
-    )
-    pdf_cur = pdf_tax_cfg.get("currency", "INR")
-    c.setFont("Helvetica-Bold", 10)
-    c.drawRightString(width - 40, y, f"Subtotal: {pdf_cur} {float(quotation.subtotal or 0):,.2f}")
-    y -= 14
-    c.drawRightString(width - 40, y, f"GST: {pdf_cur} {float(quotation.gst_amount or 0):,.2f}")
-    y -= 14
-    c.drawRightString(width - 40, y, f"Grand Total: {pdf_cur} {float(quotation.total_amount or 0):,.2f}")
-    c.showPage()
-    c.save()
-    buf.seek(0)
-    return buf.read()
+    return render_quotation_pdf_reportlab(quotation, settings, term_sections, signature)
 
 
 def duplicate_quotation(

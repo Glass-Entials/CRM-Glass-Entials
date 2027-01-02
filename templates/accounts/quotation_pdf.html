@@ -6,225 +6,220 @@
   <style>
     @page {
       size: a4;
-      margin: 10mm 15mm 20mm 15mm;
+      margin: 11mm 12mm 17mm 12mm;
       @frame footer_frame {
         -pdf-frame-content: footer_content;
-        left: 50pt; width: 495pt; top: 792pt; height: 30pt;
+        left: 34pt; width: 527pt; top: 800pt; height: 28pt;
       }
     }
-    
+
     body {
       font-family: Helvetica, Arial, sans-serif;
-      font-size: 10pt;
-      color: #333;
+      font-size: 9pt;
+      color: #0f172a;
+      line-height: 1.38;
     }
-    table { width: 100%; border-collapse: collapse; margin-bottom: 15px; }
-    th, td { padding: 6px; text-align: left; }
-    
-    .doc-header { width: 100%; border-bottom: 2px solid #2563eb; padding-bottom: 10px; margin-bottom: 20px; }
-    .company-col { width: 60%; vertical-align: top; }
-    .meta-col { width: 40%; vertical-align: top; text-align: right; }
-    
-    .company-name { font-size: 16pt; font-weight: bold; color: #1e3a8a; margin: 0 0 5px 0;}
-    .company-details p { margin: 2px 0; font-size: 9pt; color: #4b5563; }
-    
-    .doc-title { font-size: 18pt; font-weight: bold; color: #2563eb; margin: 0 0 10px 0; letter-spacing: 1px; text-transform: uppercase;}
-    .meta-table { width: 100%; font-size: 9pt; }
-    .meta-table td { padding: 3px; border: none; }
-    .meta-label { font-weight: bold; color: #6b7280; width: 40%; }
-    
-    .parties-row { width: 100%; margin-bottom: 20px; }
-    .party-box { width: 48%; display: inline-block; vertical-align: top; }
-    .party-label { font-size: 8pt; font-weight: bold; color: #6b7280; border-bottom: 1px solid #e5e7eb; padding-bottom: 3px; margin-bottom: 8px; text-transform: uppercase;}
-    .party-name { font-size: 11pt; font-weight: bold; margin: 0 0 4px 0; color: #111827;}
-    .party-details p { margin: 2px 0; font-size: 9pt; color: #374151;}
+    table { width: 100%; border-collapse: collapse; margin-bottom: 10px; }
+    th, td { padding: 5px; text-align: left; }
 
-    .info-grid { border: 1px solid #e5e7eb; border-radius: 4px; padding: 10px; margin-bottom: 20px; }
-    .info-table { border: none; margin: 0; }
-    .info-table td { padding: 4px; border: none; font-size: 9pt; }
-    .info-lbl { font-weight: bold; color: #4b5563; width: 25%; }
-    
-    .items-table { border: 1px solid #d1d5db; }
-    .items-table th { background-color: #f3f4f6; color: #374151; font-weight: bold; font-size: 9pt; border: 1px solid #d1d5db; }
-    .items-table td { border: 1px solid #e5e7eb; font-size: 9pt; vertical-align: top; }
-    
-    .item-name { font-weight: bold; color: #111827; }
-    .item-desc { font-size: 8pt; color: #6b7280; font-style: italic; }
-    .item-flag { font-size: 7px; background-color: #e5e7eb; padding: 2px 4px; border-radius: 2px; }
+    .banner-wrap { text-align: center; border-bottom: 2px solid #c59b4f; padding-bottom: 6px; margin-bottom: 10px; }
+    .banner-img { max-height: 92px; width: auto; }
+
+    .doc-header { width: 100%; margin-bottom: 12px; }
+    .doc-title { font-size: 18pt; font-weight: bold; color: #0f172a; margin: 0 0 3px 0; }
+    .doc-subtitle { font-size: 9.5pt; color: #475569; margin: 0 0 8px 0; }
+
+    .meta-table { width: 230px; background-color: #f8fafc; border: 1px solid #cbd5e1; border-top: 2px solid #0f172a; margin: 0; }
+    .meta-table td { padding: 3px 6px; border-bottom: 1px solid #e2e8f0; font-size: 8.5pt; }
+    .meta-lbl { font-weight: bold; color: #64748b; width: 45%; }
+    .meta-val { font-weight: bold; color: #0f172a; text-align: right; }
+
+    .parties-table { width: 100%; margin-bottom: 10px; }
+    .party-card { width: 48%; background-color: #f8fafc; border: 1px solid #cbd5e1; border-top: 2px solid #0f172a; padding: 8px 10px; vertical-align: top; }
+    .party-card-gold { border-top: 2px solid #c59b4f; }
+    .section-kicker { font-size: 7.5pt; font-weight: bold; color: #c59b4f; text-transform: uppercase; letter-spacing: 0.7px; margin-bottom: 4px; }
+    .party-name { font-size: 10.5pt; font-weight: bold; color: #0f172a; margin: 0 0 3px 0; }
+    .party-details p { margin: 1.5px 0; font-size: 8.2pt; color: #475569; }
+
+    .info-grid { background-color: #f1f5f9; border: 1px solid #cbd5e1; padding: 6px 8px; margin-bottom: 10px; }
+    .info-table { margin: 0; }
+    .info-table td { padding: 2.5px 6px; border: none; font-size: 8.2pt; }
+    .info-lbl { font-weight: bold; color: #64748b; width: 20%; }
+
+    .items-table { border: 1px solid #cbd5e1; }
+    .items-table th { background-color: #0f172a; color: #ffffff; font-weight: bold; font-size: 8pt; border-bottom: 2px solid #c59b4f; padding: 5.5px 5px; }
+    .items-table td { border: 1px solid #e2e8f0; font-size: 8.2pt; vertical-align: top; padding: 5px; }
+    .item-name { font-weight: bold; color: #0f172a; }
+    .item-desc { font-size: 7.5pt; color: #475569; margin-top: 2px; }
+    .grp-banner { background-color: #f1f5f9; font-weight: bold; color: #0f172a; border-bottom: 1px solid #cbd5e1; }
+    .grp-subtotal { background-color: #fbf7ee; font-weight: bold; color: #0f172a; border-top: 1px solid #c59b4f; }
+    .items-total-row { background-color: #f1f5f9; font-weight: bold; color: #0f172a; border-top: 1.5px solid #0f172a; border-bottom: 1.5px solid #0f172a; }
+
     .text-right { text-align: right; }
     .text-center { text-align: center; }
-    
-    .totals-area { width: 100%; margin-top: 15px; }
-    .spacer { width: 60%; display: inline-block; vertical-align: top; }
-    .totals-box { width: 40%; display: inline-block; vertical-align: top; }
-    
-    .tot-table { width: 100%; }
-    .tot-table td { border-bottom: 1px solid #e5e7eb; padding: 5px; font-size: 9pt; }
-    .tot-table tr:last-child td { border-bottom: none; }
-    .tot-label { font-weight: bold; color: #4b5563; }
-    .tot-val { text-align: right; }
-    .grand-total { background-color: #f3f4f6; font-size: 11pt; font-weight: bold; color: #1f2937; }
-    
-    .amount-words { margin-top: 10px; font-size: 9pt; background-color: #f9fafb; padding: 8px; border-left: 3px solid #2563eb; }
-    
-    .bottom-grids { width: 100%; margin-top: 25px; }
-    .half-box { width: 48%; display: inline-block; vertical-align: top; }
-    
-    .section-title { font-size: 10pt; font-weight: bold; color: #374151; border-bottom: 1px solid #d1d5db; padding-bottom: 3px; margin-bottom: 8px; text-transform: uppercase;}
-    .detail-table { font-size: 9pt; }
-    .detail-table td { padding: 3px 0; border: none; }
-    
-    .notes-box { margin-top: 20px; font-size: 9pt; color: #374151; line-height: 1.4; }
-    
-    .signature-area { margin-top: 40px; text-align: right; }
-    .sig-img { max-height: 50px; max-width: 150px; margin-bottom: 5px; }
-    .sig-line { border-bottom: 1px solid #111; width: 180px; display: inline-block; margin-bottom: 5px; }
-    .sig-label { font-weight: bold; font-size: 9pt; color: #374151; }
-    
-    .annexure-page { padding-top: 0; }
-    .annex-group-title { font-size: 14pt; font-weight: bold; color: #1e3a8a; border-bottom: 2px solid #2563eb; padding-bottom: 5px; margin-bottom: 15px;}
-    .doc-term-list { padding-left: 20px; margin-top: 0; }
-    .doc-term-item { margin-bottom: 12px; font-size: 9pt; line-height: 1.4; }
-    .doc-term-item strong { display: block; margin-bottom: 3px; color: #111827;}
-    
-    #footer_content { font-size: 8pt; color: #6b7280; text-align: center; border-top: 1px solid #e5e7eb; padding-top: 5px; }
+
+    .amount-words { background-color: #fbf7ee; border: 1px solid #cbd5e1; border-left: 3px solid #c59b4f; padding: 6px 8px; font-size: 8.4pt; margin-bottom: 8px; }
+    .tot-table { background-color: #f8fafc; border: 1px solid #cbd5e1; }
+    .tot-table td { border-bottom: 1px solid #e2e8f0; padding: 4.5px 7px; font-size: 8.5pt; }
+    .tot-label { color: #475569; }
+    .tot-val { font-weight: bold; text-align: right; color: #0f172a; }
+    .grand-total td { background-color: #0f172a; color: #ffffff; font-size: 10.5pt; font-weight: bold; border-top: 2px solid #c59b4f; padding: 6.5px 7px; }
+    .grand-total .tot-val { color: #c59b4f; }
+
+    .notes-rich { font-size: 8.2pt; color: #475569; line-height: 1.42; margin-bottom: 8px; }
+    .notes-rich blockquote { background-color: #fbf7ee; border-left: 2.5px solid #c59b4f; padding: 4px 8px; margin: 4px 0; }
+
+    .settle-table { background-color: #f8fafc; border: 1px solid #cbd5e1; border-top: 2px solid #0f172a; margin-top: 10px; }
+    .settle-table td { padding: 8px; vertical-align: top; border-right: 1px solid #e2e8f0; font-size: 8.2pt; }
+    .settle-table td:last-child { border-right: none; }
+    .sig-img { max-height: 48px; max-width: 140px; margin: 4px 0; }
+    .sig-line { border-bottom: 1px solid #0f172a; width: 140px; margin: 6px auto 4px auto; }
+    .qr-img { width: 82px; height: 82px; border: 1px solid #cbd5e1; padding: 3px; background-color: #ffffff; }
+
+    .doc-term-list { padding-left: 18px; margin-top: 4px; }
+    .doc-term-item { margin-bottom: 4px; font-size: 8.2pt; line-height: 1.4; color: #475569; }
+    .annex-hdr { background-color: #0f172a; color: #ffffff; font-size: 13pt; font-weight: bold; border-bottom: 2px solid #c59b4f; padding: 8px 10px; margin-bottom: 10px; }
+    .contact-bar { background-color: #0f172a; color: #ffffff; border-top: 2px solid #c59b4f; text-align: center; padding: 8px 10px; font-size: 8.6pt; margin-top: 12px; }
+    #footer_content { font-size: 7.5pt; color: #64748b; border-top: 1px solid #c59b4f; padding-top: 4px; }
   </style>
-    <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/logo2.png') }}">
 </head>
 <body>
+  {% set from_ov = tax_cfg.from_override if (tax_cfg and tax_cfg.from_override) else {} %}
+  {% set cli_ov = tax_cfg.client_override if (tax_cfg and tax_cfg.client_override) else {} %}
+  {% set ship_cfg = tax_cfg.shipping if (tax_cfg and tax_cfg.shipping) else {} %}
+  {% set adv_cfg = tax_cfg.advanced if (tax_cfg and tax_cfg.advanced) else {} %}
+  {% set from_name = from_ov.get('name') or settings.company_name or 'GlassEntials' %}
+  {% set pdf_cur = tax_cfg.currency if (tax_cfg and tax_cfg.currency) else 'INR' %}
+  {% set pdf_banner = '' if (tax_cfg and tax_cfg.hide_banner) else ((tax_cfg.banner_path if (tax_cfg and tax_cfg.banner_path) else '') or (settings.company_logo or '')) %}
+  {% set pdf_logo = '' if (tax_cfg and tax_cfg.hide_logo) else (tax_cfg.logo_path if (tax_cfg and tax_cfg.logo_path) else '') %}
 
   <div id="footer_content">
-    Page <pdf:pagenumber> of <pdf:pagecount> | 
-    {{ settings.pdf_footer_text if settings.pdf_footer_text else 'Generated by CRM GlassEntials' }}
+    <table style="margin:0;">
+      <tr>
+        <td style="padding:0; font-size:7.5pt; color:#64748b;">{{ from_name }} &middot; {{ quotation.quotation_number }}{% if settings.pdf_footer_text %} &middot; {{ settings.pdf_footer_text }}{% endif %}</td>
+        <td style="padding:0; text-align:right; font-size:7.5pt; color:#0f172a; font-weight:bold;">Page <pdf:pagenumber> of <pdf:pagecount></td>
+      </tr>
+    </table>
   </div>
 
-  <table class="doc-header" width="100%">
+  {% if not (tax_cfg and tax_cfg.hide_banner) %}
+  <div class="banner-wrap">
+    {% if pdf_banner %}
+      <img class="banner-img" src="uploads/logos/{{ pdf_banner }}">
+    {% else %}
+      <img class="banner-img" src="img/invoice-quotation-header.png">
+    {% endif %}
+  </div>
+  {% endif %}
+
+  <table class="doc-header">
     <tr>
-      <td colspan="2" style="text-align: center;">
-        {% set pdf_banner = '' if (tax_cfg and tax_cfg.hide_banner) else ((tax_cfg.banner_path if (tax_cfg and tax_cfg.banner_path) else '') or (settings.company_logo or '')) %}
-        {% set pdf_logo = '' if (tax_cfg and tax_cfg.hide_logo) else (tax_cfg.logo_path if (tax_cfg and tax_cfg.logo_path) else '') %}
-        {% if pdf_banner %}
-        <img src="uploads/logos/{{ pdf_banner }}"
-             style="max-height: 120px; width: auto; margin-bottom: 5px;">
-        {% else %}
-        <h1 style="color: #2563eb; font-size: 28pt; font-weight: bold; margin-bottom: 20px;">
-          {{ settings.company_name or 'GlassEntials' }}
-        </h1>
-        {% endif %}
+      <td style="width: 65%; vertical-align: top; padding: 0;">
+        <h1 class="doc-title">{{ quotation.quotation_title or quotation.doc_type_display }}</h1>
+        {% if tax_cfg and tax_cfg.subtitle %}<div class="doc-subtitle">{{ tax_cfg.subtitle }}</div>{% endif %}
+        <table class="meta-table">
+          <tr><td class="meta-lbl">Document No</td><td class="meta-val">{{ quotation.quotation_number }}</td></tr>
+          <tr><td class="meta-lbl">Issue Date</td><td class="meta-val">{{ quotation.issue_date.strftime('%d %b %Y') if quotation.issue_date else '' }}</td></tr>
+          {% if quotation.due_date %}<tr><td class="meta-lbl">Valid Until</td><td class="meta-val">{{ quotation.due_date.strftime('%d %b %Y') }}</td></tr>{% endif %}
+          <tr><td class="meta-lbl">Tax Treatment</td><td class="meta-val">{{ tax_cfg.tax_type if (tax_cfg and tax_cfg.tax_type != 'GST (India)') else ('Inter-state (IGST)' if quotation.is_igst else 'Intra-state (CGST + SGST)') }}</td></tr>
+          {% if tax_cfg and tax_cfg.place_of_supply and not adv_cfg.get('hide_pos') %}<tr><td class="meta-lbl">Place of Supply</td><td class="meta-val">{{ tax_cfg.place_of_supply }}</td></tr>{% endif %}
+          {% if quotation.references %}<tr><td class="meta-lbl">Reference</td><td class="meta-val">{{ quotation.references }}</td></tr>{% endif %}
+          {% for hf in (tax_cfg.custom_header_fields if tax_cfg else []) %}
+            {% if hf.label and hf.value %}<tr><td class="meta-lbl">{{ hf.label }}</td><td class="meta-val">{{ hf.value }}</td></tr>{% endif %}
+          {% endfor %}
+        </table>
       </td>
-    </tr>
-    <tr>
-      <td style="text-align: left; vertical-align: middle; width: 35%;">
+      <td style="width: 35%; vertical-align: top; text-align: right; padding: 0;">
         {% if pdf_logo %}
-        <img src="uploads/logos/{{ pdf_logo }}"
-             style="max-height: 68px; max-width: 140px; width: auto;">
+          <img src="uploads/logos/{{ pdf_logo }}" style="max-height: 62px; max-width: 120px; width: auto;">
         {% endif %}
-      </td>
-      <td style="text-align: right; padding-top: 10px; width: 65%;">
-        <h2 style="font-size: 14pt; color: #1e3a8a; text-transform: uppercase; margin-bottom: 4px;">
-          {{ quotation.quotation_title or quotation.doc_type_display }}
-        </h2>
-        {% if tax_cfg and tax_cfg.subtitle %}<div style="font-size: 9.5pt; color: #475569; margin-bottom: 4px;">{{ tax_cfg.subtitle }}</div>{% endif %}
-        
-        <p style="font-size: 10pt; color: #4b5563; line-height: 1.4;">
-          Number: <strong>{{ quotation.quotation_number }}</strong><br>
-          Date: <strong>{{ quotation.issue_date.strftime('%d %B %Y') if quotation.issue_date else '' }}</strong>
-          {% if quotation.due_date %}<br>Valid Till: <strong>{{ quotation.due_date.strftime('%d %B %Y') }}</strong>{% endif %}
-          {% if tax_cfg and tax_cfg.place_of_supply and not (tax_cfg.advanced and tax_cfg.advanced.get('hide_pos')) %}<br>Place of Supply: <strong>{{ tax_cfg.place_of_supply }}</strong>{% endif %}
-        </p>
       </td>
     </tr>
   </table>
 
-  {% set cli_ov = tax_cfg.client_override if (tax_cfg and tax_cfg.client_override) else {} %}
-  {% set ship_cfg = tax_cfg.shipping if (tax_cfg and tax_cfg.shipping) else {} %}
-  <div class="parties-row">
-    <div class="party-box" style="margin-right: 4%;">
-      <div class="party-label">Bill To / Quotation For</div>
-      {% if quotation.customer %}
-      <div class="party-name">{{ quotation.customer.company or quotation.customer.name }}</div>
-      <div class="party-details">
-        {% if quotation.customer.company %}<p>{{ quotation.customer.name }}</p>{% endif %}
-        {% if quotation.customer.address %}<p>{{ quotation.customer.address }}, {{ quotation.customer.city or '' }}</p>{% endif %}
-        {% if quotation.customer.state %}<p>{{ quotation.customer.state }} {{ quotation.customer.pincode or '' }}</p>{% endif %}
-        {% if quotation.customer.gst_number %}<p>GSTIN: {{ quotation.customer.gst_number }}</p>{% endif %}
-        {% if quotation.customer.phone_number %}<p>Phone: {{ quotation.customer.phone_number }}</p>{% endif %}
-      </div>
-      {% elif cli_ov and (cli_ov.get('company') or cli_ov.get('name')) %}
-      <div class="party-name">{{ cli_ov.get('company') or cli_ov.get('name') }}</div>
-      <div class="party-details">
-        {% if cli_ov.get('name') %}<p>{{ cli_ov.get('name') }}</p>{% endif %}
-        {% if cli_ov.get('address') or cli_ov.get('city') %}<p>{{ [cli_ov.get('address'), cli_ov.get('city')] | select | join(', ') }}</p>{% endif %}
-        {% if cli_ov.get('state') or cli_ov.get('pincode') %}<p>{{ [cli_ov.get('state'), cli_ov.get('pincode')] | select | join(' ') }}</p>{% endif %}
-        {% if cli_ov.get('gstin') %}<p>GSTIN: {{ cli_ov.get('gstin') }}</p>{% endif %}
-        {% if cli_ov.get('phone') %}<p>Phone: {{ cli_ov.get('phone') }}</p>{% endif %}
-        {% if cli_ov.get('email') %}<p>Email: {{ cli_ov.get('email') }}</p>{% endif %}
-      </div>
-      {% elif quotation.lead %}
-      <div class="party-name">{{ quotation.lead.company or quotation.lead.name }}</div>
-      <div class="party-details">
-        {% if quotation.lead.company %}<p>{{ quotation.lead.name }}</p>{% endif %}
-        {% if quotation.lead.address or quotation.lead.city %}<p>{{ [quotation.lead.address, quotation.lead.city] | select | join(', ') }}</p>{% endif %}
-        {% if quotation.lead.state %}<p>{{ quotation.lead.state }}</p>{% endif %}
-        {% if quotation.lead.gst_number %}<p>GSTIN: {{ quotation.lead.gst_number }}</p>{% endif %}
-        {% if quotation.lead.phone_number %}<p>Phone: {{ quotation.lead.phone_number }}</p>{% endif %}
-        {% if quotation.lead.email %}<p>Email: {{ quotation.lead.email }}</p>{% endif %}
-      </div>
-      {% else %}
-      <div class="party-name">Customer Not Provided</div>
-      {% endif %}
-    </div>
-    
-    <div class="party-box">
-      <div class="party-label">{{ 'Shipping & Delivery Details' if (ship_cfg and ship_cfg.get('enabled')) else 'Project / Delivery Details' }}</div>
-      <div class="party-details">
-        {% if ship_cfg and ship_cfg.get('ship_to_name') %}<p><strong>Ship To:</strong> {{ ship_cfg.get('ship_to_name') }}</p>{% endif %}
-        {% if ship_cfg and (ship_cfg.get('address') or ship_cfg.get('city') or ship_cfg.get('state')) %}<p>{{ [ship_cfg.get('address'), ship_cfg.get('city'), ship_cfg.get('state')] | select | join(', ') }}</p>{% endif %}
-        {% if quotation.project %}<p><strong>Project:</strong> {{ quotation.project.name }}</p>{% endif %}
-        {% if quotation.project_lead_name %}<p><strong>Project Lead:</strong> {{ quotation.project_lead_name }}</p>{% endif %}
-        {% if quotation.delivery_terms %}<p><strong>Delivery:</strong> {{ quotation.delivery_terms }}</p>{% endif %}
-        {% if quotation.freight_unloading %}<p><strong>Freight:</strong> {{ quotation.freight_unloading }}</p>{% endif %}
-      </div>
-    </div>
-  </div>
+  <table class="parties-table">
+    <tr>
+      <td class="party-card">
+        <div class="section-kicker">Quotation From</div>
+        <div class="party-name">{{ from_name }}</div>
+        <div class="party-details">
+          {% if from_ov.get('address') or settings.company_address %}<p>{{ from_ov.get('address') or settings.company_address }}</p>{% endif %}
+          {% if from_ov.get('state') or settings.company_state %}<p>State: {{ from_ov.get('state') or settings.company_state }}</p>{% endif %}
+          {% if from_ov.get('gstin') or settings.company_gstin %}<p><strong>GSTIN:</strong> {{ from_ov.get('gstin') or settings.company_gstin }}</p>{% endif %}
+          {% if from_ov.get('pan') or settings.company_pan %}<p><strong>PAN:</strong> {{ from_ov.get('pan') or settings.company_pan }}</p>{% endif %}
+          {% if from_ov.get('email') or settings.company_email %}<p><strong>Email:</strong> {{ from_ov.get('email') or settings.company_email }}</p>{% endif %}
+          {% if from_ov.get('phone') or settings.company_phone %}<p><strong>Phone:</strong> {{ from_ov.get('phone') or settings.company_phone }}</p>{% endif %}
+        </div>
+      </td>
+      <td style="width: 4%; padding: 0;"></td>
+      <td class="party-card party-card-gold">
+        <div class="section-kicker">Quotation For</div>
+        {% if quotation.customer %}
+          <div class="party-name">{{ quotation.customer.company or quotation.customer.name }}</div>
+          <div class="party-details">
+            {% if quotation.customer.company and quotation.customer.name %}<p>{{ quotation.customer.name }}</p>{% endif %}
+            {% if quotation.customer.address or quotation.customer.city %}<p>{{ [quotation.customer.address, quotation.customer.city, quotation.customer.state, quotation.customer.pincode] | select | join(', ') }}</p>{% endif %}
+            {% if quotation.customer.gst_number %}<p><strong>GSTIN:</strong> {{ quotation.customer.gst_number }}</p>{% endif %}
+            {% if quotation.customer.phone_number or quotation.customer.email %}<p>{{ [quotation.customer.phone_number, quotation.customer.email] | select | join(' · ') }}</p>{% endif %}
+          </div>
+        {% elif cli_ov and (cli_ov.get('company') or cli_ov.get('name')) %}
+          <div class="party-name">{{ cli_ov.get('company') or cli_ov.get('name') }}</div>
+          <div class="party-details">
+            {% if cli_ov.get('company') and cli_ov.get('name') %}<p>{{ cli_ov.get('name') }}</p>{% endif %}
+            {% if cli_ov.get('address') or cli_ov.get('city') %}<p>{{ [cli_ov.get('address'), cli_ov.get('city'), cli_ov.get('state'), cli_ov.get('pincode')] | select | join(', ') }}</p>{% endif %}
+            {% if cli_ov.get('gstin') %}<p><strong>GSTIN:</strong> {{ cli_ov.get('gstin') }}</p>{% endif %}
+            {% if cli_ov.get('phone') or cli_ov.get('email') %}<p>{{ [cli_ov.get('phone'), cli_ov.get('email')] | select | join(' · ') }}</p>{% endif %}
+          </div>
+        {% elif quotation.lead %}
+          <div class="party-name">{{ quotation.lead.company or quotation.lead.name }}</div>
+          <div class="party-details">
+            {% if quotation.lead.company and quotation.lead.name %}<p>{{ quotation.lead.name }}</p>{% endif %}
+            {% if quotation.lead.address or quotation.lead.city %}<p>{{ [quotation.lead.address, quotation.lead.city, quotation.lead.state] | select | join(', ') }}</p>{% endif %}
+            {% if quotation.lead.gst_number %}<p><strong>GSTIN:</strong> {{ quotation.lead.gst_number }}</p>{% endif %}
+            {% if quotation.lead.phone_number or quotation.lead.email %}<p>{{ [quotation.lead.phone_number, quotation.lead.email] | select | join(' · ') }}</p>{% endif %}
+          </div>
+        {% else %}
+          <div class="party-name">Walk-in / General Quotation</div>
+        {% endif %}
+        <div class="party-details">
+          {% if quotation.project %}<p><strong>Project:</strong> {{ quotation.project.name }}</p>{% endif %}
+          {% if ship_cfg and ship_cfg.get('enabled') and (ship_cfg.get('ship_to_name') or ship_cfg.get('address')) %}
+            <p><strong>Ship To:</strong> {{ [ship_cfg.get('ship_to_name'), ship_cfg.get('address'), ship_cfg.get('city'), ship_cfg.get('state')] | select | join(', ') }}</p>
+          {% endif %}
+        </div>
+      </td>
+    </tr>
+  </table>
 
-
-  {% set std_fields = [
-    ('Source', quotation.source), ('Quote Level', quotation.quote_level), 
-    ('Sales Source', quotation.sales_source), ('Shop Drawings', quotation.shop_drawings), 
-    ('Manager in Charge', quotation.manager_in_charge), ('References', quotation.references), 
-    ('Delivery TAT', quotation.delivery_tat), ('Mode of Delivery', quotation.mode_of_delivery)
-  ] %}
-  {% set visible_fields = std_fields | selectattr('1') | list %}
-  {% if visible_fields or quotation.custom_field_values %}
+  {% set visible_specs = [
+    ('Quote Level', quotation.quote_level), ('Amendment No', quotation.amendment_no),
+    ('Delivery TAT', quotation.delivery_tat), ('Mode of Delivery', quotation.mode_of_delivery),
+    ('Freight & Unloading', quotation.freight_unloading), ('Manager in Charge', quotation.manager_in_charge),
+    ('Measurements', quotation.measurements), ('Sales Source', quotation.sales_source),
+  ] | selectattr('1') | list %}
+  {% if visible_specs or quotation.custom_field_values %}
   <div class="info-grid">
     <table class="info-table">
-      {% for i in range(0, visible_fields|length, 2) %}
+      {% for i in range(0, visible_specs|length, 2) %}
       <tr>
-        <td class="info-lbl">{{ visible_fields[i][0] }}:</td>
-        <td>{{ visible_fields[i][1] }}</td>
-        {% if i+1 < visible_fields|length %}
-        <td class="info-lbl">{{ visible_fields[i+1][0] }}:</td>
-        <td>{{ visible_fields[i+1][1] }}</td>
-        {% else %}
-        <td></td><td></td>
-        {% endif %}
+        <td class="info-lbl">{{ visible_specs[i][0] }}:</td>
+        <td width="30%">{{ visible_specs[i][1] }}</td>
+        {% if i+1 < visible_specs|length %}
+          <td class="info-lbl">{{ visible_specs[i+1][0] }}:</td>
+          <td width="30%">{{ visible_specs[i+1][1] }}</td>
+        {% else %}<td></td><td></td>{% endif %}
       </tr>
       {% endfor %}
-      
-      <!-- Custom fields -->
       {% if quotation.custom_field_values %}
-      {% set cf_list = quotation.custom_field_values|list %}
+      {% set cf_list = quotation.custom_field_values | list %}
       {% for i in range(0, cf_list|length, 2) %}
       <tr>
         <td class="info-lbl">{{ cf_list[i].field.label }}:</td>
         <td>{{ cf_list[i].value }}</td>
         {% if i+1 < cf_list|length %}
-        <td class="info-lbl">{{ cf_list[i+1].field.label }}:</td>
-        <td>{{ cf_list[i+1].value }}</td>
-        {% else %}
-        <td></td><td></td>
-        {% endif %}
+          <td class="info-lbl">{{ cf_list[i+1].field.label }}:</td>
+          <td>{{ cf_list[i+1].value }}</td>
+        {% else %}<td></td><td></td>{% endif %}
       </tr>
       {% endfor %}
       {% endif %}
@@ -232,284 +227,259 @@
   </div>
   {% endif %}
 
-
-  {% set pdf_cur = tax_cfg.currency if (tax_cfg and tax_cfg.currency) else 'INR' %}
-  {% set pdf_sym = tax_cfg.currency_symbol if (tax_cfg and tax_cfg.currency_symbol) else '₹' %}
+  {% set hsn_mode = adv_cfg.get('hsn_view', 'default') %}
+  {% set unit_mode = adv_cfg.get('unit_display', 'separate') %}
+  {% set show_thumbs_col = adv_cfg.get('thumbs_separate_col') %}
   {% set pdf_cols = display_cols if display_cols else [
-      {'key': 'desc', 'label': 'Description', 'type': 'TEXT', 'is_custom': false},
-      {'key': 'qty', 'label': 'Qty', 'type': 'NUMBER', 'is_custom': false},
-      {'key': 'cunit', 'label': 'Ch. Qty', 'type': 'NUMBER', 'is_custom': false},
+      {'key': 'desc', 'label': 'Description of Goods', 'type': 'TEXT', 'is_custom': false},
+      {'key': 'qty', 'label': 'Quantity', 'type': 'NUMBER', 'is_custom': false},
+      {'key': 'cunit', 'label': 'Charged Unit', 'type': 'NUMBER', 'is_custom': false},
       {'key': 'unit', 'label': 'Unit', 'type': 'TEXT', 'is_custom': false},
       {'key': 'rate', 'label': 'Rate', 'type': 'CURRENCY', 'is_custom': false},
-      {'key': 'gst', 'label': 'GST%', 'type': 'NUMBER', 'is_custom': false},
       {'key': 'tot', 'label': 'Amount', 'type': 'CURRENCY', 'is_custom': false},
   ] %}
   {% set pdf_custom_rows = tax_cfg.item_custom_rows if (tax_cfg and tax_cfg.item_custom_rows) else [] %}
   <table class="items-table">
     <thead>
       <tr>
-        <th width="5%" class="text-center">#</th>
+        <th width="4%" class="text-center">#</th>
+        {% if show_thumbs_col %}<th width="8%" class="text-center">Image</th>{% endif %}
         {% for col in pdf_cols %}
+          {% if not ((hsn_mode in ('hide', 'merge_desc') and col.key == 'hsn') or (unit_mode == 'with_qty' and col.key == 'unit')) %}
           <th class="{% if col.type in ('NUMBER', 'CURRENCY', 'FORMULA') %}text-right{% elif col.key in ('w', 'h', 'unit', 'uom', 'hsn', 'gst') %}text-center{% endif %}">{{ col.label }}</th>
+          {% endif %}
         {% endfor %}
       </tr>
     </thead>
     <tbody>
+      {% set ns = namespace(cur_grp='', grp_tot=0.0, grp_qty=0.0, total_qty=0.0) %}
       {% for item in quotation.items %}
       {% set p_cust = pdf_custom_rows[loop.index0] if loop.index0 < pdf_custom_rows|length else {} %}
-      {% if loop.first or item.group_name != loop.previtem.group_name %}
-        {% if item.group_name %}
-        <tr>
-           <td colspan="{{ pdf_cols|length + 1 }}" style="background-color: #e2e8f0; border-bottom: 2px solid #cbd5e1; font-weight: bold; padding: 6px 10px; color: #1e293b;">
-              {{ item.group_name }}
-           </td>
-        </tr>
+      {% set item_grp = item.group_name or '' %}
+      {% if item_grp != ns.cur_grp %}
+        {% if ns.cur_grp and not adv_cfg.get('hide_group_subtotal') %}
+          <tr class="grp-subtotal">
+            <td></td>
+            {% if show_thumbs_col %}<td></td>{% endif %}
+            {% for col in pdf_cols %}
+              {% if not ((hsn_mode in ('hide', 'merge_desc') and col.key == 'hsn') or (unit_mode == 'with_qty' and col.key == 'unit')) %}
+                {% if col.key == 'desc' %}<td>Subtotal &mdash; {{ ns.cur_grp }}</td>
+                {% elif col.key == 'cunit' %}<td class="text-right">{{ ns.grp_qty | round(2) }}</td>
+                {% elif col.key in ('amt', 'tot') %}<td class="text-right">{{ ns.grp_tot | qmoney(pdf_cur, true, tax_cfg) }}</td>
+                {% else %}<td></td>{% endif %}
+              {% endif %}
+            {% endfor %}
+          </tr>
+        {% endif %}
+        {% set ns.cur_grp = item_grp %}
+        {% set ns.grp_tot = 0.0 %}
+        {% set ns.grp_qty = 0.0 %}
+        {% if item_grp %}
+          <tr><td colspan="{{ pdf_cols|length + (2 if show_thumbs_col else 1) }}" class="grp-banner">{{ item_grp }}</td></tr>
         {% endif %}
       {% endif %}
-
+      {% set cq = (item.chargeable_quantity or item.quantity or 0) | float %}
+      {% set ns.grp_tot = ns.grp_tot + ((item.total or 0) | float) %}
+      {% set ns.grp_qty = ns.grp_qty + cq %}
+      {% set ns.total_qty = ns.total_qty + cq %}
       <tr>
         <td class="text-center">{{ loop.index }}</td>
+        {% if show_thumbs_col %}
+          <td class="text-center">{% if item.image %}<img src="uploads/quotation_items/{{ item.image }}" style="max-height:36px; max-width:36px;">{% else %}-{% endif %}</td>
+        {% endif %}
         {% for col in pdf_cols %}
           {% set ck = col.key %}
+          {% if not ((hsn_mode in ('hide', 'merge_desc') and ck == 'hsn') or (unit_mode == 'with_qty' and ck == 'unit')) %}
           {% if ck == 'desc' %}
             <td>
               <div class="item-name">{{ item.item_name or item.description or 'Item' }}</div>
+              {% if hsn_mode == 'merge_desc' and item.hsn_sac %}<div class="item-desc">HSN/SAC: {{ item.hsn_sac }}</div>{% endif %}
               {% if item.item_name and item.description %}<div class="item-desc">{{ item.description }}</div>{% endif %}
-              {% if item.width and item.height %}<div class="item-desc">{{ item.width }} x {{ item.height }} {{ item.dimensions or '' }}</div>{% endif %}
+              {% if item.width and item.height %}<div class="item-desc">Size: {{ item.width }} &times; {{ item.height }} {{ item.dimensions or 'Inch' }} ({{ item.unit }})</div>{% endif %}
+              {% if item.image and not show_thumbs_col %}<div><img src="uploads/quotation_items/{{ item.image }}" style="max-height:34px; margin-top:3px;"></div>{% endif %}
             </td>
-          {% elif ck == 'w' %}
-            <td class="text-center">{{ item.width if item.width else '-' }}</td>
-          {% elif ck == 'h' %}
-            <td class="text-center">{{ item.height if item.height else '-' }}</td>
-          {% elif ck == 'carea' %}
-            {% set qv = item.quantity or 1 %}
-            <td class="text-right">{{ ((item.chargeable_quantity / qv) | round(2)) if (item.chargeable_quantity and qv) else '-' }}</td>
-          {% elif ck == 'qty' %}
-            <td class="text-center">{{ item.quantity }}</td>
-          {% elif ck == 'cunit' %}
-            <td class="text-center">{{ item.chargeable_quantity or '-' }}</td>
-          {% elif ck == 'unit' %}
-            <td class="text-center">{{ item.unit }}</td>
-          {% elif ck == 'uom' %}
-            <td class="text-center">{{ item.dimensions or '-' }}</td>
-          {% elif ck == 'hsn' %}
-            <td class="text-center">{{ item.hsn_sac or '-' }}</td>
-          {% elif ck == 'disc' %}
-            <td class="text-right">{% if item.discount_type == 'percent' %}{{ item.discount or 0 }}%{% else %}{{ item.discount | qmoney(pdf_cur, false, tax_cfg) }}{% endif %}</td>
-          {% elif ck == 'rate' %}
-            <td class="text-right">{{ item.rate | qmoney(pdf_cur, false, tax_cfg) }}</td>
-          {% elif ck == 'amt' %}
-            <td class="text-right">{{ item.amount | qmoney(pdf_cur, false, tax_cfg) }}</td>
-          {% elif ck == 'gst' %}
-            <td class="text-center">{{ item.gst_percentage|int }}%</td>
-          {% elif ck == 'tot' %}
-            <td class="text-right">{{ item.total | qmoney(pdf_cur, false, tax_cfg) }}</td>
+          {% elif ck == 'w' %}<td class="text-right">{{ item.width if item.width else '-' }}</td>
+          {% elif ck == 'h' %}<td class="text-right">{{ item.height if item.height else '-' }}</td>
+          {% elif ck == 'carea' %}<td class="text-right">{{ ((item.chargeable_quantity / item.quantity) | round(2)) if (item.chargeable_quantity and item.quantity) else '-' }}</td>
+          {% elif ck == 'qty' %}<td class="text-right">{{ item.quantity }}{% if unit_mode == 'with_qty' and item.unit %} {{ item.unit }}{% endif %}</td>
+          {% elif ck == 'cunit' %}<td class="text-right">{{ item.chargeable_quantity or item.quantity }}</td>
+          {% elif ck == 'unit' %}<td class="text-center">{{ item.unit }}</td>
+          {% elif ck == 'uom' %}<td class="text-center">{{ item.dimensions or '-' }}</td>
+          {% elif ck == 'hsn' %}<td class="text-center">{{ item.hsn_sac or '-' }}</td>
+          {% elif ck == 'disc' %}<td class="text-right">{% if item.discount_type == 'percent' %}{{ item.discount or 0 }}%{% else %}{{ item.discount | qmoney(pdf_cur, true, tax_cfg) }}{% endif %}</td>
+          {% elif ck == 'rate' %}<td class="text-right">{{ item.rate | qmoney(pdf_cur, true, tax_cfg) }}</td>
+          {% elif ck == 'amt' %}<td class="text-right">{{ item.amount | qmoney(pdf_cur, true, tax_cfg) }}</td>
+          {% elif ck == 'gst' %}<td class="text-center">{{ item.gst_percentage|int }}%</td>
+          {% elif ck == 'tot' %}<td class="text-right"><strong>{{ item.total | qmoney(pdf_cur, true, tax_cfg) }}</strong></td>
           {% elif col.is_custom %}
             {% set cv = p_cust.get(ck, '') %}
-            {% if col.type == 'CURRENCY' and cv %}
-              <td class="text-right">{{ cv | qmoney(pdf_cur, false, tax_cfg) }}</td>
-            {% elif col.type in ('NUMBER', 'FORMULA') %}
-              <td class="text-right">{{ cv or '0' }}</td>
-            {% else %}
-              <td>{{ cv or '-' }}</td>
-            {% endif %}
+            {% if col.type == 'CURRENCY' and cv %}<td class="text-right">{{ cv | qmoney(pdf_cur, true, tax_cfg) }}</td>
+            {% elif col.type in ('NUMBER', 'FORMULA') %}<td class="text-right">{{ cv or '0' }}</td>
+            {% else %}<td>{{ cv or '-' }}</td>{% endif %}
+          {% endif %}
           {% endif %}
         {% endfor %}
       </tr>
       {% endfor %}
+      {% if ns.cur_grp and not adv_cfg.get('hide_group_subtotal') %}
+        <tr class="grp-subtotal">
+          <td></td>
+          {% if show_thumbs_col %}<td></td>{% endif %}
+          {% for col in pdf_cols %}
+            {% if not ((hsn_mode in ('hide', 'merge_desc') and col.key == 'hsn') or (unit_mode == 'with_qty' and col.key == 'unit')) %}
+              {% if col.key == 'desc' %}<td>Subtotal &mdash; {{ ns.cur_grp }}</td>
+              {% elif col.key == 'cunit' %}<td class="text-right">{{ ns.grp_qty | round(2) }}</td>
+              {% elif col.key in ('amt', 'tot') %}<td class="text-right">{{ ns.grp_tot | qmoney(pdf_cur, true, tax_cfg) }}</td>
+              {% else %}<td></td>{% endif %}
+            {% endif %}
+          {% endfor %}
+        </tr>
+      {% endif %}
+      <tr class="items-total-row">
+        <td></td>
+        {% if show_thumbs_col %}<td></td>{% endif %}
+        {% for col in pdf_cols %}
+          {% if not ((hsn_mode in ('hide', 'merge_desc') and col.key == 'hsn') or (unit_mode == 'with_qty' and col.key == 'unit')) %}
+            {% if col.key == 'desc' %}<td>Total</td>
+            {% elif col.key == 'cunit' %}<td class="text-right">{{ ns.total_qty | round(2) }}</td>
+            {% elif col.key in ('amt', 'tot') %}<td class="text-right">{{ quotation.subtotal | qmoney(pdf_cur, true, tax_cfg) }}</td>
+            {% else %}<td></td>{% endif %}
+          {% endif %}
+        {% endfor %}
+      </tr>
     </tbody>
   </table>
 
-  <div class="totals-area">
-    <div class="spacer">
-      <div class="amount-words">
-        <strong>Amount in words:</strong><br>
-        {{ quotation.total_in_words }}
-      </div>
-      
-      {% if quotation.notes %}
-      <div class="notes-box">
-        <strong>Important Notes:</strong><br>
-        {{ quotation.notes }}
-      </div>
-      {% endif %}
-      
-      {% if quotation.terms_conditions %}
-      <div class="notes-box">
-        <strong>Terms & Conditions:</strong><br>
-        {{ quotation.terms_conditions }}
-      </div>
-      {% endif %}
-    </div>
-    
-    <div class="totals-box">
-      {% set pdf_cur = tax_cfg.currency if (tax_cfg and tax_cfg.currency) else 'INR' %}
-      {% set pdf_sym = tax_cfg.currency_symbol if (tax_cfg and tax_cfg.currency_symbol) else '₹' %}
-      <table class="tot-table">
-        <tr>
-          <td class="tot-label">Subtotal</td>
-          <td class="tot-val">{{ quotation.subtotal | qmoney(pdf_cur, false, tax_cfg) }}</td>
-        </tr>
-        
-        {% if quotation.total_discount %}
-        {% set pdf_disc_amt = (quotation.subtotal * quotation.total_discount / 100) if quotation.total_discount_type == 'percent' else quotation.total_discount %}
-        <tr>
-          <td class="tot-label">Discount{% if quotation.total_discount_type == 'percent' %} ({{ quotation.total_discount }}%){% endif %}</td>
-          <td class="tot-val text-danger">- {{ pdf_disc_amt | qmoney(pdf_cur, false, tax_cfg) }}</td>
-        </tr>
+  <table>
+    <tr>
+      <td style="width: 54%; vertical-align: top; padding: 0 12px 0 0;">
+        {% if (not tax_cfg or tax_cfg.words_visible) and quotation.total_in_words %}
+        <div class="amount-words">
+          <div class="section-kicker" style="margin-bottom:2px;">Total (in words)</div>
+          <strong>{{ quotation.total_in_words }}</strong>
+        </div>
         {% endif %}
-        
-        {% if tax_cfg and tax_cfg.tax_type == 'NONE' %}
-        <tr>
-          <td class="tot-label">Tax (None)</td>
-          <td class="tot-val">{{ 0 | qmoney(pdf_cur, false, tax_cfg) }}</td>
-        </tr>
-        {% elif tax_cfg and tax_cfg.tax_type != 'GST (India)' %}
-        <tr>
-          <td class="tot-label">{{ tax_cfg.tax_type }}</td>
-          <td class="tot-val">{{ ((quotation.cgst or 0) + (quotation.sgst or 0) + (quotation.igst or 0)) | qmoney(pdf_cur, false, tax_cfg) }}</td>
-        </tr>
-        {% elif quotation.tax_summary %}
-          {% for ts in quotation.tax_summary %}
-            {% if quotation.is_igst %}
-            <tr>
-              <td class="tot-label">IGST ({{ ts.gst_rate|int }}%)</td>
-              <td class="tot-val">{{ ts.igst_amount | qmoney(pdf_cur, false, tax_cfg) }}</td>
-            </tr>
-            {% else %}
-            <tr>
-              <td class="tot-label">SGST ({{ (ts.gst_rate/2)|int }}%)</td>
-              <td class="tot-val">{{ ts.sgst_amount | qmoney(pdf_cur, false, tax_cfg) }}</td>
-            </tr>
-            <tr>
-              <td class="tot-label">CGST ({{ (ts.gst_rate/2)|int }}%)</td>
-              <td class="tot-val">{{ ts.cgst_amount | qmoney(pdf_cur, false, tax_cfg) }}</td>
-            </tr>
-            {% endif %}
-          {% endfor %}
-        {% else %}
-          {% if quotation.sgst %}<tr><td class="tot-label">SGST</td><td class="tot-val">{{ quotation.sgst | qmoney(pdf_cur, false, tax_cfg) }}</td></tr>{% endif %}
-          {% if quotation.cgst %}<tr><td class="tot-label">CGST</td><td class="tot-val">{{ quotation.cgst | qmoney(pdf_cur, false, tax_cfg) }}</td></tr>{% endif %}
-          {% if quotation.igst %}<tr><td class="tot-label">IGST</td><td class="tot-val">{{ quotation.igst | qmoney(pdf_cur, false, tax_cfg) }}</td></tr>{% endif %}
+        {% if quotation.notes %}
+        <div class="section-kicker">Additional Notes</div>
+        <div class="notes-rich">{{ quotation.notes | safe_notes_html }}</div>
         {% endif %}
-        {% if tax_cfg and tax_cfg.cess_rate and tax_cfg.cess_rate > 0 %}
-        <tr>
-          <td class="tot-label">Cess ({{ tax_cfg.cess_rate }}%)</td>
-          <td class="tot-val">{{ (tax_cfg.cess_amount or 0) | qmoney(pdf_cur, false, tax_cfg) }}</td>
-        </tr>
+        {% if quotation.delivery_terms %}<div><strong>Delivery Terms:</strong> {{ quotation.delivery_terms }}</div>{% endif %}
+        {% if quotation.payment_terms %}<div><strong>Payment Terms:</strong> {{ quotation.payment_terms }}</div>{% endif %}
+      </td>
+      <td style="width: 46%; vertical-align: top; padding: 0;">
+        {% if not tax_cfg or tax_cfg.summary_visible %}
+        <table class="tot-table">
+          <tr><td class="tot-label">Subtotal (Taxable)</td><td class="tot-val">{{ quotation.subtotal | qmoney(pdf_cur, true, tax_cfg) }}</td></tr>
+          {% if quotation.total_discount %}
+            {% set pdf_disc_amt = (quotation.subtotal * quotation.total_discount / 100) if quotation.total_discount_type == 'percent' else quotation.total_discount %}
+            <tr><td class="tot-label">Discount{% if quotation.total_discount_type == 'percent' %} ({{ quotation.total_discount }}%){% endif %}</td><td class="tot-val">- {{ pdf_disc_amt | qmoney(pdf_cur, true, tax_cfg) }}</td></tr>
+          {% endif %}
+          {% if quotation.additional_charges %}
+            <tr><td class="tot-label">{{ quotation.additional_charges_label or 'Additional Charges' }}</td><td class="tot-val">{{ quotation.additional_charges | qmoney(pdf_cur, true, tax_cfg) }}</td></tr>
+          {% endif %}
+          {% if tax_cfg and tax_cfg.tax_type == 'NONE' %}
+            <tr><td class="tot-label">Tax (None)</td><td class="tot-val">{{ 0 | qmoney(pdf_cur, true, tax_cfg) }}</td></tr>
+          {% elif tax_cfg and tax_cfg.tax_type != 'GST (India)' %}
+            <tr><td class="tot-label">{{ tax_cfg.tax_type }}</td><td class="tot-val">{{ ((quotation.cgst or 0) + (quotation.sgst or 0) + (quotation.igst or 0)) | qmoney(pdf_cur, true, tax_cfg) }}</td></tr>
+          {% elif quotation.is_igst %}
+            <tr><td class="tot-label">IGST</td><td class="tot-val">{{ quotation.igst | qmoney(pdf_cur, true, tax_cfg) }}</td></tr>
+          {% else %}
+            <tr><td class="tot-label">CGST</td><td class="tot-val">{{ quotation.cgst | qmoney(pdf_cur, true, tax_cfg) }}</td></tr>
+            <tr><td class="tot-label">SGST</td><td class="tot-val">{{ quotation.sgst | qmoney(pdf_cur, true, tax_cfg) }}</td></tr>
+          {% endif %}
+          {% if tax_cfg and tax_cfg.cess_rate and tax_cfg.cess_rate > 0 %}
+            <tr><td class="tot-label">Cess ({{ tax_cfg.cess_rate }}%)</td><td class="tot-val">{{ (tax_cfg.cess_amount or 0) | qmoney(pdf_cur, true, tax_cfg) }}</td></tr>
+          {% endif %}
+          <tr class="grand-total"><td class="tot-label" style="color:#fff;">Total ({{ pdf_cur }})</td><td class="tot-val">{{ quotation.total_amount | qmoney(pdf_cur, true, tax_cfg) }}</td></tr>
+        </table>
         {% endif %}
-        {% if tax_cfg and tax_cfg.reverse_charge %}
-        <tr>
-          <td class="tot-label">Reverse Charge</td>
-          <td class="tot-val">Applicable</td>
-        </tr>
-        {% endif %}
-        
-        {% if quotation.additional_charges %}
-        <tr>
-          <td class="tot-label">{{ quotation.additional_charges_label or 'Additional Charges' }}</td>
-          <td class="tot-val">{{ quotation.additional_charges | qmoney(pdf_cur, false, tax_cfg) }}</td>
-        </tr>
-        {% endif %}
-        
-        <tr class="grand-total">
-          <td class="tot-label">Grand Total ({{ pdf_cur }}, {{ pdf_sym }})</td>
-          <td class="tot-val">{{ quotation.total_amount | qmoney(pdf_cur, false, tax_cfg) }}</td>
-        </tr>
-      </table>
-    </div>
-  </div>
+      </td>
+    </tr>
+  </table>
 
-
-  <div class="bottom-grids">
-    <div class="half-box" style="margin-right:4%;">
-      {% set bank_cfg = tax_cfg.bank if (tax_cfg and tax_cfg.bank) else {} %}
-      {% if bank_cfg.get('show') and (bank_cfg.get('bank_name') or bank_cfg.get('account_no')) %}
-      <div class="section-title">Bank Details</div>
-      <table class="detail-table">
-        <tr><td width="30%"><strong>Bank Name</strong></td><td>: {{ bank_cfg.get('bank_name') }}</td></tr>
-        <tr><td><strong>Account No.</strong></td><td>: {{ bank_cfg.get('account_no') }}</td></tr>
-        {% if bank_cfg.get('ifsc') %}<tr><td><strong>IFSC Code</strong></td><td>: {{ bank_cfg.get('ifsc') }}</td></tr>{% endif %}
-        {% if bank_cfg.get('branch') %}<tr><td><strong>Branch</strong></td><td>: {{ bank_cfg.get('branch') }}</td></tr>{% endif %}
-        {% if bank_cfg.get('beneficiary') %}<tr><td><strong>Beneficiary</strong></td><td>: {{ bank_cfg.get('beneficiary') }}</td></tr>{% endif %}
-      </table>
-      {% endif %}
-      {% set upi_cfg = tax_cfg.upi if (tax_cfg and tax_cfg.upi) else {} %}
-      {% if upi_cfg.get('show') and upi_cfg.get('upi_id') %}
-      <div class="section-title" style="margin-top:12px;">UPI Details</div>
-      <table class="detail-table">
-        <tr><td width="30%"><strong>UPI ID</strong></td><td>: {{ upi_cfg.get('upi_id') }}</td></tr>
-      </table>
-      {% endif %}
-      
-      {% if quotation.advance_payment or quotation.mode_of_payment %}
-      {% set pdf_cur_p = tax_cfg.currency if (tax_cfg and tax_cfg.currency) else 'INR' %}
-      <div class="section-title" style="margin-top:15px;">Payment Details</div>
-      <table class="detail-table">
-        {% if quotation.advance_payment %}<tr><td width="30%"><strong>Advance</strong></td><td>: {{ quotation.advance_payment | qmoney(pdf_cur_p, true, tax_cfg) }}</td></tr>{% endif %}
-        {% if quotation.balance_payment %}<tr><td><strong>Balance</strong></td><td>: {{ quotation.balance_payment | qmoney(pdf_cur_p, true, tax_cfg) }}</td></tr>{% endif %}
-        {% if quotation.mode_of_payment %}<tr><td><strong>Mode</strong></td><td>: {{ quotation.mode_of_payment }}</td></tr>{% endif %}
-      </table>
-      {% endif %}
-    </div>
-    
-    <div class="half-box">
-      {% if settings.show_signature_on_pdf %}
-      <div class="signature-area">
-        <br>
-        <p>For <strong>{{ settings.company_name or 'GlassEntials' }}</strong></p>
-        <br><br>
-        
-        <!-- Avoid src linking from db directly if complex, just space is standard for manual sign -->
-        <!-- xhtml2pdf has strict SRC requirements. Easiest is to provide blank space for PDF, or if known absolute path -->
-        
-        <div class="sig-line"></div>
-        <p class="sig-label">{{ quotation.signature_label or settings.default_signature_label or 'Authorised Signatory' }}</p>
-      </div>
-      {% endif %}
-    </div>
-  </div>
+  {% set bank_cfg = tax_cfg.bank if (tax_cfg and tax_cfg.bank) else {} %}
+  {% set upi_cfg = tax_cfg.upi if (tax_cfg and tax_cfg.upi) else {} %}
+  {% set has_bank = bank_cfg.get('show') and (bank_cfg.get('bank_name') or bank_cfg.get('account_no')) %}
+  {% set has_upi = upi_cfg.get('show') and upi_cfg.get('upi_id') %}
+  {% set has_sig = settings.show_signature_on_pdf and (not tax_cfg or tax_cfg.signature_visible) %}
+  {% if has_bank or has_upi or has_sig %}
+  <table class="settle-table">
+    <tr>
+      <td style="width: 36%;">
+        {% if has_bank %}
+          <div class="section-kicker">Bank Details</div>
+          {% if bank_cfg.get('beneficiary') %}<div><strong>Account Name:</strong> {{ bank_cfg.get('beneficiary') }}</div>{% endif %}
+          {% if bank_cfg.get('account_no') %}<div><strong>Account No:</strong> {{ bank_cfg.get('account_no') }}</div>{% endif %}
+          {% if bank_cfg.get('ifsc') %}<div><strong>IFSC Code:</strong> {{ bank_cfg.get('ifsc') }}</div>{% endif %}
+          {% if bank_cfg.get('account_type') %}<div><strong>Account Type:</strong> {{ bank_cfg.get('account_type') }}</div>{% endif %}
+          {% if bank_cfg.get('bank_name') %}<div><strong>Bank:</strong> {{ bank_cfg.get('bank_name') }}{% if bank_cfg.get('branch') %} ({{ bank_cfg.get('branch') }}){% endif %}</div>{% endif %}
+        {% endif %}
+      </td>
+      <td style="width: 32%; text-align: center;">
+        {% if has_upi %}
+          <div style="font-weight:bold; color:#0f172a;">Scan to pay via UPI</div>
+          <div style="font-size:7.4pt; color:#64748b; margin-bottom:5px;">
+            {{ 'Maximum 1 lakh per transaction via UPI' if upi_cfg.get('let_pay_any_amount', True) else ('Amount: ' ~ (quotation.total_amount | qmoney(pdf_cur, true, tax_cfg))) }}
+          </div>
+          {% if upi_qr_uri %}<img class="qr-img" src="{{ upi_qr_uri }}">{% endif %}
+          <div style="font-weight:bold; margin-top:4px; color:#0f172a;">{{ upi_cfg.get('upi_id') }}</div>
+        {% endif %}
+      </td>
+      <td style="width: 32%; text-align: center;">
+        {% if has_sig %}
+          <div style="margin-bottom:6px;">For <strong>{{ from_name }}</strong></div>
+          {% if sig_src %}<img class="sig-img" src="{{ sig_src }}">{% else %}<br><br><br>{% endif %}
+          <div class="sig-line"></div>
+          <div style="font-weight:bold; color:#0f172a;">{{ quotation.signature_label or settings.default_signature_label or 'Authorised Signatory' }}</div>
+        {% endif %}
+      </td>
+    </tr>
+  </table>
+  {% endif %}
 
   {% if acc_quotation_terms %}
-  <div style="margin-top: 12px;">
-    <div class="section-title">Terms &amp; Conditions</div>
+  <div style="margin-top: 12px; border-top: 1px solid #c59b4f; padding-top: 8px;">
+    <div class="section-kicker">Terms &amp; Conditions</div>
     <ol class="doc-term-list">
       {% set pdf_tns = namespace(cur_grp='') %}
       {% for trm in acc_quotation_terms %}
         {% if trm.group_name and trm.group_name != pdf_tns.cur_grp %}
           {% set pdf_tns.cur_grp = trm.group_name %}
-          <li style="list-style:none; margin-left:-14px; font-weight:bold; margin-top:4px;">{{ trm.group_name }}</li>
+          <li style="list-style:none; margin-left:-14px; font-weight:bold; margin-top:5px; color:#0f172a;">{{ trm.group_name }}</li>
         {% endif %}
         <li class="doc-term-item">{{ trm.term_text }}</li>
       {% endfor %}
     </ol>
   </div>
   {% elif quotation.terms_conditions %}
-  <div style="margin-top: 12px;">
-    <div class="section-title">Terms &amp; Conditions</div>
-    <p style="font-size: 9pt; color: #374151; white-space: pre-line;">{{ quotation.terms_conditions }}</p>
+  <div style="margin-top: 12px; border-top: 1px solid #c59b4f; padding-top: 8px;">
+    <div class="section-kicker">Terms &amp; Conditions</div>
+    <p style="font-size: 8.2pt; color: #475569; white-space: pre-line;">{{ quotation.terms_conditions }}</p>
   </div>
   {% endif %}
 
-  <!-- Annexure pages break -->
   {% if term_sections %}
     {% for section in term_sections %}
       <pdf:nextpage />
-      <div class="annexure-page">
-        <h2 class="annex-group-title">{{ section.group.name }}</h2>
-        {% if section.group.description %}<p style="font-style:italic; color:#6b7280; font-size:10pt; margin-bottom:15px;">{{ section.group.description }}</p>{% endif %}
-
+      <div>
+        <div class="annex-hdr">{{ section.group.name }}</div>
+        {% if section.group.description %}<p style="font-style:italic; color:#475569; font-size:8.5pt;">{{ section.group.description }}</p>{% endif %}
         <ol class="doc-term-list">
           {% for term in section.terms %}
-          <li class="doc-term-item">
-            <strong>{{ term.title }}</strong>
-            {{ term.body }}
-          </li>
+          <li class="doc-term-item"><strong>{{ term.title }}:</strong> {{ term.body }}</li>
           {% endfor %}
         </ol>
       </div>
     {% endfor %}
   {% endif %}
 
+  {% set ct_cfg = tax_cfg.contact if (tax_cfg and tax_cfg.contact) else {} %}
+  {% if ct_cfg.get('show') and (ct_cfg.get('email') or ct_cfg.get('phone')) %}
+  <div class="contact-bar">
+    {{ ct_cfg.get('prefix') or 'For any enquiry, reach out via' }}
+    {% if ct_cfg.get('email') %} email <strong>{{ ct_cfg.get('email') }}</strong>{% endif %}
+    {% if ct_cfg.get('phone') %} &nbsp;|&nbsp; Whatsapp/Call <strong>{{ ct_cfg.get('dial_code') ~ ' ' if (ct_cfg.get('dial_code') and not (ct_cfg.get('phone') | string).startswith('+')) else '' }}{{ ct_cfg.get('phone') }}</strong>{% endif %}
+  </div>
+  {% endif %}
 </body>
 </html>

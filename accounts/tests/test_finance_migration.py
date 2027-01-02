@@ -2154,6 +2154,144 @@ class AccountsFinanceMigrationTests(unittest.TestCase):
         self.assertIn("<b>Tempered</b>", edit_html)
         self.assertIn("83027-00624", edit_html)
 
+    def test_16_executive_quotation_pdf_upi_qr_and_view_cards(self):
+        """Executive ReportLab PDF & created view render UPI QR, group subtotals, signature, terms, and contact bar."""
+        import base64 as _b64
+        import io as _io
+        import json as _json
+        from PIL import Image as _PILImage
+
+        from services.finance.quotations_service import (
+            build_upi_payment_uri,
+            build_upi_qr_data_uri,
+            build_upi_qr_png_bytes,
+        )
+
+        # 1. Verify NPCI UPI deep-link URI & QR PNG generation
+        uri_any = build_upi_payment_uri(
+            "8238939979@okbizaxis",
+            payee_name="Ribgyov Glasso",
+            amount=765750.0,
+            let_pay_any_amount=True,
+        )
+        self.assertIn("upi://pay?", uri_any)
+        self.assertIn("pa=8238939979%40okbizaxis", uri_any)
+        self.assertNotIn("am=", uri_any)
+
+        uri_fixed = build_upi_payment_uri(
+            "8238939979@okbizaxis",
+            payee_name="Ribgyov Glasso",
+            amount=765750.0,
+            let_pay_any_amount=False,
+        )
+        self.assertIn("am=765750.00", uri_fixed)
+
+        qr_png = build_upi_qr_png_bytes("8238939979@okbizaxis", payee_name="Ribgyov Glasso")
+        self.assertTrue(qr_png.startswith(b"\x89PNG"))
+        qr_data_uri = build_upi_qr_data_uri("8238939979@okbizaxis", payee_name="Ribgyov Glasso")
+        self.assertTrue(qr_data_uri.startswith("data:image/png;base64,"))
+
+        # Tiny valid PNG signature pad data URI
+        sig_buf = _io.BytesIO()
+        _PILImage.new("RGBA", (96, 36), (15, 23, 42, 255)).save(sig_buf, format="PNG")
+        sig_pad_uri = "data:image/png;base64," + _b64.b64encode(sig_buf.getvalue()).decode("ascii")
+
+        # 2. Create quotation with groups, Bank + UPI QR, drawn signature, rich notes, terms, HSN summary & contact
+        client = self._acc_client(self.acc_u_owner, self.acc_org1)
+        adv_info = {
+            "currency": "INR",
+            "tax_type": "GST (India)",
+            "place_of_supply": "Gujarat",
+            "bank": {
+                "show": True,
+                "beneficiary": "Ribgyov Glasso",
+                "account_no": "3615194269",
+                "ifsc": "CBIN0280553",
+                "branch": "Thaltej",
+                "bank_name": "Central Bank of India",
+                "account_type": "Current",
+            },
+            "upi": {
+                "show": True,
+                "upi_id": "8238939979@okbizaxis",
+                "label": "Ribgyov Glasso Business",
+                "let_pay_any_amount": True,
+            },
+            "contact": {
+                "show": True,
+                "prefix": "For any enquiry, reach out via",
+                "dial_code": "+91",
+                "email": "quote@glassentials.com",
+                "phone": "8238939979",
+            },
+            "advanced": {
+                "hsn_view": "default",
+                "unit_display": "separate",
+                "tax_summary_mode": "show",
+                "show_hsn_summary": True,
+                "hide_group_subtotal": False,
+            },
+        }
+        r_save = client.post(
+            "/quotations/new",
+            data={
+                "quotation_title": "Proforma Invoice",
+                "doc_type": "Proforma Invoice",
+                "quotation_number": "RGAH262712399",
+                "issue_date": "2026-12-21",
+                "due_date": "2026-12-28",
+                "customer_id": str(self.cust1.id),
+                "notes": "<p>All <b>aluminium profiles</b> supplied as per approved drawing.</p>",
+                "signature_label": "Authorised Signatory",
+                "signature_pad_data": sig_pad_uri,
+                "acc_terms_active": "1",
+                "acc_term_group[]": ["General Terms"],
+                "acc_term_text[]": ["Prices valid for 15 days from issue date."],
+                "additional_info": _json.dumps(adv_info),
+                "item_name[]": [
+                    "16 x 45 mm Aluminium Slim Partition",
+                    "Top Pivot Hinge Hardware",
+                ],
+                "group_name[]": ["Partition Works", "Hardware"],
+                "hsn_sac[]": ["7610", "8302"],
+                "width[]": ["730", "0"],
+                "height[]": ["3050", "0"],
+                "quantity[]": ["2", "2"],
+                "unit[]": ["SQF", "Nos"],
+                "rate[]": ["750", "1200"],
+                "gst_rate[]": ["18", "18"],
+            },
+            follow_redirects=False,
+        )
+        self.assertEqual(r_save.status_code, 302, r_save.get_data(as_text=True)[:1000])
+        q_exec = Quotation.query.filter_by(quotation_number="RGAH262712399").first()
+        self.assertIsNotNone(q_exec)
+
+        # 3. Verify Created Quotation view shows 3-column settlement grid, QR image, group subtotals, & contact strip
+        view_html = client.get(f"/quotations/{q_exec.id}").get_data(as_text=True)
+        for marker in (
+            "qt-view-settle-grid",
+            "Scan to Pay via UPI",
+            "data:image/png;base64,",
+            "8238939979@okbizaxis",
+            "3615194269",
+            "CBIN0280553",
+            "Subtotal &mdash; Partition Works",
+            "qt-view-items-total",
+            "qt-view-contact-strip",
+            "quote@glassentials.com",
+            "Prices valid for 15 days from issue date.",
+            "Authorised Signatory",
+        ):
+            self.assertIn(marker, view_html)
+
+        # 4. Verify executive ReportLab PDF builds cleanly without throwing and returns valid multi-object %PDF
+        pdf_resp = client.get(f"/quotations/{q_exec.id}/pdf")
+        self.assertEqual(pdf_resp.status_code, 200)
+        self.assertEqual(pdf_resp.mimetype, "application/pdf")
+        self.assertTrue(pdf_resp.data.startswith(b"%PDF"))
+        self.assertGreater(len(pdf_resp.data), 4000)
+
 
 if __name__ == "__main__":
     unittest.main()

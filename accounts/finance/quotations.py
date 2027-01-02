@@ -71,6 +71,7 @@ from services.finance.quotations_service import (
     build_header_field_catalog,
     build_quotation_display_columns,
     build_quotation_term_sections,
+    build_upi_qr_data_uri,
     calc_quotation_totals,
     convert_quotation_to_invoice,
     duplicate_quotation,
@@ -601,6 +602,17 @@ def view_quotation(quotation_id: int):
 
     resolved_tax_cfg = parse_quotation_tax_config(quotation, settings.company_state or "", settings=settings)
     acc_quotation_terms = list_saved_acc_terms_for_view(quotation)
+    from_ov = resolved_tax_cfg.get("from_override") or {}
+    upi_cfg = resolved_tax_cfg.get("upi") or {}
+    upi_qr_uri = ""
+    if upi_cfg.get("show") and upi_cfg.get("upi_id"):
+        upi_qr_uri = build_upi_qr_data_uri(
+            upi_cfg.get("upi_id") or "",
+            payee_name=(from_ov.get("name") or settings.company_name or acc_org.name or "GlassEntials").strip(),
+            amount=float(quotation.total_amount or 0),
+            let_pay_any_amount=bool(upi_cfg.get("let_pay_any_amount", True)),
+            currency=resolved_tax_cfg.get("currency") or "INR",
+        )
     return render_template(
         "finance/quotation_view.html",
         org=acc_org,
@@ -614,6 +626,7 @@ def view_quotation(quotation_id: int):
         customers=customers,
         discount_amount_display=discount_amount_display,
         tax_cfg=resolved_tax_cfg,
+        upi_qr_uri=upi_qr_uri,
         active_attachments=filter_active_attachments(quotation, resolved_tax_cfg),
         display_cols=build_quotation_display_columns(resolved_tax_cfg),
     )
