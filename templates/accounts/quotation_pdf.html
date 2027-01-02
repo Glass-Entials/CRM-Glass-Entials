@@ -377,7 +377,7 @@
           {% set pdf_chg_items = tax_cfg.additional_charges_items if (tax_cfg and tax_cfg.additional_charges_items) else [] %}
           {% if pdf_chg_items %}
             {% for chg in pdf_chg_items %}
-              <tr><td class="tot-label">{{ chg.label or 'Additional Charges' }}{% if chg.taxable %} (With Tax){% endif %}</td><td class="tot-val">{{ (chg.amount or 0) | qmoney(pdf_cur, true, tax_cfg) }}</td></tr>
+              <tr><td class="tot-label">{{ chg.label or 'Additional Charges' }}{% if chg.taxable %} (With Tax{% if chg.gst_rate is defined and chg.gst_rate is not none %} &middot; GST {{ '%g' | format(chg.gst_rate) }}%{% endif %}{% if chg.sac_code %} &middot; SAC {{ chg.sac_code }}{% endif %}){% endif %}</td><td class="tot-val">{{ (chg.amount or 0) | qmoney(pdf_cur, true, tax_cfg) }}</td></tr>
             {% endfor %}
           {% elif quotation.additional_charges %}
             <tr><td class="tot-label">{{ quotation.additional_charges_label or 'Additional Charges' }}</td><td class="tot-val">{{ quotation.additional_charges | qmoney(pdf_cur, true, tax_cfg) }}</td></tr>

@@ -812,6 +812,9 @@
                         {% set cur_tax_type = tax_cfg.tax_type if tax_cfg else 'GST (India)' %}
                         {% set tax_is_none = cur_tax_type == 'NONE' %}
                         {% set tax_is_india_gst = cur_tax_type == 'GST (India)' %}
+                        {% set chg_items = tax_cfg.additional_charges_items if (tax_cfg and tax_cfg.additional_charges_items) else ([{'label': (quotation.additional_charges_label or 'Extra Charges'), 'value': quotation.additional_charges, 'unit_type': 'flat', 'amount': quotation.additional_charges, 'taxable': quotation.additional_charges_taxable}] if has_chg else []) %}
+                        {% set chg_taxable_init = namespace(total=0.0) %}
+                        {% for chg in chg_items %}{% if chg.taxable %}{% set chg_taxable_init.total = chg_taxable_init.total + ((chg.amount or 0) | float) %}{% endif %}{% endfor %}
 
                         <div class="qt-sum-top-meta">
                             <span id="qt-sum-vis-status">{{ 'Visible in Quotation' if (not tax_cfg or tax_cfg.summary_visible) else 'Hidden in Quotation' }}</span>
@@ -821,9 +824,61 @@
                             </button>
                         </div>
 
+                        <!-- Taxable Additional Charge Service Rows (above Amount, Refrens-style) -->
+                        <div class="qt-sum-taxchg-list" id="qt-chg-taxable-list" data-services="{{ (additional_charge_services or []) | tojson | forceescape }}">
+                            {% for chg in chg_items if chg.taxable %}
+                            {% set has_sel_svc = chg.service_id or (chg.label and chg.label != 'Service Name') %}
+                            {% set row_gst_r = chg.gst_rate if (chg.gst_rate is defined and chg.gst_rate is not none) else '' %}
+                            {% set row_gst_a = chg.gst_amount if (chg.gst_amount is defined and chg.gst_amount is not none) else (((chg.amount or 0) | float) * (row_gst_r | float) / 100.0 if row_gst_r != '' else 0) %}
+                            <div class="qt-taxchg-row qt-chg-row" data-taxable-mode="service">
+                                <div class="qt-taxchg-top">
+                                    <div class="qt-taxchg-left">
+                                        <div class="qt-taxchg-picker-wrap {% if has_sel_svc %}qt-col-hidden{% endif %}">
+                                            <select class="qt-taxchg-select" aria-label="Service Name">
+                                                <option value="">Service Name</option>
+                                                <option value="__new__">+ Create New Service</option>
+                                                {% for svc in (additional_charge_services or []) %}
+                                                <option value="{{ svc.id }}" {% if chg.service_id and chg.service_id == svc.id %}selected{% endif %}
+                                                        data-name="{{ svc.name }}" data-amount="{{ svc.default_amount }}" data-unit="{{ svc.unit_type }}"
+                                                        data-sac="{{ svc.sac_hsn_code }}" data-gst="{{ svc.gst_rate }}">
+                                                    {{ svc.name }}{% if svc.gst_rate is not none %} (GST {{ '%g' | format(svc.gst_rate) }}%){% endif %}
+                                                </option>
+                                                {% endfor %}
+                                            </select>
+                                        </div>
+                                        <div class="qt-taxchg-chosen {% if not has_sel_svc %}qt-col-hidden{% endif %}">
+                                            <button type="button" class="qt-taxchg-name-btn" title="Click to switch service">{{ chg.label or 'Service Name' }}</button>
+                                            <button type="button" class="qt-sum-edit-trigger qt-taxchg-edit-svc" title="Edit Service &amp; GST" aria-label="Edit Service">&#9998;</button>
+                                        </div>
+                                    </div>
+                                    <div class="qt-taxchg-right">
+                                        <button type="button" class="qt-taxchg-amt-btn {% if not has_sel_svc %}qt-col-hidden{% endif %}" title="Click to edit charge amount">{{ (chg.amount or 0) | qmoney(cur_code, true, tax_cfg) }}</button>
+                                        <div class="qt-taxchg-amt-edit {% if has_sel_svc %}qt-col-hidden{% endif %}">
+                                            <input class="qt-sum-underline-inp qt-chg-row-val" name="extra_charge_value[]" type="number" step="0.01" min="0" value="{{ chg.value or 0 }}" aria-label="Charge value">
+                                            <select class="qt-sum-unit-sel qt-chg-row-type" name="extra_charge_type[]" aria-label="Charge unit">
+                                                <option value="flat" {% if chg.unit_type != 'percent' %}selected{% endif %}>{{ cur_sym }}</option>
+                                                <option value="percent" {% if chg.unit_type == 'percent' %}selected{% endif %}>%</option>
+                                            </select>
+                                        </div>
+                                        <button type="button" class="qt-sum-rm-btn qt-chg-row-rm" title="Remove additional charge" aria-label="Remove additional charge">&times;</button>
+                                    </div>
+                                </div>
+                                <div class="qt-taxchg-sub {% if not has_sel_svc %}qt-col-hidden{% endif %}">
+                                    <span class="qt-taxchg-gst-lbl">{% if row_gst_r != '' %}GST {{ '%g' | format(row_gst_r | float) }}%{% else %}Taxable{% endif %}{% if chg.sac_code %} &middot; SAC {{ chg.sac_code }}{% endif %}</span>
+                                    <span class="qt-taxchg-gst-disp">{{ row_gst_a | qmoney(cur_code, true, tax_cfg) if row_gst_r != '' else '' }}</span>
+                                </div>
+                                <input type="hidden" class="qt-chg-row-label" name="extra_charge_label[]" value="{{ chg.label or 'Service Name' }}">
+                                <input type="hidden" class="qt-chg-row-taxable" name="extra_charge_taxable[]" value="1">
+                                <input type="hidden" class="qt-chg-row-svc-id" name="extra_charge_service_id[]" value="{{ chg.service_id or '' }}">
+                                <input type="hidden" class="qt-chg-row-sac" name="extra_charge_sac[]" value="{{ chg.sac_code or '' }}">
+                                <input type="hidden" class="qt-chg-row-gst-rate" name="extra_charge_gst_rate[]" value="{{ row_gst_r }}">
+                            </div>
+                            {% endfor %}
+                        </div>
+
                         <div class="qt-sum-row">
                             <span>Amount</span>
-                            <span class="qt-sum-val-wrap" id="fin-disp-subtotal">{{ (quotation.subtotal or 0) | qmoney(cur_code, true, tax_cfg) if quotation else (0 | qmoney(cur_code, true, tax_cfg)) }}</span>
+                            <span class="qt-sum-val-wrap" id="fin-disp-subtotal">{{ (((quotation.subtotal or 0) if quotation else 0) + chg_taxable_init.total) | qmoney(cur_code, true, tax_cfg) }}</span>
                         </div>
                         <div class="qt-sum-row">
                             <span>
@@ -863,19 +918,21 @@
                             <button type="button" class="qt-sum-rm-btn" id="qt-disc-rm" title="Remove discount" aria-label="Remove discount">&times;</button>
                         </div>
 
-                        <!-- Multiple Extra Charges Editor List -->
+                        <!-- Multiple Non-Tax Additional Charges Editor List -->
                         <input type="hidden" id="fin-additional-charges" name="additional_charges" value="{{ quotation.additional_charges if quotation else 0 }}">
                         <input type="checkbox" id="fin-additional-taxable" name="additional_charges_taxable" value="1" hidden {% if quotation and quotation.additional_charges_taxable %}checked{% endif %}>
                         <input type="hidden" id="qt-chg-label-hidden" name="additional_charges_label" value="{{ quotation.additional_charges_label if (quotation and quotation.additional_charges_label) else '' }}">
-                        {% set chg_items = tax_cfg.additional_charges_items if (tax_cfg and tax_cfg.additional_charges_items) else ([{'label': (quotation.additional_charges_label or 'Extra Charges'), 'value': quotation.additional_charges, 'unit_type': 'flat', 'amount': quotation.additional_charges, 'taxable': quotation.additional_charges_taxable}] if has_chg else []) %}
                         <div class="qt-sum-chg-list" id="qt-chg-list">
-                            {% for chg in chg_items %}
+                            {% for chg in chg_items if not chg.taxable %}
                             <div class="qt-sum-line-editor is-open qt-chg-row">
                                 <div>
                                     <input type="text" class="qt-sum-dashed-lbl qt-chg-row-label" name="extra_charge_label[]" value="{{ chg.label or 'Extra Charges' }}" placeholder="Extra Charges" aria-label="Additional charge label">
-                                    <input type="hidden" class="qt-chg-row-taxable" name="extra_charge_taxable[]" value="{{ '1' if chg.taxable else '0' }}">
-                                    <button type="button" class="qt-sum-tax-tag qt-chg-row-tax-toggle" title="Click to toggle With Tax / Without Tax">
-                                        <span class="qt-chg-row-tax-lbl">{{ 'With Tax' if chg.taxable else 'Without Tax' }}</span> &middot;
+                                    <input type="hidden" class="qt-chg-row-taxable" name="extra_charge_taxable[]" value="0">
+                                    <input type="hidden" class="qt-chg-row-svc-id" name="extra_charge_service_id[]" value="">
+                                    <input type="hidden" class="qt-chg-row-sac" name="extra_charge_sac[]" value="">
+                                    <input type="hidden" class="qt-chg-row-gst-rate" name="extra_charge_gst_rate[]" value="">
+                                    <button type="button" class="qt-sum-tax-tag qt-chg-row-tax-toggle" title="Without Tax">
+                                        <span class="qt-chg-row-tax-lbl">Without Tax</span> &middot;
                                         <span class="qt-chg-row-disp">{{ (chg.amount or 0) | qmoney(cur_code, true, tax_cfg) }}</span>
                                     </button>
                                 </div>
@@ -893,7 +950,10 @@
                                 <div>
                                     <input type="text" class="qt-sum-dashed-lbl qt-chg-row-label" name="extra_charge_label[]" value="Extra Charges" placeholder="Extra Charges" aria-label="Additional charge label">
                                     <input type="hidden" class="qt-chg-row-taxable" name="extra_charge_taxable[]" value="0">
-                                    <button type="button" class="qt-sum-tax-tag qt-chg-row-tax-toggle" title="Click to toggle With Tax / Without Tax">
+                                    <input type="hidden" class="qt-chg-row-svc-id" name="extra_charge_service_id[]" value="">
+                                    <input type="hidden" class="qt-chg-row-sac" name="extra_charge_sac[]" value="">
+                                    <input type="hidden" class="qt-chg-row-gst-rate" name="extra_charge_gst_rate[]" value="">
+                                    <button type="button" class="qt-sum-tax-tag qt-chg-row-tax-toggle" title="Without Tax">
                                         <span class="qt-chg-row-tax-lbl">Without Tax</span> &middot;
                                         <span class="qt-chg-row-disp">{{ 0 | qmoney(cur_code, true, tax_cfg) }}</span>
                                     </button>
@@ -904,6 +964,44 @@
                                     <option value="percent">%</option>
                                 </select>
                                 <button type="button" class="qt-sum-rm-btn qt-chg-row-rm" title="Remove additional charge" aria-label="Remove additional charge">&times;</button>
+                            </div>
+                        </template>
+                        <template id="qt-chg-taxable-row-template">
+                            <div class="qt-taxchg-row qt-chg-row" data-taxable-mode="service">
+                                <div class="qt-taxchg-top">
+                                    <div class="qt-taxchg-left">
+                                        <div class="qt-taxchg-picker-wrap">
+                                            <select class="qt-taxchg-select" aria-label="Service Name">
+                                                <option value="">Service Name</option>
+                                                <option value="__new__">+ Create New Service</option>
+                                            </select>
+                                        </div>
+                                        <div class="qt-taxchg-chosen qt-col-hidden">
+                                            <button type="button" class="qt-taxchg-name-btn" title="Click to switch service">Service Name</button>
+                                            <button type="button" class="qt-sum-edit-trigger qt-taxchg-edit-svc" title="Edit Service &amp; GST" aria-label="Edit Service">&#9998;</button>
+                                        </div>
+                                    </div>
+                                    <div class="qt-taxchg-right">
+                                        <button type="button" class="qt-taxchg-amt-btn qt-col-hidden" title="Click to edit charge amount">{{ 0 | qmoney(cur_code, true, tax_cfg) }}</button>
+                                        <div class="qt-taxchg-amt-edit">
+                                            <input class="qt-sum-underline-inp qt-chg-row-val" name="extra_charge_value[]" type="number" step="0.01" min="0" value="0" aria-label="Charge value">
+                                            <select class="qt-sum-unit-sel qt-chg-row-type" name="extra_charge_type[]" aria-label="Charge unit">
+                                                <option value="flat" selected>{{ cur_sym }}</option>
+                                                <option value="percent">%</option>
+                                            </select>
+                                        </div>
+                                        <button type="button" class="qt-sum-rm-btn qt-chg-row-rm" title="Remove additional charge" aria-label="Remove additional charge">&times;</button>
+                                    </div>
+                                </div>
+                                <div class="qt-taxchg-sub qt-col-hidden">
+                                    <span class="qt-taxchg-gst-lbl">GST 0%</span>
+                                    <span class="qt-taxchg-gst-disp">{{ 0 | qmoney(cur_code, true, tax_cfg) }}</span>
+                                </div>
+                                <input type="hidden" class="qt-chg-row-label" name="extra_charge_label[]" value="Service Name">
+                                <input type="hidden" class="qt-chg-row-taxable" name="extra_charge_taxable[]" value="1">
+                                <input type="hidden" class="qt-chg-row-svc-id" name="extra_charge_service_id[]" value="">
+                                <input type="hidden" class="qt-chg-row-sac" name="extra_charge_sac[]" value="">
+                                <input type="hidden" class="qt-chg-row-gst-rate" name="extra_charge_gst_rate[]" value="">
                             </div>
                         </template>
 
@@ -1638,6 +1736,56 @@
                 <div class="qt-pay-actions">
                     <button type="button" class="ws-btn ws-btn--sm" id="qt-upi-modal-cancel">Cancel</button>
                     <button type="button" class="ws-btn ws-btn--primary" id="qt-upi-modal-save">Save UPI ID</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Create / Edit Taxable Additional Charge Service Modal -->
+    <div class="qt-tax-modal-backdrop" id="qt-add-chg-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="qt-add-chg-modal-title"
+         data-save-url="{{ url_for('acc_finance.quotation_api_save_additional_charge') }}"
+         data-csrf="{{ csrf_token() }}">
+        <div class="qt-tax-modal" style="max-width:470px;">
+            <div class="qt-tax-modal-head">
+                <h3 id="qt-add-chg-modal-title">Create New Additional Charge</h3>
+                <button type="button" class="qt-tax-modal-close" id="qt-add-chg-modal-close" aria-label="Close">&times;</button>
+            </div>
+            <div class="qt-tax-modal-body">
+                <div class="qt-cli-error-banner qt-col-hidden" id="qt-add-chg-error" role="alert"></div>
+                <input type="hidden" id="qt-add-chg-edit-id" value="">
+                <div class="qt-add-chg-form-grid">
+                    <div>
+                        <label class="fin-label" for="qt-add-chg-name">Item Name <span class="ws-muted">*</span></label>
+                        <input class="fin-input" id="qt-add-chg-name" maxlength="100" placeholder="Add Additional Charge">
+                        <div class="qt-char-counter" id="qt-add-chg-name-cnt">0/100</div>
+                    </div>
+                    <div>
+                        <label class="fin-label" for="qt-add-chg-amount">Amount</label>
+                        <div class="qt-input-unit-group">
+                            <select class="fin-select qt-input-unit-prefix" id="qt-add-chg-unit" aria-label="Amount unit">
+                                <option value="flat">{{ cur_sym }}</option>
+                                <option value="percent">%</option>
+                            </select>
+                            <input class="fin-input qt-input-unit-val" id="qt-add-chg-amount" type="number" step="0.01" min="0" value="0" placeholder="0">
+                        </div>
+                    </div>
+                    <div class="fin-grid-2" style="gap:0.75rem;">
+                        <div>
+                            <label class="fin-label" for="qt-add-chg-sac">SAC/HSN Code</label>
+                            <input class="fin-input" id="qt-add-chg-sac" maxlength="30" placeholder="e.g. 9965">
+                        </div>
+                        <div>
+                            <label class="fin-label" for="qt-add-chg-gst">GST Rate (%)</label>
+                            <input class="fin-input" id="qt-add-chg-gst" type="number" step="0.01" min="0" max="100" value="0" placeholder="18">
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="qt-tax-modal-foot">
+                <button type="button" class="ws-btn ws-btn--danger ws-btn--sm qt-col-hidden" id="qt-add-chg-modal-delete" data-delete-url-tpl="/quotations/api/additional-charges/0/delete">Move to Trash</button>
+                <div class="qt-pay-actions">
+                    <button type="button" class="ws-btn ws-btn--sm" id="qt-add-chg-modal-cancel">Cancel</button>
+                    <button type="button" class="ws-btn ws-btn--primary" id="qt-add-chg-modal-save">Save</button>
                 </div>
             </div>
         </div>

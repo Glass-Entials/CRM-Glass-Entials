@@ -193,6 +193,32 @@
 </section>
 {% endif %}
 
+{% if deleted_additional_charges %}
+<section class="ws-card mb-4">
+    <h2 class="ws-card-title">Additional Charge Services</h2>
+    <div class="ws-table-wrap">
+        <table class="ws-table">
+            <thead><tr><th>Service</th><th>Default Amount &amp; GST</th><th>Deleted At</th><th class="text-right">Action</th></tr></thead>
+            <tbody>
+                {% for svc in deleted_additional_charges %}
+                <tr>
+                    <td><strong>{{ svc.name }}</strong>{% if svc.sac_hsn_code %} <span class="ws-muted">(SAC/HSN: {{ svc.sac_hsn_code }})</span>{% endif %}</td>
+                    <td class="ws-num">{{ svc.default_amount }}{{ '%' if svc.unit_type == 'percent' else '' }} &middot; GST {{ '%g' | format(svc.gst_rate or 0) }}%</td>
+                    <td class="ws-num">{{ svc.deleted_at | std_datetime if svc.deleted_at else '—' }}</td>
+                    <td class="text-right">
+                        <form method="post" action="{{ url_for('acc_finance.trash_restore', module='additional_charge', record_id=svc.id) }}">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <button class="ws-btn ws-btn--sm ws-btn--primary" type="submit">Restore</button>
+                        </form>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% endif %}
+
 {% if deleted_payment_docs or deleted_payment_allocations or deleted_attachments %}
 <section class="ws-card mb-4">
     <h2 class="ws-card-title">Attachments, Payment Docs &amp; Allocations</h2>

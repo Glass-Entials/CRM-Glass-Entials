@@ -414,6 +414,7 @@
         var totDiscEl = document.getElementById("fin-total-discount");
         var totDiscTypeEl = document.getElementById("fin-total-discount-type");
         var addChgEl = document.getElementById("fin-additional-charges");
+        var taxChgListEl = document.getElementById("qt-chg-taxable-list");
         var chgListEl = document.getElementById("qt-chg-list");
         var chgRawEl = document.getElementById("qt-chg-raw-input");
         var chgTypeEl = document.getElementById("qt-chg-type-sel");
@@ -421,43 +422,103 @@
         var addChgLblHidEl = document.getElementById("qt-chg-label-hidden");
         var isIgstEl = document.getElementById("fin-is-igst");
 
+        var isIgst = !!(isIgstEl && isIgstEl.checked);
+        var taxCfg = getTaxConfig();
+        var taxType = String(taxCfg.tax_type || "GST (India)").trim() || "GST (India)";
+        var taxIsNone = taxType.toUpperCase() === "NONE";
+        var taxIsIndiaGst = taxType === "GST (India)";
+        var cessRate = taxIsNone ? 0 : Math.max(0, num(taxCfg.cess_rate, 0));
+
         var rawDisc = num(totDiscEl && totDiscEl.value, 0);
         var discType = totDiscTypeEl ? totDiscTypeEl.value : "flat";
         var discAmt = discType === "percent" ? (subtotal * rawDisc) / 100.0 : rawDisc;
         var taxableBase = Math.max(subtotal - discAmt, 0);
 
-        // Multi Additional Charges (Without Tax vs With Tax, flat vs %)
+        // Multi Additional Charges (With Tax service rows above Amount + Without Tax rows below GST)
         var chargesTaxable = 0;
+        var chargesTaxableLegacy = 0;
+        var serviceTaxBuckets = {};
         var chargesNonTax = 0;
         var charges = 0;
         var serializedCharges = [];
-        if (chgListEl) {
-            var chgRows = chgListEl.querySelectorAll(".qt-chg-row");
+        var hasMultiChgUI = !!(taxChgListEl || chgListEl);
+        if (hasMultiChgUI) {
+            var chgRows = [];
+            if (taxChgListEl) {
+                taxChgListEl.querySelectorAll(".qt-chg-row").forEach(function (r) { chgRows.push(r); });
+            }
+            if (chgListEl) {
+                chgListEl.querySelectorAll(".qt-chg-row").forEach(function (r) { chgRows.push(r); });
+            }
             chgRows.forEach(function (rowEl) {
                 var lblInp = rowEl.querySelector(".qt-chg-row-label");
                 var valInp = rowEl.querySelector(".qt-chg-row-val");
                 var typSel = rowEl.querySelector(".qt-chg-row-type");
                 var taxHid = rowEl.querySelector(".qt-chg-row-taxable");
+                var svcIdInp = rowEl.querySelector(".qt-chg-row-svc-id");
+                var sacInp = rowEl.querySelector(".qt-chg-row-sac");
+                var gstInp = rowEl.querySelector(".qt-chg-row-gst-rate");
                 var taxLblSpan = rowEl.querySelector(".qt-chg-row-tax-lbl");
                 var dispSpan = rowEl.querySelector(".qt-chg-row-disp");
+                var amtBtn = rowEl.querySelector(".qt-taxchg-amt-btn");
+                var gstLblEl = rowEl.querySelector(".qt-taxchg-gst-lbl");
+                var gstDispEl = rowEl.querySelector(".qt-taxchg-gst-disp");
 
                 var lbl = String(lblInp && lblInp.value ? lblInp.value : "Extra Charges").trim() || "Extra Charges";
                 var rawChg = Math.max(0, num(valInp && valInp.value, 0));
                 var chgType = typSel ? typSel.value : "flat";
                 var isRowTax = !!(taxHid && taxHid.value === "1");
+                var rawSvcId = svcIdInp && svcIdInp.value ? String(svcIdInp.value).trim() : "";
+                var sacCode = sacInp && sacInp.value ? String(sacInp.value).trim() : "";
+                var rawGstStr = gstInp && gstInp.value !== undefined ? String(gstInp.value).trim() : "";
+                var hasExplicitGst = isRowTax && rawGstStr !== "";
+                var rowGstRate = hasExplicitGst ? (taxIsNone ? 0 : Math.max(0, num(rawGstStr, 0))) : null;
                 var rowAmt = chgType === "percent" ? (subtotal * rawChg) / 100.0 : rawChg;
+                var rowAmtRounded = Number(rowAmt.toFixed(2));
+                var rowGstAmt = rowGstRate !== null ? Number(((rowAmtRounded * rowGstRate) / 100.0).toFixed(2)) : 0;
+
                 if (taxLblSpan) taxLblSpan.textContent = isRowTax ? "With Tax" : "Without Tax";
-                if (dispSpan) dispSpan.textContent = fmtMoney(rowAmt);
-                if (isRowTax) chargesTaxable += rowAmt;
-                else chargesNonTax += rowAmt;
-                charges += rowAmt;
-                serializedCharges.push({
+                if (dispSpan) dispSpan.textContent = fmtMoney(rowAmtRounded);
+                if (amtBtn) amtBtn.textContent = fmtMoney(rowAmtRounded);
+                if (gstLblEl) {
+                    var rateTxt = rowGstRate !== null ? ("GST " + (Number.isInteger(rowGstRate) ? rowGstRate : rowGstRate.toFixed(2)) + "%") : "Taxable";
+                    gstLblEl.textContent = sacCode ? (rateTxt + " · SAC " + sacCode) : rateTxt;
+                }
+                if (gstDispEl) {
+                    gstDispEl.textContent = rowGstRate !== null ? fmtMoney(rowGstAmt) : "";
+                }
+
+                // Skip empty unchosen service placeholder rows in persisted totals/JSON
+                if (rowEl.classList.contains("qt-taxchg-row") && !rawSvcId && rawChg === 0 && lbl === "Service Name") {
+                    return;
+                }
+
+                if (isRowTax) {
+                    chargesTaxable += rowAmtRounded;
+                    if (rowGstRate !== null) {
+                        var rKey = String(rowGstRate);
+                        serviceTaxBuckets[rKey] = (serviceTaxBuckets[rKey] || 0) + rowAmtRounded;
+                    } else {
+                        chargesTaxableLegacy += rowAmtRounded;
+                    }
+                } else {
+                    chargesNonTax += rowAmtRounded;
+                }
+                charges += rowAmtRounded;
+                var chObj = {
                     label: lbl,
                     value: rawChg,
                     unit_type: chgType,
-                    amount: Number(rowAmt.toFixed(2)),
+                    amount: rowAmtRounded,
                     taxable: isRowTax,
-                });
+                };
+                if (rawSvcId && /^\d+$/.test(rawSvcId)) chObj.service_id = Number(rawSvcId);
+                if (sacCode) chObj.sac_code = sacCode;
+                if (rowGstRate !== null) {
+                    chObj.gst_rate = rowGstRate;
+                    chObj.gst_amount = rowGstAmt;
+                }
+                serializedCharges.push(chObj);
             });
             if (addChgEl) addChgEl.value = charges.toFixed(2);
             if (addChgTaxEl) addChgTaxEl.checked = chargesTaxable > 0 && chargesNonTax === 0;
@@ -475,35 +536,53 @@
             var chgTypeLegacy = chgTypeEl ? chgTypeEl.value : "flat";
             charges = chgTypeLegacy === "percent" ? (subtotal * rawChgLegacy) / 100.0 : rawChgLegacy;
             addChgEl.value = charges.toFixed(2);
-            if (addChgTaxEl && addChgTaxEl.checked) chargesTaxable = charges;
-            else chargesNonTax = charges;
+            if (addChgTaxEl && addChgTaxEl.checked) {
+                chargesTaxable = charges;
+                chargesTaxableLegacy = charges;
+            } else {
+                chargesNonTax = charges;
+            }
         } else {
             charges = num(addChgEl && addChgEl.value, 0);
-            if (addChgTaxEl && addChgTaxEl.checked) chargesTaxable = charges;
-            else chargesNonTax = charges;
+            if (addChgTaxEl && addChgTaxEl.checked) {
+                chargesTaxable = charges;
+                chargesTaxableLegacy = charges;
+            } else {
+                chargesNonTax = charges;
+            }
         }
-
-        var isIgst = !!(isIgstEl && isIgstEl.checked);
-        var taxCfg = getTaxConfig();
-        var taxType = String(taxCfg.tax_type || "GST (India)").trim() || "GST (India)";
-        var taxIsNone = taxType.toUpperCase() === "NONE";
-        var taxIsIndiaGst = taxType === "GST (India)";
-        var cessRate = taxIsNone ? 0 : Math.max(0, num(taxCfg.cess_rate, 0));
 
         var sgst = 0;
         var cgst = 0;
         var igst = 0;
         var slabEntries = [];
         if (!taxIsNone) {
-            Object.keys(buckets).sort(function (a, b) { return num(a, 0) - num(b, 0); }).forEach(function (rateKey) {
+            var mergedBuckets = {};
+            var scale = subtotal > 0 ? taxableBase / subtotal : 1.0;
+            Object.keys(buckets).forEach(function (rateKey) {
                 var rate = num(rateKey, 18);
                 var taxable = buckets[rateKey];
-                if (taxable <= 0 && chargesTaxable <= 0) return;
-                var scale = subtotal > 0 ? taxableBase / subtotal : 1;
                 var scaled = taxable * scale;
-                if (chargesTaxable > 0 && subtotal > 0) {
-                    scaled += chargesTaxable * (taxable / subtotal);
+                if (chargesTaxableLegacy > 0 && subtotal > 0) {
+                    scaled += chargesTaxableLegacy * (taxable / subtotal);
                 }
+                if (scaled > 0) {
+                    mergedBuckets[String(rate)] = (mergedBuckets[String(rate)] || 0) + scaled;
+                }
+            });
+            if (chargesTaxableLegacy > 0 && subtotal <= 0) {
+                mergedBuckets["18"] = (mergedBuckets["18"] || 0) + chargesTaxableLegacy;
+            }
+            Object.keys(serviceTaxBuckets).forEach(function (sKey) {
+                var sAmt = serviceTaxBuckets[sKey];
+                if (sAmt > 0) {
+                    mergedBuckets[sKey] = (mergedBuckets[sKey] || 0) + sAmt;
+                }
+            });
+            Object.keys(mergedBuckets).sort(function (a, b) { return num(a, 0) - num(b, 0); }).forEach(function (rateKey) {
+                var rate = num(rateKey, 18);
+                var scaled = mergedBuckets[rateKey];
+                if (scaled <= 0) return;
                 if (isIgst) {
                     var iAmt = (scaled * rate) / 100.0;
                     igst += iAmt;
@@ -531,7 +610,7 @@
         var elTaxLbl = document.getElementById("qt-sum-tax-label");
         var elGrand = document.getElementById("fin-disp-grand-total");
 
-        if (elSub) elSub.textContent = fmtMoney(subtotal);
+        if (elSub) elSub.textContent = fmtMoney(subtotal + chargesTaxable);
         if (elCgst) elCgst.textContent = fmtMoney(cgst);
         if (elSgst) elSgst.textContent = fmtMoney(sgst);
         if (elIgst) elIgst.textContent = fmtMoney(igst);
@@ -1508,8 +1587,152 @@
         var chgMenuWrap = document.getElementById("qt-chg-menu-wrap");
         var addChgBtn = document.getElementById("qt-btn-add-chg");
         var chgDropdown = document.getElementById("qt-chg-dropdown");
+        var taxChgListBox = document.getElementById("qt-chg-taxable-list");
+        var taxChgTemplate = document.getElementById("qt-chg-taxable-row-template");
         var chgListBox = document.getElementById("qt-chg-list");
         var chgTemplate = document.getElementById("qt-chg-row-template");
+
+        var addChgModal = document.getElementById("qt-add-chg-modal-backdrop");
+        var addChgModalTitle = document.getElementById("qt-add-chg-modal-title");
+        var addChgErr = document.getElementById("qt-add-chg-error");
+        var addChgEditId = document.getElementById("qt-add-chg-edit-id");
+        var addChgNameInp = document.getElementById("qt-add-chg-name");
+        var addChgNameCnt = document.getElementById("qt-add-chg-name-cnt");
+        var addChgUnitSel = document.getElementById("qt-add-chg-unit");
+        var addChgAmtInp = document.getElementById("qt-add-chg-amount");
+        var addChgSacInp = document.getElementById("qt-add-chg-sac");
+        var addChgGstInp = document.getElementById("qt-add-chg-gst");
+        var addChgSaveBtn = document.getElementById("qt-add-chg-modal-save");
+        var addChgDelBtn = document.getElementById("qt-add-chg-modal-delete");
+        var addChgCancelBtn = document.getElementById("qt-add-chg-modal-cancel");
+        var addChgCloseBtn = document.getElementById("qt-add-chg-modal-close");
+
+        var savedAddChgServices = [];
+        if (taxChgListBox) {
+            try {
+                savedAddChgServices = JSON.parse(taxChgListBox.getAttribute("data-services") || "[]") || [];
+            } catch (_e) {
+                savedAddChgServices = [];
+            }
+        }
+        var activeTaxableRowTarget = null;
+
+        function fmtGstShort(rateVal) {
+            var n = num(rateVal, 0);
+            return Number.isInteger(n) ? String(n) : n.toFixed(2);
+        }
+
+        function populateTaxableServiceSelect(selEl, selectedId) {
+            if (!selEl) return;
+            var curVal = selectedId !== undefined ? String(selectedId || "") : selEl.value;
+            selEl.innerHTML = "";
+            var ph = document.createElement("option");
+            ph.value = "";
+            ph.textContent = "Service Name";
+            selEl.appendChild(ph);
+
+            var newOp = document.createElement("option");
+            newOp.value = "__new__";
+            newOp.textContent = "+ Create New Service";
+            selEl.appendChild(newOp);
+
+            savedAddChgServices.forEach(function (svc) {
+                var op = document.createElement("option");
+                op.value = String(svc.id);
+                op.textContent = svc.name + " (GST " + fmtGstShort(svc.gst_rate) + "%)";
+                op.setAttribute("data-name", svc.name || "");
+                op.setAttribute("data-amount", String(svc.default_amount || 0));
+                op.setAttribute("data-unit", svc.unit_type || "flat");
+                op.setAttribute("data-sac", svc.sac_hsn_code || "");
+                op.setAttribute("data-gst", String(svc.gst_rate !== undefined ? svc.gst_rate : 18));
+                if (curVal && curVal === String(svc.id)) op.selected = true;
+                selEl.appendChild(op);
+            });
+        }
+
+        function refreshAllTaxableSelects() {
+            if (!taxChgListBox) return;
+            taxChgListBox.querySelectorAll(".qt-taxchg-row").forEach(function (rowEl) {
+                var sel = rowEl.querySelector(".qt-taxchg-select");
+                var hid = rowEl.querySelector(".qt-chg-row-svc-id");
+                populateTaxableServiceSelect(sel, hid ? hid.value : "");
+            });
+        }
+
+        function applyServiceToTaxableRow(rowEl, svc, preserveCustomAmount) {
+            if (!rowEl || !svc) return;
+            var lblInp = rowEl.querySelector(".qt-chg-row-label");
+            var svcIdInp = rowEl.querySelector(".qt-chg-row-svc-id");
+            var sacInp = rowEl.querySelector(".qt-chg-row-sac");
+            var gstInp = rowEl.querySelector(".qt-chg-row-gst-rate");
+            var valInp = rowEl.querySelector(".qt-chg-row-val");
+            var typSel = rowEl.querySelector(".qt-chg-row-type");
+            var pickerWrap = rowEl.querySelector(".qt-taxchg-picker-wrap");
+            var chosenWrap = rowEl.querySelector(".qt-taxchg-chosen");
+            var nameBtn = rowEl.querySelector(".qt-taxchg-name-btn");
+            var amtBtn = rowEl.querySelector(".qt-taxchg-amt-btn");
+            var amtEdit = rowEl.querySelector(".qt-taxchg-amt-edit");
+            var subLine = rowEl.querySelector(".qt-taxchg-sub");
+            var selEl = rowEl.querySelector(".qt-taxchg-select");
+
+            if (lblInp) lblInp.value = svc.name || "Service Name";
+            if (svcIdInp) svcIdInp.value = svc.id ? String(svc.id) : "";
+            if (sacInp) sacInp.value = svc.sac_hsn_code || "";
+            if (gstInp) gstInp.value = String(svc.gst_rate !== undefined && svc.gst_rate !== null ? svc.gst_rate : 0);
+            if (!preserveCustomAmount) {
+                if (valInp) valInp.value = String(svc.default_amount || 0);
+                if (typSel) typSel.value = svc.unit_type === "percent" ? "percent" : "flat";
+            }
+            if (nameBtn) nameBtn.textContent = svc.name || "Service Name";
+            if (selEl && svc.id) selEl.value = String(svc.id);
+            if (pickerWrap) pickerWrap.classList.add("qt-col-hidden");
+            if (chosenWrap) chosenWrap.classList.remove("qt-col-hidden");
+            if (amtBtn) amtBtn.classList.remove("qt-col-hidden");
+            if (amtEdit) amtEdit.classList.add("qt-col-hidden");
+            if (subLine) subLine.classList.remove("qt-col-hidden");
+            recalcDocTotals();
+        }
+
+        function updateAddChgCounter() {
+            if (!addChgNameCnt || !addChgNameInp) return;
+            addChgNameCnt.textContent = String((addChgNameInp.value || "").length) + "/100";
+        }
+
+        function closeAddChgModal() {
+            if (!addChgModal) return;
+            addChgModal.classList.remove("is-open");
+            activeTaxableRowTarget = null;
+        }
+
+        function openAddChgModal(svcData, targetRow) {
+            if (!addChgModal) return;
+            activeTaxableRowTarget = targetRow || null;
+            if (addChgErr) {
+                addChgErr.textContent = "";
+                addChgErr.classList.add("qt-col-hidden");
+            }
+            var flatOpt = addChgUnitSel ? addChgUnitSel.querySelector('option[value="flat"]') : null;
+            if (flatOpt) flatOpt.textContent = getActiveCurrency().symbol;
+
+            var isEdit = !!(svcData && svcData.id);
+            if (addChgModalTitle) addChgModalTitle.textContent = isEdit ? "Edit Additional Charge" : "Create New Additional Charge";
+            if (addChgEditId) addChgEditId.value = isEdit ? String(svcData.id) : "";
+            if (addChgNameInp) addChgNameInp.value = svcData ? (svcData.name || "") : "";
+            if (addChgUnitSel) addChgUnitSel.value = (svcData && svcData.unit_type === "percent") ? "percent" : "flat";
+            if (addChgAmtInp) addChgAmtInp.value = svcData && svcData.default_amount !== undefined ? String(svcData.default_amount) : "0";
+            if (addChgSacInp) addChgSacInp.value = svcData ? (svcData.sac_hsn_code || "") : "";
+            if (addChgGstInp) addChgGstInp.value = svcData && svcData.gst_rate !== undefined ? String(svcData.gst_rate) : "0";
+            if (addChgDelBtn) {
+                if (isEdit) addChgDelBtn.classList.remove("qt-col-hidden");
+                else addChgDelBtn.classList.add("qt-col-hidden");
+            }
+            updateAddChgCounter();
+            addChgModal.classList.add("is-open");
+            if (addChgNameInp) {
+                addChgNameInp.focus();
+                if (typeof addChgNameInp.select === "function") addChgNameInp.select();
+            }
+        }
 
         function bindAdditionalChargeRow(rowEl) {
             if (!rowEl) return;
@@ -1527,7 +1750,7 @@
                 }
             });
             if (typSel) typSel.addEventListener("change", recalcDocTotals);
-            if (taxToggle && taxHid) {
+            if (taxToggle && taxHid && !rowEl.classList.contains("qt-taxchg-row")) {
                 taxToggle.addEventListener("click", function () {
                     taxHid.value = taxHid.value === "1" ? "0" : "1";
                     recalcDocTotals();
@@ -1539,10 +1762,192 @@
                     recalcDocTotals();
                 });
             }
+
+            if (rowEl.classList.contains("qt-taxchg-row")) {
+                var selEl = rowEl.querySelector(".qt-taxchg-select");
+                var pickerWrap = rowEl.querySelector(".qt-taxchg-picker-wrap");
+                var chosenWrap = rowEl.querySelector(".qt-taxchg-chosen");
+                var nameBtn = rowEl.querySelector(".qt-taxchg-name-btn");
+                var editSvcBtn = rowEl.querySelector(".qt-taxchg-edit-svc");
+                var amtBtn = rowEl.querySelector(".qt-taxchg-amt-btn");
+                var amtEdit = rowEl.querySelector(".qt-taxchg-amt-edit");
+                var svcIdHid = rowEl.querySelector(".qt-chg-row-svc-id");
+                var sacHid = rowEl.querySelector(".qt-chg-row-sac");
+                var gstHid = rowEl.querySelector(".qt-chg-row-gst-rate");
+
+                if (selEl) {
+                    populateTaxableServiceSelect(selEl, svcIdHid ? svcIdHid.value : "");
+                    selEl.addEventListener("change", function () {
+                        var v = selEl.value;
+                        if (v === "__new__") {
+                            selEl.value = svcIdHid ? svcIdHid.value : "";
+                            openAddChgModal(null, rowEl);
+                            return;
+                        }
+                        if (!v) return;
+                        var found = savedAddChgServices.find(function (s) { return String(s.id) === v; });
+                        if (found) {
+                            applyServiceToTaxableRow(rowEl, found, false);
+                        }
+                    });
+                    selEl.addEventListener("blur", function () {
+                        if (svcIdHid && svcIdHid.value && pickerWrap && chosenWrap) {
+                            pickerWrap.classList.add("qt-col-hidden");
+                            chosenWrap.classList.remove("qt-col-hidden");
+                        }
+                    });
+                }
+                if (nameBtn && pickerWrap && chosenWrap && selEl) {
+                    nameBtn.addEventListener("click", function () {
+                        chosenWrap.classList.add("qt-col-hidden");
+                        pickerWrap.classList.remove("qt-col-hidden");
+                        selEl.focus();
+                    });
+                }
+                if (editSvcBtn) {
+                    editSvcBtn.addEventListener("click", function () {
+                        var sid = svcIdHid && svcIdHid.value ? Number(svcIdHid.value) : null;
+                        var found = sid ? savedAddChgServices.find(function (s) { return s.id === sid; }) : null;
+                        var payloadObj = found || {
+                            id: sid || "",
+                            name: lblInp ? lblInp.value : "",
+                            default_amount: valInp ? num(valInp.value, 0) : 0,
+                            unit_type: typSel ? typSel.value : "flat",
+                            sac_hsn_code: sacHid ? sacHid.value : "",
+                            gst_rate: gstHid ? num(gstHid.value, 18) : 18,
+                        };
+                        openAddChgModal(payloadObj, rowEl);
+                    });
+                }
+                if (amtBtn && amtEdit && valInp) {
+                    amtBtn.addEventListener("click", function () {
+                        amtBtn.classList.add("qt-col-hidden");
+                        amtEdit.classList.remove("qt-col-hidden");
+                        valInp.focus();
+                        if (typeof valInp.select === "function") valInp.select();
+                    });
+                    amtEdit.addEventListener("focusout", function () {
+                        window.setTimeout(function () {
+                            if (!amtEdit.contains(document.activeElement)) {
+                                amtEdit.classList.add("qt-col-hidden");
+                                amtBtn.classList.remove("qt-col-hidden");
+                                recalcDocTotals();
+                            }
+                        }, 120);
+                    });
+                }
+            }
         }
 
+        if (taxChgListBox) {
+            taxChgListBox.querySelectorAll(".qt-chg-row").forEach(bindAdditionalChargeRow);
+        }
         if (chgListBox) {
             chgListBox.querySelectorAll(".qt-chg-row").forEach(bindAdditionalChargeRow);
+        }
+
+        if (addChgNameInp) {
+            addChgNameInp.addEventListener("input", updateAddChgCounter);
+        }
+        if (addChgCancelBtn) addChgCancelBtn.addEventListener("click", closeAddChgModal);
+        if (addChgCloseBtn) addChgCloseBtn.addEventListener("click", closeAddChgModal);
+        if (addChgModal) {
+            addChgModal.addEventListener("click", function (ev) {
+                if (ev.target === addChgModal) closeAddChgModal();
+            });
+            document.addEventListener("keydown", function (ev) {
+                if (ev.key === "Escape" && addChgModal.classList.contains("is-open")) {
+                    closeAddChgModal();
+                }
+            });
+        }
+        if (addChgSaveBtn && addChgModal) {
+            addChgSaveBtn.addEventListener("click", function () {
+                var nm = (addChgNameInp && addChgNameInp.value ? addChgNameInp.value : "").trim();
+                if (!nm) {
+                    if (addChgErr) {
+                        addChgErr.textContent = "Please enter an Item Name (e.g. Unloading, Freight).";
+                        addChgErr.classList.remove("qt-col-hidden");
+                    }
+                    if (addChgNameInp) addChgNameInp.focus();
+                    return;
+                }
+                if (addChgErr) addChgErr.classList.add("qt-col-hidden");
+                var saveUrl = addChgModal.getAttribute("data-save-url");
+                var csrfTok = addChgModal.getAttribute("data-csrf") || "";
+                var body = {
+                    id: addChgEditId && addChgEditId.value ? Number(addChgEditId.value) : null,
+                    name: nm,
+                    default_amount: num(addChgAmtInp && addChgAmtInp.value, 0),
+                    unit_type: addChgUnitSel ? addChgUnitSel.value : "flat",
+                    sac_hsn_code: (addChgSacInp && addChgSacInp.value ? addChgSacInp.value : "").trim(),
+                    gst_rate: Math.min(100, Math.max(0, num(addChgGstInp && addChgGstInp.value, 0))),
+                };
+                addChgSaveBtn.disabled = true;
+                fetch(saveUrl, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json", "X-CSRFToken": csrfTok },
+                    body: JSON.stringify(body),
+                })
+                    .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); })
+                    .then(function (res) {
+                        addChgSaveBtn.disabled = false;
+                        if (!res.ok || !res.data || !res.data.success) {
+                            if (addChgErr) {
+                                addChgErr.textContent = (res.data && res.data.error) || "Could not save additional charge service.";
+                                addChgErr.classList.remove("qt-col-hidden");
+                            }
+                            return;
+                        }
+                        savedAddChgServices = res.data.services || [];
+                        refreshAllTaxableSelects();
+                        var svc = res.data.service;
+                        if (svc && activeTaxableRowTarget) {
+                            applyServiceToTaxableRow(activeTaxableRowTarget, svc, false);
+                        }
+                        // Also refresh any sibling rows linked to this same service ID
+                        if (svc && taxChgListBox) {
+                            taxChgListBox.querySelectorAll(".qt-taxchg-row").forEach(function (r) {
+                                var hid = r.querySelector(".qt-chg-row-svc-id");
+                                if (r !== activeTaxableRowTarget && hid && hid.value === String(svc.id)) {
+                                    applyServiceToTaxableRow(r, svc, true);
+                                }
+                            });
+                        }
+                        closeAddChgModal();
+                    })
+                    .catch(function () {
+                        addChgSaveBtn.disabled = false;
+                        if (addChgErr) {
+                            addChgErr.textContent = "Network error while saving service.";
+                            addChgErr.classList.remove("qt-col-hidden");
+                        }
+                    });
+            });
+        }
+        if (addChgDelBtn && addChgModal) {
+            addChgDelBtn.addEventListener("click", function () {
+                var sid = addChgEditId && addChgEditId.value ? Number(addChgEditId.value) : null;
+                if (!sid) return;
+                var tpl = addChgDelBtn.getAttribute("data-delete-url-tpl") || "/quotations/api/additional-charges/0/delete";
+                var delUrl = tpl.replace("/0/", "/" + sid + "/");
+                var csrfTok = addChgModal.getAttribute("data-csrf") || "";
+                fetch(delUrl, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json", "X-CSRFToken": csrfTok },
+                })
+                    .then(function (r) { return r.json().then(function (d) { return { ok: r.ok, data: d }; }); })
+                    .then(function (res) {
+                        if (!res.ok || !res.data || !res.data.success) return;
+                        savedAddChgServices = res.data.services || [];
+                        refreshAllTaxableSelects();
+                        if (activeTaxableRowTarget) {
+                            activeTaxableRowTarget.remove();
+                            recalcDocTotals();
+                        }
+                        closeAddChgModal();
+                    });
+            });
         }
 
         if (addChgBtn && chgDropdown) {
@@ -1559,11 +1964,26 @@
                     chgDropdown.classList.remove("is-open");
                     addChgBtn.classList.remove("is-open");
                     addChgBtn.setAttribute("aria-expanded", "false");
-                    if (chgListBox && chgTemplate && chgTemplate.content && chgTemplate.content.firstElementChild) {
+                    if (withTax) {
+                        if (taxChgListBox && taxChgTemplate && taxChgTemplate.content && taxChgTemplate.content.firstElementChild) {
+                            var newTaxRow = taxChgTemplate.content.firstElementChild.cloneNode(true);
+                            var flatOptT = newTaxRow.querySelector('.qt-chg-row-type option[value="flat"]');
+                            if (flatOptT) flatOptT.textContent = getActiveCurrency().symbol;
+                            taxChgListBox.appendChild(newTaxRow);
+                            bindAdditionalChargeRow(newTaxRow);
+                            recalcDocTotals();
+                            if (savedAddChgServices.length === 0) {
+                                openAddChgModal(null, newTaxRow);
+                            } else {
+                                var selT = newTaxRow.querySelector(".qt-taxchg-select");
+                                if (selT) selT.focus();
+                            }
+                        }
+                    } else if (chgListBox && chgTemplate && chgTemplate.content && chgTemplate.content.firstElementChild) {
                         var newRow = chgTemplate.content.firstElementChild.cloneNode(true);
                         var taxHid = newRow.querySelector(".qt-chg-row-taxable");
                         var flatOpt = newRow.querySelector('.qt-chg-row-type option[value="flat"]');
-                        if (taxHid) taxHid.value = withTax ? "1" : "0";
+                        if (taxHid) taxHid.value = "0";
                         if (flatOpt) flatOpt.textContent = getActiveCurrency().symbol;
                         chgListBox.appendChild(newRow);
                         bindAdditionalChargeRow(newRow);

@@ -2564,6 +2564,143 @@ class AccountsFinanceMigrationTests(unittest.TestCase):
         self.assertEqual(pdf_resp.status_code, 200)
         self.assertTrue(pdf_resp.data.startswith(b"%PDF"))
 
+    def test_21_taxable_additional_charge_service_modal_gst_and_trash(self):
+        """Taxable Additional Charge services persist in acc_additional_charge, calculate GST accurately, and support Trash/Restore."""
+        from model import AccAdditionalCharge
+        from services.finance.quotations_service import parse_quotation_tax_config
+
+        client = self._acc_client(self.acc_u_owner, self.acc_org1)
+
+        # 1. Create a reusable Additional Charge Service ("Unloading", ₹2000, SAC 9965, 18% GST)
+        r_svc = client.post(
+            "/quotations/api/additional-charges/save",
+            json={
+                "name": "Unloading",
+                "default_amount": 2000,
+                "unit_type": "flat",
+                "sac_hsn_code": "9965",
+                "gst_rate": 18,
+            },
+        )
+        self.assertEqual(r_svc.status_code, 201, r_svc.get_data(as_text=True))
+        d_svc = r_svc.get_json()
+        self.assertTrue(d_svc["success"])
+        svc_id = d_svc["service"]["id"]
+        self.assertEqual(d_svc["service"]["name"], "Unloading")
+        self.assertAlmostEqual(d_svc["service"]["gst_rate"], 18.0, places=2)
+
+        # Validation rejects empty Item Name
+        r_bad = client.post(
+            "/quotations/api/additional-charges/save",
+            json={"name": "   ", "default_amount": 100, "gst_rate": 18},
+        )
+        self.assertEqual(r_bad.status_code, 400)
+
+        # Update existing service
+        r_upd = client.post(
+            "/quotations/api/additional-charges/save",
+            json={
+                "id": svc_id,
+                "name": "Unloading",
+                "default_amount": 2000,
+                "unit_type": "flat",
+                "sac_hsn_code": "9965",
+                "gst_rate": 18,
+            },
+        )
+        self.assertEqual(r_upd.status_code, 200)
+
+        # 2. Quotation Create renders taxable service container + modal + saved service
+        new_html = client.get("/quotations/new").get_data(as_text=True)
+        for marker in (
+            'id="qt-chg-taxable-list"',
+            'id="qt-chg-taxable-row-template"',
+            'id="qt-add-chg-modal-backdrop"',
+            "Unloading",
+        ):
+            self.assertIn(marker, new_html)
+
+        # 3. Item ₹1.00 @ 0% GST + Taxable Service "Unloading" ₹2000 @ 18% GST -> GST ₹360 (CGST 180 + SGST 180), Grand ₹2361
+        r_quote = client.post(
+            "/quotations/new",
+            data={
+                "quotation_title": "Service Tax Quote",
+                "quotation_number": "GL/27/0302",
+                "issue_date": "2027-01-02",
+                "customer_id": str(self.cust1.id),
+                "extra_charge_label[]": ["Unloading"],
+                "extra_charge_value[]": ["2000"],
+                "extra_charge_type[]": ["flat"],
+                "extra_charge_taxable[]": ["1"],
+                "extra_charge_service_id[]": [str(svc_id)],
+                "extra_charge_sac[]": ["9965"],
+                "extra_charge_gst_rate[]": ["18"],
+                "item_name[]": ["Sample Spacer"],
+                "quantity[]": ["1"],
+                "rate[]": ["1"],
+                "gst_rate[]": ["0"],
+            },
+            follow_redirects=False,
+        )
+        self.assertEqual(r_quote.status_code, 302, r_quote.get_data(as_text=True)[:1000])
+        q_srv = Quotation.query.filter_by(quotation_number="GL/27/0302").first()
+        self.assertIsNotNone(q_srv)
+        self.assertAlmostEqual(float(q_srv.subtotal), 1.0, places=2)
+        self.assertAlmostEqual(float(q_srv.additional_charges), 2000.0, places=2)
+        self.assertAlmostEqual(float(q_srv.cgst), 180.0, places=2)
+        self.assertAlmostEqual(float(q_srv.sgst), 180.0, places=2)
+        self.assertAlmostEqual(float(q_srv.gst_amount), 360.0, places=2)
+        self.assertAlmostEqual(float(q_srv.total_amount), 2361.0, places=2)
+
+        cfg = parse_quotation_tax_config(q_srv)
+        self.assertEqual(len(cfg["additional_charges_items"]), 1)
+        self.assertEqual(cfg["additional_charges_items"][0]["service_id"], svc_id)
+        self.assertEqual(cfg["additional_charges_items"][0]["sac_code"], "9965")
+        self.assertAlmostEqual(cfg["additional_charges_items"][0]["gst_rate"], 18.0, places=2)
+        self.assertAlmostEqual(cfg["additional_charges_items"][0]["gst_amount"], 360.0, places=2)
+
+        view_html = client.get(f"/quotations/{q_srv.id}").get_data(as_text=True)
+        for token in ("Unloading", "GST 18%", "SAC 9965", "2,000.00", "180.00", "2,361.00"):
+            self.assertIn(token, view_html)
+
+        edit_html = client.get(f"/quotations/{q_srv.id}/edit").get_data(as_text=True)
+        for token in ("Unloading", "GST 18%", "SAC 9965", "360.00", "2,001.00"):
+            self.assertIn(token, edit_html)
+
+        pdf_resp = client.get(f"/quotations/{q_srv.id}/pdf")
+        self.assertEqual(pdf_resp.status_code, 200)
+        self.assertTrue(pdf_resp.data.startswith(b"%PDF"))
+
+        # 4. Soft-delete + Trash Restore lifecycle & cross-tenant isolation
+        r_del = client.post(f"/quotations/api/additional-charges/{svc_id}/delete")
+        self.assertEqual(r_del.status_code, 200)
+        self.assertEqual(r_del.get_json()["services"], [])
+        svc_row = db.session.get(AccAdditionalCharge, svc_id)
+        self.assertTrue(svc_row.is_deleted)
+
+        trash_html = client.get("/trash").get_data(as_text=True)
+        self.assertIn("Unloading", trash_html)
+        self.assertIn(f"/trash/restore/additional_charge/{svc_id}", trash_html)
+
+        r_res = client.post(f"/trash/restore/additional_charge/{svc_id}", follow_redirects=False)
+        self.assertEqual(r_res.status_code, 302)
+        db.session.expire_all()
+        svc_restored = db.session.get(AccAdditionalCharge, svc_id)
+        self.assertFalse(svc_restored.is_deleted)
+
+        foreign_client = self._acc_client(self.acc_u_foreign, self.acc_org2)
+        self.assertEqual(
+            foreign_client.post(f"/quotations/api/additional-charges/{svc_id}/delete").status_code,
+            404,
+        )
+        self.assertEqual(
+            foreign_client.post(
+                "/quotations/api/additional-charges/save",
+                json={"id": svc_id, "name": "Hijack", "default_amount": 1, "gst_rate": 18},
+            ).status_code,
+            404,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

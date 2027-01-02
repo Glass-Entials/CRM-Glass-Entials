@@ -39,6 +39,7 @@ from accounts.security import (
 from accounts.security.audit import record_audit_event
 from accounts.security.permissions import can_edit_draft_voucher
 from model import (
+    AccAdditionalCharge,
     AccBankAccount,
     AccClient,
     AccQuotationInvoiceLink,
@@ -79,6 +80,7 @@ from services.finance.quotations_service import (
     generate_quotation_number,
     get_history_logs_for_quotation,
     get_org_quotation_branding_defaults,
+    list_org_additional_charges,
     list_org_payment_accounts,
     list_quotation_terms_for_form,
     list_saved_acc_terms_for_view,
@@ -87,6 +89,7 @@ from services.finance.quotations_service import (
     render_quotation_pdf_bytes,
     save_quotation_from_form,
     serialize_acc_quotation_term,
+    serialize_additional_charge,
     serialize_bank_account,
     serialize_upi_account,
     soft_delete_acc_record,
@@ -370,6 +373,7 @@ def add_quotation():
     default_bank = next((b for b in bank_accounts if b.get("is_default")), bank_accounts[0] if bank_accounts else None)
     default_upi = next((u for u in upi_accounts if u.get("is_default")), upi_accounts[0] if upi_accounts else None)
     acc_quotation_terms, acc_default_terms = list_quotation_terms_for_form(acc_org.id, quotation=None)
+    additional_charge_services = list_org_additional_charges(acc_org.id)
     return render_template(
         "finance/quotation_form.html",
         org=acc_org,
@@ -379,6 +383,7 @@ def add_quotation():
         acc_clients=acc_clients,
         bank_accounts=bank_accounts,
         upi_accounts=upi_accounts,
+        additional_charge_services=additional_charge_services,
         acc_quotation_terms=acc_quotation_terms,
         acc_default_terms=acc_default_terms,
         leads=leads,
@@ -529,6 +534,7 @@ def edit_quotation(quotation_id: int):
     default_bank = next((b for b in bank_accounts if b.get("is_default")), bank_accounts[0] if bank_accounts else None)
     default_upi = next((u for u in upi_accounts if u.get("is_default")), upi_accounts[0] if upi_accounts else None)
     acc_quotation_terms, acc_default_terms = list_quotation_terms_for_form(acc_org.id, quotation=quotation)
+    additional_charge_services = list_org_additional_charges(acc_org.id)
     resolved_tax_cfg = parse_quotation_tax_config(
         quotation,
         settings.company_state or "",
@@ -545,6 +551,7 @@ def edit_quotation(quotation_id: int):
         acc_clients=acc_clients,
         bank_accounts=bank_accounts,
         upi_accounts=upi_accounts,
+        additional_charge_services=additional_charge_services,
         acc_quotation_terms=acc_quotation_terms,
         acc_default_terms=acc_default_terms,
         active_attachments=filter_active_attachments(quotation, resolved_tax_cfg),
@@ -1391,6 +1398,130 @@ def quotation_api_delete_upi_account(upi_row_id: int):
         {
             "success": True,
             "upi_accounts": [serialize_upi_account(r) for r in remaining],
+        }
+    )
+
+
+@acc_finance_bp.route("/quotations/api/additional-charges/save", methods=["POST"])
+@acc_login_required
+@require_active_org
+@require_acc_permissions("vouchers.edit_draft")
+@limit_by_user("ACCOUNTS_RL_API_DEFAULT")
+def quotation_api_save_additional_charge():
+    """Create or update a reusable taxable Additional Charge Service in `acc_additional_charge`."""
+    acc_org, crm_org_id, acc_user = get_finance_crm_context()
+    if crm_org_id is None:
+        return jsonify({"success": False, "error": "CRM organization link required"}), 400
+
+    payload = (request.get_json(silent=True) if request.is_json else None) or request.form
+    svc_id = payload.get("id")
+    name = str(payload.get("name") or "").strip()[:100]
+    sac_hsn_code = str(payload.get("sac_hsn_code") or "").strip()[:30]
+    unit_type = "percent" if str(payload.get("unit_type") or "flat").strip().lower() == "percent" else "flat"
+    try:
+        default_amount = max(0.0, float(payload.get("default_amount") or 0))
+    except (ValueError, TypeError):
+        default_amount = 0.0
+    try:
+        gst_rate = min(100.0, max(0.0, float(payload.get("gst_rate") if payload.get("gst_rate") is not None else 18.0)))
+    except (ValueError, TypeError):
+        gst_rate = 0.0
+
+    if not name:
+        return jsonify({"success": False, "error": "Item Name is required."}), 400
+
+    row = None
+    if svc_id and str(svc_id).isdigit():
+        row = AccAdditionalCharge.query.filter_by(
+            id=int(svc_id), acc_organization_id=acc_org.id, is_active=True, is_deleted=False
+        ).first()
+        if not row:
+            return jsonify({"success": False, "error": "Additional charge service not found."}), 404
+        row.name = name
+        row.default_amount = default_amount
+        row.unit_type = unit_type
+        row.sac_hsn_code = sac_hsn_code or None
+        row.gst_rate = gst_rate
+        ev_type = "finance.additional_charge.updated"
+        ev_summary = f"Updated additional charge service {name}"
+        status_code = 200
+    else:
+        row = AccAdditionalCharge(
+            acc_organization_id=acc_org.id,
+            crm_organization_id=crm_org_id,
+            name=name,
+            default_amount=default_amount,
+            unit_type=unit_type,
+            sac_hsn_code=sac_hsn_code or None,
+            gst_rate=gst_rate,
+            is_active=True,
+            is_deleted=False,
+            created_by_acc_user_id=acc_user.id,
+        )
+        db.session.add(row)
+        db.session.flush()
+        ev_type = "finance.additional_charge.created"
+        ev_summary = f"Created additional charge service {name}"
+        status_code = 201
+
+    record_audit_event(
+        event_type=ev_type,
+        summary=ev_summary,
+        acc_organization_id=acc_org.id,
+        actor_acc_user_id=acc_user.id,
+        actor_crm_user_id=acc_user.crm_user_id,
+        entity_type="acc_additional_charge",
+        entity_id=row.id,
+        standalone=False,
+    )
+    db.session.commit()
+
+    return (
+        jsonify(
+            {
+                "success": True,
+                "service": serialize_additional_charge(row),
+                "services": list_org_additional_charges(acc_org.id),
+            }
+        ),
+        status_code,
+    )
+
+
+@acc_finance_bp.route("/quotations/api/additional-charges/<int:svc_id>/delete", methods=["POST"])
+@acc_login_required
+@require_active_org
+@require_acc_permissions("vouchers.edit_draft")
+@limit_by_user("ACCOUNTS_RL_API_DEFAULT")
+def quotation_api_delete_additional_charge(svc_id: int):
+    """Soft-delete an organization-scoped Additional Charge Service in `acc_additional_charge`."""
+    acc_org, crm_org_id, acc_user = get_finance_crm_context()
+    if crm_org_id is None:
+        return jsonify({"success": False, "error": "CRM organization link required"}), 400
+
+    row = AccAdditionalCharge.query.filter_by(
+        id=int(svc_id), acc_organization_id=acc_org.id, is_deleted=False
+    ).first()
+    if not row:
+        return jsonify({"success": False, "error": "Additional charge service not found."}), 404
+
+    soft_delete_acc_record(row, deleted_by_acc_user_id=acc_user.id)
+    record_audit_event(
+        event_type="finance.additional_charge.soft_deleted",
+        summary=f"Soft-deleted additional charge service {row.name}",
+        acc_organization_id=acc_org.id,
+        actor_acc_user_id=acc_user.id,
+        actor_crm_user_id=acc_user.crm_user_id,
+        entity_type="acc_additional_charge",
+        entity_id=row.id,
+        standalone=False,
+    )
+    db.session.commit()
+
+    return jsonify(
+        {
+            "success": True,
+            "services": list_org_additional_charges(acc_org.id),
         }
     )
 

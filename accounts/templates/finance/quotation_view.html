@@ -468,7 +468,9 @@
                     {% if view_chg_items %}
                         {% for chg in view_chg_items %}
                             <div class="fin-totals-row">
-                                <span>{{ chg.label or 'Additional Charges' }}{% if chg.taxable %} (With Tax){% endif %}</span>
+                                <span>
+                                    {{ chg.label or 'Additional Charges' }}{% if chg.taxable %} (With Tax{% if chg.gst_rate is defined and chg.gst_rate is not none %} &middot; GST {{ '%g' | format(chg.gst_rate) }}%{% endif %}{% if chg.sac_code %} &middot; SAC {{ chg.sac_code }}{% endif %}){% endif %}
+                                </span>
                                 <span class="ws-num">{{ (chg.amount or 0) | qmoney(cur_code, true, tax_cfg) }}</span>
                             </div>
                         {% endfor %}

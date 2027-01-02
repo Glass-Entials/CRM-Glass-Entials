@@ -6822,3 +6822,38 @@ class AccQuotationTerm(db.Model):
     )
 
 
+class AccAdditionalCharge(db.Model):
+    """Organization-scoped reusable Additional Charge Services for Quotations & Invoices."""
+
+    __tablename__ = "acc_additional_charge"
+
+    id = db.Column(db.Integer, primary_key=True)
+    acc_organization_id = db.Column(
+        db.Integer,
+        db.ForeignKey("acc_organization.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    crm_organization_id = db.Column(db.Integer, nullable=True, index=True)
+    name = db.Column(db.String(100), nullable=False)
+    default_amount = db.Column(db.Float, nullable=False, default=0.0)
+    unit_type = db.Column(db.String(20), nullable=False, default="flat")
+    sac_hsn_code = db.Column(db.String(30), nullable=True)
+    gst_rate = db.Column(db.Float, nullable=False, default=18.0)
+    is_active = db.Column(db.Boolean, nullable=False, default=True)
+    is_deleted = db.Column(db.Boolean, nullable=False, default=False, index=True)
+    deleted_at = db.Column(db.DateTime, nullable=True)
+    deleted_by_acc_user_id = db.Column(
+        db.Integer, db.ForeignKey("acc_user.id", ondelete="SET NULL"), nullable=True
+    )
+    created_by_acc_user_id = db.Column(
+        db.Integer, db.ForeignKey("acc_user.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    updated_at = db.Column(
+        db.DateTime, nullable=False, default=datetime.utcnow, onupdate=datetime.utcnow
+    )
+
+    __table_args__ = (
+        Index("ix_acc_add_chg_org_active", "acc_organization_id", "is_active"),
+    )

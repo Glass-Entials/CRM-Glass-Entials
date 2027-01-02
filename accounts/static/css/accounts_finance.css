@@ -4619,3 +4619,155 @@
     font-size: 11.5px;
     line-height: 1.4;
 }
+
+/* Taxable Additional Charge Service Rows (above Amount in Quotation Summary) */
+.qt-sum-taxchg-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    margin-bottom: 0.25rem;
+}
+
+.qt-taxchg-row {
+    padding: 0.25rem 0 0.35rem;
+}
+
+.qt-taxchg-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+
+.qt-taxchg-left {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.qt-taxchg-select {
+    width: 100%;
+    border: none;
+    border-bottom: 1.5px solid var(--lc-primary);
+    background: transparent;
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--lc-heading);
+    padding: 0.24rem 0.1rem;
+    cursor: pointer;
+}
+
+.qt-taxchg-select:focus {
+    outline: none;
+}
+
+.qt-taxchg-chosen {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    max-width: 100%;
+}
+
+.qt-taxchg-name-btn {
+    border: none;
+    background: transparent;
+    padding: 0;
+    font-family: inherit;
+    font-size: 13.5px;
+    font-weight: 500;
+    color: var(--lc-heading);
+    cursor: pointer;
+    text-align: left;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.qt-taxchg-name-btn:hover {
+    color: var(--lc-primary);
+}
+
+.qt-taxchg-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    flex-shrink: 0;
+}
+
+.qt-taxchg-amt-btn {
+    border: none;
+    border-bottom: 1px dashed transparent;
+    background: transparent;
+    padding: 0;
+    font-family: inherit;
+    font-size: 13.5px;
+    font-weight: 700;
+    color: var(--lc-heading);
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+}
+
+.qt-taxchg-amt-btn:hover {
+    color: var(--lc-primary);
+    border-bottom-color: var(--lc-primary);
+}
+
+.qt-taxchg-amt-edit {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+}
+
+.qt-taxchg-amt-edit .qt-sum-underline-inp {
+    width: 72px;
+}
+
+.qt-taxchg-sub {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11.5px;
+    color: var(--lc-muted);
+    padding-top: 2px;
+    padding-left: 0.15rem;
+    padding-right: 1.35rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.qt-add-chg-form-grid {
+    display: grid;
+    gap: 0.85rem;
+}
+
+.qt-char-counter {
+    text-align: right;
+    font-size: 11px;
+    color: var(--lc-muted);
+    margin-top: 4px;
+    font-variant-numeric: tabular-nums;
+}
+
+.qt-input-unit-group {
+    display: flex;
+    align-items: stretch;
+    border: 1px solid var(--lc-border-strong);
+    border-radius: 8px;
+    overflow: hidden;
+    background: #ffffff;
+}
+
+.qt-input-unit-prefix {
+    width: 64px !important;
+    flex: 0 0 64px;
+    border: none !important;
+    border-right: 1px solid var(--lc-border) !important;
+    border-radius: 0 !important;
+    background: var(--lc-surface-alt) !important;
+    font-weight: 600;
+}
+
+.qt-input-unit-val {
+    border: none !important;
+    border-radius: 0 !important;
+    flex: 1 1 auto;
+}

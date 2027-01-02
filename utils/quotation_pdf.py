@@ -1113,7 +1113,14 @@ def render_quotation_pdf_reportlab(
         chg_items = tax_cfg.get("additional_charges_items") or []
         if chg_items:
             for chg in chg_items:
-                add_lbl = (chg.get("label") or "Additional Charges") + (" (With Tax)" if chg.get("taxable") else "")
+                add_lbl = chg.get("label") or "Additional Charges"
+                if chg.get("taxable"):
+                    tax_bits = ["With Tax"]
+                    if chg.get("gst_rate") is not None:
+                        tax_bits.append(f"GST {float(chg['gst_rate']):g}%")
+                    if chg.get("sac_code"):
+                        tax_bits.append(f"SAC {chg['sac_code']}")
+                    add_lbl += " (" + " · ".join(tax_bits) + ")"
                 tot_rows.append([Paragraph(esc(add_lbl), styles["tot_lbl"]), Paragraph(esc(money(chg.get("amount") or 0)), styles["tot_val"])])
         elif quotation.additional_charges:
             add_lbl = quotation.additional_charges_label or "Additional Charges"

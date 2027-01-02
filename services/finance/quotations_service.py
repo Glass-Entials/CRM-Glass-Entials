@@ -17,6 +17,7 @@ from flask import current_app
 from werkzeug.utils import secure_filename
 
 from model import (
+    AccAdditionalCharge,
     AccAuditLog,
     AccBankAccount,
     AccClient,
@@ -691,6 +692,38 @@ def serialize_upi_account(row: AccUpiAccount) -> dict:
     }
 
 
+def serialize_additional_charge(row: AccAdditionalCharge) -> dict:
+    """Return a JSON-serializable representation of an Additional Charge Service."""
+    return {
+        "id": int(row.id),
+        "name": row.name or "",
+        "default_amount": float(row.default_amount or 0.0),
+        "unit_type": "percent" if str(row.unit_type or "flat").lower() == "percent" else "flat",
+        "sac_hsn_code": row.sac_hsn_code or "",
+        "gst_rate": float(row.gst_rate or 0.0),
+    }
+
+
+def list_org_additional_charges(acc_org_id: int) -> list[dict]:
+    """Return active, non-deleted saved Additional Charge Services for an organization."""
+    from sqlalchemy.exc import SQLAlchemyError
+
+    try:
+        rows = (
+            AccAdditionalCharge.query.filter_by(
+                acc_organization_id=int(acc_org_id),
+                is_active=True,
+                is_deleted=False,
+            )
+            .order_by(AccAdditionalCharge.name.asc(), AccAdditionalCharge.id.asc())
+            .all()
+        )
+        return [serialize_additional_charge(r) for r in rows]
+    except SQLAlchemyError:
+        db.session.rollback()
+        return []
+
+
 def soft_delete_acc_record(row, deleted_by_acc_user_id: Optional[int] = None, deactivate: bool = True) -> None:
     """Apply uniform soft-delete fields to an Accounts-owned model row."""
     now = datetime.datetime.utcnow()
@@ -1031,15 +1064,35 @@ def parse_quotation_tax_config(
                     amt = max(0.0, float(entry.get("amount") if entry.get("amount") is not None else val))
                 except (ValueError, TypeError):
                     amt = val
-                cleaned_chg_items.append(
-                    {
-                        "label": lbl,
-                        "value": val,
-                        "unit_type": utype,
-                        "amount": amt,
-                        "taxable": bool(entry.get("taxable")),
-                    }
-                )
+                raw_sid = entry.get("service_id")
+                sid = int(raw_sid) if raw_sid is not None and str(raw_sid).strip().isdigit() else None
+                sac_c = str(entry.get("sac_code") or "").strip()[:30]
+                raw_gr = entry.get("gst_rate")
+                gst_r = None
+                if raw_gr is not None and str(raw_gr).strip() != "":
+                    try:
+                        gst_r = max(0.0, float(raw_gr))
+                    except (ValueError, TypeError):
+                        gst_r = None
+                try:
+                    gst_a = max(0.0, float(entry.get("gst_amount") or 0.0))
+                except (ValueError, TypeError):
+                    gst_a = 0.0
+                item_dict = {
+                    "label": lbl,
+                    "value": val,
+                    "unit_type": utype,
+                    "amount": amt,
+                    "taxable": bool(entry.get("taxable")),
+                }
+                if sid is not None:
+                    item_dict["service_id"] = sid
+                if sac_c:
+                    item_dict["sac_code"] = sac_c
+                if gst_r is not None:
+                    item_dict["gst_rate"] = gst_r
+                    item_dict["gst_amount"] = gst_a
+                cleaned_chg_items.append(item_dict)
     elif "additional_charges_items" not in parsed and hasattr(source, "additional_charges"):
         legacy_amt = float(getattr(source, "additional_charges", 0) or 0)
         if legacy_amt > 0:
@@ -1368,6 +1421,8 @@ def calc_quotation_totals(
     taxable_base = max(subtotal - disc_amt, 0)
     resolved_charges_items = []
     charges_taxable_sum = 0.0
+    charges_taxable_legacy_sum = 0.0
+    service_tax_buckets = defaultdict(float)
     charges_nontax_sum = 0.0
     if extra_charges_items:
         for ch in extra_charges_items[:50]:
@@ -1378,35 +1433,68 @@ def calc_quotation_totals(
             utype = "percent" if str(ch.get("unit_type") or "flat").strip().lower() == "percent" else "flat"
             amt = round((subtotal * raw_v / 100.0) if utype == "percent" else raw_v, 2)
             is_tax = bool(ch.get("taxable"))
+            raw_sid = ch.get("service_id")
+            sid = int(raw_sid) if raw_sid is not None and str(raw_sid).strip().isdigit() else None
+            sac_c = str(ch.get("sac_code") or "").strip()[:30]
+            raw_gr = ch.get("gst_rate")
+            svc_gst_rate = None
+            if is_tax and raw_gr is not None and str(raw_gr).strip() != "":
+                try:
+                    svc_gst_rate = 0.0 if tax_none else max(0.0, float(raw_gr))
+                except (ValueError, TypeError):
+                    svc_gst_rate = None
             if is_tax:
                 charges_taxable_sum += amt
+                if svc_gst_rate is not None:
+                    service_tax_buckets[svc_gst_rate] += amt
+                else:
+                    charges_taxable_legacy_sum += amt
             else:
                 charges_nontax_sum += amt
-            resolved_charges_items.append(
-                {
-                    "label": lbl,
-                    "value": raw_v,
-                    "unit_type": utype,
-                    "amount": amt,
-                    "taxable": is_tax,
-                }
-            )
+            ch_entry = {
+                "label": lbl,
+                "value": raw_v,
+                "unit_type": utype,
+                "amount": amt,
+                "taxable": is_tax,
+            }
+            if sid is not None:
+                ch_entry["service_id"] = sid
+            if sac_c:
+                ch_entry["sac_code"] = sac_c
+            if svc_gst_rate is not None:
+                ch_entry["gst_rate"] = svc_gst_rate
+                ch_entry["gst_amount"] = round(amt * svc_gst_rate / 100.0, 2)
+            resolved_charges_items.append(ch_entry)
         charges = charges_taxable_sum + charges_nontax_sum
     else:
         charges = float(additional_charges or 0)
         if additional_charges_taxable:
             charges_taxable_sum = charges
+            charges_taxable_legacy_sum = charges
         else:
             charges_nontax_sum = charges
 
     sgst = cgst = igst = 0.0
     tax_summary_rows = []
     if not tax_none:
+        merged_tax_rows = defaultdict(float)
+        scale = taxable_base / subtotal if subtotal else 1.0
         for rate, taxable in tax_buckets.items():
-            scale = taxable_base / subtotal if subtotal else 1
             scaled = taxable * scale
-            if charges_taxable_sum:
-                scaled += charges_taxable_sum * (taxable / subtotal if subtotal else 0)
+            if charges_taxable_legacy_sum and subtotal > 0:
+                scaled += charges_taxable_legacy_sum * (taxable / subtotal)
+            merged_tax_rows[float(rate)] += scaled
+        if charges_taxable_legacy_sum and subtotal <= 0:
+            merged_tax_rows[18.0] += charges_taxable_legacy_sum
+        for s_rate, s_amt in service_tax_buckets.items():
+            if s_amt > 0:
+                merged_tax_rows[float(s_rate)] += s_amt
+
+        for rate in sorted(merged_tax_rows.keys()):
+            scaled = merged_tax_rows[rate]
+            if scaled <= 0:
+                continue
 
             if is_igst:
                 i_amt = scaled * rate / 100
@@ -1674,6 +1762,9 @@ def save_quotation_from_form(
     chg_vals_in = form.getlist("extra_charge_value[]")
     chg_types_in = form.getlist("extra_charge_type[]")
     chg_taxables_in = form.getlist("extra_charge_taxable[]")
+    chg_svc_ids_in = form.getlist("extra_charge_service_id[]")
+    chg_sacs_in = form.getlist("extra_charge_sac[]")
+    chg_gst_rates_in = form.getlist("extra_charge_gst_rate[]")
     extra_charges_items = []
     if chg_labels_in or chg_vals_in:
         row_len = max(len(chg_labels_in), len(chg_vals_in))
@@ -1689,15 +1780,30 @@ def save_quotation_from_form(
                 else "flat"
             )
             is_t = idx < len(chg_taxables_in) and str(chg_taxables_in[idx]).strip() in ("1", "true", "True", "yes")
-            if raw_v > 0 or lbl != "Extra Charges":
-                extra_charges_items.append(
-                    {
-                        "label": lbl,
-                        "value": raw_v,
-                        "unit_type": utype,
-                        "taxable": is_t,
-                    }
-                )
+            raw_sid = chg_svc_ids_in[idx].strip() if idx < len(chg_svc_ids_in) and chg_svc_ids_in[idx] else ""
+            svc_id = int(raw_sid) if raw_sid.isdigit() else None
+            sac_code = (chg_sacs_in[idx] if idx < len(chg_sacs_in) and chg_sacs_in[idx] else "").strip()[:30]
+            raw_gr = chg_gst_rates_in[idx].strip() if idx < len(chg_gst_rates_in) and chg_gst_rates_in[idx] is not None else ""
+            svc_gst_rate = None
+            if is_t and raw_gr != "":
+                try:
+                    svc_gst_rate = max(0.0, float(raw_gr))
+                except (ValueError, TypeError):
+                    svc_gst_rate = None
+            if svc_id is not None or raw_v > 0 or lbl not in ("Extra Charges", "Service Name"):
+                ch_in = {
+                    "label": lbl,
+                    "value": raw_v,
+                    "unit_type": utype,
+                    "taxable": is_t,
+                }
+                if svc_id is not None:
+                    ch_in["service_id"] = svc_id
+                if sac_code:
+                    ch_in["sac_code"] = sac_code
+                if svc_gst_rate is not None:
+                    ch_in["gst_rate"] = svc_gst_rate
+                extra_charges_items.append(ch_in)
     elif tax_cfg.get("additional_charges_items"):
         extra_charges_items = list(tax_cfg["additional_charges_items"])
 

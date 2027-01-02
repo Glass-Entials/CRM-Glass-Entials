@@ -19,6 +19,7 @@ from accounts.security import (
 )
 from accounts.security.audit import record_audit_event
 from model import (
+    AccAdditionalCharge,
     AccBankAccount,
     AccClient,
     AccInvoicePaymentAllocation,
@@ -132,6 +133,12 @@ def trash_list():
         .limit(100)
         .all()
     )
+    deleted_additional_charges = (
+        AccAdditionalCharge.query.filter_by(acc_organization_id=acc_org.id, is_deleted=True)
+        .order_by(AccAdditionalCharge.id.desc())
+        .limit(100)
+        .all()
+    )
     deleted_settings_terms = (
         QuotationTerm.query.filter(
             QuotationTerm.organization_id == crm_org_id,
@@ -171,6 +178,7 @@ def trash_list():
         + len(deleted_banks)
         + len(deleted_upis)
         + len(deleted_terms)
+        + len(deleted_additional_charges)
         + len(deleted_settings_terms)
         + len(deleted_term_groups)
         + len(deleted_custom_fields)
@@ -189,6 +197,7 @@ def trash_list():
         deleted_banks=deleted_banks,
         deleted_upis=deleted_upis,
         deleted_terms=deleted_terms,
+        deleted_additional_charges=deleted_additional_charges,
         deleted_settings_terms=deleted_settings_terms,
         deleted_term_groups=deleted_term_groups,
         deleted_custom_fields=deleted_custom_fields,
@@ -296,6 +305,12 @@ def trash_restore(module: str, record_id: int):
         ).first_or_404()
         _restore_soft_deleted_row(row)
         label = "Quotation Term"
+    elif module == "additional_charge":
+        row = AccAdditionalCharge.query.filter_by(
+            id=record_id, acc_organization_id=acc_org.id, is_deleted=True
+        ).first_or_404()
+        _restore_soft_deleted_row(row)
+        label = f"Additional Charge Service {row.name}"
     elif module == "settings_term":
         row = QuotationTerm.query.filter(
             QuotationTerm.id == record_id,
