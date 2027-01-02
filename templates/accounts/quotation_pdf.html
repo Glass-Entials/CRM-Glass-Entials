@@ -400,7 +400,7 @@
   {% set bank_cfg = tax_cfg.bank if (tax_cfg and tax_cfg.bank) else {} %}
   {% set upi_cfg = tax_cfg.upi if (tax_cfg and tax_cfg.upi) else {} %}
   {% set has_bank = bank_cfg.get('show') and (bank_cfg.get('bank_name') or bank_cfg.get('account_no')) %}
-  {% set has_upi = upi_cfg.get('show') and upi_cfg.get('upi_id') %}
+  {% set has_upi = upi_cfg.get('show') and (upi_cfg.get('upi_id') or upi_cfg.get('qr_image_path')) %}
   {% set has_sig = settings.show_signature_on_pdf and (not tax_cfg or tax_cfg.signature_visible) %}
   {% if has_bank or has_upi or has_sig %}
   <table class="settle-table">
@@ -422,7 +422,7 @@
             {{ 'Maximum 1 lakh per transaction via UPI' if upi_cfg.get('let_pay_any_amount', True) else ('Amount: ' ~ (quotation.total_amount | qmoney(pdf_cur, true, tax_cfg))) }}
           </div>
           {% if upi_qr_uri %}<img class="qr-img" src="{{ upi_qr_uri }}">{% endif %}
-          <div style="font-weight:bold; margin-top:4px; color:#0f172a;">{{ upi_cfg.get('upi_id') }}</div>
+          {% if upi_cfg.get('upi_id') %}<div style="font-weight:bold; margin-top:4px; color:#0f172a;">{{ upi_cfg.get('upi_id') }}</div>{% endif %}
         {% endif %}
       </td>
       <td style="width: 32%; text-align: center;">

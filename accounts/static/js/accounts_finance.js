@@ -2907,6 +2907,7 @@
         var uid = (uObj.upi_id || "").trim();
         var ulbl = (uObj.label || "").trim();
         var anyAmt = typeof uObj.let_pay_any_amount === "boolean" ? uObj.let_pay_any_amount : !!(upiAnyAmt && upiAnyAmt.checked);
+        var existingQr = ((getTaxConfig().upi) || {}).qr_image_path || "";
         if (dispId) dispId.textContent = uid || "Not set — click Add UPI ID";
         if (dispLbl) dispLbl.textContent = ulbl;
         if (upiAnyAmt) upiAnyAmt.checked = anyAmt;
@@ -2917,7 +2918,64 @@
                 upi_id: uid,
                 label: ulbl,
                 let_pay_any_amount: anyAmt,
+                qr_image_path: existingQr,
             };
+        });
+    }
+
+    var upiQrInp = document.getElementById("qt-upi-qr-inp");
+    var upiQrPreview = document.getElementById("qt-upi-qr-preview");
+    var upiQrPlaceholder = document.getElementById("qt-upi-qr-placeholder");
+    var upiQrRemoveBtn = document.getElementById("qt-upi-qr-remove");
+    var upiQrHint = document.getElementById("qt-upi-qr-hint");
+    var upiUploadEmptyBtn = document.getElementById("qt-btn-upload-scanner-empty");
+
+    if (upiUploadEmptyBtn && upiQrInp) {
+        upiUploadEmptyBtn.addEventListener("click", function () {
+            if (upiEmpty) upiEmpty.classList.add("qt-col-hidden");
+            if (upiActive) upiActive.classList.remove("qt-col-hidden");
+            if (upiToggle) upiToggle.checked = true;
+            if (upiInner) upiInner.classList.remove("qt-col-hidden");
+            var cur = (getTaxConfig().upi) || {};
+            saveStudioConfig(function (c) {
+                c.upi = Object.assign({}, cur, { show: true });
+            });
+            upiQrInp.click();
+        });
+    }
+    if (upiQrInp && upiQrPreview) {
+        upiQrInp.addEventListener("change", function () {
+            var f = upiQrInp.files && upiQrInp.files[0];
+            if (!f || !f.type || f.type.indexOf("image/") !== 0) return;
+            upiQrPreview.src = URL.createObjectURL(f);
+            upiQrPreview.classList.remove("qt-col-hidden");
+            if (upiQrPlaceholder) upiQrPlaceholder.classList.add("qt-col-hidden");
+            if (upiQrRemoveBtn) upiQrRemoveBtn.classList.remove("qt-col-hidden");
+            if (upiQrHint) upiQrHint.textContent = "Custom scanner selected — will render in Quotation PDF.";
+            if (upiEmpty) upiEmpty.classList.add("qt-col-hidden");
+            if (upiActive) upiActive.classList.remove("qt-col-hidden");
+            if (upiToggle) upiToggle.checked = true;
+            if (upiInner) upiInner.classList.remove("qt-col-hidden");
+            var cur = (getTaxConfig().upi) || {};
+            saveStudioConfig(function (c) {
+                c.upi = Object.assign({}, cur, { show: true });
+            });
+        });
+    }
+    if (upiQrRemoveBtn) {
+        upiQrRemoveBtn.addEventListener("click", function () {
+            if (upiQrInp) upiQrInp.value = "";
+            if (upiQrPreview) {
+                upiQrPreview.src = "";
+                upiQrPreview.classList.add("qt-col-hidden");
+            }
+            if (upiQrPlaceholder) upiQrPlaceholder.classList.remove("qt-col-hidden");
+            upiQrRemoveBtn.classList.add("qt-col-hidden");
+            if (upiQrHint) upiQrHint.textContent = "Upload your GPay / PhonePe / PayTM scanner image (optional).";
+            var cur = (getTaxConfig().upi) || {};
+            saveStudioConfig(function (c) {
+                c.upi = Object.assign({}, cur, { qr_image_path: "" });
+            });
         });
     }
 

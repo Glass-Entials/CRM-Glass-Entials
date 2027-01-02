@@ -825,6 +825,7 @@ def parse_quotation_tax_config(
             "upi_id": (default_upi.get("upi_id") if default_upi else "") or "",
             "label": (default_upi.get("label") if default_upi else "") or "",
             "let_pay_any_amount": bool(default_upi.get("let_pay_any_amount", True)) if default_upi else True,
+            "qr_image_path": "",
         },
         "summary_visible": True,
         "summary_custom_fields": [],
@@ -968,6 +969,7 @@ def parse_quotation_tax_config(
             "upi_id": str(upi_in.get("upi_id") if "upi_id" in upi_in else defaults["upi"]["upi_id"]).strip()[:120],
             "label": str(upi_in.get("label") if "label" in upi_in else defaults["upi"]["label"]).strip()[:120],
             "let_pay_any_amount": bool(upi_in.get("let_pay_any_amount", defaults["upi"]["let_pay_any_amount"])),
+            "qr_image_path": str(upi_in.get("qr_image_path") or "").strip()[:200],
         },
         "summary_visible": bool(parsed.get("summary_visible", True)),
         "summary_custom_fields": _clean_kv_list(parsed.get("summary_custom_fields")),
@@ -1664,6 +1666,19 @@ def save_quotation_from_form(
             tax_cfg = parse_quotation_tax_config(quotation.additional_info)
             tax_cfg["logo_path"] = logo_fname
             tax_cfg["hide_logo"] = False
+            tax_cfg["is_configured"] = True
+            quotation.additional_info = json.dumps(tax_cfg)
+
+        upi_qr_file = files.get("upi_qr_image")
+        if upi_qr_file and getattr(upi_qr_file, "filename", ""):
+            _, ext, _ = validate_upload(upi_qr_file, IMAGE_EXTENSIONS)
+            qr_fname = f"qupi_{uuid.uuid4().hex}.{ext}"
+            upi_qr_file.save(os.path.join(static_uploads_dir("logos"), qr_fname))
+            tax_cfg = parse_quotation_tax_config(quotation.additional_info)
+            upi_block = tax_cfg.get("upi") if isinstance(tax_cfg.get("upi"), dict) else {}
+            upi_block["qr_image_path"] = qr_fname
+            upi_block["show"] = True
+            tax_cfg["upi"] = upi_block
             tax_cfg["is_configured"] = True
             quotation.additional_info = json.dumps(tax_cfg)
 

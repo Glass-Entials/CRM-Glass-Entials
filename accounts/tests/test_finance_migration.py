@@ -2309,6 +2309,67 @@ class AccountsFinanceMigrationTests(unittest.TestCase):
         self.assertNotEqual(sent_idx, -1)
         self.assertIn("₹0.00", list_html[sent_idx : sent_idx + 450])
 
+    def test_17_upi_scanner_qr_image_upload_and_pdf(self):
+        """Uploading a custom payment scanner QR image in Create/Edit Quotation displays in View, Edit, and PDF."""
+        import io as _io
+        import json as _json
+        from PIL import Image as _PILImage
+        from services.finance.quotations_service import parse_quotation_tax_config
+
+        client = self._acc_client(self.acc_u_owner, self.acc_org1)
+        new_html = client.get("/quotations/new").get_data(as_text=True)
+        for marker in (
+            'id="qt-btn-upload-scanner-empty"',
+            'id="qt-upi-qr-inp"',
+            'name="upi_qr_image"',
+            "Scanner to Pay (QR Image)",
+        ):
+            self.assertIn(marker, new_html)
+
+        scanner_buf = _io.BytesIO()
+        _PILImage.new("RGB", (120, 120), (15, 23, 42)).save(scanner_buf, format="PNG")
+        scanner_buf.seek(0)
+
+        post_resp = client.post(
+            "/quotations/new",
+            data={
+                "quotation_title": "Scanner QR Quote",
+                "quotation_number": "GL/27/0099",
+                "issue_date": "2027-01-02",
+                "customer_id": str(self.cust1.id),
+                "additional_info": _json.dumps(
+                    {"currency": "INR", "upi": {"show": True, "upi_id": ""}}
+                ),
+                "upi_qr_image": (scanner_buf, "gpay_scanner.png"),
+                "item_name[]": ["Toughened Glass Panel"],
+                "quantity[]": ["2"],
+                "rate[]": ["1500"],
+                "gst_rate[]": ["18"],
+            },
+            content_type="multipart/form-data",
+            follow_redirects=False,
+        )
+        self.assertEqual(post_resp.status_code, 302, post_resp.get_data(as_text=True)[:1000])
+        q_row = Quotation.query.filter_by(quotation_number="GL/27/0099").first()
+        self.assertIsNotNone(q_row)
+
+        cfg = parse_quotation_tax_config(q_row)
+        qr_fname = cfg["upi"].get("qr_image_path", "")
+        self.assertTrue(qr_fname.startswith("qupi_"))
+        self.assertTrue(cfg["upi"].get("show"))
+
+        view_html = client.get(f"/quotations/{q_row.id}").get_data(as_text=True)
+        self.assertIn(f"/finance-media/logos/{qr_fname}", view_html)
+        self.assertIn("Scan to Pay via UPI", view_html)
+
+        edit_html = client.get(f"/quotations/{q_row.id}/edit").get_data(as_text=True)
+        self.assertIn(f"/finance-media/logos/{qr_fname}", edit_html)
+        self.assertIn("Custom scanner uploaded", edit_html)
+
+        pdf_resp = client.get(f"/quotations/{q_row.id}/pdf")
+        self.assertEqual(pdf_resp.status_code, 200)
+        self.assertTrue(pdf_resp.data.startswith(b"%PDF"))
+
 
 if __name__ == "__main__":
     unittest.main()

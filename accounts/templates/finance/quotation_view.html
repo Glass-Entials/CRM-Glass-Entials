@@ -510,7 +510,7 @@
         {% set bank_cfg = tax_cfg.bank if (tax_cfg and tax_cfg.bank) else {} %}
         {% set upi_cfg = tax_cfg.upi if (tax_cfg and tax_cfg.upi) else {} %}
         {% set has_bank_view = bank_cfg.get('show') and (bank_cfg.get('bank_name') or bank_cfg.get('account_no')) %}
-        {% set has_upi_view = upi_cfg.get('show') and upi_cfg.get('upi_id') %}
+        {% set has_upi_view = upi_cfg.get('show') and (upi_cfg.get('upi_id') or upi_cfg.get('qr_image_path')) %}
         {% set has_sig_view = (not tax_cfg or tax_cfg.signature_visible) %}
         {% if has_bank_view or has_upi_view or has_sig_view %}
         <div class="qt-view-settle-grid mt-4">
@@ -538,7 +538,7 @@
                     {% if upi_qr_uri %}
                         <img class="qt-view-qr-img" src="{{ upi_qr_uri }}" alt="UPI Payment QR Code">
                     {% endif %}
-                    <div class="qt-view-upi-id">{{ upi_cfg.get('upi_id') }}</div>
+                    {% if upi_cfg.get('upi_id') %}<div class="qt-view-upi-id">{{ upi_cfg.get('upi_id') }}</div>{% endif %}
                     {% if upi_cfg.get('label') %}<div class="ws-muted qt-view-upi-label">{{ upi_cfg.get('label') }}</div>{% endif %}
                 {% else %}
                     <div class="ws-muted">UPI payment link not enabled.</div>

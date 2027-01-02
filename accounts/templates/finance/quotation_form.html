@@ -709,17 +709,21 @@
                         </div>
                     </div>
 
-                    <!-- UPI Details Card (DB-backed: acc_upi_account) -->
+                    <!-- UPI Details Card (DB-backed: acc_upi_account + Custom Scanner Upload) -->
                     {% set upi_cfg = tax_cfg.upi if (tax_cfg and tax_cfg.upi) else {} %}
-                    {% set has_upi_data = (upi_accounts and upi_accounts|length > 0) or upi_cfg.get('upi_id') %}
+                    {% set upi_qr_img = upi_cfg.get('qr_image_path', '') %}
+                    {% set has_upi_data = (upi_accounts and upi_accounts|length > 0) or upi_cfg.get('upi_id') or upi_qr_img %}
                     <div class="qt-pay-card" id="qt-upi-card">
                         <div class="qt-pay-empty {% if has_upi_data %}qt-col-hidden{% endif %}" id="qt-upi-empty">
                             <div class="qt-pay-icon-badge" aria-hidden="true">
                                 <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3z"/><path d="M20 14v7h-3"/><path d="M14 20h1"/></svg>
                             </div>
                             <h3 class="qt-pay-empty-title">Add UPI Details</h3>
-                            <p class="qt-pay-empty-desc">Collect payments via UPI apps such as Google Pay, PhonePe, and PayTM.</p>
-                            <button type="button" class="qt-pay-cta-btn" id="qt-btn-open-upi-modal">+ Add UPI ID</button>
+                            <p class="qt-pay-empty-desc">Collect payments via Google Pay, PhonePe, PayTM or upload your payment scanner QR for the quotation PDF.</p>
+                            <div class="qt-upi-empty-actions">
+                                <button type="button" class="qt-pay-cta-btn" id="qt-btn-open-upi-modal">+ Add UPI ID</button>
+                                <button type="button" class="ws-btn ws-btn--sm" id="qt-btn-upload-scanner-empty">Upload Scanner QR</button>
+                            </div>
                         </div>
 
                         <div class="qt-pay-active {% if not has_upi_data %}qt-col-hidden{% endif %}" id="qt-upi-active">
@@ -729,11 +733,11 @@
                                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3z"/><path d="M20 14v7h-3"/><path d="M14 20h1"/></svg>
                                     </span>
                                     <div>
-                                        <div class="qt-pay-title">UPI Details</div>
-                                        <div class="qt-pay-sub">Google Pay, PhonePe, PayTM &middot; Stored in Accounts DB</div>
+                                        <div class="qt-pay-title">UPI &amp; Scanner Details</div>
+                                        <div class="qt-pay-sub">Google Pay, PhonePe, PayTM &middot; Shown on Quotation PDF</div>
                                     </div>
                                 </div>
-                                <label class="qt-switch" title="Show UPI Details on Quotation">
+                                <label class="qt-switch" title="Show UPI / Scanner on Quotation">
                                     <input type="checkbox" id="qt-upi-toggle" {% if upi_cfg.get('show') %}checked{% endif %}>
                                     <span class="qt-switch-slider"></span>
                                 </label>
@@ -770,6 +774,28 @@
                                             <input type="checkbox" id="qt-upi-any-amt" {% if upi_cfg.get('let_pay_any_amount', true) %}checked{% endif %}>
                                             <span class="qt-switch-slider"></span>
                                         </label>
+                                    </div>
+                                    <div class="qt-upi-scanner-row">
+                                        <div class="qt-upi-scanner-preview-wrap">
+                                            <img id="qt-upi-qr-preview"
+                                                 class="qt-upi-scanner-thumb {% if not upi_qr_img %}qt-col-hidden{% endif %}"
+                                                 src="{% if upi_qr_img %}{{ url_for('acc_finance.finance_media', folder='logos', filename=upi_qr_img) }}{% endif %}"
+                                                 alt="Payment Scanner QR">
+                                            <span id="qt-upi-qr-placeholder" class="qt-upi-scanner-placeholder {% if upi_qr_img %}qt-col-hidden{% endif %}">
+                                                Auto QR
+                                            </span>
+                                        </div>
+                                        <div class="qt-upi-scanner-meta">
+                                            <div class="qt-upi-scanner-title">Scanner to Pay (QR Image)</div>
+                                            <div class="ws-muted qt-upi-scanner-hint" id="qt-upi-qr-hint">
+                                                {% if upi_qr_img %}Custom scanner uploaded — overrides auto QR on PDF.{% else %}Upload your GPay / PhonePe / PayTM scanner image (optional).{% endif %}
+                                            </div>
+                                            <div class="qt-upi-scanner-btns">
+                                                <input type="file" id="qt-upi-qr-inp" name="upi_qr_image" accept="image/*" class="qt-col-hidden">
+                                                <label class="ws-btn ws-btn--sm" for="qt-upi-qr-inp">Upload Scanner</label>
+                                                <button type="button" class="ws-btn ws-btn--sm ws-btn--danger {% if not upi_qr_img %}qt-col-hidden{% endif %}" id="qt-upi-qr-remove">Remove</button>
+                                            </div>
+                                        </div>
                                     </div>
                                 </div>
                             </div>

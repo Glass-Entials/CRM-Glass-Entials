@@ -1213,7 +1213,7 @@ def render_quotation_pdf_reportlab(
     bank_cfg = tax_cfg.get("bank") or {}
     upi_cfg = tax_cfg.get("upi") or {}
     has_bank = bool(bank_cfg.get("show") and (bank_cfg.get("bank_name") or bank_cfg.get("account_no")))
-    has_upi = bool(upi_cfg.get("show") and upi_cfg.get("upi_id"))
+    has_upi = bool(upi_cfg.get("show") and (upi_cfg.get("upi_id") or upi_cfg.get("qr_image_path")))
     show_sig = bool(tax_cfg.get("signature_visible", True) and getattr(settings, "show_signature_on_pdf", True))
 
     if has_bank or has_upi or show_sig:
@@ -1244,18 +1244,23 @@ def render_quotation_pdf_reportlab(
             )
             upi_flows.append(Paragraph(esc(limit_note), styles["center_muted"]))
             upi_flows.append(Spacer(1, 2))
-            qr_bytes = build_upi_qr_png_bytes(
-                upi_cfg.get("upi_id") or "",
-                payee_name=from_name,
-                amount=float(quotation.total_amount or 0),
-                let_pay_any_amount=let_any,
-                currency=cur_code,
-            )
-            qr_img = _load_rl_image(qr_bytes, max_width=27 * mm, max_height=27 * mm, h_align="CENTER")
+            custom_qr_path = _safe_upload_path("logos", upi_cfg.get("qr_image_path") or "")
+            if custom_qr_path is not None:
+                qr_img = _load_rl_image(custom_qr_path, max_width=29 * mm, max_height=29 * mm, h_align="CENTER")
+            else:
+                qr_bytes = build_upi_qr_png_bytes(
+                    upi_cfg.get("upi_id") or "",
+                    payee_name=from_name,
+                    amount=float(quotation.total_amount or 0),
+                    let_pay_any_amount=let_any,
+                    currency=cur_code,
+                )
+                qr_img = _load_rl_image(qr_bytes, max_width=27 * mm, max_height=27 * mm, h_align="CENTER")
             if qr_img is not None:
                 upi_flows.append(qr_img)
                 upi_flows.append(Spacer(1, 2))
-            upi_flows.append(Paragraph(esc(upi_cfg.get("upi_id")), styles["center_bold"]))
+            if upi_cfg.get("upi_id"):
+                upi_flows.append(Paragraph(esc(upi_cfg.get("upi_id")), styles["center_bold"]))
             if upi_cfg.get("label"):
                 upi_flows.append(Paragraph(esc(upi_cfg.get("label")), styles["center_muted"]))
 
@@ -1446,14 +1451,18 @@ def render_quotation_pdf(quotation, settings, term_sections, signature):
     from_ov = tax_cfg.get("from_override") or {}
     payee = (from_ov.get("name") or getattr(settings, "company_name", "") or "GlassEntials").strip()
     upi_qr_uri = ""
-    if upi_cfg.get("show") and upi_cfg.get("upi_id"):
-        upi_qr_uri = build_upi_qr_data_uri(
-            upi_cfg.get("upi_id") or "",
-            payee_name=payee,
-            amount=float(quotation.total_amount or 0),
-            let_pay_any_amount=bool(upi_cfg.get("let_pay_any_amount", True)),
-            currency=tax_cfg.get("currency") or "INR",
-        )
+    if upi_cfg.get("show"):
+        custom_qr_fname = (upi_cfg.get("qr_image_path") or "").strip()
+        if custom_qr_fname and _safe_upload_path("logos", custom_qr_fname):
+            upi_qr_uri = f"uploads/logos/{custom_qr_fname}"
+        elif upi_cfg.get("upi_id"):
+            upi_qr_uri = build_upi_qr_data_uri(
+                upi_cfg.get("upi_id") or "",
+                payee_name=payee,
+                amount=float(quotation.total_amount or 0),
+                let_pay_any_amount=bool(upi_cfg.get("let_pay_any_amount", True)),
+                currency=tax_cfg.get("currency") or "INR",
+            )
 
     sig_src = ""
     if signature is not None:

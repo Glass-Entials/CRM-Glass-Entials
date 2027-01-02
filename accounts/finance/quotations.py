@@ -610,14 +610,18 @@ def view_quotation(quotation_id: int):
     from_ov = resolved_tax_cfg.get("from_override") or {}
     upi_cfg = resolved_tax_cfg.get("upi") or {}
     upi_qr_uri = ""
-    if upi_cfg.get("show") and upi_cfg.get("upi_id"):
-        upi_qr_uri = build_upi_qr_data_uri(
-            upi_cfg.get("upi_id") or "",
-            payee_name=(from_ov.get("name") or settings.company_name or acc_org.name or "GlassEntials").strip(),
-            amount=float(quotation.total_amount or 0),
-            let_pay_any_amount=bool(upi_cfg.get("let_pay_any_amount", True)),
-            currency=resolved_tax_cfg.get("currency") or "INR",
-        )
+    if upi_cfg.get("show"):
+        custom_qr_fname = (upi_cfg.get("qr_image_path") or "").strip()
+        if custom_qr_fname:
+            upi_qr_uri = url_for("acc_finance.finance_media", folder="logos", filename=custom_qr_fname)
+        elif upi_cfg.get("upi_id"):
+            upi_qr_uri = build_upi_qr_data_uri(
+                upi_cfg.get("upi_id") or "",
+                payee_name=(from_ov.get("name") or settings.company_name or acc_org.name or "GlassEntials").strip(),
+                amount=float(quotation.total_amount or 0),
+                let_pay_any_amount=bool(upi_cfg.get("let_pay_any_amount", True)),
+                currency=resolved_tax_cfg.get("currency") or "INR",
+            )
     return render_template(
         "finance/quotation_view.html",
         org=acc_org,
