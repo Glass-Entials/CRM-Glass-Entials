@@ -771,10 +771,15 @@ def sync_default_bank_to_settings(settings, bank_row: Optional[AccBankAccount]) 
     settings.show_bank_details_on_pdf = True
 
 
-def get_org_quotation_branding_defaults(crm_org_id: Optional[int]) -> dict:
-    """Return latest uploaded banner, business logo, and UPI scanner QR path for an org."""
+def get_org_quotation_branding_defaults(
+    crm_org_id: Optional[int],
+    *,
+    acc_org=None,
+    settings=None,
+) -> dict:
+    """Return persistent org branding defaults (Finance Settings banner/logo first, then latest quote uploads)."""
     out = {"banner_path": "", "logo_path": "", "upi_qr_image_path": ""}
-    if not crm_org_id:
+    if not crm_org_id and acc_org is None and settings is None:
         return out
     logos_dir = os.path.realpath(static_uploads_dir("logos"))
 
@@ -787,52 +792,67 @@ def get_org_quotation_branding_defaults(crm_org_id: Optional[int]) -> dict:
             return ""
         return clean if os.path.isfile(cand) else ""
 
-    rows = (
-        Quotation.query.filter_by(organization_id=int(crm_org_id), is_deleted=False)
-        .order_by(Quotation.id.desc())
-        .limit(20)
-        .all()
-    )
+    settings_banner = _valid_logo_file(getattr(settings, "company_logo", "") or "")
+    settings_logo = _valid_logo_file(getattr(acc_org, "logo_filename", "") or "")
+
     banner_decided = False
     logo_decided = False
     qr_decided = False
-    for row in rows:
-        raw = getattr(row, "additional_info", None)
-        if not raw or not isinstance(raw, str) or not raw.strip().startswith("{"):
-            continue
-        try:
-            parsed = json.loads(raw)
-        except (ValueError, TypeError):
-            continue
-        if not isinstance(parsed, dict):
-            continue
 
-        if not banner_decided:
-            bp = _valid_logo_file(parsed.get("banner_path") or "")
-            if parsed.get("hide_banner") and not bp:
-                banner_decided = True
-            elif bp and not parsed.get("hide_banner"):
-                out["banner_path"] = bp
-                banner_decided = True
+    if settings_banner and settings_banner.startswith(("banner_", "qbanner_")):
+        out["banner_path"] = settings_banner
+        banner_decided = True
+    if settings_logo:
+        out["logo_path"] = settings_logo
+        logo_decided = True
 
-        if not logo_decided:
-            lp = _valid_logo_file(parsed.get("logo_path") or "")
-            if parsed.get("hide_logo") and not lp:
-                logo_decided = True
-            elif lp and not parsed.get("hide_logo"):
-                out["logo_path"] = lp
-                logo_decided = True
+    if crm_org_id:
+        rows = (
+            Quotation.query.filter_by(organization_id=int(crm_org_id), is_deleted=False)
+            .order_by(Quotation.id.desc())
+            .limit(20)
+            .all()
+        )
+        for row in rows:
+            raw = getattr(row, "additional_info", None)
+            if not raw or not isinstance(raw, str) or not raw.strip().startswith("{"):
+                continue
+            try:
+                parsed = json.loads(raw)
+            except (ValueError, TypeError):
+                continue
+            if not isinstance(parsed, dict):
+                continue
 
-        if not qr_decided:
-            upi_blk = parsed.get("upi") if isinstance(parsed.get("upi"), dict) else {}
-            if "qr_image_path" in upi_blk:
-                qp = _valid_logo_file(upi_blk.get("qr_image_path") or "")
-                if qp:
-                    out["upi_qr_image_path"] = qp
-                qr_decided = True
+            if not banner_decided:
+                bp = _valid_logo_file(parsed.get("banner_path") or "")
+                if parsed.get("hide_banner") and not bp:
+                    banner_decided = True
+                elif bp and not parsed.get("hide_banner"):
+                    out["banner_path"] = bp
+                    banner_decided = True
 
-        if banner_decided and logo_decided and qr_decided:
-            break
+            if not logo_decided:
+                lp = _valid_logo_file(parsed.get("logo_path") or "")
+                if parsed.get("hide_logo") and not lp:
+                    logo_decided = True
+                elif lp and not parsed.get("hide_logo"):
+                    out["logo_path"] = lp
+                    logo_decided = True
+
+            if not qr_decided:
+                upi_blk = parsed.get("upi") if isinstance(parsed.get("upi"), dict) else {}
+                if "qr_image_path" in upi_blk:
+                    qp = _valid_logo_file(upi_blk.get("qr_image_path") or "")
+                    if qp:
+                        out["upi_qr_image_path"] = qp
+                    qr_decided = True
+
+            if banner_decided and logo_decided and qr_decided:
+                break
+
+    if not out["banner_path"] and not banner_decided and settings_banner:
+        out["banner_path"] = settings_banner
     return out
 
 
@@ -899,6 +919,7 @@ def parse_quotation_tax_config(
         },
         "summary_visible": True,
         "summary_custom_fields": [],
+        "additional_charges_items": [],
         "words_visible": True,
         "signature_visible": bool(getattr(settings, "show_signature_on_pdf", True)) if settings else True,
         "signature_mode": "Simple",
@@ -995,6 +1016,43 @@ def parse_quotation_tax_config(
             else:
                 item_custom_rows.append({})
 
+    raw_chg_items = parsed.get("additional_charges_items")
+    cleaned_chg_items = []
+    if isinstance(raw_chg_items, list):
+        for entry in raw_chg_items[:50]:
+            if isinstance(entry, dict):
+                lbl = str(entry.get("label") or "").strip()[:120] or "Extra Charges"
+                try:
+                    val = max(0.0, float(entry.get("value") or 0))
+                except (ValueError, TypeError):
+                    val = 0.0
+                utype = "percent" if str(entry.get("unit_type") or "flat").strip().lower() == "percent" else "flat"
+                try:
+                    amt = max(0.0, float(entry.get("amount") if entry.get("amount") is not None else val))
+                except (ValueError, TypeError):
+                    amt = val
+                cleaned_chg_items.append(
+                    {
+                        "label": lbl,
+                        "value": val,
+                        "unit_type": utype,
+                        "amount": amt,
+                        "taxable": bool(entry.get("taxable")),
+                    }
+                )
+    elif "additional_charges_items" not in parsed and hasattr(source, "additional_charges"):
+        legacy_amt = float(getattr(source, "additional_charges", 0) or 0)
+        if legacy_amt > 0:
+            cleaned_chg_items.append(
+                {
+                    "label": str(getattr(source, "additional_charges_label", "") or "").strip()[:120] or "Extra Charges",
+                    "value": legacy_amt,
+                    "unit_type": "flat",
+                    "amount": legacy_amt,
+                    "taxable": bool(getattr(source, "additional_charges_taxable", False)),
+                }
+            )
+
     return {
         "currency": cur_meta["code"],
         "currency_symbol": custom_sym or cur_meta["symbol"],
@@ -1043,6 +1101,7 @@ def parse_quotation_tax_config(
         },
         "summary_visible": bool(parsed.get("summary_visible", True)),
         "summary_custom_fields": _clean_kv_list(parsed.get("summary_custom_fields")),
+        "additional_charges_items": cleaned_chg_items,
         "words_visible": bool(parsed.get("words_visible", True)),
         "signature_visible": bool(parsed.get("signature_visible", defaults["signature_visible"])),
         "signature_mode": "Digital" if str(parsed.get("signature_mode")) == "Digital" else "Simple",
@@ -1252,6 +1311,7 @@ def calc_quotation_totals(
     cess_rate: float = 0.0,
     round_quantity: bool = False,
     round_rate: bool = False,
+    extra_charges_items: Optional[list] = None,
 ) -> dict:
     """Compute subtotal, discounts, CGST/SGST/IGST/Cess splits, tax summary buckets & grand total."""
     subtotal = 0.0
@@ -1306,7 +1366,38 @@ def calc_quotation_totals(
     else:
         disc_amt = float(total_discount or 0)
     taxable_base = max(subtotal - disc_amt, 0)
-    charges = float(additional_charges or 0)
+    resolved_charges_items = []
+    charges_taxable_sum = 0.0
+    charges_nontax_sum = 0.0
+    if extra_charges_items:
+        for ch in extra_charges_items[:50]:
+            if not isinstance(ch, dict):
+                continue
+            lbl = str(ch.get("label") or "").strip()[:120] or "Extra Charges"
+            raw_v = max(0.0, float(ch.get("value") or 0))
+            utype = "percent" if str(ch.get("unit_type") or "flat").strip().lower() == "percent" else "flat"
+            amt = round((subtotal * raw_v / 100.0) if utype == "percent" else raw_v, 2)
+            is_tax = bool(ch.get("taxable"))
+            if is_tax:
+                charges_taxable_sum += amt
+            else:
+                charges_nontax_sum += amt
+            resolved_charges_items.append(
+                {
+                    "label": lbl,
+                    "value": raw_v,
+                    "unit_type": utype,
+                    "amount": amt,
+                    "taxable": is_tax,
+                }
+            )
+        charges = charges_taxable_sum + charges_nontax_sum
+    else:
+        charges = float(additional_charges or 0)
+        if additional_charges_taxable:
+            charges_taxable_sum = charges
+        else:
+            charges_nontax_sum = charges
 
     sgst = cgst = igst = 0.0
     tax_summary_rows = []
@@ -1314,8 +1405,8 @@ def calc_quotation_totals(
         for rate, taxable in tax_buckets.items():
             scale = taxable_base / subtotal if subtotal else 1
             scaled = taxable * scale
-            if additional_charges_taxable:
-                scaled += charges * (taxable / subtotal if subtotal else 0)
+            if charges_taxable_sum:
+                scaled += charges_taxable_sum * (taxable / subtotal if subtotal else 0)
 
             if is_igst:
                 i_amt = scaled * rate / 100
@@ -1347,12 +1438,10 @@ def calc_quotation_totals(
                 )
 
     cess_pct = 0.0 if tax_none else max(0.0, float(cess_rate or 0))
-    cess_base = taxable_base + (charges if additional_charges_taxable else 0.0)
+    cess_base = taxable_base + charges_taxable_sum
     cess_amount = cess_base * cess_pct / 100.0
     gst_amount = sgst + cgst + igst + cess_amount
-    total_amount = (
-        taxable_base + gst_amount + (0 if additional_charges_taxable else charges)
-    )
+    total_amount = taxable_base + gst_amount + charges_taxable_sum + charges_nontax_sum
 
     return {
         "subtotal": subtotal,
@@ -1364,6 +1453,9 @@ def calc_quotation_totals(
         "cess_rate": cess_pct,
         "cess_amount": cess_amount,
         "additional_charges": charges,
+        "charges_taxable_sum": charges_taxable_sum,
+        "charges_nontax_sum": charges_nontax_sum,
+        "charges_items": resolved_charges_items,
         "sgst": sgst,
         "cgst": cgst,
         "igst": igst,
@@ -1578,6 +1670,37 @@ def save_quotation_from_form(
             }
             tax_cfg["is_configured"] = True
 
+    chg_labels_in = form.getlist("extra_charge_label[]")
+    chg_vals_in = form.getlist("extra_charge_value[]")
+    chg_types_in = form.getlist("extra_charge_type[]")
+    chg_taxables_in = form.getlist("extra_charge_taxable[]")
+    extra_charges_items = []
+    if chg_labels_in or chg_vals_in:
+        row_len = max(len(chg_labels_in), len(chg_vals_in))
+        for idx in range(min(row_len, 50)):
+            lbl = (chg_labels_in[idx] if idx < len(chg_labels_in) else "").strip()[:120] or "Extra Charges"
+            try:
+                raw_v = max(0.0, float(chg_vals_in[idx] if idx < len(chg_vals_in) and chg_vals_in[idx] else 0))
+            except (ValueError, TypeError):
+                raw_v = 0.0
+            utype = (
+                "percent"
+                if (idx < len(chg_types_in) and str(chg_types_in[idx]).strip().lower() == "percent")
+                else "flat"
+            )
+            is_t = idx < len(chg_taxables_in) and str(chg_taxables_in[idx]).strip() in ("1", "true", "True", "yes")
+            if raw_v > 0 or lbl != "Extra Charges":
+                extra_charges_items.append(
+                    {
+                        "label": lbl,
+                        "value": raw_v,
+                        "unit_type": utype,
+                        "taxable": is_t,
+                    }
+                )
+    elif tax_cfg.get("additional_charges_items"):
+        extra_charges_items = list(tax_cfg["additional_charges_items"])
+
     totals = calc_quotation_totals(
         items_data,
         quotation.total_discount,
@@ -1589,7 +1712,33 @@ def save_quotation_from_form(
         cess_rate=tax_cfg["cess_rate"],
         round_quantity=bool(tax_cfg.get("round_quantity")),
         round_rate=bool(tax_cfg.get("round_rate")),
+        extra_charges_items=extra_charges_items or None,
     )
+    if extra_charges_items:
+        quotation.additional_charges = float(totals["additional_charges"] or 0.0)
+        quotation.additional_charges_taxable = bool(
+            totals["charges_taxable_sum"] > 0 and totals["charges_nontax_sum"] == 0
+        )
+        quotation.additional_charges_label = (
+            ", ".join(c["label"] for c in totals["charges_items"])[:200] or None
+        )
+        tax_cfg["additional_charges_items"] = totals["charges_items"]
+        tax_cfg["is_configured"] = True
+    elif chg_labels_in or chg_vals_in:
+        tax_cfg["additional_charges_items"] = []
+        quotation.additional_charges = 0.0
+        quotation.additional_charges_taxable = False
+        quotation.additional_charges_label = None
+    elif quotation.additional_charges and float(quotation.additional_charges) > 0:
+        tax_cfg["additional_charges_items"] = [
+            {
+                "label": quotation.additional_charges_label or "Extra Charges",
+                "value": float(quotation.additional_charges),
+                "unit_type": "flat",
+                "amount": float(quotation.additional_charges),
+                "taxable": bool(quotation.additional_charges_taxable),
+            }
+        ]
     cols_schema = clean_goods_columns_schema(tax_cfg.get("columns_schema"))
     has_custom_cols = any(c.get("is_custom") for c in cols_schema)
     final_custom_rows = []

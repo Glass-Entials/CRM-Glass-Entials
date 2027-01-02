@@ -2446,6 +2446,124 @@ class AccountsFinanceMigrationTests(unittest.TestCase):
         self.assertIn(f"/finance-media/logos/{saved_logo}", view2_html)
         self.assertIn(f"/finance-media/logos/{saved_qr}", view2_html)
 
+    def test_19_finance_settings_banner_and_logo_persist_across_quotations(self):
+        """Saving Banner and Logo once in Finance & Tax Settings pre-fills all new quotations permanently."""
+        import io as _io
+        from PIL import Image as _PILImage
+
+        client = self._acc_client(self.acc_u_owner, self.acc_org1)
+        fs_html = client.get("/finance-settings").get_data(as_text=True)
+        self.assertIn("Quotation Header Banner (Default)", fs_html)
+        self.assertIn('name="company_banner"', fs_html)
+        self.assertIn("Company / Business Logo (Default)", fs_html)
+        self.assertIn('name="company_logo"', fs_html)
+
+        b_buf, l_buf = _io.BytesIO(), _io.BytesIO()
+        _PILImage.new("RGB", (200, 40), (30, 30, 30)).save(b_buf, format="PNG")
+        _PILImage.new("RGB", (60, 60), (197, 155, 79)).save(l_buf, format="PNG")
+        b_buf.seek(0)
+        l_buf.seek(0)
+
+        r_save = client.post(
+            "/finance-settings",
+            data={
+                "section": "company",
+                "company_name": "Ribgyov Glasso",
+                "company_banner": (b_buf, "default_banner.png"),
+                "company_logo": (l_buf, "default_logo.png"),
+            },
+            content_type="multipart/form-data",
+            follow_redirects=True,
+        )
+        self.assertEqual(r_save.status_code, 200)
+        from services.finance import get_or_create_finance_settings
+
+        acc_org_fresh = db.session.get(AccOrganization, self.acc_org1.id)
+        st = get_or_create_finance_settings(self.crm_org1.id)
+        self.assertTrue((st.company_logo or "").startswith("banner_"))
+        self.assertTrue((acc_org_fresh.logo_filename or "").startswith("logo_"))
+
+        fs_after = r_save.get_data(as_text=True)
+        self.assertIn(f"/finance-media/logos/{st.company_logo}", fs_after)
+        self.assertIn(f"/finance-media/logos/{acc_org_fresh.logo_filename}", fs_after)
+        self.assertIn('name="remove_banner"', fs_after)
+        self.assertIn('name="remove_logo"', fs_after)
+
+        # Create New Quotation automatically receives both Finance Settings defaults
+        q_new_html = client.get("/quotations/new").get_data(as_text=True)
+        self.assertIn(f"/finance-media/logos/{st.company_logo}", q_new_html)
+        self.assertIn(f"/finance-media/logos/{acc_org_fresh.logo_filename}", q_new_html)
+
+        # Removing both in Finance Settings clears defaults cleanly
+        r_clear = client.post(
+            "/finance-settings",
+            data={"section": "company", "company_name": "Ribgyov Glasso", "remove_banner": "1", "remove_logo": "1"},
+            follow_redirects=True,
+        )
+        self.assertEqual(r_clear.status_code, 200)
+        db.session.expire_all()
+        acc_org_cleared = db.session.get(AccOrganization, self.acc_org1.id)
+        st_cleared = get_or_create_finance_settings(self.crm_org1.id)
+        self.assertIsNone(st_cleared.company_logo)
+        self.assertIsNone(acc_org_cleared.logo_filename)
+
+    def test_20_multiple_additional_charges_with_and_without_tax(self):
+        """Users can add multiple Additional Charges mixing With Tax, Without Tax, flat, and % values."""
+        from services.finance.quotations_service import parse_quotation_tax_config
+
+        client = self._acc_client(self.acc_u_owner, self.acc_org1)
+        new_html = client.get("/quotations/new").get_data(as_text=True)
+        for marker in ('id="qt-chg-list"', 'id="qt-chg-row-template"', 'id="qt-btn-add-chg"'):
+            self.assertIn(marker, new_html)
+
+        # Item: 1000 @ 18% GST; Charges: Freight 500 (Without Tax), Packing 10% = 100 (With Tax), Install 200 (With Tax)
+        # Expected: taxableBase=1000, chargesTaxable=300, chargesNonTax=500 -> GST 18% on 1300 = 234 -> Grand = 1000+300+500+234 = 2034
+        r_save = client.post(
+            "/quotations/new",
+            data={
+                "quotation_title": "Multi Charge Quote",
+                "quotation_number": "GL/27/0301",
+                "issue_date": "2027-01-02",
+                "customer_id": str(self.cust1.id),
+                "extra_charge_label[]": ["Freight Charges", "Packing & Handling", "Installation Fee"],
+                "extra_charge_value[]": ["500", "10", "200"],
+                "extra_charge_type[]": ["flat", "percent", "flat"],
+                "extra_charge_taxable[]": ["0", "1", "1"],
+                "item_name[]": ["Tempered Glass Sheet"],
+                "quantity[]": ["1"],
+                "rate[]": ["1000"],
+                "gst_rate[]": ["18"],
+            },
+            follow_redirects=False,
+        )
+        self.assertEqual(r_save.status_code, 302, r_save.get_data(as_text=True)[:1000])
+        q_mc = Quotation.query.filter_by(quotation_number="GL/27/0301").first()
+        self.assertIsNotNone(q_mc)
+        self.assertAlmostEqual(float(q_mc.subtotal), 1000.0, places=2)
+        self.assertAlmostEqual(float(q_mc.additional_charges), 800.0, places=2)
+        self.assertAlmostEqual(float(q_mc.gst_amount), 234.0, places=2)
+        self.assertAlmostEqual(float(q_mc.total_amount), 2034.0, places=2)
+
+        cfg = parse_quotation_tax_config(q_mc)
+        self.assertEqual(len(cfg["additional_charges_items"]), 3)
+        self.assertEqual(cfg["additional_charges_items"][1]["label"], "Packing & Handling")
+        self.assertAlmostEqual(cfg["additional_charges_items"][1]["amount"], 100.0, places=2)
+        self.assertTrue(cfg["additional_charges_items"][1]["taxable"])
+
+        # Edit, View, & PDF all render all three separate charges cleanly
+        edit_html = client.get(f"/quotations/{q_mc.id}/edit").get_data(as_text=True)
+        view_html = client.get(f"/quotations/{q_mc.id}").get_data(as_text=True)
+        for lbl in ("Freight Charges", "Packing &amp; Handling", "Installation Fee"):
+            self.assertIn(lbl, edit_html)
+            self.assertIn(lbl, view_html)
+        self.assertIn("₹500.00", view_html)
+        self.assertIn("₹100.00", view_html)
+        self.assertIn("₹200.00", view_html)
+
+        pdf_resp = client.get(f"/quotations/{q_mc.id}/pdf")
+        self.assertEqual(pdf_resp.status_code, 200)
+        self.assertTrue(pdf_resp.data.startswith(b"%PDF"))
+
 
 if __name__ == "__main__":
     unittest.main()

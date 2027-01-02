@@ -863,21 +863,49 @@
                             <button type="button" class="qt-sum-rm-btn" id="qt-disc-rm" title="Remove discount" aria-label="Remove discount">&times;</button>
                         </div>
 
-                        <!-- Inline Extra Charges Editor -->
+                        <!-- Multiple Extra Charges Editor List -->
                         <input type="hidden" id="fin-additional-charges" name="additional_charges" value="{{ quotation.additional_charges if quotation else 0 }}">
                         <input type="checkbox" id="fin-additional-taxable" name="additional_charges_taxable" value="1" hidden {% if quotation and quotation.additional_charges_taxable %}checked{% endif %}>
-                        <div class="qt-sum-line-editor {% if has_chg %}is-open{% endif %}" id="qt-chg-editor">
-                            <div>
-                                <input type="text" class="qt-sum-dashed-lbl" id="qt-chg-label" name="additional_charges_label" value="{{ quotation.additional_charges_label if (quotation and quotation.additional_charges_label) else 'Extra Charges' }}" placeholder="Extra Charges" aria-label="Additional charge label">
-                                <span class="qt-sum-tax-tag" id="qt-chg-tax-tag">{{ 'With Tax' if (quotation and quotation.additional_charges_taxable) else 'Without Tax' }} &middot; <span id="qt-disp-charges">{{ (quotation.additional_charges or 0) | qmoney(cur_code, true, tax_cfg) if quotation else (0 | qmoney(cur_code, true, tax_cfg)) }}</span></span>
+                        <input type="hidden" id="qt-chg-label-hidden" name="additional_charges_label" value="{{ quotation.additional_charges_label if (quotation and quotation.additional_charges_label) else '' }}">
+                        {% set chg_items = tax_cfg.additional_charges_items if (tax_cfg and tax_cfg.additional_charges_items) else ([{'label': (quotation.additional_charges_label or 'Extra Charges'), 'value': quotation.additional_charges, 'unit_type': 'flat', 'amount': quotation.additional_charges, 'taxable': quotation.additional_charges_taxable}] if has_chg else []) %}
+                        <div class="qt-sum-chg-list" id="qt-chg-list">
+                            {% for chg in chg_items %}
+                            <div class="qt-sum-line-editor is-open qt-chg-row">
+                                <div>
+                                    <input type="text" class="qt-sum-dashed-lbl qt-chg-row-label" name="extra_charge_label[]" value="{{ chg.label or 'Extra Charges' }}" placeholder="Extra Charges" aria-label="Additional charge label">
+                                    <input type="hidden" class="qt-chg-row-taxable" name="extra_charge_taxable[]" value="{{ '1' if chg.taxable else '0' }}">
+                                    <button type="button" class="qt-sum-tax-tag qt-chg-row-tax-toggle" title="Click to toggle With Tax / Without Tax">
+                                        <span class="qt-chg-row-tax-lbl">{{ 'With Tax' if chg.taxable else 'Without Tax' }}</span> &middot;
+                                        <span class="qt-chg-row-disp">{{ (chg.amount or 0) | qmoney(cur_code, true, tax_cfg) }}</span>
+                                    </button>
+                                </div>
+                                <input class="qt-sum-underline-inp qt-chg-row-val" name="extra_charge_value[]" type="number" step="0.01" min="0" value="{{ chg.value or 0 }}" aria-label="Extra charges value">
+                                <select class="qt-sum-unit-sel qt-chg-row-type" name="extra_charge_type[]" aria-label="Extra charges unit">
+                                    <option value="flat" {% if chg.unit_type != 'percent' %}selected{% endif %}>{{ cur_sym }}</option>
+                                    <option value="percent" {% if chg.unit_type == 'percent' %}selected{% endif %}>%</option>
+                                </select>
+                                <button type="button" class="qt-sum-rm-btn qt-chg-row-rm" title="Remove additional charge" aria-label="Remove additional charge">&times;</button>
                             </div>
-                            <input class="qt-sum-underline-inp" id="qt-chg-raw-input" type="number" step="0.01" min="0" value="{{ quotation.additional_charges if quotation else 0 }}" aria-label="Extra charges value">
-                            <select class="qt-sum-unit-sel" id="qt-chg-type-sel" aria-label="Extra charges unit">
-                                <option value="flat" selected>{{ cur_sym }}</option>
-                                <option value="percent">%</option>
-                            </select>
-                            <button type="button" class="qt-sum-rm-btn" id="qt-chg-rm" title="Remove additional charges" aria-label="Remove additional charges">&times;</button>
+                            {% endfor %}
                         </div>
+                        <template id="qt-chg-row-template">
+                            <div class="qt-sum-line-editor is-open qt-chg-row">
+                                <div>
+                                    <input type="text" class="qt-sum-dashed-lbl qt-chg-row-label" name="extra_charge_label[]" value="Extra Charges" placeholder="Extra Charges" aria-label="Additional charge label">
+                                    <input type="hidden" class="qt-chg-row-taxable" name="extra_charge_taxable[]" value="0">
+                                    <button type="button" class="qt-sum-tax-tag qt-chg-row-tax-toggle" title="Click to toggle With Tax / Without Tax">
+                                        <span class="qt-chg-row-tax-lbl">Without Tax</span> &middot;
+                                        <span class="qt-chg-row-disp">{{ 0 | qmoney(cur_code, true, tax_cfg) }}</span>
+                                    </button>
+                                </div>
+                                <input class="qt-sum-underline-inp qt-chg-row-val" name="extra_charge_value[]" type="number" step="0.01" min="0" value="0" aria-label="Extra charges value">
+                                <select class="qt-sum-unit-sel qt-chg-row-type" name="extra_charge_type[]" aria-label="Extra charges unit">
+                                    <option value="flat" selected>{{ cur_sym }}</option>
+                                    <option value="percent">%</option>
+                                </select>
+                                <button type="button" class="qt-sum-rm-btn qt-chg-row-rm" title="Remove additional charge" aria-label="Remove additional charge">&times;</button>
+                            </div>
+                        </template>
 
                         <div class="qt-sum-actions">
                             <button type="button" class="qt-sum-link-btn" id="qt-btn-add-disc">

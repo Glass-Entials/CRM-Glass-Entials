@@ -121,13 +121,24 @@ def finance_settings():
             settings.company_email = request.form.get("company_email") or None
             settings.company_phone = request.form.get("company_phone") or None
             settings.company_state = request.form.get("company_state") or None
-            logo_file = request.files.get("company_logo")
+            if request.form.get("remove_banner") == "1":
+                settings.company_logo = None
+            banner_file = request.files.get("company_banner") or request.files.get("header_banner")
+            if banner_file and banner_file.filename:
+                _, ext, _ = validate_upload(banner_file, _IMAGE_EXTENSIONS)
+                bfname = f"banner_{uuid.uuid4().hex}.{ext}"
+                banner_file.save(os.path.join(static_uploads_dir("logos"), bfname))
+                settings.company_logo = bfname
+
+            if request.form.get("remove_logo") == "1":
+                acc_org.logo_filename = None
+            logo_file = request.files.get("company_logo") or request.files.get("header_logo")
             if logo_file and logo_file.filename:
                 _, ext, _ = validate_upload(logo_file, _IMAGE_EXTENSIONS)
-                fname = f"logo_{uuid.uuid4().hex}.{ext}"
-                logo_file.save(os.path.join(static_uploads_dir("logos"), fname))
-                settings.company_logo = fname
-            flash("Company billing profile saved.", "success")
+                lfname = f"logo_{uuid.uuid4().hex}.{ext}"
+                logo_file.save(os.path.join(static_uploads_dir("logos"), lfname))
+                acc_org.logo_filename = lfname
+            flash("Company billing profile, banner & logo saved.", "success")
         elif section == "numbering":
             settings.number_prefix = (request.form.get("number_prefix", "GL").strip().upper() or "GL")
             flash("Numbering prefix saved (existing counters preserved).", "success")

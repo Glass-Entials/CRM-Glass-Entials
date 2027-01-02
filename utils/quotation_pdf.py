@@ -1110,7 +1110,12 @@ def render_quotation_pdf_reportlab(
                 disc_lbl = "Discount"
             tot_rows.append([Paragraph(esc(disc_lbl), styles["tot_lbl"]), Paragraph(f"- {esc(money(disc_amt))}", styles["tot_val"])])
 
-        if quotation.additional_charges:
+        chg_items = tax_cfg.get("additional_charges_items") or []
+        if chg_items:
+            for chg in chg_items:
+                add_lbl = (chg.get("label") or "Additional Charges") + (" (With Tax)" if chg.get("taxable") else "")
+                tot_rows.append([Paragraph(esc(add_lbl), styles["tot_lbl"]), Paragraph(esc(money(chg.get("amount") or 0)), styles["tot_val"])])
+        elif quotation.additional_charges:
             add_lbl = quotation.additional_charges_label or "Additional Charges"
             tot_rows.append([Paragraph(esc(add_lbl), styles["tot_lbl"]), Paragraph(esc(money(quotation.additional_charges)), styles["tot_val"])])
 

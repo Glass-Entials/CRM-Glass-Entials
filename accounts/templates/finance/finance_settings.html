@@ -35,8 +35,40 @@
             <div class="fin-field-group"><label class="fin-label" for="fs_email">Email</label><input class="fin-input" id="fs_email" name="company_email" value="{{ settings.company_email or '' }}"></div>
             <div class="fin-field-group"><label class="fin-label" for="fs_phone">Phone</label><input class="fin-input" id="fs_phone" name="company_phone" value="{{ settings.company_phone or '' }}"></div>
             <div class="fin-field-group"><label class="fin-label" for="fs_addr">Address</label><textarea class="fin-textarea" id="fs_addr" name="company_address" rows="2">{{ settings.company_address or org.address or '' }}</textarea></div>
-            <div class="fin-field-group"><label class="fin-label" for="fs_logo">Company Logo</label><input class="fin-input" id="fs_logo" type="file" name="company_logo" accept="image/*"></div>
-            <button class="ws-btn ws-btn--primary" type="submit">Save Company Profile</button>
+
+            <div class="fin-settings-media-grid">
+                <div class="fin-settings-media-card">
+                    <label class="fin-label" for="fs_banner">Quotation Header Banner (Default)</label>
+                    {% if settings.company_logo %}
+                        <div class="fin-settings-media-preview">
+                            <img class="fin-settings-banner-thumb" src="{{ url_for('acc_finance.finance_media', folder='logos', filename=settings.company_logo) }}" alt="Saved Header Banner">
+                        </div>
+                        <label class="fin-checkbox-label fin-settings-rm-chk">
+                            <input type="checkbox" name="remove_banner" value="1">
+                            <span>Remove saved banner</span>
+                        </label>
+                    {% endif %}
+                    <input class="fin-input" id="fs_banner" type="file" name="company_banner" accept=".png,.jpg,.jpeg,.gif,.webp">
+                    <span class="ws-muted fin-settings-media-hint">Recommended wide banner (e.g. 1000&times;200 px). Automatically loads on all new quotations.</span>
+                </div>
+
+                <div class="fin-settings-media-card">
+                    <label class="fin-label" for="fs_logo">Company / Business Logo (Default)</label>
+                    {% if org.logo_filename %}
+                        <div class="fin-settings-media-preview">
+                            <img class="fin-settings-logo-thumb" src="{{ url_for('acc_finance.finance_media', folder='logos', filename=org.logo_filename) }}" alt="Saved Company Logo">
+                        </div>
+                        <label class="fin-checkbox-label fin-settings-rm-chk">
+                            <input type="checkbox" name="remove_logo" value="1">
+                            <span>Remove saved logo</span>
+                        </label>
+                    {% endif %}
+                    <input class="fin-input" id="fs_logo" type="file" name="company_logo" accept=".png,.jpg,.jpeg,.gif,.webp">
+                    <span class="ws-muted fin-settings-media-hint">Shown top-right on Quotations and PDFs without re-uploading each time.</span>
+                </div>
+            </div>
+
+            <button class="ws-btn ws-btn--primary" type="submit">Save Company Profile &amp; Branding</button>
         </form>
     </section>
 

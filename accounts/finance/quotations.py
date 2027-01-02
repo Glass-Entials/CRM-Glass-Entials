@@ -403,7 +403,9 @@ def add_quotation():
             settings=settings,
             default_bank=default_bank,
             default_upi=default_upi,
-            default_branding=get_org_quotation_branding_defaults(crm_org_id),
+            default_branding=get_org_quotation_branding_defaults(
+                crm_org_id, acc_org=acc_org, settings=settings
+            ),
         ),
         header_cf_catalog=build_header_field_catalog(None, custom_fields),
         indian_states=INDIAN_STATES,
