@@ -2323,8 +2323,12 @@ class AccountsFinanceMigrationTests(unittest.TestCase):
             'id="qt-upi-qr-inp"',
             'name="upi_qr_image"',
             "Scanner to Pay (QR Image)",
+            'class="fin-input qt-amt-disp" type="text" inputmode="decimal"',
+            'class="fin-input qt-tot-disp" type="text" inputmode="decimal"',
         ):
             self.assertIn(marker, new_html)
+        self.assertNotIn('qt-amt-disp" type="text" readonly', new_html)
+        self.assertNotIn('qt-tot-disp" type="text" readonly', new_html)
 
         scanner_buf = _io.BytesIO()
         _PILImage.new("RGB", (120, 120), (15, 23, 42)).save(scanner_buf, format="PNG")

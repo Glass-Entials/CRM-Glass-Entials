@@ -498,38 +498,23 @@ def render_quotation_pdf_reportlab(
 
     story: list[Any] = []
 
-    # 1. Slim Architectural Top Banner (Dark Bronze Backdrop + Thin Proportionate Strip)
+    # 1. Full-Width Architectural Top Banner (Natural 5:1 Ratio Edge-to-Edge)
     if not tax_cfg.get("hide_banner"):
         banner_file = (
             _safe_upload_path("logos", tax_cfg.get("banner_path") or "")
             or _safe_upload_path("logos", getattr(settings, "company_logo", "") or "")
             or _default_banner_path()
         )
-        banner_img = _load_rl_image(banner_file, max_width=usable_w, max_height=19 * mm, h_align="CENTER")
+        banner_img = _load_rl_image(banner_file, max_width=usable_w, max_height=38 * mm, h_align="CENTER")
         if banner_img is not None:
-            banner_bar = Table([[banner_img]], colWidths=[usable_w])
-            banner_bar.setStyle(
-                TableStyle(
-                    [
-                        ("BACKGROUND", (0, 0), (-1, -1), colors.HexColor("#252525")),
-                        ("ALIGN", (0, 0), (-1, -1), "CENTER"),
-                        ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-                        ("LINEBELOW", (0, 0), (-1, -1), 1.6, c_gold),
-                        ("LEFTPADDING", (0, 0), (-1, -1), 0),
-                        ("RIGHTPADDING", (0, 0), (-1, -1), 0),
-                        ("TOPPADDING", (0, 0), (-1, -1), 1.5),
-                        ("BOTTOMPADDING", (0, 0), (-1, -1), 1.5),
-                    ]
-                )
-            )
-            story.append(banner_bar)
-            story.append(Spacer(1, 4.5 * mm))
+            story.append(banner_img)
+            story.append(HRFlowable(width="100%", thickness=1.4, color=c_gold, spaceBefore=2, spaceAfter=5))
 
     # 2. Header Split: Left Title + Subtitle + Clean Metadata | Right Company Logo
     logo_img = None
     if not tax_cfg.get("hide_logo") and tax_cfg.get("logo_path"):
         logo_file = _safe_upload_path("logos", tax_cfg.get("logo_path") or "")
-        logo_img = _load_rl_image(logo_file, max_width=46 * mm, max_height=24 * mm, h_align="RIGHT")
+        logo_img = _load_rl_image(logo_file, max_width=62 * mm, max_height=36 * mm, h_align="RIGHT")
 
     doc_title = quotation.quotation_title or quotation.doc_type_display or "Quotation"
     subtitle = (tax_cfg.get("subtitle") or "").strip()
@@ -583,7 +568,7 @@ def render_quotation_pdf_reportlab(
     left_header_flows.append(Spacer(1, 2.5 * mm))
     left_header_flows.append(meta_tbl)
 
-    right_col_w = 50 * mm
+    right_col_w = 66 * mm
     right_cell: Any = logo_img if logo_img is not None else ""
     hdr_tbl = Table([[left_header_flows, right_cell]], colWidths=[usable_w - right_col_w, right_col_w])
     hdr_tbl.setStyle(

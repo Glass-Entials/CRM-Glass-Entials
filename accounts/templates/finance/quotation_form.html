@@ -526,10 +526,10 @@
                                     <input class="fin-input fin-rate" type="number" step="0.01" name="rate[]" value="{{ it.rate if (it and it.rate is not none) else 0 }}">
                                 </div>
                                 <div class="qt-col-amt" data-qt-col-key="amt">
-                                    <input class="fin-input qt-amt-disp" type="text" readonly value="{{ '%.2f' % (it.amount or 0) if it else '0.00' }}">
+                                    <input class="fin-input qt-amt-disp" type="text" inputmode="decimal" value="{{ '%.2f' % (it.amount or 0) if it else '0.00' }}">
                                 </div>
                                 <div class="qt-col-tot" data-qt-col-key="tot">
-                                    <input class="fin-input qt-tot-disp" type="text" readonly style="font-weight:700;" value="{{ '%.2f' % (it.total or 0) if it else '0.00' }}">
+                                    <input class="fin-input qt-tot-disp" type="text" inputmode="decimal" style="font-weight:700;" value="{{ '%.2f' % (it.total or 0) if it else '0.00' }}">
                                 </div>
                             </div>
 
@@ -622,8 +622,8 @@
                             </div>
                         </div>
                         <div class="qt-col-rate" data-qt-col-key="rate"><input class="fin-input fin-rate" type="number" step="0.01" name="rate[]" value="0"></div>
-                        <div class="qt-col-amt" data-qt-col-key="amt"><input class="fin-input qt-amt-disp" type="text" readonly value="0.00"></div>
-                        <div class="qt-col-tot" data-qt-col-key="tot"><input class="fin-input qt-tot-disp" type="text" readonly style="font-weight:700;" value="0.00"></div>
+                        <div class="qt-col-amt" data-qt-col-key="amt"><input class="fin-input qt-amt-disp" type="text" inputmode="decimal" value="0.00"></div>
+                        <div class="qt-col-tot" data-qt-col-key="tot"><input class="fin-input qt-tot-disp" type="text" inputmode="decimal" style="font-weight:700;" value="0.00"></div>
                     </div>
 
                     <div class="qt-ref-sub-actions">

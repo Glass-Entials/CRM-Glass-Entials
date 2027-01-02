@@ -248,6 +248,8 @@
 }
 
 .fin-doc-sheet {
+    max-width: 980px;
+    margin: 0 auto;
     background: var(--lc-surface);
     border: 1px solid var(--lc-border-strong);
     border-radius: var(--radius-md);
@@ -256,22 +258,18 @@
 }
 
 .fin-doc-banner {
-    background: linear-gradient(90deg, #1b1a18 0%, #272523 50%, #3a3430 100%);
     border-bottom: 2px solid #c59b4f;
-    display: flex;
-    align-items: center;
-    justify-content: center;
     overflow: hidden;
     padding: 0;
 }
 
 .fin-doc-banner img {
-    width: auto;
-    max-width: 100%;
-    height: 86px;
-    object-fit: contain;
+    width: 100%;
+    height: auto;
+    max-height: 205px;
+    object-fit: cover;
+    object-position: center;
     display: block;
-    margin: 0 auto;
 }
 
 .fin-doc-body {
@@ -4547,8 +4545,8 @@
 }
 
 .qt-view-company-logo {
-    max-height: 88px;
-    max-width: 210px;
+    max-height: 136px;
+    max-width: 260px;
     width: auto;
     height: auto;
     object-fit: contain;
@@ -4557,8 +4555,7 @@
 
 @media (max-width: 640px) {
     .fin-doc-banner img {
-        height: auto;
-        max-height: 68px;
+        max-height: 110px;
     }
 
     .qt-view-top-header {

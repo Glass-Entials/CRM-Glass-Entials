@@ -7,6 +7,18 @@
         return Number.isFinite(n) ? n : (fallback || 0);
     }
 
+    function parseLocaleNum(rawVal, localeCode, fallback) {
+        var s = String(rawVal === undefined || rawVal === null ? "" : rawVal).trim();
+        if (!s) return fallback || 0;
+        s = s.replace(/[\s']/g, "");
+        if (localeCode === "de-DE" || localeCode === "es-ES" || localeCode === "pt-BR" || localeCode === "fr-FR") {
+            s = s.replace(/\./g, "").replace(",", ".");
+        } else {
+            s = s.replace(/,/g, "");
+        }
+        return num(s, fallback);
+    }
+
     function getActiveNumberPrefs() {
         var cfg = getTaxConfig();
         var numFmt = String(cfg.number_format || "en-IN").trim() || "en-IN";
@@ -353,9 +365,13 @@
         var totalCell = tr.querySelector(".fin-row-total");
         if (totalCell) totalCell.textContent = fmtMoney(lineTotal);
         var amtDisp = tr.querySelector(".qt-amt-disp");
-        if (amtDisp) amtDisp.value = formatLocaleNumber(taxable, numPrefs.numberFormat, qtDecimals);
+        if (amtDisp && document.activeElement !== amtDisp) {
+            amtDisp.value = formatLocaleNumber(taxable, numPrefs.numberFormat, qtDecimals);
+        }
         var totDisp = tr.querySelector(".qt-tot-disp");
-        if (totDisp) totDisp.value = formatLocaleNumber(lineTotal, numPrefs.numberFormat, qtDecimals);
+        if (totDisp && document.activeElement !== totDisp) {
+            totDisp.value = formatLocaleNumber(lineTotal, numPrefs.numberFormat, qtDecimals);
+        }
 
         syncRowCustomValues(tr, {
             width: w,
@@ -855,9 +871,78 @@
         }
     }
 
+    function reverseCalcRateFromRowAmount(tr, targetValue, fromTotalColumn) {
+        var numPrefs = getActiveNumberPrefs();
+        var dec = numPrefs.decimals;
+        var qtyEl = tr.querySelector(".fin-qty");
+        var cQtyEl = tr.querySelector(".fin-cqty");
+        var chAreaEl = tr.querySelector(".qt-ch-area");
+        var rateEl = tr.querySelector(".fin-rate");
+        var discEl = tr.querySelector(".fin-disc");
+        var discTypeEl = tr.querySelector(".fin-disc-type");
+        var gstEl = tr.querySelector(".fin-gst");
+        if (!rateEl) return;
+
+        var qty = num(qtyEl && qtyEl.value, 1);
+        if (numPrefs.roundQuantity) qty = Math.round(qty);
+        var effQty = qty;
+        var chAreaVal = chAreaEl ? num(chAreaEl.value, 0) : 0;
+        var cQtyRaw = cQtyEl ? String(cQtyEl.value || "").trim() : "";
+        if (chAreaEl && chAreaVal > 0) {
+            effQty = chAreaVal * qty;
+        } else if (cQtyRaw !== "") {
+            effQty = num(cQtyRaw, qty);
+        }
+        if (numPrefs.roundQuantity) effQty = Math.round(effQty);
+
+        var taxCfg = getTaxConfig();
+        var isTaxNone = String(taxCfg.tax_type || "GST (India)").trim().toUpperCase() === "NONE";
+        var rawGstVal = gstEl ? String(gstEl.value).trim() : "";
+        var gstRate = isTaxNone ? 0 : (rawGstVal === "" ? 18 : num(rawGstVal, 18));
+
+        var cleanTarget = Math.max(0, parseLocaleNum(targetValue, numPrefs.numberFormat, 0));
+        var taxable = fromTotalColumn ? (cleanTarget / (1 + (gstRate / 100.0))) : cleanTarget;
+
+        var disc = num(discEl && discEl.value, 0);
+        var discType = discTypeEl ? discTypeEl.value : "flat";
+        var baseTarget = taxable;
+        if (discType === "percent") {
+            baseTarget = disc < 100 ? (taxable / (1 - (disc / 100.0))) : taxable;
+        } else {
+            baseTarget = taxable + disc;
+        }
+
+        if (effQty > 0) {
+            var computedRate = Math.max(0, baseTarget / effQty);
+            if (numPrefs.roundRate) computedRate = Math.round(computedRate);
+            var roundedDec = Number(computedRate.toFixed(dec));
+            rateEl.value = (Math.abs((effQty * roundedDec) - baseTarget) < 0.005)
+                ? roundedDec.toFixed(dec)
+                : String(Number(computedRate.toFixed(4)));
+        } else {
+            rateEl.value = (0).toFixed(dec);
+        }
+    }
+
     function bindRowEvents(tr) {
         if (!tr) return;
         tr.querySelectorAll("input, select").forEach(function (inp) {
+            if (inp.classList.contains("qt-amt-disp") || inp.classList.contains("qt-tot-disp")) {
+                inp.addEventListener("focus", function () {
+                    var np = getActiveNumberPrefs();
+                    var plain = parseLocaleNum(inp.value, np.numberFormat, 0);
+                    inp.value = plain === 0 ? "" : String(plain);
+                });
+                inp.addEventListener("input", function () {
+                    reverseCalcRateFromRowAmount(tr, inp.value, inp.classList.contains("qt-tot-disp"));
+                    recalcDocTotals();
+                });
+                inp.addEventListener("blur", function () {
+                    reverseCalcRateFromRowAmount(tr, inp.value, inp.classList.contains("qt-tot-disp"));
+                    recalcDocTotals();
+                });
+                return;
+            }
             inp.addEventListener("input", function (ev) {
                 if (ev.target.classList.contains("qt-ch-area")) {
                     ev.target.dataset.manual = "true";
@@ -929,8 +1014,28 @@
         var delBtn = tr.querySelector(".fin-remove-row");
         if (delBtn) {
             delBtn.addEventListener("click", function () {
-                if (itemsTbody.querySelectorAll(".fin-item-row").length > 1) {
+                var rowsCount = itemsTbody.querySelectorAll(".fin-item-row").length;
+                if (tr.classList.contains("qt-ref-card") || rowsCount > 1) {
                     tr.remove();
+                    recalcDocTotals();
+                } else {
+                    tr.querySelectorAll("input").forEach(function (inp) {
+                        if (inp.type === "hidden") {
+                            if (inp.classList.contains("qt-row-custom-vals")) inp.value = "{}";
+                            else if (!inp.classList.contains("fin-formula")) inp.value = "";
+                        } else if (inp.classList.contains("fin-qty")) {
+                            inp.value = "1";
+                        } else if (inp.classList.contains("fin-gst")) {
+                            inp.value = "18";
+                        } else if (inp.type === "number") {
+                            inp.value = "0";
+                        } else {
+                            inp.value = "";
+                        }
+                    });
+                    tr.querySelectorAll("select").forEach(function (sel) {
+                        if (sel.classList.contains("fin-product-picker")) sel.selectedIndex = 0;
+                    });
                     recalcDocTotals();
                 }
             });

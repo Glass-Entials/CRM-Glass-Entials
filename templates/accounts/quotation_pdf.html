@@ -22,8 +22,8 @@
     table { width: 100%; border-collapse: collapse; margin-bottom: 10px; }
     th, td { padding: 5px; text-align: left; }
 
-    .banner-wrap { background-color: #252525; text-align: center; border-bottom: 2px solid #c59b4f; padding: 2px 0; margin-bottom: 10px; }
-    .banner-img { max-height: 68px; width: auto; }
+    .banner-wrap { border-bottom: 2px solid #c59b4f; margin-bottom: 10px; }
+    .banner-img { width: 100%; max-height: 135px; display: block; }
 
     .doc-header { width: 100%; margin-bottom: 12px; }
     .doc-title { font-size: 18pt; font-weight: bold; color: #0f172a; margin: 0 0 3px 0; }
@@ -131,7 +131,7 @@
       </td>
       <td style="width: 35%; vertical-align: top; text-align: right; padding: 0;">
         {% if pdf_logo %}
-          <img src="uploads/logos/{{ pdf_logo }}" style="max-height: 62px; max-width: 120px; width: auto;">
+          <img src="uploads/logos/{{ pdf_logo }}" style="max-height: 125px; max-width: 220px; width: auto;">
         {% endif %}
       </td>
     </tr>
