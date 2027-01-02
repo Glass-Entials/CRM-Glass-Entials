@@ -1795,19 +1795,21 @@ class AccountsFinanceMigrationTests(unittest.TestCase):
         self.assertIn('id="qt-acc-terms-active" name="acc_terms_active" value="1"', edit_html)
         self.assertIn("50% advance against order confirmation.", edit_html)
 
-        # PDF generation succeeds with acc_quotation_terms & full-width banner helper handles tall/narrow banners
+        # PDF generation succeeds with acc_quotation_terms & full-bleed border-to-border banner helper
         from PIL import Image as _PILImage
+        from reportlab.lib.pagesizes import A4 as _rl_A4
         from reportlab.lib.units import mm as _rl_mm
         from utils.quotation_pdf import _load_fullwidth_banner_rl_image
 
         tall_buf = io.BytesIO()
         _PILImage.new("RGB", (300, 110), (32, 32, 36)).save(tall_buf, format="PNG")
+        page_w_pt = _rl_A4[0]
         full_banner = _load_fullwidth_banner_rl_image(
-            tall_buf.getvalue(), target_width=186 * _rl_mm, max_height=40 * _rl_mm
+            tall_buf.getvalue(), target_width=page_w_pt, max_height=43 * _rl_mm
         )
         self.assertIsNotNone(full_banner)
-        self.assertAlmostEqual(full_banner.drawWidth, 186 * _rl_mm, places=1)
-        self.assertAlmostEqual(full_banner.drawHeight, 40 * _rl_mm, places=1)
+        self.assertAlmostEqual(full_banner.drawWidth, page_w_pt, places=1)
+        self.assertAlmostEqual(full_banner.drawHeight, 43 * _rl_mm, places=1)
 
         # Default terms auto-activate on /quotations/new and fall back cleanly on PDF/View if quote has none hidden
         self.assertIn('id="qt-acc-terms-active" name="acc_terms_active" value="1"', prefill_html)

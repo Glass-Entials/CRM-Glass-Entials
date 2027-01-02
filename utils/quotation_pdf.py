@@ -192,25 +192,24 @@ def _load_rl_image(
         return None
 
 
-def _load_fullwidth_banner_rl_image(
+def _prepare_fullbleed_banner_bytes(
     source: str | bytes | None,
     *,
     target_width: float,
     max_height: float,
-):
-    """Render banner edge-to-edge across `target_width` without white side gaps or logo clipping."""
+) -> tuple[bytes, float] | None:
+    """Prepare crisp edge-to-edge full-bleed banner PNG bytes + exact drawn height."""
     if not source:
         return None
     try:
         from PIL import Image as PILImage
-        from reportlab.platypus import Image as RLImage
 
         if isinstance(source, (bytes, bytearray)):
             im = PILImage.open(io.BytesIO(bytes(source)))
         elif isinstance(source, str) and os.path.isfile(source):
             im = PILImage.open(source)
         else:
-            return _load_rl_image(source, max_width=target_width, max_height=max_height, h_align="CENTER")
+            return None
 
         if im.mode not in ("RGB", "RGBA"):
             im = im.convert("RGBA")
@@ -218,42 +217,72 @@ def _load_fullwidth_banner_rl_image(
         if not iw or not ih:
             return None
 
+        canvas_w = 1600
         natural_h = target_width * (float(ih) / float(iw))
-        if natural_h <= max_height:
-            return _load_rl_image(source, max_width=target_width, max_height=max_height, h_align="CENTER")
-
-        # Extend side borders seamlessly onto a full-width slim canvas so core artwork stays crisp & unclipped
-        canvas_w = 1500
-        canvas_h = max(120, int(round(canvas_w * (max_height / float(target_width)))))
+        eff_h = min(max_height, natural_h) if natural_h > max_height else natural_h
+        canvas_h = max(120, int(round(canvas_w * (eff_h / float(target_width)))))
         scaled_w = max(1, int(round(iw * (canvas_h / float(ih)))))
+
         if scaled_w >= canvas_w:
-            return _load_rl_image(source, max_width=target_width, max_height=max_height, h_align="CENTER")
+            crop_w = int(round(ih * (canvas_w / float(canvas_h))))
+            if 0 < crop_w < iw:
+                left = (iw - crop_w) // 2
+                im = im.crop((left, 0, left + crop_w, ih))
+            canvas_img = im.resize((canvas_w, canvas_h), PILImage.Resampling.LANCZOS)
+        else:
+            resized = im.resize((scaled_w, canvas_h), PILImage.Resampling.LANCZOS)
+            pad_total = canvas_w - scaled_w
+            pad_left = int(round(pad_total * 0.35))
+            pad_right = pad_total - pad_left
+            canvas_img = PILImage.new(resized.mode, (canvas_w, canvas_h))
 
-        resized = im.resize((scaled_w, canvas_h), PILImage.Resampling.LANCZOS)
-        pad_total = canvas_w - scaled_w
-        pad_left = pad_total // 2
-        pad_right = pad_total - pad_left
-
-        canvas_img = PILImage.new(resized.mode, (canvas_w, canvas_h))
-        edge_sample = max(4, min(14, scaled_w // 12))
-        if pad_left > 0:
-            left_strip = resized.crop((0, 0, edge_sample, canvas_h)).resize(
-                (pad_left, canvas_h), PILImage.Resampling.BICUBIC
-            )
-            canvas_img.paste(left_strip, (0, 0))
-        canvas_img.paste(resized, (pad_left, 0))
-        if pad_right > 0:
-            right_strip = resized.crop((scaled_w - edge_sample, 0, scaled_w, canvas_h)).resize(
-                (pad_right, canvas_h), PILImage.Resampling.BICUBIC
-            )
-            canvas_img.paste(right_strip, (pad_left + scaled_w, 0))
+            if pad_left > 0:
+                left_sample_w = max(8, min(32, scaled_w // 20))
+                left_tile = resized.crop((0, 0, left_sample_w, canvas_h)).resize(
+                    (pad_left, canvas_h), PILImage.Resampling.BICUBIC
+                )
+                canvas_img.paste(left_tile, (0, 0))
+            canvas_img.paste(resized, (pad_left, 0))
+            if pad_right > 0:
+                # Mirror outer architectural bevel seamlessly without repeating logo/text
+                mir_w = max(16, min(pad_right, int(scaled_w * 0.14)))
+                mir_tile = resized.crop((scaled_w - mir_w, 0, scaled_w, canvas_h)).transpose(
+                    PILImage.Transpose.FLIP_LEFT_RIGHT
+                )
+                x_cur = pad_left + scaled_w
+                flip_toggle = False
+                while x_cur < pad_left + scaled_w + pad_right:
+                    chunk = mir_tile.transpose(PILImage.Transpose.FLIP_LEFT_RIGHT) if flip_toggle else mir_tile
+                    rem = (pad_left + scaled_w + pad_right) - x_cur
+                    if rem < chunk.width:
+                        chunk = chunk.crop((0, 0, rem, canvas_h))
+                    canvas_img.paste(chunk, (x_cur, 0))
+                    x_cur += chunk.width
+                    flip_toggle = not flip_toggle
 
         out_buf = io.BytesIO()
         canvas_img.save(out_buf, format="PNG")
-        out_buf.seek(0)
-        return RLImage(out_buf, width=target_width, height=max_height, hAlign="CENTER")
+        return out_buf.getvalue(), eff_h
     except Exception:
+        return None
+
+
+def _load_fullwidth_banner_rl_image(
+    source: str | bytes | None,
+    *,
+    target_width: float,
+    max_height: float,
+):
+    """Backward-compatible Flowable helper returning an edge-to-edge ReportLab Image."""
+    res = _prepare_fullbleed_banner_bytes(
+        source, target_width=target_width, max_height=max_height
+    )
+    if res is None:
         return _load_rl_image(source, max_width=target_width, max_height=max_height, h_align="CENTER")
+    from reportlab.platypus import Image as RLImage
+
+    png_bytes, eff_h = res
+    return RLImage(io.BytesIO(png_bytes), width=target_width, height=eff_h, hAlign="CENTER")
 
 
 class _NotesToRLParser(HTMLParser):
@@ -539,8 +568,9 @@ def render_quotation_pdf_reportlab(
         "contact_bar": ParagraphStyle("GE_ContactBar", fontName=f_reg, fontSize=8.6, leading=12, textColor=colors.white, alignment=TA_CENTER),
     }
 
-    page_w, _ = A4
+    page_w, page_h = A4
     margin_lr = 12 * mm
+    top_margin = 11 * mm
     usable_w = page_w - 2 * margin_lr
 
     from_ov = tax_cfg.get("from_override") or {}
@@ -554,7 +584,7 @@ def render_quotation_pdf_reportlab(
         pagesize=A4,
         leftMargin=margin_lr,
         rightMargin=margin_lr,
-        topMargin=11 * mm,
+        topMargin=top_margin,
         bottomMargin=17 * mm,
         title=f"{quotation.quotation_number} - {quotation.doc_type_display}",
         author=from_name,
@@ -562,19 +592,19 @@ def render_quotation_pdf_reportlab(
 
     story: list[Any] = []
 
-    # 1. Full-Width Architectural Top Banner (Natural 5:1 Ratio Edge-to-Edge)
+    # 1. Full-Bleed Border-to-Border Top Banner (drawn at page edges 0..page_w on Page 1)
+    banner_info: Optional[tuple[bytes, float]] = None
     if not tax_cfg.get("hide_banner"):
         banner_file = (
             _safe_upload_path("logos", tax_cfg.get("banner_path") or "")
             or _safe_upload_path("logos", getattr(settings, "company_logo", "") or "")
             or _default_banner_path()
         )
-        banner_img = _load_fullwidth_banner_rl_image(
-            banner_file, target_width=usable_w, max_height=40 * mm
+        banner_info = _prepare_fullbleed_banner_bytes(
+            banner_file, target_width=page_w, max_height=43 * mm
         )
-        if banner_img is not None:
-            story.append(banner_img)
-            story.append(HRFlowable(width="100%", thickness=1.4, color=c_gold, spaceBefore=2, spaceAfter=5))
+        if banner_info is not None:
+            story.append(Spacer(1, max(0.0, banner_info[1] - top_margin + 3.5 * mm)))
 
     # 2. Header Split: Left Title + Subtitle + Clean Metadata | Right Company Logo
     logo_img = None
@@ -1471,8 +1501,27 @@ def render_quotation_pdf_reportlab(
         )
         story.append(KeepTogether([ct_bar]))
 
+    def _on_first_page(canv, _doc) -> None:
+        if banner_info is not None:
+            from reportlab.lib.utils import ImageReader
+
+            b_bytes, b_h = banner_info
+            canv.saveState()
+            canv.drawImage(
+                ImageReader(io.BytesIO(b_bytes)),
+                0,
+                page_h - b_h,
+                width=page_w,
+                height=b_h,
+                mask="auto",
+            )
+            canv.setStrokeColor(c_gold)
+            canv.setLineWidth(1.6)
+            canv.line(0, page_h - b_h, page_w, page_h - b_h)
+            canv.restoreState()
+
     canvas_cls = _make_numbered_canvas_class(footer_left, f_reg, supports_unicode)
-    doc.build(story, canvasmaker=canvas_cls)
+    doc.build(story, onFirstPage=_on_first_page, canvasmaker=canvas_cls)
     buf.seek(0)
     return buf.read()
 
