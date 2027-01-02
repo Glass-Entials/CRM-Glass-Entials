@@ -2667,9 +2667,57 @@ class AccountsFinanceMigrationTests(unittest.TestCase):
         for token in ("Unloading", "GST 18%", "SAC 9965", "360.00", "2,001.00"):
             self.assertIn(token, edit_html)
 
-        pdf_resp = client.get(f"/quotations/{q_srv.id}/pdf")
+        pdf_resp = client.get(f"/quotations/{q_srv.id}/pdf?download=1")
         self.assertEqual(pdf_resp.status_code, 200)
         self.assertTrue(pdf_resp.data.startswith(b"%PDF"))
+        self.assertIn(
+            "Apex Glazing Pvt Ltd - GL-27-0302.pdf",
+            pdf_resp.headers.get("Content-Disposition", ""),
+        )
+
+        # Verify Quotations list displays "Client Name" column header and resolves AccClient names
+        r_ac_cli = client.post(
+            "/quotations/api/clients/create",
+            json={
+                "company_name": "Crystal Facades Studio",
+                "contact_name": "Neha Shah",
+                "phone": "9898011223",
+                "gstin": "24AABCC1122D1Z9",
+            },
+        )
+        self.assertEqual(r_ac_cli.status_code, 201, r_ac_cli.get_data(as_text=True))
+        ac_id = r_ac_cli.get_json()["client"]["id"]
+        r_ac_q = client.post(
+            "/quotations/new",
+            data={
+                "quotation_title": "AccClient List Quote",
+                "quotation_number": "GL/27/0303",
+                "issue_date": "2027-01-02",
+                "acc_client_id": str(ac_id),
+                "item_name[]": ["Toughened Glass"],
+                "quantity[]": ["1"],
+                "rate[]": ["100"],
+                "gst_rate[]": ["18"],
+            },
+            follow_redirects=False,
+        )
+        self.assertEqual(r_ac_q.status_code, 302)
+        list_html = client.get("/quotations/").get_data(as_text=True)
+        self.assertIn("<th>Client Name</th>", list_html)
+        self.assertNotIn("<th>Client / Lead</th>", list_html)
+        self.assertIn("Crystal Facades Studio", list_html)
+
+        search_html = client.get("/quotations/?q=Crystal").get_data(as_text=True)
+        self.assertIn("GL/27/0303", search_html)
+        self.assertIn("Crystal Facades Studio", search_html)
+
+        q_ac = Quotation.query.filter_by(quotation_number="GL/27/0303").first()
+        ac_pdf_resp = client.get(f"/quotations/{q_ac.id}/pdf?download=1")
+        self.assertEqual(ac_pdf_resp.status_code, 200)
+        self.assertIn(
+            "Crystal Facades Studio - GL-27-0303.pdf",
+            ac_pdf_resp.headers.get("Content-Disposition", ""),
+        )
 
         # 4. Soft-delete + Trash Restore lifecycle & cross-tenant isolation
         r_del = client.post(f"/quotations/api/additional-charges/{svc_id}/delete")

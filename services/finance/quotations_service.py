@@ -2613,3 +2613,68 @@ def get_history_logs_for_quotation(quotation: Quotation, crm_org_id: int) -> lis
         )
     entries.sort(key=lambda e: e["created_at"] or datetime.datetime.min, reverse=True)
     return entries
+
+
+def resolve_quotation_client_info(quotation: Quotation, tax_cfg: Optional[dict] = None) -> dict:
+    """Resolve display name and secondary subtitle for Customer, AccClient/override, or Lead."""
+    if getattr(quotation, "customer", None):
+        c = quotation.customer
+        name = (c.company or c.name or "").strip()
+        sub_parts = [c.name if (c.company and c.name and c.name != name) else None, c.gst_number]
+        return {
+            "name": name,
+            "sub": " · ".join(str(p).strip() for p in sub_parts if p and str(p).strip()),
+            "kind": "customer",
+        }
+
+    cfg = tax_cfg if isinstance(tax_cfg, dict) else parse_quotation_tax_config(quotation.additional_info)
+    cli_ov = cfg.get("client_override") or {}
+    ov_company = str(cli_ov.get("company") or "").strip()
+    ov_contact = str(cli_ov.get("name") or "").strip()
+    if not (ov_company or ov_contact):
+        raw_ac_id = cli_ov.get("acc_client_id")
+        if raw_ac_id and str(raw_ac_id).isdigit():
+            ac_row = AccClient.query.filter_by(id=int(raw_ac_id), is_deleted=False).first()
+            if ac_row:
+                ov_company = (ac_row.company_name or "").strip()
+                ov_contact = (ac_row.contact_name or "").strip()
+    if ov_company or ov_contact:
+        name = ov_company or ov_contact
+        sub_parts = [
+            ov_contact if (ov_company and ov_contact and ov_contact != name) else None,
+            cli_ov.get("gstin") or cli_ov.get("phone"),
+        ]
+        return {
+            "name": name,
+            "sub": " · ".join(str(p).strip() for p in sub_parts if p and str(p).strip()),
+            "kind": "acc_client",
+        }
+
+    if getattr(quotation, "lead", None):
+        ld = quotation.lead
+        name = (ld.company or ld.name or "").strip()
+        return {
+            "name": name,
+            "sub": f"Lead: {ld.name}" if (ld.name and name) else "",
+            "kind": "lead",
+        }
+
+    return {"name": "", "sub": "", "kind": "walkin"}
+
+
+def build_quotation_pdf_download_filename(quotation: Quotation) -> str:
+    """Return a filesystem-safe '<Client Name> - <Quotation Number>.pdf' download filename."""
+    client_name = resolve_quotation_client_info(quotation).get("name") or ""
+
+    safe_client = re.sub(r'[<>:"/\\|?*\x00-\x1f]+', " ", client_name)
+    safe_client = re.sub(r"\s+", " ", safe_client).strip(" .-_")[:80].strip(" .-_")
+
+    raw_num = str(
+        getattr(quotation, "quotation_number", "") or f"Quotation-{getattr(quotation, 'id', '')}"
+    ).strip()
+    safe_num = re.sub(r'[<>:"/\\|?*\x00-\x1f]+', "-", raw_num)
+    safe_num = re.sub(r"\s+", "-", safe_num).strip(" .-") or "quotation"
+
+    if safe_client:
+        return f"{safe_client} - {safe_num}.pdf"
+    return f"{safe_num}.pdf"

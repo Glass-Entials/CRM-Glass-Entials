@@ -1185,6 +1185,7 @@ def generate_pdf(quotation_id):
     signature = quotation.signatures[0] if quotation.signatures else None
 
     try:
+        from services.finance.quotations_service import build_quotation_pdf_download_filename
         from utils.quotation_pdf import render_quotation_pdf
 
         pdf_bytes = render_quotation_pdf(quotation, settings, term_sections, signature)
@@ -1194,7 +1195,7 @@ def generate_pdf(quotation_id):
             io.BytesIO(pdf_bytes),
             mimetype="application/pdf",
             as_attachment=False,
-            download_name=f"{quotation.quotation_number.replace('/', '-')}.pdf",
+            download_name=build_quotation_pdf_download_filename(quotation),
         )
     except Exception as e:
 

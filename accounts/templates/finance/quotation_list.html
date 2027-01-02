@@ -117,7 +117,7 @@
             <thead>
                 <tr>
                     <th>Quotation</th>
-                    <th>Client / Lead</th>
+                    <th>Client Name</th>
                     <th>Issue &amp; Validity</th>
                     <th class="text-right">GST</th>
                     <th class="text-right">Total Value</th>
@@ -127,10 +127,11 @@
             </thead>
             <tbody>
                 {% for q in quotations %}
-                {% set party_label = (q.customer.company or q.customer.name) if q.customer else ((q.lead.company or q.lead.name) if q.lead else 'Unassigned') %}
+                {% set cinfo = client_info_map.get(q.id, {}) if client_info_map else {} %}
+                {% set party_label = cinfo.get('name') or ((q.customer.company or q.customer.name) if q.customer else ((q.lead.company or q.lead.name) if q.lead else 'Unassigned')) %}
                 {% set st = q.status.value if q.status else 'Draft' %}
                 {% set is_expired = (q.due_date and q.due_date < now and st in ('Draft', 'Sent')) %}
-                <tr class="qt-row" data-qt-search="{{ q.quotation_number }} {{ q.quotation_title or '' }} {{ q.doc_type_display }} {{ party_label }} {{ st }}">
+                <tr class="qt-row" data-qt-search="{{ q.quotation_number }} {{ q.quotation_title or '' }} {{ q.doc_type_display }} {{ party_label }} {{ cinfo.get('sub', '') }} {{ st }}">
                     <td>
                         <a class="acc-link" href="{{ url_for('acc_finance.view_quotation', quotation_id=q.id) }}">
                             <strong>{{ q.quotation_number }}</strong>
@@ -144,7 +145,10 @@
                         {% endif %}
                     </td>
                     <td>
-                        {% if q.customer %}
+                        {% if cinfo.get('name') %}
+                            <strong>{{ cinfo.name }}</strong>
+                            {% if cinfo.sub %}<div class="ws-muted">{{ cinfo.sub }}</div>{% endif %}
+                        {% elif q.customer %}
                             <strong>{{ q.customer.company or q.customer.name }}</strong>
                             <div class="ws-muted">{{ q.customer.name }}{% if q.customer.gst_number %} &middot; {{ q.customer.gst_number }}{% endif %}</div>
                         {% elif q.lead %}

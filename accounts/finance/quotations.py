@@ -71,6 +71,7 @@ from services.finance.quotations_service import (
     advance_counter_if_matching,
     build_header_field_catalog,
     build_quotation_display_columns,
+    build_quotation_pdf_download_filename,
     build_quotation_term_sections,
     build_upi_qr_data_uri,
     calc_quotation_totals,
@@ -87,6 +88,7 @@ from services.finance.quotations_service import (
     next_available_quotation_seq,
     parse_quotation_tax_config,
     render_quotation_pdf_bytes,
+    resolve_quotation_client_info,
     save_quotation_from_form,
     serialize_acc_quotation_term,
     serialize_additional_charge,
@@ -142,10 +144,12 @@ def quotation_list():
                 Customer.company.ilike(like),
                 Lead.name.ilike(like),
                 Lead.company.ilike(like),
+                Quotation.additional_info.ilike(like),
             )
         )
 
     quotations = q.order_by(Quotation.created_at.desc(), Quotation.id.desc()).all()
+    client_info_map = {q_row.id: resolve_quotation_client_info(q_row) for q_row in quotations}
     all_rows = Quotation.query.filter_by(organization_id=crm_org_id, is_deleted=False).all()
     total_cnt = len(all_rows)
     draft_rows = [r for r in all_rows if r.status == QuotationStatus.DRAFT]
@@ -188,6 +192,7 @@ def quotation_list():
         "finance/quotation_list.html",
         org=acc_org,
         quotations=quotations,
+        client_info_map=client_info_map,
         stats=stats,
         status_filter=status_filter,
         doc_type_filter=doc_type_filter,
@@ -881,7 +886,7 @@ def quotation_pdf(quotation_id: int):
             io.BytesIO(pdf_bytes),
             mimetype="application/pdf",
             as_attachment=request.args.get("download") == "1",
-            download_name=f"{quotation.quotation_number.replace('/', '-')}.pdf",
+            download_name=build_quotation_pdf_download_filename(quotation),
         )
     except Exception as exc:
         current_app.logger.error("Quotation PDF error: %s", exc, exc_info=True)
