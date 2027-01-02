@@ -144,20 +144,25 @@ def quotation_list():
     quotations = q.order_by(Quotation.created_at.desc(), Quotation.id.desc()).all()
     all_rows = Quotation.query.filter_by(organization_id=crm_org_id, is_deleted=False).all()
     total_cnt = len(all_rows)
-    accepted_cnt = sum(1 for r in all_rows if r.status == QuotationStatus.ACCEPTED)
+    draft_rows = [r for r in all_rows if r.status == QuotationStatus.DRAFT]
+    sent_rows = [r for r in all_rows if r.status == QuotationStatus.SENT]
+    accepted_rows = [r for r in all_rows if r.status == QuotationStatus.ACCEPTED]
+    rejected_rows = [r for r in all_rows if r.status == QuotationStatus.REJECTED]
+    accepted_cnt = len(accepted_rows)
     stats = {
         "total": total_cnt,
-        "draft": sum(1 for r in all_rows if r.status == QuotationStatus.DRAFT),
-        "sent": sum(1 for r in all_rows if r.status == QuotationStatus.SENT),
+        "draft": len(draft_rows),
+        "sent": len(sent_rows),
         "accepted": accepted_cnt,
-        "rejected": sum(1 for r in all_rows if r.status == QuotationStatus.REJECTED),
+        "rejected": len(rejected_rows),
         "total_value": sum(float(r.total_amount or 0) for r in all_rows),
-        "accepted_value": sum(float(r.total_amount or 0) for r in all_rows if r.status == QuotationStatus.ACCEPTED),
-        "pipeline_value": sum(
-            float(r.total_amount or 0)
-            for r in all_rows
-            if r.status in (QuotationStatus.DRAFT, QuotationStatus.SENT)
-        ),
+        "draft_value": sum(float(r.total_amount or 0) for r in draft_rows),
+        "sent_value": sum(float(r.total_amount or 0) for r in sent_rows),
+        "accepted_value": sum(float(r.total_amount or 0) for r in accepted_rows),
+        "rejected_value": sum(float(r.total_amount or 0) for r in rejected_rows),
+        "pipeline_value": sum(float(r.total_amount or 0) for r in (draft_rows + sent_rows)),
+        "filtered_count": len(quotations),
+        "filtered_value": sum(float(r.total_amount or 0) for r in quotations),
         "conversion_rate": round((accepted_cnt / total_cnt) * 100, 1) if total_cnt else 0.0,
     }
 

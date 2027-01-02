@@ -2292,6 +2292,23 @@ class AccountsFinanceMigrationTests(unittest.TestCase):
         self.assertTrue(pdf_resp.data.startswith(b"%PDF"))
         self.assertGreater(len(pdf_resp.data), 4000)
 
+        # 5. Verify Quotations List KPI cards display aligned INR totals, accurate Sent/Draft separation, & count pills
+        list_html = client.get("/quotations/").get_data(as_text=True)
+        for kpi_mark in (
+            "qt-kpi-grid-5",
+            "qt-kpi-count-pill",
+            "qt-kpi-icon",
+            "1 in preparation",
+            "0 awaiting approval",
+            "qt-list-summary-pill",
+            "1 shown",
+        ):
+            self.assertIn(kpi_mark, list_html)
+        # Ensure Sent / Awaiting card does not show Draft amount when sent == 0
+        sent_idx = list_html.find('data-qt-status-card="Sent"')
+        self.assertNotEqual(sent_idx, -1)
+        self.assertIn("₹0.00", list_html[sent_idx : sent_idx + 450])
+
 
 if __name__ == "__main__":
     unittest.main()
