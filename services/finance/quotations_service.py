@@ -2096,7 +2096,12 @@ def save_quotation_from_form(
             quotation_id=quotation.id, is_deleted=False
         ).all():
             soft_delete_acc_record(old_t)
-        acc_org_row = AccOrganization.query.filter_by(crm_organization_id=int(org_id)).first()
+        acc_org_row = (
+            AccOrganization.query.filter_by(
+                crm_organization_id=int(org_id), is_deleted=False
+            ).first()
+            or AccOrganization.query.filter_by(crm_organization_id=int(org_id)).first()
+        )
         saved_lines = []
         if acc_org_row is not None and acc_terms_active != "0":
             sort_i = 0
@@ -2122,8 +2127,16 @@ def save_quotation_from_form(
                 sort_i += 1
         if saved_lines:
             quotation.terms_conditions = "\n".join(saved_lines)
+            tax_cfg_t = parse_quotation_tax_config(quotation.additional_info)
+            if tax_cfg_t.get("terms_hidden"):
+                tax_cfg_t["terms_hidden"] = False
+                quotation.additional_info = json.dumps(tax_cfg_t)
         elif acc_terms_active == "0":
             quotation.terms_conditions = None
+            tax_cfg_t = parse_quotation_tax_config(quotation.additional_info)
+            tax_cfg_t["terms_hidden"] = True
+            tax_cfg_t["is_configured"] = True
+            quotation.additional_info = json.dumps(tax_cfg_t)
 
 
 def serialize_acc_quotation_term(row: AccQuotationTerm) -> dict:
@@ -2184,7 +2197,41 @@ def list_saved_acc_terms_for_view(quotation: Quotation) -> list[dict]:
         .order_by(AccQuotationTerm.sort_order.asc(), AccQuotationTerm.id.asc())
         .all()
     )
-    return [serialize_acc_quotation_term(r) for r in rows]
+    if rows:
+        return [serialize_acc_quotation_term(r) for r in rows]
+
+    if (quotation.terms_conditions or "").strip():
+        return []
+
+    tax_cfg = parse_quotation_tax_config(quotation.additional_info)
+    if tax_cfg.get("terms_hidden"):
+        return []
+
+    # Fallback to organization default AccQuotationTerm or Finance Settings defaults if quote was saved without closing terms
+    acc_org_row = (
+        AccOrganization.query.filter_by(
+            crm_organization_id=int(quotation.organization_id),
+            is_deleted=False,
+        ).first()
+        if quotation.organization_id
+        else None
+    )
+    if acc_org_row is not None:
+        def_rows = (
+            AccQuotationTerm.query.filter(
+                AccQuotationTerm.acc_organization_id == acc_org_row.id,
+                AccQuotationTerm.quotation_id.is_(None),
+                AccQuotationTerm.is_default.is_(True),
+                AccQuotationTerm.is_active.is_(True),
+                AccQuotationTerm.is_deleted.is_(False),
+            )
+            .order_by(AccQuotationTerm.sort_order.asc(), AccQuotationTerm.id.asc())
+            .all()
+        )
+        if def_rows:
+            return [serialize_acc_quotation_term(r) for r in def_rows]
+
+    return []
 
 
 def build_quotation_term_sections(quotation: Quotation) -> list[dict]:

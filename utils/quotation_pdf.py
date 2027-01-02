@@ -186,10 +186,74 @@ def _load_rl_image(
         draw_h = float(ih) * scale
         if isinstance(stream_or_path, io.BytesIO):
             stream_or_path.seek(0)
-        img = RLImage(stream_or_path, width=draw_w, height=draw_h, hAlign=h_align)
+        img = RLImage(stream_or_path, width=draw_w, height=draw_h, hAlign=h_align, mask="auto")
         return img
     except Exception:
         return None
+
+
+def _load_fullwidth_banner_rl_image(
+    source: str | bytes | None,
+    *,
+    target_width: float,
+    max_height: float,
+):
+    """Render banner edge-to-edge across `target_width` without white side gaps or logo clipping."""
+    if not source:
+        return None
+    try:
+        from PIL import Image as PILImage
+        from reportlab.platypus import Image as RLImage
+
+        if isinstance(source, (bytes, bytearray)):
+            im = PILImage.open(io.BytesIO(bytes(source)))
+        elif isinstance(source, str) and os.path.isfile(source):
+            im = PILImage.open(source)
+        else:
+            return _load_rl_image(source, max_width=target_width, max_height=max_height, h_align="CENTER")
+
+        if im.mode not in ("RGB", "RGBA"):
+            im = im.convert("RGBA")
+        iw, ih = im.size
+        if not iw or not ih:
+            return None
+
+        natural_h = target_width * (float(ih) / float(iw))
+        if natural_h <= max_height:
+            return _load_rl_image(source, max_width=target_width, max_height=max_height, h_align="CENTER")
+
+        # Extend side borders seamlessly onto a full-width slim canvas so core artwork stays crisp & unclipped
+        canvas_w = 1500
+        canvas_h = max(120, int(round(canvas_w * (max_height / float(target_width)))))
+        scaled_w = max(1, int(round(iw * (canvas_h / float(ih)))))
+        if scaled_w >= canvas_w:
+            return _load_rl_image(source, max_width=target_width, max_height=max_height, h_align="CENTER")
+
+        resized = im.resize((scaled_w, canvas_h), PILImage.Resampling.LANCZOS)
+        pad_total = canvas_w - scaled_w
+        pad_left = pad_total // 2
+        pad_right = pad_total - pad_left
+
+        canvas_img = PILImage.new(resized.mode, (canvas_w, canvas_h))
+        edge_sample = max(4, min(14, scaled_w // 12))
+        if pad_left > 0:
+            left_strip = resized.crop((0, 0, edge_sample, canvas_h)).resize(
+                (pad_left, canvas_h), PILImage.Resampling.BICUBIC
+            )
+            canvas_img.paste(left_strip, (0, 0))
+        canvas_img.paste(resized, (pad_left, 0))
+        if pad_right > 0:
+            right_strip = resized.crop((scaled_w - edge_sample, 0, scaled_w, canvas_h)).resize(
+                (pad_right, canvas_h), PILImage.Resampling.BICUBIC
+            )
+            canvas_img.paste(right_strip, (pad_left + scaled_w, 0))
+
+        out_buf = io.BytesIO()
+        canvas_img.save(out_buf, format="PNG")
+        out_buf.seek(0)
+        return RLImage(out_buf, width=target_width, height=max_height, hAlign="CENTER")
+    except Exception:
+        return _load_rl_image(source, max_width=target_width, max_height=max_height, h_align="CENTER")
 
 
 class _NotesToRLParser(HTMLParser):
@@ -505,7 +569,9 @@ def render_quotation_pdf_reportlab(
             or _safe_upload_path("logos", getattr(settings, "company_logo", "") or "")
             or _default_banner_path()
         )
-        banner_img = _load_rl_image(banner_file, max_width=usable_w, max_height=38 * mm, h_align="CENTER")
+        banner_img = _load_fullwidth_banner_rl_image(
+            banner_file, target_width=usable_w, max_height=40 * mm
+        )
         if banner_img is not None:
             story.append(banner_img)
             story.append(HRFlowable(width="100%", thickness=1.4, color=c_gold, spaceBefore=2, spaceAfter=5))
@@ -1272,11 +1338,11 @@ def render_quotation_pdf_reportlab(
             if signature is not None:
                 sig_file = _safe_upload_path("signatures", getattr(signature, "image_path", "") or "")
                 sig_src = sig_file or (getattr(signature, "pad_data", "") or "")
-                sig_img = _load_rl_image(sig_src, max_width=40 * mm, max_height=18 * mm, h_align="CENTER")
+                sig_img = _load_rl_image(sig_src, max_width=56 * mm, max_height=30 * mm, h_align="CENTER")
             if sig_img is not None:
                 sig_flows.append(sig_img)
             else:
-                sig_flows.append(Spacer(1, 14 * mm))
+                sig_flows.append(Spacer(1, 18 * mm))
             sig_flows.append(Spacer(1, 2 * mm))
             sig_flows.append(HRFlowable(width="78%", thickness=0.75, color=c_navy, hAlign="CENTER"))
             sig_flows.append(Spacer(1, 1.5))

@@ -1795,7 +1795,45 @@ class AccountsFinanceMigrationTests(unittest.TestCase):
         self.assertIn('id="qt-acc-terms-active" name="acc_terms_active" value="1"', edit_html)
         self.assertIn("50% advance against order confirmation.", edit_html)
 
-        # PDF generation succeeds with acc_quotation_terms
+        # PDF generation succeeds with acc_quotation_terms & full-width banner helper handles tall/narrow banners
+        from PIL import Image as _PILImage
+        from reportlab.lib.units import mm as _rl_mm
+        from utils.quotation_pdf import _load_fullwidth_banner_rl_image
+
+        tall_buf = io.BytesIO()
+        _PILImage.new("RGB", (300, 110), (32, 32, 36)).save(tall_buf, format="PNG")
+        full_banner = _load_fullwidth_banner_rl_image(
+            tall_buf.getvalue(), target_width=186 * _rl_mm, max_height=40 * _rl_mm
+        )
+        self.assertIsNotNone(full_banner)
+        self.assertAlmostEqual(full_banner.drawWidth, 186 * _rl_mm, places=1)
+        self.assertAlmostEqual(full_banner.drawHeight, 40 * _rl_mm, places=1)
+
+        # Default terms auto-activate on /quotations/new and fall back cleanly on PDF/View if quote has none hidden
+        self.assertIn('id="qt-acc-terms-active" name="acc_terms_active" value="1"', prefill_html)
+        r_no_terms_quote = client.post(
+            "/quotations/new",
+            data={
+                "quotation_title": "Quotation",
+                "quotation_number": "GL/26/0202",
+                "issue_date": "2026-12-31",
+                "customer_id": str(self.cust1.id),
+                "item_name[]": ["Glass Sheet"],
+                "quantity[]": ["1"],
+                "rate[]": ["500"],
+                "gst_rate[]": ["18"],
+            },
+            follow_redirects=False,
+        )
+        self.assertEqual(r_no_terms_quote.status_code, 302)
+        q_def_fb = Quotation.query.filter_by(quotation_number="GL/26/0202").first()
+        view_fb_html = client.get(f"/quotations/{q_def_fb.id}").get_data(as_text=True)
+        self.assertIn("Applicable taxes will be extra.", view_fb_html)
+        pdf_fb_res = client.get(f"/quotations/{q_def_fb.id}/pdf")
+        self.assertEqual(pdf_fb_res.status_code, 200)
+        self.assertTrue(pdf_fb_res.data.startswith(b"%PDF"))
+        pdf_fb_res.close()
+
         pdf_res = client.get(f"/quotations/{q_obj.id}/pdf")
         self.assertEqual(pdf_res.status_code, 200)
         self.assertTrue(pdf_res.data.startswith(b"%PDF"))

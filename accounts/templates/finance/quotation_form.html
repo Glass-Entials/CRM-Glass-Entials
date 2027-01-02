@@ -1119,7 +1119,9 @@
             </div>
 
             <!-- Modular Section Pill Buttons (Terms / Notes / Attachments) -->
-            {% set terms_has_data = (acc_quotation_terms and acc_quotation_terms|length > 0) or (quotation and (quotation.terms_conditions or attached_term_ids)) %}
+            {% set has_org_def_terms = acc_default_terms and acc_default_terms|length > 0 %}
+            {% set terms_hidden_flag = tax_cfg and tax_cfg.get('terms_hidden') %}
+            {% set terms_has_data = ((acc_quotation_terms and acc_quotation_terms|length > 0) or (quotation and (quotation.terms_conditions or attached_term_ids)) or (quotation is none and has_org_def_terms and not terms_hidden_flag)) %}
             {% set notes_has_data = quotation and (quotation.notes or quotation.advance_payment or quotation.mode_of_payment) %}
             {% set att_has_data = active_attachments and (active_attachments|length > 0) %}
             {% set contact_cfg = tax_cfg.contact if (tax_cfg and tax_cfg.contact) else {} %}
